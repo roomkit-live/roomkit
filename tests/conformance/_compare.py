@@ -220,6 +220,8 @@ class _Comparison:
     def acp(self) -> None:
         for kind in (
             "acp_wire",
+            "processes",
+            "mcp_calls",
             "acp_prompts",
             "acp_mcp_requests",
             "acp_context_requests",

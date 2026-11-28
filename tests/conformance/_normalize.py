@@ -93,6 +93,8 @@ class Observed:
     classifiers: ClassifierRecords = field(default_factory=ClassifierRecords)
     ai_routes: dict[str, list[Any]] = field(default_factory=dict)
     acp_wire: dict[str, list[Any]] = field(default_factory=dict)
+    processes: dict[str, list[Any]] = field(default_factory=dict)
+    mcp_calls: dict[str, list[Any]] = field(default_factory=dict)
     acp_handlers: dict[str, list[Any]] = field(default_factory=dict)
     external_handlers: dict[str, list[Any]] = field(default_factory=dict)
     acp_permissions: dict[str, list[Any]] = field(default_factory=dict)

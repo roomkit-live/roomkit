@@ -16,6 +16,7 @@ MCP_HOST_ARGUMENTS = {
         "headers",
         "headers_after_construction",
         "label",
+        "url",
         "connect_timeout_ms",
     }
 }
@@ -23,6 +24,7 @@ OPERATIONS = {
     "connect": set(),
     "close": set(),
     "connected": set(),
+    "instructions": set(),
     "tool_names": set(),
     "get_tools_as_dicts": set(),
     "tool_meta": {"mutate"},
@@ -174,8 +176,9 @@ def _construction(spec: Mapping[str, Any], path: str, found: list[str]) -> None:
     }.items():
         if field in spec and (not isinstance(spec[field], str) or spec[field] not in choices):
             found.append(f"{path}.{field}: unknown choice")
-    if "label" in spec and not isinstance(spec["label"], str):
-        found.append(f"{path}.label: expected a string")
+    for field in ("label", "url"):
+        if field in spec and not isinstance(spec[field], str):
+            found.append(f"{path}.{field}: expected a string")
     if "connect_timeout_ms" in spec and (
         type(spec["connect_timeout_ms"]) is not int or spec["connect_timeout_ms"] < 1
     ):

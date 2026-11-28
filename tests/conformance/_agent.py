@@ -876,6 +876,7 @@ def scripted_agent(
         "tool_call_intents",
         "tool_call_intents_required",
         "tool_call_intents_only",
+        "server_instructions",
     ):
         if setting in spec:
             kwargs[setting] = spec[setting]

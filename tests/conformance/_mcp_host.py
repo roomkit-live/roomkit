@@ -11,6 +11,7 @@ from mcp.shared.exceptions import MCPError
 from pydantic import ValidationError
 
 from roomkit.tools import MCPToolProvider
+from tests.conformance._agent import ConstructionRefusedError
 from tests.conformance._calls import UnreadableError
 from tests.conformance._mcp_construction import (
     construct,
@@ -38,7 +39,7 @@ async def _operation(provider: MCPToolProvider, operation: Mapping[str, Any]) ->
         return provider.tool_meta()
     if method == "get_tools_as_dicts":
         return provider.get_tools_as_dicts()
-    if method in {"connected", "tool_names", "server_info", "server_extensions"}:
+    if method in {"connected", "instructions", "tool_names", "server_info", "server_extensions"}:
         return getattr(provider, method)
     options = {"timeout": operation["timeout_ms"] / 1000} if "timeout_ms" in operation else {}
     if method == "request":
@@ -91,7 +92,13 @@ async def session(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> di
     if problems := mcp_problems(spec, "mcp_session"):
         raise UnreadableError("; ".join(problems))
     async with peer_for(spec) as peer:
-        provider = construct(spec, peer)
+        try:
+            provider = construct(spec, peer)
+        except ValueError as error:
+            # Public construction refused its arguments: the call's
+            # invalid_argument, and no operation runs (README, "MCP host
+            # sessions").
+            raise ConstructionRefusedError(str(error)) from error
         try:
             results = []
             for operation in spec["operations"]:

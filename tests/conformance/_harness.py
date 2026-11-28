@@ -54,7 +54,7 @@ from roomkit.tasks import CompletedTaskCache, DelegatedTask, DelegateHandler, In
 from roomkit.voice.events import RecordingStartedEvent, RecordingStoppedEvent
 from roomkit.voice.realtime.events import RealtimeDelegationEvent
 from tests import redis_turn_mode
-from tests.conformance._acp import ScriptedACPAgent, ScriptedACPTransport
+from tests.conformance._acp import FixtureACPAgent, ScriptedACPAgent, ScriptedACPTransport
 from tests.conformance._acp_context import ScriptedContextContributor
 from tests.conformance._acp_handler import ScriptedExternalHandler
 from tests.conformance._acp_mcp import ScriptedMCPServers
@@ -110,6 +110,7 @@ from tests.conformance._mcp_host import MCP_HOST_CALLS
 from tests.conformance._media import media_options
 from tests.conformance._members import MEMBER_CALLS, store_identities
 from tests.conformance._normalize import Observed, is_lifecycle_record
+from tests.conformance._process import ProcessReports
 from tests.conformance._publications import Publications
 from tests.conformance._realtime_io import parked_send_workers
 from tests.conformance._realtime_session import REALTIME_CALLS, ScriptedRealtimeSession
@@ -329,7 +330,7 @@ class Harness:
         self.models: dict[str, ScriptedModel] = {}
         self.realtime_sessions: dict[str, ScriptedRealtimeSession] = {}
         self.ai_routers: dict[str, ScriptedAIRouter] = {}
-        self.acp_agents: dict[str, ScriptedACPAgent] = {}
+        self.acp_agents: dict[str, ScriptedACPAgent | FixtureACPAgent] = {}
         self.acp_handlers: dict[str, ScriptedExternalHandler] = {}
         self.external_handlers: dict[str, ScriptedExternalHandler] = {}
         self.acp_mcp: dict[str, ScriptedMCPServers] = {}
@@ -341,7 +342,9 @@ class Harness:
         self.trace_callbacks = TraceCallbacks(self.gates.hold)
         # Per subscriber a `status.subscribe` call named, its callback.
         self.status_callbacks: dict[str, Any] = {}
-        self.mcp = MCPServers()
+        self.fixtures = ProcessReports()
+        """The reports of the run's fixture processes (README, ``processes``)."""
+        self.mcp = MCPServers(self.fixtures)
         self.handoff_handlers: dict[str, HandoffHandler] = {}
         self.delegate_handlers: dict[str, DelegateHandler] = {}
         # The cache each handler made with one keeps (README, ``task_cache.put``).
@@ -763,6 +766,9 @@ class Harness:
             for handler in self.human_inputs.values():
                 await handler.close()
             await self.mcp.close()
+            # A fixture process ends once its owner closed it (README, `processes`).
+            self.observed.processes, self.observed.mcp_calls = await self.fixtures.observe()
+            self.fixtures.close()
             self.auditors.close()
             self.capture.close()
         return self._problems + compare(

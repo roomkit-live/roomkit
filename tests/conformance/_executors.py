@@ -57,6 +57,16 @@ if TYPE_CHECKING:
     from tests.conformance._harness import Harness
 
 
+class InjectingTelemetry(MockTelemetryProvider):
+    """The kit's recording provider with ``injects_context`` (README,
+    "Setup"): it names the span it is handed to another process, each of
+    ``traceparent``, ``tracestate``, ``baggage`` and ``span`` mapped to the
+    span's id."""
+
+    def inject_context(self, span_id: str) -> dict[str, str]:
+        return dict.fromkeys(("traceparent", "tracestate", "baggage", "span"), span_id)
+
+
 class _CutLink(ExecutorLink):
     """A turn's link that carries nothing once its executor was killed."""
 
@@ -165,7 +175,9 @@ class Executors:
     def site_options(self, site: str, spec: Mapping[str, Any]) -> dict[str, Any]:
         options: dict[str, Any] = {}
         if spec.get("telemetry"):
-            recorder = MockTelemetryProvider()
+            recorder = (
+                InjectingTelemetry() if spec.get("injects_context") else MockTelemetryProvider()
+            )
             self.telemetry[site] = recorder
             options["telemetry"] = (
                 TelemetryConfig(provider=recorder) if site == "owner" else recorder

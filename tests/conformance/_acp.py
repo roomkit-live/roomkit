@@ -9,7 +9,9 @@ import asyncio
 import contextlib
 import json
 import socket
+import sys
 from collections.abc import Mapping
+from pathlib import Path
 from typing import Any
 
 import acp
@@ -19,7 +21,11 @@ from tests.conformance._acp_context import ScriptedContextContributor
 from tests.conformance._acp_handler import ScriptedExternalHandler
 from tests.conformance._acp_mcp import ScriptedMCPServers
 from tests.conformance._acp_permissions import PermissionExchanges
+from tests.conformance._agent import ConstructionRefusedError
+from tests.conformance._process import ProcessReports
 from tests.conformance._script import Gates
+
+_ACP_FIXTURE = str(Path(__file__).with_name("_acp_process.py"))
 
 AGENT = {"initialize", "prompts", "new_sessions", "set_config_options", "close_sessions"}
 INITIALIZE = {"protocol_version", "closes_sessions", "agent_info", "mcp_capabilities"}
@@ -113,6 +119,8 @@ class ScriptedACPAgent:
         result: Any = None
         if method == "initialize":
             result = self._initialized(params)
+        elif method == "authenticate":
+            result = {}
         elif method in SESSION_METHODS:
             result, error = await self._session_reply(method, prompt or {})
         elif method == "session/prompt" and prompt is not None:
@@ -276,17 +284,49 @@ class ScriptedACPTransport(ACPTransport):
                 await serving
 
 
+class FixtureACPAgent:
+    """The fixture agent a channel spawns (README, ``acp.process``), as the
+    run reads it: what it received, from its report; no prompt crosses a
+    transport of the runner's, and it asks no permission."""
+
+    def __init__(self, reports: ProcessReports, report: str) -> None:
+        self._reports = reports
+        self._report = report
+        self.attempts: list[dict[str, Any]] = []
+        self.permissions = PermissionExchanges()
+
+    @property
+    def received(self) -> list[dict[str, Any]]:
+        return self._reports.received(self._report)
+
+
+def _fixture_command(
+    channel_id: str, spec: Mapping[str, Any], reports: ProcessReports
+) -> tuple[list[str], str]:
+    """The fixture agent's command for *spec*'s ``process``: the fixture's
+    program and its own arguments, then the scenario's; and its report."""
+    process = spec["process"]
+    report = reports.report(channel_id, process=True, server=False)
+    names = [*spec.get("env", {}), *spec.get("inherit_env", [])]
+    own = json.dumps({"says": process["says"], "env": names})
+    return [sys.executable, _ACP_FIXTURE, report, own, *process["args"]], report
+
+
 def scripted_acp_channel(
-    channel: Mapping[str, Any], gates: Gates
+    channel: Mapping[str, Any], gates: Gates, reports: ProcessReports
 ) -> tuple[
     ACPChannel,
-    ScriptedACPAgent,
+    ScriptedACPAgent | FixtureACPAgent,
     ScriptedACPTransport,
     ScriptedMCPServers,
     ScriptedExternalHandler | None,
     ScriptedContextContributor | None,
 ]:
-    """The channel a scenario's `acp` member describes, and its agent."""
+    """The channel a scenario's `acp` member describes, and its agent: the
+    scripted agent behind the runner's transport, or the fixture agent the
+    channel spawns from its command (README, ``acp.process``, ``acp.reach``).
+    The implementation's refusal to build it is register_channel's
+    invalid_argument."""
     spec = channel["acp"]
     handler = (
         ScriptedExternalHandler(spec["external_tool_handler"], gates.hold)
@@ -299,13 +339,25 @@ def scripted_acp_channel(
         else None
     )
     mcp = ScriptedMCPServers(spec.get("mcp_servers", []), gates)
-    agent = ScriptedACPAgent(spec["agent"], gates)
+    agent: ScriptedACPAgent | FixtureACPAgent = ScriptedACPAgent(spec.get("agent", {}), gates)
     transport = ScriptedACPTransport(agent, spec.get("transport", {}))
-    return (
-        ACPChannel(
+    command = None
+    if "process" in spec:
+        command, report = _fixture_command(channel["id"], spec, reports)
+        agent = FixtureACPAgent(reports, report)
+    reach = spec.get("reach")
+    if reach == "neither":
+        command = None
+    given = transport if reach == "both" or (command is None and reach is None) else None
+    try:
+        built = ACPChannel(
             channel["id"],
-            transport=transport,
+            command,
+            transport=given,
             cwd=spec["cwd"],
+            env=spec.get("env"),
+            inherit_env=spec.get("inherit_env"),
+            authentication_method=spec.get("authentication_method"),
             additional_directories=spec.get("additional_directories"),
             mcp_servers=mcp.source(),
             session_config=spec.get("session_config"),
@@ -318,13 +370,10 @@ def scripted_acp_channel(
             name=spec.get("name"),
             role=spec.get("role"),
             description=spec.get("description"),
-        ),
-        agent,
-        transport,
-        mcp,
-        handler,
-        context,
-    )
+        )
+    except ValueError as error:
+        raise ConstructionRefusedError(str(error)) from error
+    return built, agent, transport, mcp, handler, context
 
 
 class _RefusingConnection:

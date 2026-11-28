@@ -2,7 +2,10 @@
 
 Each server runs as a subprocess of the runner (``_mcp_server.py``) and is
 reached through roomkit's own ``MCPToolProvider`` over stdio, connected
-before the run, its tools listed then, and closed after it.
+before the run, its tools listed then, and closed after it. Each reports
+the calls it was sent; one served as the runner's fixture process
+(``stdio``) also its start, with the scenario's arguments after its own,
+and its exit (``tests.conformance._process``).
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from typing import Any
 from roomkit.providers.ai.base import AITool
 from roomkit.tools import MCPToolProvider
 from roomkit.tools.compose import ToolHandler
+from tests.conformance._process import ProcessReports
 
 _SERVER = str(Path(__file__).with_name("_mcp_server.py"))
 
@@ -27,16 +31,26 @@ Connected = Sequence[tuple[Mapping[str, Any], MCPToolProvider]]
 class MCPServers:
     """Every setup channel's MCP providers, connected on one stack."""
 
-    def __init__(self) -> None:
+    def __init__(self, reports: ProcessReports) -> None:
         self._stack = AsyncExitStack()
+        self._reports = reports
         self.by_channel: dict[str, list[tuple[Mapping[str, Any], MCPToolProvider]]] = {}
 
     async def connect(self, channels: Sequence[Mapping[str, Any]]) -> None:
         """Start and connect the servers of each of *channels*, in order."""
         for channel in channels:
             for spec in channel.get("mcp_servers", []):
+                label = spec.get("label")
+                stdio = spec.get("stdio")
+                report = self._reports.report(
+                    label or "", process=stdio is not None, server=label is not None
+                )
+                args = [_SERVER, report, json.dumps(spec), *(stdio or {}).get("args", [])]
                 provider = MCPToolProvider.from_command(
-                    sys.executable, [_SERVER, json.dumps(spec)], label=spec.get("label")
+                    sys.executable,
+                    args,
+                    label=label,
+                    propagate_trace_context=spec.get("propagate_trace_context", False),
                 )
                 await self._stack.enter_async_context(provider)
                 self.by_channel.setdefault(channel["id"], []).append((spec, provider))

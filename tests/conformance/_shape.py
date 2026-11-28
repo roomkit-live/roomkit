@@ -180,6 +180,7 @@ KIT = {
     "turn_timeouts",
     "store_faults",
     "store_spans",
+    "injects_context",
     "store_owner",
     "task_runner",
     "shared_realtime",
@@ -227,6 +228,7 @@ CHANNEL = {
     "model",
     "acp",
     "mcp_servers",
+    "server_instructions",
     "tools",
     "tool_policy",
     "max_tool_rounds",
@@ -375,8 +377,26 @@ TOOL = {
     "returns_parts",
 }
 RAISES = {"kind", "message"}
-MCP_SERVER = {"label", "gate_discovery", "declare", "tools"}
-MCP_TOOL = {"name", "description", "input_schema", "returns", "is_error"}
+MCP_SERVER = {
+    "label",
+    "gate_discovery",
+    "declare",
+    "tools",
+    "server_name",
+    "instructions",
+    "propagate_trace_context",
+    "stdio",
+}
+MCP_TOOL = {
+    "name",
+    "description",
+    "input_schema",
+    "returns",
+    "is_error",
+    "output_schema",
+    "content",
+    "structured_content",
+}
 HUMAN_INPUT = {"tool_names", "timeout_ms", "tools"}
 TURN_CONFIG = {
     "tool_timeouts_ms",
@@ -559,6 +579,8 @@ EXPECT = {
     "models",
     "ai_routes",
     "acp_wire",
+    "processes",
+    "mcp_calls",
     "acp_permissions",
     "acp_handlers",
     "acp_mcp_requests",
@@ -942,10 +964,21 @@ def _acp(spec: Mapping[str, Any], path: str, found: list[str]) -> None:
             "name",
             "role",
             "description",
+            "process",
+            "reach",
+            "env",
+            "inherit_env",
+            "authentication_method",
         },
         path,
         found,
     )
+    if "process" in spec:
+        _members(spec["process"], {"args", "says"}, f"{path}.process", found)
+    if spec.get("reach", "both") not in ("both", "neither"):
+        found.append(f"{path}.reach: expected both or neither")
+    if spec.get("reach") == "both" and "process" not in spec:
+        found.append(f"{path}.reach: both needs a process")
     if "external_tool_handler" in spec:
         found.extend(
             handler_problems(spec["external_tool_handler"], f"{path}.external_tool_handler")
@@ -1031,6 +1064,10 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
         _tool_policy(channel["tool_policy"], f"{path}.tool_policy", found)
     for index, server in enumerate(channel.get("mcp_servers", [])):
         _members(server, MCP_SERVER, f"{path}.mcp_servers[{index}]", found)
+        if "stdio" in server:
+            _members(server["stdio"], {"args"}, f"{path}.mcp_servers[{index}].stdio", found)
+            if "label" not in server:
+                found.append(f"{path}.mcp_servers[{index}].stdio: needs a label")
         for position, tool in enumerate(server.get("tools", [])):
             _members(tool, MCP_TOOL, f"{path}.mcp_servers[{index}].tools[{position}]", found)
     if "addresses" in channel:

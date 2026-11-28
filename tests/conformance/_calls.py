@@ -610,7 +610,7 @@ def scripted_channel(
         return HostChannel(channel["id"])
     if "acp" in channel:
         acp_channel, acp_agent, transport, mcp, handler, context = read(
-            lambda: scripted_acp_channel(channel, harness.gates)
+            lambda: scripted_acp_channel(channel, harness.gates, harness.fixtures)
         )
         harness.acp_agents[channel["id"]] = acp_agent
         harness.acp_transports[channel["id"]] = transport
