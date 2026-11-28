@@ -233,34 +233,41 @@ class _PastTheBound(SetClock):
 
 
 @pytest.mark.parametrize(
-    ("clock", "kept"), [(SetClock(), True), (_PastTheBound(), False)], ids=["within", "past"]
+    ("clock_type", "kept"), [(SetClock, True), (_PastTheBound, False)], ids=["within", "past"]
 )
 async def test_a_task_is_kept_once_it_ends_within_600_s_on_roomkit_s_clock(
-    clock: SetClock, kept: bool
+    clock_type: type[SetClock], kept: bool
 ) -> None:
     """The handler waits for a task's end 600 s at most, on the clock seam: a
     task that ends past that bound is not kept (RFC §23.4)."""
+    kit = MagicMock()
     task = DelegatedTask(
         id="t1", child_room_id="child-1", parent_room_id="room-1", agent_id="worker", task="t"
     )
-    task._set_result(
-        DelegatedTaskResult(
-            task_id="t1",
-            child_room_id="child-1",
-            parent_room_id="room-1",
-            agent_id="worker",
-            status=TaskStatus.COMPLETED,
-            output="Done.",
-        )
+    ended = DelegatedTaskResult(
+        task_id="t1",
+        child_room_id="child-1",
+        parent_room_id="room-1",
+        agent_id="worker",
+        status=TaskStatus.COMPLETED,
+        output="Done.",
     )
+    task.wait = AsyncMock(return_value=ended)
+    kit.delegate = AsyncMock(return_value=task)
     cache = CompletedTaskCache()
-    receipt = {"status": "delegated", "task_id": "t1", "agent_id": "worker"}
+    clock = clock_type()
     with _clock.installed(clock):
-        await DelegateHandler._remember_when_completed(cache, task, receipt, "t", {}, 0, "caller")
-        answer = cache._answer_for("room-1", "worker", "t", {}, "caller")
+        handler = DelegateHandler(kit, cache=cache)
+        await handler.handle(
+            room_id="room-1", calling_agent_id="caller", arguments={"agent": "worker", "task": "t"}
+        )
+        await until(lambda: bool(clock.waited))
+        if kept:
+            await until(lambda: cache.get("room-1", "worker", "t") is not None)
+        held = cache.get("room-1", "worker", "t")
 
     assert clock.waited == [600.0]
-    assert (answer is not None) is kept
+    assert (held is not None) is kept
 
 
 class TestDelegateHandlerSerialization:
