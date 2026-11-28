@@ -362,8 +362,6 @@ TOOL = {
     "returns_parts",
 }
 RAISES = {"kind", "message"}
-# The built-in errors a reaction's ``raises`` names (README, Reactions).
-RAISED_KINDS = {"TimeoutError"}
 MCP_SERVER = {"label", "gate_discovery", "declare", "tools"}
 MCP_TOOL = {"name", "description", "input_schema", "returns", "is_error"}
 HUMAN_INPUT = {"tool_names", "timeout_ms", "tools"}
@@ -496,7 +494,6 @@ REACTION = {
 SPAWN = {"gate", "delay_ms", "do", "after_do_gate"}
 INVALID_RESULT = {"kind", "tasks", "observations", "injected_events"}
 REFUSE = {"error", "code", "retryable", "provider_message_id"}
-RAISES = {"kind", "message"}
 # The built-in errors a reaction's ``raises`` names (README, Reactions).
 RAISED_KINDS = {"TimeoutError"}
 WHEN = {"room_id", "text", "type", "source_channel_id", "chain_depth"}

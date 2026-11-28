@@ -31,30 +31,34 @@ class VirtualClock:
     """A monotonic clock that moves only when advanced.
 
     It starts at the real clock's reading, so that a reading of 0.0, which the
-    timed paths take for "never", does not come up. Each wait on it is a timer
-    with its due time. Advancing ends, in the order they fall due, every timer
-    due by the new time, each at its due time, the clock reading that time;
-    the work a timer resumes runs until it waits again before the next one
-    ends, so a wait it starts within the advance ends in it too.
+    timed paths take for "never", does not come up. It counts in whole
+    nanoseconds, so that advances that add up to a wait's delay reach its due
+    time exactly (999 ms then 1 ms end a 1 s wait), whatever the start. Each
+    wait on it is a timer with its due time. Advancing ends, in the order they
+    fall due, every timer due by the new time, each at its due time, the clock
+    reading that time; the work a timer resumes runs until it waits again
+    before the next one ends, so a wait it starts within the advance ends in
+    it too.
     """
 
     def __init__(self) -> None:
-        self._now = time.monotonic()
-        self._timers: list[tuple[float, int, asyncio.Future[None]]] = []
+        self._now_ns = time.monotonic_ns()
+        self._timers: list[tuple[int, int, asyncio.Future[None]]] = []
         self._order = itertools.count()
         # The task behind each pending timer: what ``voice.settle`` counts as
         # waiting on the clock rather than running.
         self._sleepers: dict[asyncio.Task[Any], asyncio.Future[None]] = {}
 
     def monotonic(self) -> float:
-        return self._now
+        return self._now_ns / 1_000_000_000
 
     async def sleep(self, seconds: float) -> None:
         if seconds <= 0:
             await asyncio.sleep(0)
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        heapq.heappush(self._timers, (self._now + seconds, next(self._order), future))
+        due = self._now_ns + round(seconds * 1_000_000_000)
+        heapq.heappush(self._timers, (due, next(self._order), future))
         task = asyncio.current_task()
         if task is not None:
             self._sleepers[task] = future
@@ -95,15 +99,15 @@ class VirtualClock:
 
     async def advance(self, ms: float) -> None:
         """Move the clock *ms* forward, ending every wait due by then, in order."""
-        target = self._now + ms / 1000
+        target = self._now_ns + round(ms * 1_000_000)
         while self._timers and self._timers[0][0] <= target:
             due, _, future = heapq.heappop(self._timers)
             if future.done():
                 continue
-            self._now = max(self._now, due)
+            self._now_ns = max(self._now_ns, due)
             future.set_result(None)
             await _run_ready()
-        self._now = target
+        self._now_ns = target
         await _run_ready()
 
 
