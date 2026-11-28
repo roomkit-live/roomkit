@@ -1054,6 +1054,10 @@ def _declarations(channel: Mapping[str, Any], path: str, found: list[str]) -> No
             found.append(f"{path}.{member}: requires streams")
     if channel.get("default_deliver_stream", True) is not True:
         found.append(f"{path}.default_deliver_stream: true or absent")
+    if "default_deliver_stream" in channel:
+        for member in ("deliver_stream", "reads_usage", "reads_loop_end"):
+            if member in channel:
+                found.append(f"{path}.{member}: the default reader reads the stream itself")
     steering = {"steers_room_turns", "serializes_room_turns"} & set(channel)
     if steering and ("model" in channel or len(steering) != 2):
         found.append(f"{path}: steers_room_turns and serializes_room_turns go together, no agent")

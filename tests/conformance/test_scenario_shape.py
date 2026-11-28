@@ -101,6 +101,8 @@ _MODEL = {"rounds": []}
         ({"streams": True, "default_deliver_stream": True}, True),
         ({"default_deliver_stream": True}, False),
         ({"streams": True, "default_deliver_stream": False}, False),
+        ({"streams": True, "default_deliver_stream": True, "reads_usage": True}, False),
+        ({"streams": True, "default_deliver_stream": True, "deliver_stream": []}, False),
         ({"streams": True, "deliver_cut": []}, True),
         ({"steers_room_turns": True, "serializes_room_turns": False}, True),
         ({"steers_room_turns": True}, False),

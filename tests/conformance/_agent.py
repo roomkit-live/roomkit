@@ -16,6 +16,8 @@ from collections.abc import AsyncIterator, Callable, Iterator, Mapping
 from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
+from pydantic import ValidationError
+
 from roomkit import (
     Agent,
     AIChannelTurnConfig,
@@ -216,8 +218,9 @@ class ScriptedModel(AIProvider):
 
     @property
     def supports_streaming(self) -> bool:
-        """Whether the model streams text alone (README, ``model.stream_text_only``)."""
-        return self._stream_text_only
+        """Whether the model streams text alone (README, ``model.stream_text_only``),
+        the contract's default otherwise."""
+        return self._stream_text_only or super().supports_streaming
 
     @property
     def supports_response_schema(self) -> bool:
@@ -946,30 +949,48 @@ def scripted_agent(
     handler = _tool_handler(tools, gates, kit)
     if mcp:
         handler = compose_tool_handlers(*tool_handlers(mcp), handler)
-    try:
-        channel = build(
+    host_tools = declared_tools(mcp)
+    kit_tools = _kit_tools(spec.get("kit_tools", []), kit)
+    tool_handler = _audited(handler, spec, auditors) if host_handler else None
+    channel = _built(
+        lambda: build(
             spec["id"],
-            tools=declared_tools(mcp)
-            + [
-                AITool(
-                    name=tool["name"],
-                    description=tool.get("description", ""),
-                    parameters=dict(tool.get("parameters", {})),
-                    tags=list(tool.get("tags", [])),
-                    changes_state=bool(tool.get("changes_state", False)),
-                )
-                for tool in tools
-                if tool.get("declared", True)
-            ]
-            + _kit_tools(spec.get("kit_tools", []), kit),
-            tool_handler=_audited(handler, spec, auditors) if host_handler else None,
+            tools=host_tools + _defined_tools(tools) + kit_tools,
+            tool_handler=tool_handler,
             **kwargs,
         )
-    except ValueError as error:
-        # The implementation's own refusal, a pydantic one included: the
-        # call's invalid_argument, never the runner's failure.
-        raise ConstructionRefusedError(str(error)) from error
+    )
     return channel, models
+
+
+def _defined_tools(tools: list[Mapping[str, Any]]) -> list[AITool]:
+    """The definitions of the scripted tools the agent declares."""
+    return [
+        AITool(
+            name=tool["name"],
+            description=tool.get("description", ""),
+            parameters=dict(tool.get("parameters", {})),
+            tags=list(tool.get("tags", [])),
+            changes_state=bool(tool.get("changes_state", False)),
+        )
+        for tool in tools
+        if tool.get("declared", True)
+    ]
+
+
+def _built(construct: Callable[[], AIChannel]) -> AIChannel:
+    """The channel *construct* builds. The implementation's refusal to build it,
+    its tools' definitions included, is a ``register_channel`` call's
+    ``invalid_argument`` (README, "Errors"); a value of another type than a
+    model takes stays the runner's failure."""
+    try:
+        return construct()
+    except ValidationError as error:
+        if any(item["type"] != "value_error" for item in error.errors()):
+            raise
+        raise ConstructionRefusedError(str(error)) from error
+    except ValueError as error:
+        raise ConstructionRefusedError(str(error)) from error
 
 
 def _serve(kwargs: dict[str, Any], serving: str | None, model: ScriptedModel) -> None:
