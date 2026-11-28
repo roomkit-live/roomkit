@@ -19,9 +19,16 @@ from roomkit.core.event_router import BroadcastResult
 from roomkit.core.framework import RoomKit
 from roomkit.core.mixins._child_execution import _scan_for_submitted_result
 from roomkit.core.mixins.delegation import _run_with_structured_result
-from roomkit.models.channel import ChannelOutput
-from roomkit.models.enums import ChannelType, EventType
-from roomkit.models.event import EventSource, RoomEvent, TextContent, ToolCallContent
+from roomkit.models.channel import ChannelBinding, ChannelOutput
+from roomkit.models.context import RoomContext
+from roomkit.models.enums import ChannelType, EventStatus, EventType
+from roomkit.models.event import (
+    EventSource,
+    RoomEvent,
+    TextContent,
+    ToolCallContent,
+    answer_text,
+)
 from roomkit.models.room import Room
 from roomkit.models.steering import Cancel, InjectMessage
 from roomkit.models.tool_call import ToolCallEvent, ToolRoundEvent
@@ -61,6 +68,7 @@ def _make_kit(
     # loop stores it.
     trace: list[RoomEvent] = []
     kit.store.list_events = AsyncMock(side_effect=lambda *_a, **_k: list(trace))
+    kit.store.get_conversation = AsyncMock(return_value=[])
     kit.store.get_private_state = AsyncMock(return_value=None)
     kit.store.add_event_auto_index = AsyncMock(side_effect=lambda _rid, ev: ev)
     kit.store.commit_event = AsyncMock(side_effect=lambda _rid, ev: ev)
@@ -143,6 +151,7 @@ def _make_cc_kit(events: list[RoomEvent]):
     )
     kit.store.list_bindings = AsyncMock(return_value=[])
     kit.store.list_events = AsyncMock(return_value=events)
+    kit.store.get_conversation = AsyncMock(return_value=[])
     kit.store.get_private_state = AsyncMock(return_value=None)
     kit.store.add_event_auto_index = AsyncMock(side_effect=lambda _rid, ev: ev)
     kit.store.commit_event = AsyncMock(side_effect=lambda _rid, ev: ev)
@@ -447,3 +456,70 @@ class TestTheWorkersResultCall:
         result, calls = await self._delegate(steer=Cancel(reason="stop"))
         assert len(calls) == 1
         assert result.metadata["turns"]["worker"]["loop_end_reason"] == "cancelled"
+
+
+class _ContextsRead(Agent):
+    """A worker that keeps the history each turn's context handed it."""
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self.read: list[list[tuple[str, str, str]]] = []
+
+    async def on_event(
+        self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+    ) -> ChannelOutput:
+        self.read.append(
+            [(e.type.value, e.status.value, answer_text(e) or "") for e in context.recent_events]
+        )
+        return await super().on_event(event, binding, context)
+
+
+async def test_a_re_prompted_worker_reads_the_conversation_refused_rows_kept() -> None:
+    """A delegated turn's context holds the child room's conversation, as a
+    kit's turn does (RFC §14.1, RK-14.1-019 and 068): its messages, a refused
+    one kept, and none of the tool rows its first turn left there."""
+    provider = MockAIProvider(
+        ai_responses=[
+            AIResponse(content="", tool_calls=[AIToolCall(id="c1", name="lookup", arguments={})]),
+            AIResponse(content="First try."),
+            AIResponse(content="Second try."),
+        ]
+    )
+    kit = RoomKit()
+
+    async def lookup(name: str, arguments: dict[str, Any]) -> str:
+        refused = RoomEvent(
+            room_id=current_tool_room_id() or "",
+            source=EventSource(channel_id="sms", channel_type=ChannelType.SMS),
+            content=TextContent(body="Refused."),
+            status=EventStatus.BLOCKED,
+        )
+        await kit.store.add_event_auto_index(refused.room_id, refused)
+        return "found"
+
+    worker = _ContextsRead(
+        "worker",
+        provider=provider,
+        tools=[AITool(name="lookup", description="Look it up.", parameters={"type": "object"})],
+        tool_handler=lookup,
+    )
+    kit.register_channel(worker)
+    await kit.create_room(room_id="parent")
+    task = await kit.delegate(
+        "parent",
+        "worker",
+        "Find the order.",
+        wait=True,
+        require_structured_result=True,
+        max_result_retries=1,
+    )
+    await kit.close()
+
+    assert task.result is not None
+    re_prompt = worker.read[-1]
+    assert [kind for kind, _, _ in re_prompt] == ["message"] * 4
+    assert [(status, text) for _, status, text in re_prompt[:3]] == [
+        ("delivered", "Find the order."),
+        ("blocked", "Refused."),
+        ("delivered", "First try."),
+    ]

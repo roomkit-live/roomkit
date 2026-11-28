@@ -410,7 +410,7 @@ class TestRunAgentNonStreaming:
             )
         )
         kit.store.list_bindings = AsyncMock(return_value=[])
-        kit.store.list_events = AsyncMock(return_value=[])
+        kit.store.get_conversation = AsyncMock(return_value=[])
         kit.store.get_private_state = AsyncMock(return_value=None)
 
         source = EventSource(channel_id="agent:w1", channel_type=ChannelType.AI)
@@ -456,7 +456,7 @@ class TestRunAgentNonStreaming:
             )
         )
         kit.store.list_bindings = AsyncMock(return_value=[])
-        kit.store.list_events = AsyncMock(return_value=[])
+        kit.store.get_conversation = AsyncMock(return_value=[])
         kit.store.get_private_state = AsyncMock(return_value=None)
         narration = RoomEvent(
             room_id="parent::task-1",

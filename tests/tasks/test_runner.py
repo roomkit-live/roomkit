@@ -62,7 +62,7 @@ def _make_mock_kit(
     kit._cascades = Cascades()
     kit.get_room = AsyncMock(return_value=room)
     kit.store.list_bindings = AsyncMock(return_value=bindings)
-    kit.store.list_events = AsyncMock(return_value=[])
+    kit.store.get_conversation = AsyncMock(return_value=[])
     kit.store.get_private_state = AsyncMock(return_value=None)
     kit.store.add_event = AsyncMock()
     kit.store.add_event_auto_index = AsyncMock(side_effect=lambda room_id, event: event)

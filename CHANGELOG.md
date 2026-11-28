@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A delegated turn's context holds the child room's conversation, as a kit's turn does (RFC §14.1, RMK-2251): its messages, a refused one kept. It held every row of the room, so a worker re-prompted for its structured result was handed its first turn's tool-call rows and the room's lifecycle rows in `RoomContext.recent_events`, and a memory that compacts the turn summarized the tool rows. roomkit-rs already read the conversation.
+
 - A memory's summary reads every content by its text form (RFC §6.6, RMK-2241): the summarizer read a location as its fields' internal representation (`type='location' latitude=45.5 …`), a template without a body likewise, a rich text as its markup, and a composite's location or template part not at all; it now reads `[Location: Office (45.5, -73.6)]`, a template's body or `[Template: <id>]`, a rich text's plain text, a composite's parts in order, an edit as `Correction: …` and a delete as `[Message deleted]`, while a tool call's row keeps its arguments and result.
 
 - A background task whose worker answered only blanks no longer wakes the notified agent (RFC §23.3 step 8, RMK-2219): it completed with nothing to say, which a relayed hand-back read as something to say, so the agent was handed a blank result and opened a turn on it, while a posted one already posted nothing. Both now skip it. The same in roomkit-rs.

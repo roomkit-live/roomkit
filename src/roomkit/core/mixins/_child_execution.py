@@ -42,7 +42,6 @@ from roomkit.models.event import (
     answer_text,
 )
 from roomkit.models.response_metadata import TurnEntries, recorded_turn_end
-from roomkit.models.store_filter import EventFilter
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.utils import _aclose_stream
 from roomkit.turns.owner import read_as_trace, unread_dropped_on_failure
@@ -270,20 +269,15 @@ async def _child_context(kit: RoomKit, room: Room, bindings: list[ChannelBinding
     """The context a delegated turn reads, built after its message is stored.
 
     Built AFTER storing so the agent's memory provider can see the message in
-    recent_events — which is the message just committed, so this read must be
-    the room's tail (``newest_first``), not its head. A delegated room that
-    outlives 50 events would otherwise hand the agent the opening turns and
-    never the new one. Read whole, as ``_build_context`` reads it (RFC §7.5
-    rule 8): the per-reader filter drops the refused rows for the channels
-    that read it.
+    recent_events — which is the message just committed, so the read is the
+    room's tail, not its head. A delegated room that outlives 50 messages
+    would otherwise hand the agent the opening turns and never the new one.
+    It is the conversation, as ``_build_context`` reads it (RFC §14.1): the
+    room's messages, refused ones kept (RFC §7.5 rule 8, the per-reader
+    filter drops them for the channels that read it), and none of the tool
+    rows an earlier turn of the task left there.
     """
-    recent = await kit.store.list_events(
-        room.id,
-        offset=0,
-        limit=51,
-        newest_first=True,
-        event_filter=EventFilter(include_blocked=True),
-    )
+    recent = await kit.store.get_conversation(room.id, limit=51)
     recent, history_start = bounded_history(recent, 50)
     register = await stored_register(kit.store, room)
     return RoomContext(
