@@ -79,7 +79,7 @@ from tests.conformance._routing import (
     TRANSITION,
 )
 from tests.conformance._skill_registry_shape import SKILL_REGISTRY_ARGUMENTS, registry_problems
-from tests.conformance._sources import SCRIPTED_SOURCE, SOURCE_ARGUMENTS
+from tests.conformance._sources import SCRIPTED_SOURCE, SOURCE_ARGUMENTS, SOURCE_START_REACTION
 from tests.conformance._speaking import channel_problems as speaking_problems
 from tests.conformance._speaking import hook_problems as speaking_hook_problems
 from tests.conformance._store import READ_MARKER_ARGUMENTS, STORE_ARGUMENTS
@@ -132,9 +132,9 @@ SETUP = {
     "capture_sources",
     "virtual_clock",
 }
-PROCESS = {"id"}
+PROCESS = {"id", "verification_policy"}
 EVENT_HANDLER = {"event", "reactions"}
-EVENT_HANDLER_REACTION = {"when", "repeat", "gate", "do"}
+EVENT_HANDLER_REACTION = {"when", "repeat", "spawn", "gate", "do"}
 EXECUTOR = {
     "error_classes",
     "telemetry",
@@ -175,6 +175,7 @@ KIT = {
     "orchestration",
     "delivery_gap_timeout_ms",
     "lock_manager",
+    "realtime",
     "inbound_rate_limit",
     "persistence_policy",
     "turn_timeouts",
@@ -189,6 +190,7 @@ KIT = {
     "turn_backend_contract_only",
 }
 LOCK_MANAGER = {"kind", "release_error"}
+REALTIME_BACKEND = {"max_queue_size", "publish_gate"}
 RATE_LIMIT = {"max_per_second", "max_per_minute", "max_per_hour"}
 PERSISTENCE_POLICY = {"persist_types", "exclude_types"}
 DELIVERY_BACKEND = {
@@ -240,6 +242,7 @@ CHANNEL = {
     "think_wait_ms",
     "external_tool_handler",
     "max_context_events",
+    "tool_loop_timeout_ms",
     "tool_timeout_ms",
     "tool_timeouts_ms",
     "turn_budget_tokens",
@@ -705,7 +708,9 @@ CALLS: dict[str, set[str]] = {
     "register_hook": {"hook"},
     "add_room_hook": {"room_id", "hook"},
     "remove_room_hook": {"room_id", "name"},
-    "subscribe_room": {"room_id", "subscriber", "types", "gate"},
+    "subscribe_room": {"room_id", "subscriber", "types", "gate", "hold_gate"},
+    "realtime_backend.publish_to_room": {"room_id", "type", "user_id", "data", "id"},
+    "locks.read": set(),
     "publish_typing": {"room_id", "user_id", "is_typing"},
     "mute_output": {"room_id", "channel_id"},
     "unmute_output": {"room_id", "channel_id"},
@@ -753,7 +758,7 @@ CALLS |= TRACE_ARGUMENTS | AUDIT_ARGUMENTS
 STEPS = {
     "await": {"await", "expect"},
     "concurrent": {"concurrent"},
-    "wait_for": {"wait_for", "after", "pending"},
+    "wait_for": {"wait_for", "after", "pending", "times"},
 }
 STEPS["cancel"] = {"cancel"}
 STEPS["close_while_pending"] = {"close_while_pending", "as"}
@@ -815,6 +820,7 @@ def _kit(kit: Mapping[str, Any], found: list[str]) -> None:
         "attached_media": ATTACHED_MEDIA,
         "turn_timeouts": TURN_TIMEOUTS,
         "task_runner": TASK_RUNNER,
+        "realtime": REALTIME_BACKEND,
     }
     for record, members in records.items():
         if record in kit:
@@ -850,16 +856,30 @@ def _event_handlers(setup: Mapping[str, Any], found: list[str]) -> None:
             _members(reaction.get("when", {}), {"room_id"}, f"{at}.when", found)
             for number, action in enumerate(reaction.get("do", [])):
                 _call(action, {"as", "expect"}, f"{at}.do[{number}]", found)
+            if "spawn" in reaction:
+                _members(reaction["spawn"], SPAWN, f"{at}.spawn", found)
+                for number, action in enumerate(reaction["spawn"].get("do", [])):
+                    _call(action, {"as", "expect"}, f"{at}.spawn.do[{number}]", found)
 
 
 def _sources(setup: Mapping[str, Any], found: list[str]) -> None:
     """The members of the setup's scripted sources, and of their reactions."""
     for position, source in enumerate(setup.get("sources", [])):
-        path = f"setup.sources[{position}]"
-        _members(source, SCRIPTED_SOURCE, path, found)
-        for kind in ("start", "stop", "healthcheck"):
-            for index, reaction in enumerate(source.get(kind, [])):
-                _reaction(reaction, f"{path}.{kind}[{index}]", found)
+        _source(source, f"setup.sources[{position}]", found)
+
+
+def _source(source: Mapping[str, Any], path: str, found: list[str]) -> None:
+    """The members of a scripted source, and of its reactions: its start's
+    connect, emit and fail once its actions ran (README, ``sources``)."""
+    _members(source, SCRIPTED_SOURCE, path, found)
+    for index, reaction in enumerate(source.get("start", [])):
+        at = f"{path}.start[{index}]"
+        _members(reaction, SOURCE_START_REACTION, at, found)
+        actions = {key: value for key, value in reaction.items() if key in REACTION}
+        _reaction(actions, at, found)
+    for kind in ("stop", "healthcheck"):
+        for index, reaction in enumerate(source.get(kind, [])):
+            _reaction(reaction, f"{path}.{kind}[{index}]", found)
 
 
 def _strategy(strategy: Mapping[str, Any], path: str, found: list[str]) -> None:
@@ -1553,6 +1573,8 @@ def _call(call: Mapping[str, Any], extra: set[str], path: str, found: list[str])
         _members(call["on_complete"], ON_COMPLETE, f"{path}.on_complete", found)
     if name == "register_channel":
         _channel(call.get("channel", {}), f"{path}.channel", found)
+    if name == "attach_source":
+        _source(call.get("source", {}), f"{path}.source", found)
     if name == "register_hook":
         _hook(call.get("hook", {}), f"{path}.hook", found)
     if name == "kit_executor.hook":

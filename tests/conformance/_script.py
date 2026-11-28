@@ -71,6 +71,10 @@ class Gates:
         self._opened: dict[str, asyncio.Event] = {}
         self._reached: dict[str, asyncio.Event] = {}
         self._order: dict[str, int] = {}
+        # How many times each gate was reached, held or signalled, and the
+        # change a ``wait_for`` of a count waits for (README, ``times``).
+        self._counts: dict[str, int] = {}
+        self._counted = asyncio.Event()
 
     def _pair(self, name: str) -> tuple[asyncio.Event, asyncio.Event]:
         return (
@@ -86,14 +90,23 @@ class Gates:
     def reach(self, name: str) -> None:
         """Says a call reached the gate, holding nothing there."""
         self._order.setdefault(name, len(self._order))
+        self._counts[name] = self._counts.get(name, 0) + 1
+        self._counted.set()
         self._pair(name)[1].set()
 
     def reached_after(self, name: str, earlier: str) -> bool:
         return earlier in self._order and self._order[earlier] < self._order[name]
 
-    async def wait_for(self, name: str) -> None:
+    async def wait_for(self, name: str, times: int = 1) -> None:
         _, reached = self._pair(name)
         await asyncio.wait_for(reached.wait(), GATE_BOUND_S)
+        if times > 1:
+            await asyncio.wait_for(self._reached_times(name, times), GATE_BOUND_S)
+
+    async def _reached_times(self, name: str, times: int) -> None:
+        while self._counts.get(name, 0) < times:
+            self._counted.clear()
+            await self._counted.wait()
 
     def open(self, name: str) -> None:
         opened, _ = self._pair(name)

@@ -853,6 +853,8 @@ def scripted_agent(
         kwargs["max_empty_retries"] = spec["max_empty_retries"]
     if "max_context_events" in spec:
         kwargs["max_context_events"] = spec["max_context_events"]
+    if "tool_loop_timeout_ms" in spec:
+        kwargs["tool_loop_timeout_seconds"] = _seconds(spec["tool_loop_timeout_ms"])
     if "tool_timeout_ms" in spec:
         kwargs["tool_timeout_seconds"] = _seconds(spec["tool_timeout_ms"])
     if "turn_budget_tokens" in spec:

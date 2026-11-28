@@ -104,7 +104,7 @@ from tests.conformance._host_verbs import HOST_CALLS
 from tests.conformance._identity import kit_options, register_identity_hook
 from tests.conformance._inputs import INPUT_CALLS, request_record
 from tests.conformance._kit_executor import KIT_EXECUTOR_CALLS
-from tests.conformance._locks import LOCK_EVENTS, lock_options, set_lock_releases
+from tests.conformance._locks import LOCK_CALLS, LOCK_EVENTS, lock_options, set_lock_releases
 from tests.conformance._mcp import MCPServers
 from tests.conformance._mcp_host import MCP_HOST_CALLS
 from tests.conformance._media import media_options
@@ -124,7 +124,7 @@ from tests.conformance._script import (
     event_handler,
 )
 from tests.conformance._skill_registry import SKILL_REGISTRY_CALLS
-from tests.conformance._sources import SOURCE_CALLS, attach_sources
+from tests.conformance._sources import SOURCE_CALLS, SOURCE_EVENTS, attach_sources
 from tests.conformance._speaking import decision_record
 from tests.conformance._store import STORE_CALLS
 from tests.conformance._store_faults import FaultingStore, StoreFaults
@@ -238,17 +238,26 @@ _EPHEMERALS = ("thinking_events", "tool_events", "presence_events", "custom_even
 """The expectations a room's subscribers' ephemeral events are recorded for."""
 
 
-class _TextRecorder(InMemoryRealtime):
-    """The answer's text a kit's realtime is handed, a room minted during the
-    scenario included, which nothing could subscribe to ahead (README:
+class _ScriptedRealtime(InMemoryRealtime):
+    """The kit's in-memory realtime backend (README, ``kit.realtime``): its
+    queue bound, each publication held at its ``publish_gate`` first, and
+    the answer's text it is handed, a room minted during the scenario
+    included, which nothing could subscribe to ahead (README:
     ``text_events``)."""
 
-    def __init__(self, recorded: dict[str, list[Any]]) -> None:
-        super().__init__()
+    def __init__(
+        self, recorded: dict[str, list[Any]] | None, spec: Mapping[str, Any], harness: Harness
+    ) -> None:
+        super().__init__(**{key: spec[key] for key in ("max_queue_size",) if key in spec})
         self._recorded = recorded
+        self._publish_gate: str | None = spec.get("publish_gate")
+        self._harness = harness
 
     async def publish(self, channel: str, event: EphemeralEvent) -> None:
-        if event.type == EphemeralEventType.TEXT_DELTA:
+        if self._publish_gate is not None and self._harness.recording:
+            # Once the steps start: the setup's publications go on.
+            await self._harness.gates.hold(self._publish_gate)
+        if self._recorded is not None and event.type == EphemeralEventType.TEXT_DELTA:
             self._recorded.setdefault(event.room_id, []).append(dict(event.data))
         await super().publish(channel, event)
 
@@ -264,6 +273,9 @@ KIT_CALLS = frozenset(
         "subscribe_room",
         "publish_typing",
         "steer",
+        "enter",
+        "request_verification",
+        "complete_verification",
         "agent_presence",
         "regenerate_response",
         "install_strategy",
@@ -408,8 +420,11 @@ class Harness:
         kwargs |= kit_orchestration(kit_setup, self)
         kwargs |= self.executors.site_options("owner", kit_setup)
         kwargs |= self.executors.kit_options()
-        if "text_events" in self.scenario.get("expect", {}):
-            kwargs["realtime"] = _TextRecorder(self.observed.text_events)
+        expect = self.scenario.get("expect", {})
+        recorded = self.observed.text_events if "text_events" in expect else None
+        if recorded is not None or "realtime" in kit_setup:
+            backend = kit_setup.get("realtime", {})
+            kwargs["realtime"] = _ScriptedRealtime(recorded, backend, self)
         return kwargs
 
     def kit_of(self, spec: Mapping[str, Any]) -> RoomKit:
@@ -670,7 +685,9 @@ class Harness:
             self.observed.created_rooms.append(event.room_id)
         if event.type == "user_input_required":
             self.saw_request(str(event.data.get("pending_id")))
-        if not self._recording:
+        if not self._recording or self._torn_down:
+            # What the run's own teardown makes (a source detached as the
+            # kit closes) is no event of the scenario's.
             return
         # The members the RFC's Data column names, flat; `data` kept whole
         # too, for the rows that name `data.x` (§8.2). Read in the serialized
@@ -789,7 +806,7 @@ class Harness:
     async def _setup(self) -> None:
         setup = self.scenario.get("setup", {})
         recorded = LEVEL_0_EVENTS + LEVEL_2_EVENTS + INPUT_EVENTS + VERIFICATION_EVENTS + AI_EVENTS
-        recorded += LOCK_EVENTS + VOICE_EVENTS + MEDIA_EVENTS + BREAKER_EVENTS
+        recorded += LOCK_EVENTS + VOICE_EVENTS + MEDIA_EVENTS + BREAKER_EVENTS + SOURCE_EVENTS
         for event_type in recorded:
             self.kit.on(event_type)(self._on_framework_event)
         self.auditors.set_up(setup.get("session_auditor"), setup.get("audit_files"), self.kit)
@@ -835,12 +852,20 @@ class Harness:
                 # would close for all the others (as in the Rust SQLite runner).
                 store = SQLiteStore(store._path)
         kit = RoomKit(
-            store=store, lock_manager=lock_manager, **self.executors.process_options(process_id)
+            store=store,
+            lock_manager=lock_manager,
+            **self.executors.process_options(process_id),
+            **verification_options(self._process_spec(process_id)),
         )
         self._publications.watch(kit)
         for channel in self.scenario.get("setup", {}).get("channels", []):
             register_channel(kit, self, channel, process=True)
         return kit
+
+    def _process_spec(self, process_id: str) -> Mapping[str, Any]:
+        """The setup's entry of the process *process_id* (README, ``processes``)."""
+        processes = self.scenario.get("setup", {}).get("processes", [])
+        return next((process for process in processes if process["id"] == process_id), {})
 
     async def _start_background(self, label: str, call: Mapping[str, Any]) -> None:
         self._background[label] = asyncio.create_task(self.invoke(call, {}))
@@ -897,7 +922,7 @@ class Harness:
         elif "wait_for" in step:
             try:
                 gate = step["wait_for"]
-                await self.gates.wait_for(gate)
+                await self.gates.wait_for(gate, step.get("times", 1))
                 if "after" in step and not self.gates.reached_after(gate, step["after"]):
                     self._problems.append(f"{path}: {gate} did not follow {step['after']}")
                 if "pending" in step:
@@ -945,6 +970,11 @@ class Harness:
         for task in asyncio.all_tasks() - {asyncio.current_task()}:
             task.cancel()
         await asyncio.gather(closing, return_exceptions=True)
+
+    @property
+    def recording(self) -> bool:
+        """Whether the steps have started and the run is not torn down."""
+        return self._recording and not self._torn_down
 
     def record_source(self, channel_id: str, call: str) -> None:
         """A scripted source's call (README, ``sources``)."""
@@ -999,11 +1029,13 @@ class Harness:
                 (f"action {label or action['call']}", action.get("expect"), outcome)
             )
 
-    def spawn(self, work: Coroutine[Any, Any, None]) -> None:
+    def spawn(self, work: Coroutine[Any, Any, None]) -> asyncio.Task[None]:
         """Start *work* in a task of the caller's context, as a hook's body
         or a parse starts one it does not wait for: ``create_task`` copies
-        the context (RFC §9.5.1 Reentrance)."""
-        self._spawned.append(asyncio.create_task(work))
+        the context (RFC §9.5.1 Reentrance). The idle wait waits for it."""
+        task = asyncio.create_task(work)
+        self._spawned.append(task)
+        return task
 
     def leave_after_turn(self, actions: list[Mapping[str, Any]], scope: Mapping[str, str]) -> None:
         """Start the work a turn leaves for after it: a task in the turn's
@@ -1045,7 +1077,7 @@ class Harness:
         calls |= MCP_HOST_CALLS
         calls |= SKILL_REGISTRY_CALLS
         calls |= HOST_CALLS
-        calls |= SUBSCRIPTION_CALLS | SOURCE_CALLS
+        calls |= SUBSCRIPTION_CALLS | SOURCE_CALLS | LOCK_CALLS
         calls |= BELOW_KIT_CALLS | VOICE_CALLS | VIDEO_CALLS | RECORDING_CALLS
         calls |= AV_CALLS | CAPTURE_CALLS | CLOCK_CALLS | TRACE_CALLS | AUDIT_CALLS
         call = (calls | DELEGATE_TOOL_CALLS | EXECUTOR_CALLS | KIT_EXECUTOR_CALLS)[spec["call"]]
