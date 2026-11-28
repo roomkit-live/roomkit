@@ -338,6 +338,8 @@ class Harness:
         # The callbacks a step registered with a channel's on_trace (README,
         # ``channel.on_trace``).
         self.trace_callbacks = TraceCallbacks(self.gates.hold)
+        # Per subscriber a `status.subscribe` call named, its callback.
+        self.status_callbacks: dict[str, Any] = {}
         self.mcp = MCPServers()
         self.handoff_handlers: dict[str, HandoffHandler] = {}
         self.delegate_handlers: dict[str, DelegateHandler] = {}

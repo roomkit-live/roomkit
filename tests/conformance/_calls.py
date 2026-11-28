@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter, ValidationError
 
-from roomkit import ACPChannel, AIChannel, HostChannel, RoomKit
+from roomkit import ACPChannel, Agent, AIChannel, HostChannel, RoomKit
 from roomkit.channels.base import Channel
 from roomkit.core.exceptions import (
     AddressLinkedError,
@@ -511,6 +511,14 @@ async def _send_greeting(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
     return await kit.send_greeting(spec["room_id"], **names, **_org(spec))
 
 
+async def _build_identity_block(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
+    """The agent's ``build_identity_block(language)`` (RFC §19.1)."""
+    agent = kit.get_channel(spec["channel_id"])
+    if not isinstance(agent, Agent):
+        raise UnreadableError(f"agent.build_identity_block: {spec['channel_id']!r} is no Agent")
+    return agent.build_identity_block(spec.get("language"))
+
+
 async def _archive_room(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     return await kit.archive_room(spec["room_id"], **_org(spec))
 
@@ -575,7 +583,14 @@ def register_channel(
     """Registers *channel* on *kit*, by its declaration alone when the setup
     runs it on executors of their own (README, ``executors``)."""
     built = scripted_channel(kit, harness, channel, process=process, skills=skills)
-    kit.register_channel(built.declaration() if channel.get("declared") else built)
+    if not channel.get("declared"):
+        kit.register_channel(built)
+        return
+    declaration = built.declaration()
+    if "takes_owner_tools" in channel:
+        update = {"takes_owner_tools": bool(channel["takes_owner_tools"])}
+        declaration = declaration.model_copy(update=update)
+    kit.register_channel(declaration)
 
 
 def scripted_channel(
@@ -634,6 +649,7 @@ def scripted_channel(
                 external_handlers=harness.external_handlers,
                 skills=skills,
                 sandbox_executors=harness.observed.sandbox_executors,
+                footprints=harness.observed.footprints,
             )
         )
         harness.models.update(models)
@@ -807,6 +823,7 @@ CALLS: dict[str, Call] = {
     "resume_room": _resume_room,
     "reopen_room": _reopen_room,
     "send_greeting": _send_greeting,
+    "agent.build_identity_block": _build_identity_block,
     "regenerate_response": _regenerate_response,
     "regenerate_target": _regenerate_target,
     "archive_room": _archive_room,

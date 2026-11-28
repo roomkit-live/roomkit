@@ -72,6 +72,7 @@ from tests.conformance._realtime_tools import DELEGATE as REALTIME_DELEGATE
 from tests.conformance._recording import RECORDING_ARGUMENTS
 from tests.conformance._routing import (
     CONDITIONS,
+    CUSTOM,
     ROUTER,
     ROUTING_ARGUMENTS,
     ROUTING_RULE,
@@ -289,6 +290,7 @@ CHANNEL = {
     "memory",
     "agent",
     "declared",
+    "takes_owner_tools",
     "holds_end",
     "verbs",
 }
@@ -419,11 +421,20 @@ MEMORY = {
     "summarizing",
     "summarizer",
     "retrieval",
+    "handoff",
+    "records_footprint",
+    "ingest_gate",
 }
 MEMORY_MESSAGE = {"role", "text", "parts"}
 MEMORY_COMPACTION = {"messages", "keep", "fails"}
 BUDGET_AWARE = {"max_context_tokens", "safety_margin_ratio", "min_events", "reserved_tokens"}
-COMPACTING = {"max_context_tokens", "summary_ratio", "safety_margin_ratio", "min_events"}
+COMPACTING = {
+    "max_context_tokens",
+    "summary_ratio",
+    "safety_margin_ratio",
+    "min_events",
+    "summary_cache_ttl_ms",
+}
 RETRIEVAL = {"sources", "max_results", "min_query_length"}
 SOURCE = {"name", "results", "fails", "indexes"}
 SOURCE_RESULT = {"content", "score", "source"}
@@ -434,6 +445,7 @@ SUMMARIZING = {
     "truncate_chars",
     "summary_max_tokens",
     "min_events",
+    "summary_cache_ttl_ms",
 }
 ROOM = {
     "id",
@@ -555,6 +567,9 @@ EXPECT = {
     "custom_events",
     "presence_events",
     "subscribers",
+    "status_subscribers",
+    "custom_conditions",
+    "footprints",
     "text_events",
     "streamed",
     "room_callbacks",
@@ -640,6 +655,7 @@ CALLS: dict[str, set[str]] = {
     "resume_room": {"room_id"},
     "reopen_room": {"room_id"},
     "send_greeting": {"room_id", "channel_id", "agent_id", "greeting"},
+    "agent.build_identity_block": {"channel_id", "language"},
     "archive_room": {"room_id"},
     "check_timers": {"room_id"},
     "get_room": {"room_id"},
@@ -991,7 +1007,7 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
             _reaction(reaction, f"{path}.{kind}[{index}]", found)
     if "realtime" in channel:
         _realtime(channel["realtime"], f"{path}.realtime", found)
-    if "model" in channel:
+    if channel.get("model") is not None:
         _model(channel["model"], f"{path}.model", found)
     if "acp" in channel:
         _acp(channel["acp"], f"{path}.acp", found)
@@ -1333,9 +1349,11 @@ def _router(router: Mapping[str, Any], path: str, found: list[str]) -> None:
     _members(router, ROUTER, path, found)
     for index, rule in enumerate(router.get("rules", [])):
         _members(rule, ROUTING_RULE, f"{path}.rules[{index}]", found)
-        _members(
-            rule.get("conditions", {}), CONDITIONS, f"{path}.rules[{index}].conditions", found
-        )
+        conditions = rule.get("conditions", {})
+        _members(conditions, CONDITIONS, f"{path}.rules[{index}].conditions", found)
+        if "custom" in conditions:
+            custom = conditions["custom"]
+            _members(custom, CUSTOM, f"{path}.rules[{index}].conditions.custom", found)
 
 
 def _invalid_return_kinds(hook: Mapping[str, Any]) -> frozenset[str]:

@@ -676,7 +676,7 @@ def hook_handler(spec: Mapping[str, Any], harness: Harness) -> HookHandler:
     """The handler of a scripted hook: it records its call, then reacts; a
     conversation router's hook instead for a hook with a ``router``."""
     if "router" in spec:
-        return router_hook(spec["router"])
+        return router_hook(spec["router"], harness.observed.custom_conditions)
     _validate_invalid_returns(spec)
     reactions = Reactions(spec.get("reactions"))
     # A hook registered with no name records its calls under its label.

@@ -9,11 +9,13 @@ the room the store holds, then saves the state the last one leaves.
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from roomkit import DefaultInboundRoomRouter, RoomKit
+from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelType
+from roomkit.models.event import RoomEvent
 from roomkit.models.identity import Identity
 from roomkit.orchestration.router import ConversationRouter, RoutingConditions, RoutingRule
 from roomkit.orchestration.state import (
@@ -29,38 +31,73 @@ if TYPE_CHECKING:
 
 ROUTER = {"rules", "default_agent_id", "supervisor_id"}
 ROUTING_RULE = {"agent_id", "priority", "conditions"}
-CONDITIONS = {"phases", "channel_types", "intents", "source_channel_ids"}
+CONDITIONS = {"phases", "channel_types", "intents", "source_channel_ids", "custom"}
+CUSTOM = {"name", "answers"}
 TRANSITION = {"to_phase", "to_agent", "reason", "metadata"}
 
 
-def router_of(spec: Mapping[str, Any]) -> ConversationRouter:
-    """The ConversationRouter a ``router`` member describes."""
+Calls = dict[str, list[Any]]
+"""Per scripted predicate of a router rule, the calls it was handed
+(``expect.custom_conditions``)."""
+
+
+def router_of(spec: Mapping[str, Any], calls: Calls | None = None) -> ConversationRouter:
+    """The ConversationRouter a ``router`` member describes, its rules'
+    scripted predicates recording into *calls*."""
     return ConversationRouter(
-        rules=[_rule(rule) for rule in spec.get("rules", [])],
+        rules=[_rule(rule, calls) for rule in spec.get("rules", [])],
         default_agent_id=spec.get("default_agent_id"),
         supervisor_id=spec.get("supervisor_id"),
     )
 
 
-def router_hook(spec: Mapping[str, Any]) -> HookHandler:
+def router_hook(spec: Mapping[str, Any], calls: Calls | None = None) -> HookHandler:
     """The hook of the ConversationRouter a hook's ``router`` describes."""
-    return router_of(spec).as_hook()
+    return router_of(spec, calls).as_hook()
 
 
-def _rule(spec: Mapping[str, Any]) -> RoutingRule:
+def _rule(spec: Mapping[str, Any], calls: Calls | None) -> RoutingRule:
     conditions = spec["conditions"]
-    sets = {
+    sets: dict[str, Any] = {
         key: set(conditions[key])
         for key in ("phases", "intents", "source_channel_ids")
         if key in conditions
     }
     if "channel_types" in conditions:
         sets["channel_types"] = {ChannelType(value) for value in conditions["channel_types"]}
+    if "custom" in conditions:
+        sets["custom"] = _custom(conditions["custom"], calls)
     return RoutingRule(
         agent_id=spec["agent_id"],
         conditions=RoutingConditions(**sets),
         priority=spec.get("priority", 0),
     )
+
+
+def _custom(
+    spec: Mapping[str, Any], calls: Calls | None
+) -> Callable[[RoomEvent, RoomContext, ConversationState], bool]:
+    """A rule's scripted predicate: each call answers the next of its
+    ``answers``, the last repeating, once recorded under its name."""
+    answers = list(spec["answers"])
+    recorded = [] if calls is None else calls.setdefault(spec["name"], [])
+    asked = 0
+
+    def predicate(event: RoomEvent, context: RoomContext, state: ConversationState) -> bool:
+        nonlocal asked
+        recorded.append(
+            {
+                "event_id": event.id,
+                "room_id": context.room.id,
+                "phase": getattr(state.phase, "value", state.phase),
+                "active_agent_id": state.active_agent_id,
+            }
+        )
+        answer = answers[min(asked, len(answers) - 1)]
+        asked += 1
+        return answer
+
+    return predicate
 
 
 async def _save_conversation_state(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:

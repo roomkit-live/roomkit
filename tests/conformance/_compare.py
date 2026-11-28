@@ -69,6 +69,17 @@ class _Comparison:
     def _check(self, expected: Any, actual: Any, path: str) -> None:
         self.found.extend(mismatches(expected, self.normalizer.value(actual), path, self.names))
 
+    def _footprint(self, room_id: str, footprint: Any) -> Any:
+        """A recorded footprint, each piece its history replays at its index
+        read without the room's lifecycle records (README, ``footprints``)."""
+        if footprint is None:
+            return None
+        replayed = [
+            [self.normalizer.index(room_id, index), turn, tokens]
+            for index, turn, tokens in footprint["replayed"]
+        ]
+        return {**footprint, "replayed": replayed}
+
     def records(self) -> None:
         for alias, expected in self.expect.get("timeline", {}).items():
             events = self.observed.timelines.get(self._room(alias), [])
@@ -233,6 +244,16 @@ class _Comparison:
         for name, expected in self.expect.get("subscribers", {}).items():
             read = self.observed.subscribers.get(name, [])
             self._check(expected, read, f"subscribers.{name}")
+        for kind in ("status_subscribers", "custom_conditions"):
+            recorded = getattr(self.observed, kind)
+            for name, expected in self.expect.get(kind, {}).items():
+                self._check(expected, recorded.get(name, []), f"{kind}.{name}")
+        for alias, by_agent in self.expect.get("footprints", {}).items():
+            room = self._room(alias)
+            read = self.observed.footprints.get(room, {})
+            for agent, expected in by_agent.items():
+                actual = [self._footprint(room, item) for item in read.get(agent, [])]
+                self._check(expected, actual, f"footprints.{alias}.{agent}")
         for label, expected in self.expect.get("actions", {}).items():
             outcomes = self.observed.actions.get(label, [])
             path = f"actions.{label}"

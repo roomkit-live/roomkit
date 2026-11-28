@@ -817,6 +817,7 @@ def scripted_agent(
     thinker_calls: dict[str, list[Any]] | None = None,
     host_handler: bool = True,
     classifiers: ClassifierRecords | None = None,
+    footprints: dict[str, dict[str, list[Any]]] | None = None,
 ) -> tuple[AIChannel, dict[str, ScriptedModel]]:
     """The AI channel of a scripted agent, and its models by the name
     ``expect.models`` gives them: its own under its id, its memory's
@@ -829,6 +830,8 @@ def scripted_agent(
     connected, are declared before its own tools and serve before them.
     Without *host_handler*, it is given no tool handler of the host's: a
     reasoning backend's agent (README, ``realtime.reasoning.agent``)."""
+    if spec["model"] is None:
+        return config_only_agent(spec), {}
     if spec.get("mcp_servers") and not mcp:
         raise ValueError("mcp_servers: only a setup channel's servers are connected")
     shared = shared or {}
@@ -934,6 +937,8 @@ def scripted_agent(
             summarizer,
             _told(ingested, spec["id"]),
             _told_compacted(compacted, spec["id"]),
+            gates,
+            _told_footprint(footprints, spec["id"]),
         )
     if "human_input" in spec:
         kwargs["human_input_handler"] = _human_input(spec["human_input"])
@@ -1001,6 +1006,37 @@ def _serve(kwargs: dict[str, Any], serving: str | None, model: ScriptedModel) ->
         return
     if serving == "both" or "router" not in kwargs:
         kwargs["provider"] = model
+
+
+_CONFIG_ONLY = {"id", "type", "category", "agent", "model", "system_prompt"}
+"""The members a configuration-only Agent takes (README, Scripted agents)."""
+
+
+def config_only_agent(spec: Mapping[str, Any]) -> Agent:
+    """The implementation's configuration-only Agent an ``ai`` channel with an
+    ``agent`` and ``"model": null`` is: an Agent given no AI provider, its
+    identity and its system prompt what it holds (README, Scripted agents)."""
+    if "agent" not in spec:
+        raise ValueError("model: null needs an agent: a configuration-only Agent")
+    if extra := sorted(set(spec) - _CONFIG_ONLY):
+        raise ValueError(f"a configuration-only Agent takes no {', '.join(extra)}")
+    agent = Agent(spec["id"], system_prompt=spec.get("system_prompt"), **spec["agent"])
+    if not agent.is_config_only:
+        raise AssertionError(f"Agent {spec['id']!r} with no provider is not configuration-only")
+    return agent
+
+
+def _told_footprint(
+    footprints: dict[str, dict[str, list[Any]]] | None, channel_id: str
+) -> Callable[[str, dict[str, Any] | None], None] | None:
+    """Where a scripted memory of *channel_id* tells its footprint at each read."""
+    if footprints is None:
+        return None
+
+    def told(room_id: str, footprint: dict[str, Any] | None) -> None:
+        footprints.setdefault(room_id, {}).setdefault(channel_id, []).append(footprint)
+
+    return told
 
 
 def _told(

@@ -67,6 +67,13 @@ class Observed:
     presence_events: dict[str, list[Any]] = field(default_factory=dict)
     # Per subscriber a `subscribe_room` call named, the events it read.
     subscribers: dict[str, list[Any]] = field(default_factory=dict)
+    # Per subscriber a `status.subscribe` call named, the entries it was handed.
+    status_subscribers: dict[str, list[Any]] = field(default_factory=dict)
+    # Per scripted predicate of a router rule, the calls it was handed.
+    custom_conditions: dict[str, list[Any]] = field(default_factory=dict)
+    # Per room and scripted agent, what current_turn_footprint() returned at
+    # each read of its scripted memory.
+    footprints: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     text_events: dict[str, list[Any]] = field(default_factory=dict)
     room_callbacks: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     turns: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
@@ -288,6 +295,7 @@ def _instants(observed: Observed) -> list[datetime]:
             observed.observations,
             observed.tasks,
             observed.participants,
+            observed.status_subscribers,
         ]
     )
     return found

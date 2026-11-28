@@ -21,6 +21,7 @@ from roomkit.orchestration import (
     PipelineStage,
     build_handoff_tool,
 )
+from tests.conformance._calls import UnreadableError
 from tests.conformance._routing import router_of
 
 if TYPE_CHECKING:
@@ -32,7 +33,7 @@ async def _handoff_handler(kit: RoomKit, harness: Harness, spec: Mapping[str, An
     allowed = spec.get("allowed_transitions")
     handler = HandoffHandler(
         kit,
-        router_of(spec["router"]),
+        router_of(spec["router"], harness.observed.custom_conditions),
         agent_aliases=spec.get("agent_aliases"),
         phase_map=spec.get("phase_map"),
         allowed_transitions=(
@@ -43,12 +44,23 @@ async def _handoff_handler(kit: RoomKit, harness: Harness, spec: Mapping[str, An
     )
     if "greeting_map" in spec:
         handler.greeting_map = spec["greeting_map"]
+    if "agents" in spec:
+        handler.agents = {agent_id: _held(kit, agent_id) for agent_id in spec["agents"]}
     harness.handoff_handlers[spec["handler"]] = handler
+
+
+def _held(kit: RoomKit, channel_id: str) -> Any:
+    """The channel the kit holds under *channel_id*, live or by its declaration."""
+    channel = kit.get_channel(channel_id)
+    if channel is None:
+        raise UnreadableError(f"handoff_handler: the kit holds no channel {channel_id!r}")
+    return channel
 
 
 async def _install_router(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     priority = {"hook_priority": spec["hook_priority"]} if "hook_priority" in spec else {}
-    harness.handoff_handlers[spec["handler"]] = router_of(spec["router"]).install(
+    router = router_of(spec["router"], harness.observed.custom_conditions)
+    harness.handoff_handlers[spec["handler"]] = router.install(
         kit,
         spec["agents"],
         agent_aliases=spec.get("agent_aliases"),
@@ -139,6 +151,7 @@ HANDOFF_ARGUMENTS: dict[str, set[str]] = {
         "known_agents",
         "greeting_map",
         "event_channel_id",
+        "agents",
     },
     "install_router": {
         "handler",

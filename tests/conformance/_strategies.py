@@ -38,7 +38,7 @@ STRATEGY = {
 SWARM = {"agents", "entry"}
 PIPELINE = {"agents", "supervisor_id"}
 STRATEGY_STEP = {"gate", "do", "refuse"}
-STRATEGY_UNINSTALL = {"gate", "do"}
+STRATEGY_UNINSTALL = {"gate", "do", "fail"}
 LOOP = {"agent", "reviewer", "reviewers", "max_iterations", "strategy"}
 SUPERVISOR = {
     "supervisor",
@@ -77,6 +77,8 @@ class ScriptedStrategy(Orchestration):
 
     async def uninstall(self, kit: RoomKit, room_id: str) -> None:
         await _step(self._harness, self._uninstall, room_id)
+        if (failure := self._uninstall.get("fail")) is not None:
+            raise RuntimeError(failure)
 
 
 async def _step(harness: Harness, step: Mapping[str, Any], room_id: str) -> None:

@@ -9,7 +9,7 @@ scenario names.
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from roomkit.knowledge import KnowledgeResult, KnowledgeSource
 from roomkit.memory import (
@@ -20,15 +20,24 @@ from roomkit.memory import (
     RetrievalMemory,
     SlidingWindowMemory,
     SummarizingMemory,
+    current_turn_footprint,
 )
 from roomkit.models.context import RoomContext
 from roomkit.models.event import RoomEvent
+from roomkit.orchestration import HandoffMemoryProvider
 from roomkit.providers.ai.base import AIMessage, AIProvider, AITextPart
 from roomkit.tools import current_response_metadata
+
+if TYPE_CHECKING:
+    from tests.conformance._script import Gates
 
 Compacted = Callable[[str, list[AIMessage], dict[str, int]], None]
 """What a scripted memory tells of each compaction it is asked: the room, the
 history and the usage it was handed."""
+
+Footprints = Callable[[str, dict[str, Any] | None], None]
+"""What a scripted memory that records its footprint tells at each read: the
+room, and what ``current_turn_footprint()`` returned (README, ``footprints``)."""
 
 
 def _built(message: Mapping[str, Any]) -> AIMessage:
@@ -46,7 +55,10 @@ class ScriptedMemory(MemoryProvider):
     and what the scenario says the memory built, retrieved and names; each
     event it is handed goes to *ingested* (``expect.ingested``). Each
     compaction between two tool rounds answers the scenario's next
-    ``compacts`` item, and goes to *compacted* (``expect.compacted``)."""
+    ``compacts`` item, and goes to *compacted* (``expect.compacted``). With
+    ``ingest_gate``, each event it is handed holds at that gate once told;
+    with ``records_footprint``, each read tells *footprints* what
+    ``current_turn_footprint()`` returns."""
 
     def __init__(
         self,
@@ -54,9 +66,14 @@ class ScriptedMemory(MemoryProvider):
         max_events: int,
         ingested: Callable[[str, RoomEvent], None] | None = None,
         compacted: Compacted | None = None,
+        gates: Gates | None = None,
+        footprints: Footprints | None = None,
     ) -> None:
         self._ingested = ingested
         self._compacted = compacted
+        self._gates = gates
+        self._ingest_gate: str | None = spec.get("ingest_gate")
+        self._footprints = footprints if spec.get("records_footprint") else None
         self._compacts = list(spec.get("compacts", []))
         self._window = SlidingWindowMemory(max_events=spec.get("max_events", max_events))
         self._returns_current_event = spec.get("returns_current_event", False)
@@ -74,6 +91,8 @@ class ScriptedMemory(MemoryProvider):
     ) -> None:
         if self._ingested is not None:
             self._ingested(room_id, event)
+        if self._ingest_gate is not None and self._gates is not None:
+            await self._gates.hold(self._ingest_gate)
 
     async def compact(
         self,
@@ -102,6 +121,8 @@ class ScriptedMemory(MemoryProvider):
         *,
         channel_id: str | None = None,
     ) -> MemoryResult:
+        if self._footprints is not None:
+            self._footprints(room_id, _footprint_record())
         record = current_response_metadata()
         if record is not None:
             record.update(self._writes_record)
@@ -128,19 +149,44 @@ class ScriptedMemory(MemoryProvider):
         )
 
 
+def _footprint_record() -> dict[str, Any] | None:
+    """What ``current_turn_footprint()`` returns now, as ``footprints`` reads it."""
+    footprint = current_turn_footprint()
+    if footprint is None:
+        return None
+    return {
+        "input_tokens": footprint.input_tokens,
+        "reply_tokens": footprint.reply_tokens,
+        "replayed": [list(piece) for piece in footprint.replayed],
+    }
+
+
+def _cache_ttl(spec: Mapping[str, Any]) -> dict[str, float]:
+    """A compacting or summarizing memory's ``summary_cache_ttl_seconds``, when
+    its ``summary_cache_ttl_ms`` gives one."""
+    if "summary_cache_ttl_ms" not in spec:
+        return {}
+    return {"summary_cache_ttl_seconds": spec["summary_cache_ttl_ms"] / 1000}
+
+
 def scripted_memory(
     spec: Mapping[str, Any],
     max_events: int,
     summarizer: AIProvider | None,
     ingested: Callable[[str, RoomEvent], None] | None = None,
     compacted: Compacted | None = None,
+    gates: Gates | None = None,
+    footprints: Footprints | None = None,
 ) -> MemoryProvider:
     """The memory *spec* describes, its wrappers from the innermost; *max_events*
     is its window by default, the agent's ``max_context_events``, *summarizer*
     the model a compacting or summarizing memory summarizes with,
-    *ingested* told each event the memory is handed, and *compacted* each
-    compaction it is asked."""
-    memory: MemoryProvider = ScriptedMemory(spec, max_events, ingested, compacted)
+    *ingested* told each event the memory is handed, *compacted* each
+    compaction it is asked, *gates* where its ingest holds and *footprints*
+    told the footprint at each read."""
+    memory: MemoryProvider = ScriptedMemory(
+        spec, max_events, ingested, compacted, gates, footprints
+    )
     if (budget := spec.get("budget_aware")) is not None:
         memory = BudgetAwareMemory(
             memory,
@@ -157,6 +203,7 @@ def scripted_memory(
             summary_ratio=compacting.get("summary_ratio", 0.10),
             safety_margin_ratio=compacting.get("safety_margin_ratio", 0.15),
             min_events=compacting.get("min_events", 5),
+            **_cache_ttl(compacting),
         )
     if (summarizing := spec.get("summarizing")) is not None:
         memory = SummarizingMemory(
@@ -168,6 +215,7 @@ def scripted_memory(
             truncate_chars=summarizing.get("truncate_chars", 2000),
             summary_max_tokens=summarizing.get("summary_max_tokens", 1000),
             min_events=summarizing.get("min_events", 5),
+            **_cache_ttl(summarizing),
         )
     if (retrieval := spec.get("retrieval")) is not None:
         memory = RetrievalMemory(
@@ -176,6 +224,8 @@ def scripted_memory(
             max_results=retrieval.get("max_results", 5),
             min_query_length=retrieval.get("min_query_length", 3),
         )
+    if spec.get("handoff"):
+        memory = HandoffMemoryProvider(memory)
     return memory
 
 

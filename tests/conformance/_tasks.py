@@ -4,8 +4,12 @@ room's observations, made on the Python core (roomkit-specs
 
 A call ``status.<operation>`` is the operation of the kit's status bus
 (RFC §19.8); ``status.post`` is the bus's ``post_async``, which returns once
-the bus's subscribers ran. ``delegate`` returns the task, which ``task.wait`` names by its
-label to wait for its result (RFC §23.3), and ``cancel_task`` to cancel it. A call
+the bus's subscribers ran, and with ``wait: false`` its ``post``, which
+returns without waiting for them; ``status.subscribe`` subscribes a callback
+of the scenario's, which records each entry it is handed under its name
+(``expect.status_subscribers``), then holds at its gate. ``delegate`` returns
+the task, which ``task.wait`` names by its label to wait for its result (RFC
+§23.3), and ``cancel_task`` to cancel it. A call
 ``host.<verb>`` is a verb of the turn's host (RFC §10.6.5), made by an action of a
 scripted intelligence channel's turn: ``current_turn_host()`` there, which a call
 made anywhere else lacks.
@@ -20,6 +24,7 @@ from pydantic import TypeAdapter
 
 from roomkit import RoomKit, current_turn_host
 from roomkit.models.event import EventContent
+from roomkit.orchestration import StatusEntry
 from roomkit.turns._error_codec import error_record
 from tests.conformance._calls import Call, UnreadableError, read
 from tests.conformance._script import complete_observation
@@ -33,9 +38,12 @@ _STATUS = {"agent_id", "action", "status", "detail", "metadata"}
 
 # Each call's arguments, beside `call` and `organization_id`.
 TASK_ARGUMENTS: dict[str, set[str]] = {
-    "status.post": _STATUS,
+    "status.post": _STATUS | {"wait"},
     "status.recent": {"n", "agent_id", "status"},
     "status.recent_text": {"n"},
+    "status.subscribe": {"subscriber", "gate"},
+    "status.unsubscribe": {"subscriber"},
+    "status.has_completed": {"agent_id"},
     "update_room_metadata": {"room_id", "metadata"},
     "submit_feedback": {
         "room_id",
@@ -111,9 +119,40 @@ def _named(spec: Mapping[str, Any], names: set[str]) -> dict[str, Any]:
 
 async def _status_post(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     options = _named(spec, {"detail", "metadata"})
+    if not spec.get("wait", True):
+        return kit.status_bus.post(spec["agent_id"], spec["action"], spec["status"], **options)
     return await kit.status_bus.post_async(
         spec["agent_id"], spec["action"], spec["status"], **options
     )
+
+
+async def _status_subscribe(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
+    """The bus's ``subscribe`` of a callback recording each entry it is handed
+    under the subscriber's name, then holding at its gate."""
+    name = spec["subscriber"]
+    if name in harness.status_callbacks:
+        raise UnreadableError(f"status.subscribe: subscriber {name!r} subscribed already")
+    recorded = harness.observed.status_subscribers.setdefault(name, [])
+    gate = spec.get("gate")
+
+    async def record(entry: StatusEntry) -> None:
+        recorded.append(entry.model_dump(mode="json"))
+        if gate is not None:
+            await harness.gates.hold(gate)
+
+    harness.status_callbacks[name] = record
+    await kit.status_bus.subscribe(record)
+
+
+async def _status_unsubscribe(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
+    callback = harness.status_callbacks.get(spec["subscriber"])
+    if callback is None:
+        raise UnreadableError(f"status.unsubscribe: no subscriber {spec['subscriber']!r}")
+    await kit.status_bus.unsubscribe(callback)
+
+
+async def _status_has_completed(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
+    return await kit.status_bus.has_completed(spec.get("agent_id"))
 
 
 async def _status_recent(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
@@ -244,6 +283,9 @@ TASK_CALLS: dict[str, Call] = {
     "status.post": _status_post,
     "status.recent": _status_recent,
     "status.recent_text": _status_recent_text,
+    "status.subscribe": _status_subscribe,
+    "status.unsubscribe": _status_unsubscribe,
+    "status.has_completed": _status_has_completed,
     "update_room_metadata": _update_room_metadata,
     "submit_feedback": _submit_feedback,
     "list_observations": _list_observations,
