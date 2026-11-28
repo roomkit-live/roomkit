@@ -18,6 +18,7 @@ from pydantic_core import to_jsonable_python
 
 from roomkit import (
     HumanInputHandler,
+    InMemoryLockManager,
     InMemoryStore,
     RoomKit,
     RoomLockManager,
@@ -87,11 +88,13 @@ from tests.conformance._conference_model import model_work
 from tests.conformance._conference_sfu import conference_work
 from tests.conformance._delegate_tool import DELEGATE_TOOL_CALLS
 from tests.conformance._delivery import (
+    DELIVERY_CALLS,
     backend_busy,
     delivery_options,
     start_backend,
     wait_for_lock,
 )
+from tests.conformance._delivery_strategy import kit_strategy
 from tests.conformance._discussion import (
     DISCUSSION_CALLS,
     discussions_busy,
@@ -138,6 +141,7 @@ from tests.conformance._subscriptions import SUBSCRIPTION_CALLS
 from tests.conformance._task_runner import task_runner_options
 from tests.conformance._tasks import TASK_CALLS
 from tests.conformance._thinking import thought_record
+from tests.conformance._tool_context import TOOL_CONTEXT_CALLS
 from tests.conformance._traces import TRACE_CALLS, TraceCallbacks, trace_record
 from tests.conformance._verification import (
     VERIFICATION_CALLS,
@@ -269,6 +273,7 @@ KIT_CALLS = frozenset(
         "create_room",
         "recording.start",
         "attach_channel",
+        "deliver",
         "add_room_hook",
         "subscribe_room",
         "publish_typing",
@@ -414,6 +419,7 @@ class Harness:
         kwargs |= kit_options(kit_setup, self)
         kwargs |= task_runner_options(kit_setup)
         kwargs |= delivery_options(kit_setup)
+        kwargs |= kit_strategy(kit_setup)
         kwargs |= lock_options(kit_setup)
         kwargs |= verification_options(kit_setup)
         kwargs |= media_options(kit_setup, self)
@@ -841,9 +847,12 @@ class Harness:
 
     async def _process(self, process_id: str) -> RoomKit:
         """Another process serving the rooms: a kit over the run's store and
-        lock manager, or what the caller opens for it, holding the setup's
-        channels as objects of its own."""
-        if self._open_process is not None:
+        lock manager, or what the caller opens for it, or with ``store:
+        own`` an in-memory store and lock manager of its own, made anew,
+        holding the setup's channels as objects of its own."""
+        if self._owns_its_store(process_id):
+            store, lock_manager = InMemoryStore(), InMemoryLockManager()
+        elif self._open_process is not None:
             store, lock_manager = await self._open_process()
         else:
             store, lock_manager = self.kit.store, self.kit.lock_manager
@@ -866,6 +875,11 @@ class Harness:
         """The setup's entry of the process *process_id* (README, ``processes``)."""
         processes = self.scenario.get("setup", {}).get("processes", [])
         return next((process for process in processes if process["id"] == process_id), {})
+
+    def _owns_its_store(self, process_id: str) -> bool:
+        """Whether the process's kit is built over a store of its own
+        (README, ``processes``, ``store: own``)."""
+        return self._process_spec(process_id).get("store", "shared") == "own"
 
     async def _start_background(self, label: str, call: Mapping[str, Any]) -> None:
         self._background[label] = asyncio.create_task(self.invoke(call, {}))
@@ -1080,6 +1094,7 @@ class Harness:
         calls |= SUBSCRIPTION_CALLS | SOURCE_CALLS | LOCK_CALLS
         calls |= BELOW_KIT_CALLS | VOICE_CALLS | VIDEO_CALLS | RECORDING_CALLS
         calls |= AV_CALLS | CAPTURE_CALLS | CLOCK_CALLS | TRACE_CALLS | AUDIT_CALLS
+        calls |= DELIVERY_CALLS | TOOL_CONTEXT_CALLS
         call = (calls | DELEGATE_TOOL_CALLS | EXECUTOR_CALLS | KIT_EXECUTOR_CALLS)[spec["call"]]
         try:
             kit = self.kit_of(spec)
@@ -1204,7 +1219,9 @@ class Harness:
         if tasks:
             busy = True
             await asyncio.wait(tasks, timeout=CALL_BOUND_S)
-        if await backend_busy(self.kit):
+        # A kit a close call closed stopped its worker: what its backend
+        # still holds waits for no one (README, Setup ``delivery_backend``).
+        if self.kit not in self._closed and await backend_busy(self.kit):
             busy = True
             await asyncio.sleep(0.005)
         if discussions_busy(self.kit):

@@ -1,21 +1,26 @@
 """The kit's delivery backend a scenario's ``setup.kit`` names (RFC §22.2),
-and the calls waiting for a room's lock.
+its reads, and the calls waiting for a room's lock.
 
 roomkit-specs ``conformance/README.md`` ("Setup"): the in-memory backend,
 started with the kit; the runner's idle wait waits for its queue, the items
-waiting out a retry and those its worker holds. ("Steps"): the
-``wait_for_lock`` step waits until calls wait for a room's lock.
+waiting out a retry and those its worker holds, until a ``close`` call
+closes the kit. ("Calls"): ``delivery_backend.get_queue_depth`` and
+``delivery_backend.dequeue`` read it, once the kit closed too. ("Steps"):
+the ``wait_for_lock`` step waits until calls wait for a room's lock.
 """
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from roomkit import RoomKit
 from roomkit.delivery.memory import InMemoryDeliveryBackend
-from tests.conformance._calls import read
+from tests.conformance._calls import Call, UnreadableError, read
+
+if TYPE_CHECKING:
+    from tests.conformance._harness import Harness
 
 _BOUNDS = {
     "retry_delay_ms": "retry_delay",
@@ -23,6 +28,7 @@ _BOUNDS = {
 }
 _SIZES = ("max_queue_size", "max_dead_letter_size")
 _LOCK_BOUND_S = 5.0
+_WORKER_ID = "conformance-reader"
 
 
 def delivery_options(kit: Mapping[str, Any]) -> dict[str, Any]:
@@ -69,3 +75,34 @@ async def wait_for_lock(kit: RoomKit, room_id: str, waiters: int) -> None:
     async with asyncio.timeout(_LOCK_BOUND_S):
         while lock_waiters(kit, room_id) < waiters:
             await asyncio.sleep(0.001)
+
+
+def _backend(kit: RoomKit) -> InMemoryDeliveryBackend:
+    backend = kit.delivery_backend
+    if not isinstance(backend, InMemoryDeliveryBackend):
+        raise UnreadableError("the kit holds no in-memory delivery backend (setup.kit)")
+    return backend
+
+
+async def _queue_depth(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> int:
+    return await _backend(kit).get_queue_depth()
+
+
+async def _dequeue(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> list[Any]:
+    """The items a worker of the runner's own claims, each ``{id, room_id, content}``."""
+    items = await _backend(kit).dequeue(
+        _WORKER_ID,
+        batch_size=spec.get("batch_size", 1),
+        timeout=spec.get("timeout_ms", 5000) / 1000,
+    )
+    return [{"id": item.id, "room_id": item.room_id, "content": item.content} for item in items]
+
+
+DELIVERY_CALLS: dict[str, Call] = {
+    "delivery_backend.get_queue_depth": _queue_depth,
+    "delivery_backend.dequeue": _dequeue,
+}
+DELIVERY_ARGUMENTS = {
+    "delivery_backend.get_queue_depth": set(),
+    "delivery_backend.dequeue": {"batch_size", "timeout_ms"},
+}

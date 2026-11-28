@@ -66,6 +66,7 @@ from roomkit.voice import VoiceSession, parse_voice_session
 from tests.conformance._acp import scripted_acp_channel
 from tests.conformance._agent import ConstructionRefusedError, ScriptedAIRouter, scripted_agent
 from tests.conformance._conference_faults import ScriptedBackendError
+from tests.conformance._delivery_strategy import call_strategy
 from tests.conformance._extra_tools import read as read_extra_tools
 from tests.conformance._extra_tools import replace as replace_extra_tool
 from tests.conformance._realtime_io import ScriptedProviderError
@@ -741,7 +742,6 @@ async def _process_webhook(kit: RoomKit, harness: Harness, spec: Mapping[str, An
 
 _DELIVER_ARGS = (
     "channel_id",
-    "strategy",
     "metadata",
     "addressed_to",
     "idempotency_key",
@@ -753,7 +753,10 @@ _DELIVER_ARGS = (
 
 async def _deliver(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     kwargs = {key: spec[key] for key in _DELIVER_ARGS if key in spec}
-    return await kit.deliver(spec["room_id"], spec["content"], **kwargs, **_org(spec))
+    strategy = call_strategy(spec)
+    return await kit.deliver(
+        spec["room_id"], spec["content"], strategy=strategy, **kwargs, **_org(spec)
+    )
 
 
 async def _cancel_delivery(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:

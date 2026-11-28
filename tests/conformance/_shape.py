@@ -33,6 +33,8 @@ from tests.conformance._clock import CLOCK_ARGUMENTS
 from tests.conformance._conference import CONFERENCE_ARGUMENTS
 from tests.conformance._continuation import channel_problems as continuation_problems
 from tests.conformance._delegate_tool import DELEGATE_TOOL_ARGUMENTS
+from tests.conformance._delivery import DELIVERY_ARGUMENTS
+from tests.conformance._delivery_strategy import CALL_MEMBERS, STRATEGY_MEMBERS
 from tests.conformance._discussion import (
     CLASSIFIER_DISPATCH_MEMBERS,
     DISCUSSION_ARGUMENTS,
@@ -96,6 +98,7 @@ from tests.conformance._strategies import (
 from tests.conformance._task_runner import ON_COMPLETE, TASK_RUNNER
 from tests.conformance._tasks import TASK_ARGUMENTS
 from tests.conformance._thinking import channel_problems as thinking_problems
+from tests.conformance._tool_context import TOOL_CONTEXT_ARGUMENTS
 from tests.conformance._traces import TRACE_ARGUMENTS
 from tests.conformance._verification import VERIFICATION_ARGUMENTS
 from tests.conformance._video import VIDEO_ARGUMENTS
@@ -132,7 +135,7 @@ SETUP = {
     "capture_sources",
     "virtual_clock",
 }
-PROCESS = {"id", "verification_policy"}
+PROCESS = {"id", "verification_policy", "store"}
 EVENT_HANDLER = {"event", "reactions"}
 EVENT_HANDLER_REACTION = {"when", "repeat", "spawn", "gate", "do"}
 EXECUTOR = {
@@ -169,6 +172,7 @@ KIT = {
     "identity_channel_types",
     "identity_timeout_ms",
     "delivery_backend",
+    "delivery_strategy",
     "verification_policy",
     "media_resolver",
     "attached_media",
@@ -362,6 +366,7 @@ TOOL = {
     "changes_state",
     "returns",
     "raises",
+    "raises_native",
     "fails",
     "refuses",
     "hangs",
@@ -380,6 +385,8 @@ TOOL = {
     "returns_parts",
 }
 RAISES = {"kind", "message"}
+NATIVE_KINDS = {"TimeoutError"}
+STRATEGY_KINDS = {"wait_for_idle", "queued", "scripted"}
 MCP_SERVER = {
     "label",
     "gate_discovery",
@@ -727,6 +734,7 @@ CALLS: dict[str, set[str]] = {
         "session_id",
         "chain_depth",
         "instruction",
+        *CALL_MEMBERS,
     },
     "cancel_delivery": {"key", "reason"},
     "steer": {"channel_id", "directive", "room_id"},
@@ -755,6 +763,7 @@ CALLS |= SKILL_REGISTRY_ARGUMENTS
 CALLS |= HOST_ARGUMENTS
 CALLS |= SOURCE_ARGUMENTS | CAPTURE_ARGUMENTS
 CALLS |= TRACE_ARGUMENTS | AUDIT_ARGUMENTS
+CALLS |= DELIVERY_ARGUMENTS | TOOL_CONTEXT_ARGUMENTS
 STEPS = {
     "await": {"await", "expect"},
     "concurrent": {"concurrent"},
@@ -792,6 +801,8 @@ def unknown_members(scenario: Mapping[str, Any]) -> list[str]:
         _strategy(strategy, f"setup.strategies[{position}]", found)
     for position, process in enumerate(setup.get("processes", [])):
         _members(process, PROCESS, f"setup.processes[{position}]", found)
+        if process.get("store", "shared") not in ("shared", "own"):
+            found.append(f"setup.processes[{position}].store: neither shared nor own")
     _executors(setup, found)
     _event_handlers(setup, found)
     _sources(setup, found)
@@ -821,10 +832,14 @@ def _kit(kit: Mapping[str, Any], found: list[str]) -> None:
         "turn_timeouts": TURN_TIMEOUTS,
         "task_runner": TASK_RUNNER,
         "realtime": REALTIME_BACKEND,
+        "delivery_strategy": STRATEGY_MEMBERS,
     }
     for record, members in records.items():
         if record in kit:
             _members(kit[record], members, f"setup.kit.{record}", found)
+    strategy = kit.get("delivery_strategy", {})
+    if "delivery_strategy" in kit and strategy.get("kind") not in STRATEGY_KINDS:
+        found.append("setup.kit.delivery_strategy.kind: not a kind of strategy")
 
 
 def _executors(setup: Mapping[str, Any], found: list[str]) -> None:
@@ -924,6 +939,13 @@ def _identity(setup: Mapping[str, Any], found: list[str]) -> None:
         for index, reaction in enumerate(hook.get("reactions", [])):
             _members(reaction, IDENTITY_REACTION, f"{path}.reactions[{index}]", found)
             _members(reaction.get("when", {}), WHEN, f"{path}.reactions[{index}].when", found)
+
+
+def _raises_native(value: Any, path: str, found: list[str]) -> None:
+    """A tool's ``raises_native``: a built-in class's ``kind`` and a ``message``."""
+    _members(value, RAISES, path, found)
+    if isinstance(value, Mapping) and value.get("kind") not in NATIVE_KINDS:
+        found.append(f"{path}.kind: not a built-in class the runner raises")
 
 
 def _members(value: Any, known: set[str], path: str, found: list[str]) -> None:
@@ -1080,6 +1102,8 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
             _host_calls(tool["host_calls"], f"{path}.tools[{index}].host_calls", found)
         if "raises" in tool:
             _members(tool["raises"], RAISES, f"{path}.tools[{index}].raises", found)
+        if "raises_native" in tool:
+            _raises_native(tool["raises_native"], f"{path}.tools[{index}].raises_native", found)
     if "tool_policy" in channel:
         _tool_policy(channel["tool_policy"], f"{path}.tool_policy", found)
     for index, server in enumerate(channel.get("mcp_servers", [])):

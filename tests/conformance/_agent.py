@@ -642,6 +642,22 @@ def _error_of_kind(kind: str) -> type[Exception]:
     return _KINDS[kind]
 
 
+_NATIVE_KINDS: dict[str, type[Exception]] = {"TimeoutError": TimeoutError}
+"""The built-in classes a tool's ``raises_native`` names (README, Scripted agents)."""
+
+
+def _raise_as_scripted(tool: Mapping[str, Any]) -> None:
+    """Raises what a tool that ``raises`` names, an error of a class named
+    after its kind, or what one that ``raises_native`` names, the built-in
+    class itself: a ``TimeoutError`` is the class an expired bound is read
+    from too (RFC §21.6)."""
+    if "raises" in tool:
+        raise _error_of_kind(tool["raises"]["kind"])(tool["raises"]["message"])
+    if "raises_native" in tool:
+        native = tool["raises_native"]
+        raise _NATIVE_KINDS[native["kind"]](native["message"])
+
+
 def _write_record(spec: Mapping[str, Any]) -> None:
     """Writes a tool's ``writes_record`` on the turn's record, when it answers one."""
     record = current_response_metadata()
@@ -691,8 +707,7 @@ def _tool_handler(tools: list[Mapping[str, Any]], gates: Gates, kit: RoomKit | N
             return None if names is None else sorted(names)
         if "returns_parts" in tool:
             return _returned_parts(tool["returns_parts"])
-        if "raises" in tool:
-            raise _error_of_kind(tool["raises"]["kind"])(tool["raises"]["message"])
+        _raise_as_scripted(tool)
         if "fails" in tool:
             raise ToolFailedError(tool["fails"])
         if "refuses" in tool:
