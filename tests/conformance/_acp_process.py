@@ -10,14 +10,14 @@ each ``session/prompt`` with one ``agent_message_chunk`` of the spec's
 ``says``, then ``end_turn``; it takes ``session/cancel`` and answers any
 other request ``method_not_found``. It appends to its report, one JSON line
 each, its start (the arguments it received after its own and the variables
-of its environment the spec names), each message it received, and its exit.
+of its environment the spec names), each message it received, and its exit
+once its input ended (a stop by a signal reports none).
 """
 
 from __future__ import annotations
 
 import json
 import os
-import signal
 import sys
 from pathlib import Path
 from typing import Any
@@ -91,17 +91,11 @@ def _serve(report: Path, spec: dict[str, Any]) -> None:
             _send({"jsonrpc": "2.0", "id": message["id"], "result": result})
 
 
-def _terminated(_signal: int, _frame: Any) -> None:
-    """A stop that terminates the process still reports its exit."""
-    raise SystemExit(0)
-
-
 def main() -> None:
     report = Path(sys.argv[1])
     spec = json.loads(sys.argv[2])
     env = {name: os.environ.get(name) for name in spec["env"]}
     _report(report, {"event": "start", "argv": sys.argv[3:], "env": env})
-    signal.signal(signal.SIGTERM, _terminated)
     try:
         _serve(report, spec)
     finally:

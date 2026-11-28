@@ -609,11 +609,16 @@ def scripted_channel(
     if channel["type"] == ChannelType.HOST:
         return HostChannel(channel["id"])
     if "acp" in channel:
+        if process and "process" in channel["acp"]:
+            # One fixture agent per channel the run's kit holds (README,
+            # `acp.process`).
+            raise UnreadableError("acp.process: no executor or process builds a fixture agent")
         acp_channel, acp_agent, transport, mcp, handler, context = read(
             lambda: scripted_acp_channel(channel, harness.gates, harness.fixtures)
         )
         harness.acp_agents[channel["id"]] = acp_agent
-        harness.acp_transports[channel["id"]] = transport
+        if "process" not in channel["acp"]:
+            harness.acp_transports[channel["id"]] = transport
         harness.acp_mcp[channel["id"]] = mcp
         if handler is not None:
             harness.acp_handlers[channel["id"]] = handler

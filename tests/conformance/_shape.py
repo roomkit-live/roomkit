@@ -385,7 +385,7 @@ MCP_SERVER = {
     "server_name",
     "instructions",
     "propagate_trace_context",
-    "stdio",
+    "process",
 }
 MCP_TOOL = {
     "name",
@@ -1064,10 +1064,10 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
         _tool_policy(channel["tool_policy"], f"{path}.tool_policy", found)
     for index, server in enumerate(channel.get("mcp_servers", [])):
         _members(server, MCP_SERVER, f"{path}.mcp_servers[{index}]", found)
-        if "stdio" in server:
-            _members(server["stdio"], {"args"}, f"{path}.mcp_servers[{index}].stdio", found)
+        if "process" in server:
+            _members(server["process"], {"args"}, f"{path}.mcp_servers[{index}].process", found)
             if "label" not in server:
-                found.append(f"{path}.mcp_servers[{index}].stdio: needs a label")
+                found.append(f"{path}.mcp_servers[{index}].process: needs a label")
         for position, tool in enumerate(server.get("tools", [])):
             _members(tool, MCP_TOOL, f"{path}.mcp_servers[{index}].tools[{position}]", found)
     if "addresses" in channel:

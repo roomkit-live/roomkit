@@ -7,15 +7,15 @@ agents") and answers every call of one with its ``returns``, or its
 result that says ``isError`` when the tool's ``is_error`` is true. It
 validates nothing it sends.
 
-It is also the runner's fixture process (``stdio``): it appends to its
+It is also the runner's fixture process (``process``): it appends to its
 report, one JSON line each, its start with the arguments it received after
-its own, each ``tools/call`` it was sent with its ``_meta``, and its exit.
+its own, each ``tools/call`` it was sent with its ``_meta``, and its exit
+once its input ended (a stop by a signal reports none).
 """
 
 from __future__ import annotations
 
 import json
-import signal
 import sys
 from pathlib import Path
 from typing import Any
@@ -101,16 +101,10 @@ async def _serve(spec: dict[str, Any], report: _Report) -> None:
         await server.run(read, write, server.create_initialization_options())
 
 
-def _terminated(_signal: int, _frame: Any) -> None:
-    """A stop that terminates the process still reports its exit."""
-    raise SystemExit(0)
-
-
 def main() -> None:
     report = _Report(sys.argv[1])
     spec = json.loads(sys.argv[2])
     report.write({"event": "start", "argv": sys.argv[3:], "env": {}})
-    signal.signal(signal.SIGTERM, _terminated)
     try:
         anyio.run(_serve, spec, report)
     finally:

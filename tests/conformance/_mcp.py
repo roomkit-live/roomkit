@@ -4,7 +4,7 @@ Each server runs as a subprocess of the runner (``_mcp_server.py``) and is
 reached through roomkit's own ``MCPToolProvider`` over stdio, connected
 before the run, its tools listed then, and closed after it. Each reports
 the calls it was sent; one served as the runner's fixture process
-(``stdio``) also its start, with the scenario's arguments after its own,
+(``process``) also its start, with the scenario's arguments after its own,
 and its exit (``tests.conformance._process``).
 """
 
@@ -41,11 +41,11 @@ class MCPServers:
         for channel in channels:
             for spec in channel.get("mcp_servers", []):
                 label = spec.get("label")
-                stdio = spec.get("stdio")
+                fixture = spec.get("process")
                 report = self._reports.report(
-                    label or "", process=stdio is not None, server=label is not None
+                    label or "", process=fixture is not None, server=label is not None
                 )
-                args = [_SERVER, report, json.dumps(spec), *(stdio or {}).get("args", [])]
+                args = [_SERVER, report, json.dumps(spec), *(fixture or {}).get("args", [])]
                 provider = MCPToolProvider.from_command(
                     sys.executable,
                     args,

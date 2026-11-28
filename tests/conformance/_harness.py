@@ -767,8 +767,10 @@ class Harness:
                 await handler.close()
             await self.mcp.close()
             # A fixture process ends once its owner closed it (README, `processes`).
-            self.observed.processes, self.observed.mcp_calls = await self.fixtures.observe()
-            self.fixtures.close()
+            try:
+                self.observed.processes, self.observed.mcp_calls = await self.fixtures.observe()
+            finally:
+                self.fixtures.close()
             self.auditors.close()
             self.capture.close()
         return self._problems + compare(
@@ -916,6 +918,10 @@ class Harness:
         elif "lock_releases" in step:
             set_lock_releases(self.kit, step["lock_releases"])
         elif "acp_disconnect" in step:
+            if step["acp_disconnect"] not in self.acp_transports:
+                # A channel spawning its fixture agent has no scripted pipe
+                # (README, `acp.process`).
+                raise UnreadableError(f"{path}: acp_disconnect names no scripted ACP transport")
             await self.acp_transports[step["acp_disconnect"]].close()
         elif "under_lock" in step:
             await self._under_lock(step, path)
