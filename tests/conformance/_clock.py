@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import heapq
 import itertools
+import math
 import time
 from collections.abc import Awaitable, Mapping
 from contextlib import suppress
@@ -43,7 +44,7 @@ class VirtualClock:
 
     def __init__(self) -> None:
         self._now_ns = time.monotonic_ns()
-        self._timers: list[tuple[int, int, asyncio.Future[None]]] = []
+        self._timers: list[tuple[float, int, asyncio.Future[None]]] = []
         self._order = itertools.count()
         # The task behind each pending timer: what ``voice.settle`` counts as
         # waiting on the clock rather than running.
@@ -57,8 +58,7 @@ class VirtualClock:
             await asyncio.sleep(0)
             return
         future: asyncio.Future[None] = asyncio.get_running_loop().create_future()
-        due = self._now_ns + round(seconds * 1_000_000_000)
-        heapq.heappush(self._timers, (due, next(self._order), future))
+        heapq.heappush(self._timers, (self._due(seconds), next(self._order), future))
         task = asyncio.current_task()
         if task is not None:
             self._sleepers[task] = future
@@ -68,6 +68,15 @@ class VirtualClock:
             if task is not None and self._sleepers.get(task) is future:
                 del self._sleepers[task]
             future.cancel()
+
+    def _due(self, seconds: float) -> float:
+        """When a wait of *seconds* from now falls due, in nanoseconds: at
+        least one on, so that a wait for what is left of a duration, a few
+        ulps of a float reading, still moves the clock; never, for an
+        endless one."""
+        if not math.isfinite(seconds):
+            return math.inf
+        return self._now_ns + max(1, round(seconds * 1_000_000_000))
 
     async def wait_for[T](self, awaitable: Awaitable[T], timeout: float | None) -> T:
         if timeout is None:
@@ -104,7 +113,7 @@ class VirtualClock:
             due, _, future = heapq.heappop(self._timers)
             if future.done():
                 continue
-            self._now_ns = max(self._now_ns, due)
+            self._now_ns = max(self._now_ns, int(due))
             future.set_result(None)
             await _run_ready()
         self._now_ns = target
