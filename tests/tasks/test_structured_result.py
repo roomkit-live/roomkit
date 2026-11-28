@@ -17,7 +17,7 @@ from roomkit.channels._tool_registry import ChannelRegistry
 from roomkit.channels.agent import Agent
 from roomkit.core.event_router import BroadcastResult
 from roomkit.core.framework import RoomKit
-from roomkit.core.mixins._child_execution import _scan_for_submitted_result
+from roomkit.core.mixins._child_execution import _child_context, _scan_for_submitted_result
 from roomkit.core.mixins.delegation import _run_with_structured_result
 from roomkit.models.channel import ChannelBinding, ChannelOutput
 from roomkit.models.context import RoomContext
@@ -523,3 +523,34 @@ async def test_a_re_prompted_worker_reads_the_conversation_refused_rows_kept() -
         ("blocked", "Refused."),
         ("delivered", "First try."),
     ]
+
+
+async def test_a_delegated_turn_reads_its_room_s_last_50_messages_as_a_kit_s_turn_does() -> None:
+    """In a child room past 50 messages, a delegated turn's context is the tail
+    of its conversation, its boundary said, as a kit's turn reads it: the tool
+    rows between the messages take none of the 50 places."""
+    kit = RoomKit()
+    await kit.create_room(room_id="child")
+    source = EventSource(channel_id="worker", channel_type=ChannelType.AI)
+    for n in range(60):
+        await kit.store.add_event_auto_index(
+            "child", RoomEvent(room_id="child", source=source, content=TextContent(body=f"m{n}"))
+        )
+        if n % 3 == 0:
+            call = ToolCallContent(tool_name="lookup", tool_id=f"c{n}", arguments={})
+            await kit.store.add_event_auto_index(
+                "child",
+                RoomEvent(
+                    room_id="child", source=source, type=EventType.TOOL_CALL_END, content=call
+                ),
+            )
+    room = await kit.get_room("child")
+
+    delegated = await _child_context(kit, room, [])
+    kit_s = await kit._build_context("child", recent_limit=50)
+    await kit.close()
+
+    read = [answer_text(e) for e in delegated.recent_events]
+    assert read == [f"m{n}" for n in range(10, 60)]
+    assert read == [answer_text(e) for e in kit_s.recent_events]
+    assert delegated.history_start_index == kit_s.history_start_index > 0

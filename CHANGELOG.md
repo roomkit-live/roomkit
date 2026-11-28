@@ -79,7 +79,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- A delegated turn's context holds the child room's conversation, as a kit's turn does (RFC §14.1, RMK-2251): its messages, a refused one kept. It held every row of the room, so a worker re-prompted for its structured result was handed its first turn's tool-call rows and the room's lifecycle rows in `RoomContext.recent_events`, and a memory that compacts the turn summarized the tool rows. roomkit-rs already read the conversation.
+- A delegated turn's context holds the child room's conversation, as a kit's turn does (RFC §14.1, RMK-2251): its messages, a refused one kept. It held every row of the room, so a worker re-prompted for its structured result was handed its first turn's tool-call rows and the room's lifecycle rows in `RoomContext.recent_events`, a memory that compacts the turn summarized the tool rows, and in a long task the tool rows took some of the 50 places of the worker's history. roomkit-rs already read the conversation.
 
 - A memory's summary reads every content by its text form (RFC §6.6, RMK-2241): the summarizer read a location as its fields' internal representation (`type='location' latitude=45.5 …`), a template without a body likewise, a rich text as its markup, and a composite's location or template part not at all; it now reads `[Location: Office (45.5, -73.6)]`, a template's body or `[Template: <id>]`, a rich text's plain text, a composite's parts in order, an edit as `Correction: …` and a delete as `[Message deleted]`, while a tool call's row keeps its arguments and result.
 
