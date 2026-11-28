@@ -154,12 +154,13 @@ async def test_approval_exhaustion_cannot_hide_behind_an_execution_refusal() -> 
 
 
 def test_a_link_that_leads_out_through_another_fails_the_session() -> None:
-    files = {"a/b": {"link": ".."}, "c": {"link": "a/b/.."}}
+    # Each target stays inside as spelt; r climbs out only through a/b/c/d.
+    files = {"a/b/c/d": {"link": "../.."}, "r": {"link": "a/b/c/d/../../.."}}
     assert (
         registry_problems(
             {"servers": {}, "files": files, "operations": [{"method": "snapshot"}]}, "s"
         )
         == []
     )
-    with pytest.raises(UnreadableError, match="leads to nothing files wrote"):
+    with pytest.raises(UnreadableError, match="files.r: the link leads to nothing files wrote"):
         SessionFiles(files)
