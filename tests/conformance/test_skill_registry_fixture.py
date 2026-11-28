@@ -42,10 +42,36 @@ from tests.conformance._skill_registry_shape import registry_problems
         {"operations": [{"method": "install_channel", "channel": {"id": "agent"}}]},
         {"operations": [{"method": "install_channel", "channel": {"model": {}, "skills": []}}]},
         {"operations": [{"method": "room_call", "action": None}]},
+        {"files": []},
+        {"files": {"../outside": "text"}},
+        {"files": {"/etc/skill": "text"}},
+        {"files": {"a/./b": "text"}},
+        {"files": {"a": 1}},
+        {"files": {"a": {"link": ""}}},
+        {"files": {"a": {"link": "b", "mode": 1}}},
+        {"files": {"skills/a": {"link": "../../outside"}}},
+        {"files": {"a": {"link": "/etc"}}},
+        {"operations": [{"method": "discover"}]},
+        {"operations": [{"method": "discover", "directories": "skills"}]},
+        {"operations": [{"method": "discover", "directories": ["../skills"]}]},
+        {"operations": [{"method": "discover", "directories": ["a"], "strict": 1}]},
+        {"operations": [{"method": "register"}]},
+        {"operations": [{"method": "register", "skill_dir": "a/../b"}]},
+        {"operations": [{"method": "get_metadata"}]},
+        {"operations": [{"method": "get_unavailable_reason", "name": 1}]},
+        {"operations": [{"method": "closed_tool_names", "activated": "a"}]},
     ],
 )
 def test_malformed_registry_controls_are_refused(update: dict[str, Any]) -> None:
     spec = {"servers": {}, "operations": [{"method": "snapshot"}], **update}
+    assert registry_problems(spec, "skill_registry_session")
+
+
+def test_a_link_may_climb_out_of_a_skill_but_not_out_of_the_session() -> None:
+    files = {"skills/a/references/x.md": {"link": "../../../outside/x.md"}, "outside/x.md": "x"}
+    spec = {"servers": {}, "files": files, "operations": [{"method": "snapshot"}]}
+    assert registry_problems(spec, "skill_registry_session") == []
+    files["skills/a/references/y.md"] = {"link": "../../../../x.md"}
     assert registry_problems(spec, "skill_registry_session")
 
 

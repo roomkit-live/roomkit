@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import Any
 
-SKILL_REGISTRY_ARGUMENTS = {"skill_registry_session": {"servers", "operations"}}
+SKILL_REGISTRY_ARGUMENTS = {"skill_registry_session": {"servers", "operations", "files"}}
 OPERATIONS = {
     "add_mcp_server": {"server", "label", "allow_dynamic", "execution_tools"},
     "load_skill": {"name"},
@@ -17,6 +17,11 @@ OPERATIONS = {
     "mark_unavailable": {"name", "reason"},
     "mark_unlisted": {"name"},
     "snapshot": set(),
+    "discover": {"directories", "strict"},
+    "register": {"skill_dir"},
+    "get_metadata": {"name"},
+    "get_unavailable_reason": {"name"},
+    "closed_tool_names": {"activated"},
     "install_channel": {"channel"},
     "room_call": {"action"},
 }
@@ -25,6 +30,8 @@ _REQUIRED = {
     "copy": {"target"},
     "read_file": {"name", "filename"},
     "mark_unavailable": {"name", "reason"},
+    "discover": set(),
+    "register": set(),
 }
 
 
@@ -63,15 +70,76 @@ def _operations(values: Any, path: str, found: list[str]) -> None:
         for key in required | ({"registry"} if "registry" in value else set()):
             if not isinstance(value.get(key), str):
                 found.append(f"{at}.{key}: expected a string")
-        for key in ("allow_dynamic", "marks"):
+        _local_paths(value, at, found)
+        for key in ("allow_dynamic", "marks", "strict"):
             if key in value and type(value[key]) is not bool:
                 found.append(f"{at}.{key}: expected a boolean")
-        for key in ("execution_tools", "names"):
+        for key in ("execution_tools", "names", "activated"):
             if key in value and (
                 not isinstance(value[key], list)
                 or not all(isinstance(item, str) for item in value[key])
             ):
                 found.append(f"{at}.{key}: expected a string list")
+
+
+def path_problem(value: Any) -> str | None:
+    """Why *value* names no path of the session's directory, or ``None``."""
+    if not isinstance(value, str) or not value:
+        return "expected a relative path"
+    if value.startswith("/") or any(part in ("", ".", "..") for part in value.split("/")):
+        return f"{value!r}: expected a relative path without . or .. segments"
+    return None
+
+
+def _local_paths(value: Mapping[str, Any], at: str, found: list[str]) -> None:
+    """A local operation's paths: ``directories`` a list of them, ``skill_dir`` one."""
+    if value.get("method") == "discover":
+        directories = value.get("directories")
+        if not isinstance(directories, list):
+            found.append(f"{at}.directories: expected a list of paths")
+            return
+        found.extend(f"{at}.directories: {p}" for d in directories if (p := path_problem(d)))
+    if value.get("method") == "register" and (problem := path_problem(value.get("skill_dir"))):
+        found.append(f"{at}.skill_dir: {problem}")
+
+
+def _leaves(name: str, target: str) -> bool:
+    """Whether the link *name* to *target* leads out of the session's directory."""
+    if target.startswith("/"):
+        return True
+    depth = name.count("/")
+    for part in target.split("/"):
+        if part == "..":
+            depth -= 1
+            if depth < 0:
+                return True
+        elif part not in ("", "."):
+            depth += 1
+    return False
+
+
+def files_problems(files: Any, path: str) -> list[str]:
+    """A session's ``files``: relative paths to a text or to ``{link: target}``,
+    a target that never leaves the session's directory."""
+    if not isinstance(files, Mapping):
+        return [f"{path}: expected an object"]
+    found: list[str] = []
+    for name, content in files.items():
+        if problem := path_problem(name):
+            found.append(f"{path}: {problem}")
+            continue
+        if isinstance(content, str):
+            continue
+        if (
+            not isinstance(content, Mapping)
+            or set(content) != {"link"}
+            or not isinstance(content["link"], str)
+            or not content["link"]
+        ):
+            found.append(f"{path}.{name}: expected a text or {{link: target}}")
+        elif _leaves(name, content["link"]):
+            found.append(f"{path}.{name}: the link leaves the session's directory")
+    return found
 
 
 def _server(spec: Any, path: str, found: list[str]) -> None:
@@ -122,4 +190,6 @@ def registry_problems(spec: Mapping[str, Any], path: str) -> list[str]:
         for name, server in servers.items():
             _server(server, f"{path}.servers.{name}", found)
     _operations(spec.get("operations"), f"{path}.operations", found)
+    if "files" in spec:
+        found.extend(files_problems(spec["files"], f"{path}.files"))
     return found

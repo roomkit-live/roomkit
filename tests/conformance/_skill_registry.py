@@ -7,9 +7,10 @@ from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
-from roomkit.skills import MCPSkill, Skill, SkillError, SkillRegistry
+from roomkit.skills import MCPSkill, Skill, SkillError, SkillMetadata, SkillRegistry
 from roomkit.skills.mcp import ServedOrigin
 from tests.conformance._calls import UnreadableError, register_channel
+from tests.conformance._skill_files import SessionFiles
 from tests.conformance._skill_registry_shape import registry_problems
 from tests.conformance._skill_server import ScriptedSkillServer
 
@@ -51,6 +52,10 @@ def _origin(origin: ServedOrigin | None, servers: Mapping[str, ScriptedSkillServ
     }
 
 
+def _metadata(metadata: SkillMetadata | None) -> Any:
+    return None if metadata is None else asdict(metadata)
+
+
 def _snapshot(registry: SkillRegistry) -> dict[str, Any]:
     return {
         "metadata": [asdict(item) for item in registry.all_metadata()],
@@ -69,9 +74,28 @@ def _snapshot(registry: SkillRegistry) -> dict[str, Any]:
 class RegistrySession:
     """Each operation selects a real registry; copies retain their real catalogue."""
 
-    def __init__(self, servers: Mapping[str, Mapping[str, Any]]) -> None:
+    def __init__(self, servers: Mapping[str, Mapping[str, Any]], files: Mapping[str, Any]) -> None:
         self.servers = {name: ScriptedSkillServer(spec) for name, spec in servers.items()}
         self.registries = {"main": SkillRegistry()}
+        self.files = SessionFiles(files)
+
+    def _local_calls(
+        self, registry: SkillRegistry, operation: Mapping[str, Any]
+    ) -> dict[str, Callable[[], Any]]:
+        """A host's own skills, read from the session's directory."""
+        name = operation.get("name", "")
+        strict = {"strict": operation["strict"]} if "strict" in operation else {}
+        return {
+            "discover": lambda: registry.discover(
+                *(self.files.path(item) for item in operation["directories"]), **strict
+            ),
+            "register": lambda: asdict(registry.register(self.files.path(operation["skill_dir"]))),
+            "get_metadata": lambda: _metadata(registry.get_metadata(name)),
+            "get_unavailable_reason": lambda: registry.get_unavailable_reason(name),
+            "closed_tool_names": lambda: sorted(
+                registry.closed_tool_names(operation.get("activated", []))
+            ),
+        }
 
     def _copy(self, registry: SkillRegistry, operation: Mapping[str, Any]) -> None:
         target = operation["target"]
@@ -124,7 +148,7 @@ class RegistrySession:
             "mark_unavailable": lambda: registry.mark_unavailable(name, operation["reason"]),
             "mark_unlisted": lambda: registry.mark_unlisted(name),
             "snapshot": lambda: _snapshot(registry),
-        }
+        } | self._local_calls(registry, operation)
         try:
             value = calls[method]()
             if inspect.isawaitable(value):
@@ -135,6 +159,12 @@ class RegistrySession:
             if method != "read_file" or error.args != (name,):
                 raise
             return {"status": "error", "error": "KeyError", "message": name}
+        except OSError as error:
+            # A host's skill's reference read from the filesystem (README).
+            if method != "read_file":
+                raise
+            kind = "FileNotFoundError" if isinstance(error, FileNotFoundError) else "OSError"
+            return {"status": "error", "error": kind, "message": str(error)}
         if method in {"get_skill", "load_skill"}:
             value = _skill(value)
         return {"status": "ok", "result": value}
@@ -144,12 +174,13 @@ async def session(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> di
     """Calls use public SDK methods; every unexpected fixture interaction fails."""
     if problems := registry_problems(spec, "skill_registry_session"):
         raise UnreadableError("; ".join(problems))
-    state = RegistrySession(spec["servers"])
+    state = RegistrySession(spec["servers"], spec.get("files", {}))
     try:
         results = [
             await state.operation(operation, kit, harness) for operation in spec["operations"]
         ]
     finally:
+        state.files.close()
         problems = [problem for server in state.servers.values() for problem in server.finish()]
         if problems:
             raise UnreadableError("; ".join(problems))
