@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-import time
 from collections.abc import Callable
+
+from roomkit import _clock
 
 
 class CircuitBreaker:
@@ -12,6 +13,9 @@ class CircuitBreaker:
     * **Closed** — requests flow normally.
     * **Open** — all requests fail immediately (after *failure_threshold* consecutive failures).
     * **Half-open** — after *recovery_timeout* seconds, allow one probe request.
+
+    The recovery timeout is measured on roomkit's clock (``roomkit._clock``),
+    the real one unless a test installed its own.
 
     **Concurrency note:** This implementation relies on the CPython single-threaded
     asyncio model. State mutations in ``allow_request``, ``record_success``, and
@@ -49,7 +53,7 @@ class CircuitBreaker:
         """True when the breaker is fully open (not half-open)."""
         if self._opened_at is None:
             return False
-        elapsed = time.monotonic() - self._opened_at
+        elapsed = _clock.monotonic() - self._opened_at
         return elapsed < self._recovery_timeout
 
     @property
@@ -57,7 +61,7 @@ class CircuitBreaker:
         """True when recovery timeout has elapsed and a probe is allowed."""
         if self._opened_at is None:
             return False
-        return (time.monotonic() - self._opened_at) >= self._recovery_timeout
+        return (_clock.monotonic() - self._opened_at) >= self._recovery_timeout
 
     @property
     def is_closed(self) -> bool:
@@ -99,7 +103,7 @@ class CircuitBreaker:
         self._failure_count += 1
         if self._failure_count >= self._failure_threshold:
             was_tripped = self._opened_at is not None
-            self._opened_at = time.monotonic()
+            self._opened_at = _clock.monotonic()
             self._half_open_probe = None
             if not was_tripped:
                 self._notify("open")

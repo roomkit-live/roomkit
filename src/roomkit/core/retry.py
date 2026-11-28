@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
-import asyncio
 import logging
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from roomkit import _clock
 from roomkit.models.channel import RetryPolicy
 
 logger = logging.getLogger("roomkit.retry")
@@ -40,7 +40,8 @@ async def retry_with_backoff[T](
 ) -> T:
     """Execute *fn* with exponential backoff retry.
 
-    Only a retryable failure is retried (RFC §13.2). Raises the last exception
+    Only a retryable failure is retried (RFC §13.2), each retry waiting its
+    delay on roomkit's clock (``roomkit._clock``). Raises the last exception
     once retries are exhausted, or immediately for one that is not retryable.
     """
     last_exc: Exception | None = None
@@ -69,7 +70,7 @@ async def retry_with_backoff[T](
                 delay,
                 extra={"attempt": attempt + 1, "delay": delay},
             )
-            await asyncio.sleep(delay)
+            await _clock.sleep(delay)
 
     if last_exc is None:
         raise RuntimeError("retry_with_backoff completed without result or exception")

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from types import SimpleNamespace
 
 import pytest
 
@@ -20,10 +19,11 @@ from roomkit import (
     RoomEvent,
     RoomKit,
     TextContent,
+    _clock,
 )
 from roomkit.channels import WebSocketChannel
-from roomkit.core import circuit_breaker
 from roomkit.models import RetryPolicy
+from tests.media_clock import SetClock
 
 
 @pytest.mark.parametrize("reported_by_provider", [False, True], ids=["before-send", "provider"])
@@ -97,11 +97,9 @@ async def test_application_recipient_refusal_and_provider_answer_have_distinct_b
         await kit.close()
 
 
-async def test_missing_recipient_releases_the_probe_for_the_next_send(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    now = 100.0
-    monkeypatch.setattr(circuit_breaker, "time", SimpleNamespace(monotonic=lambda: now))
+async def test_missing_recipient_releases_the_probe_for_the_next_send() -> None:
+    # The breaker's cooldown is measured on roomkit's clock seam: the test moves it.
+    clock = SetClock(now=100.0)
     transitions: list[str] = []
 
     async def note_transition(event: FrameworkEvent) -> None:
@@ -138,18 +136,25 @@ async def test_missing_recipient_releases_the_probe_for_the_next_send(
         return result.delivery_results["app"]
 
     try:
-        for i in range(5):
-            assert (await send(str(i))).status == "failed"
+        with _clock.installed(clock):
+            for i in range(5):
+                assert (await send(str(i))).status == "failed"
 
-        now += 60
-        refused = await send("missing recipient")
-        assert refused.provider_result == NoRecipientError("app", "customer").provider_result
-        await asyncio.sleep(0)
-        assert transitions == ["circuit_breaker_opened"]
+            # A second short of the cooldown, the breaker still refuses.
+            clock.now += 59
+            early = await send("too early")
+            assert early.error is not None and early.error.message == "circuit_breaker_open"
+            assert application.attempts == 5
 
-        assert (await send("deliver immediately")).status == "sent"
-        await asyncio.sleep(0)
-        assert transitions == ["circuit_breaker_opened", "circuit_breaker_closed"]
-        assert application.attempts == 7
+            clock.now += 1
+            refused = await send("missing recipient")
+            assert refused.provider_result == NoRecipientError("app", "customer").provider_result
+            await asyncio.sleep(0)
+            assert transitions == ["circuit_breaker_opened"]
+
+            assert (await send("deliver immediately")).status == "sent"
+            await asyncio.sleep(0)
+            assert transitions == ["circuit_breaker_opened", "circuit_breaker_closed"]
+            assert application.attempts == 7
     finally:
         await kit.close()

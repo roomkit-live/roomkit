@@ -1,8 +1,8 @@
-"""A media clock the test sets, for roomkit's private clock seam (``roomkit._clock``).
+"""A clock the test sets, for roomkit's private clock seam (``roomkit._clock``).
 
-Installed with ``_clock.installed(clock)``, it is what the timed media paths
-read: ``now`` is the reading, and what is waited on it is recorded and ends at
-once.
+Installed with ``_clock.installed(clock)``, it is what the timed paths read
+(the media durations, a circuit breaker's cooldown, a retry's delay): ``now``
+is the reading, and what is waited on it is recorded and ends at once.
 """
 
 from __future__ import annotations

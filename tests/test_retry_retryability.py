@@ -10,8 +10,10 @@ from __future__ import annotations
 
 import pytest
 
+from roomkit import _clock
 from roomkit.core.retry import retry_with_backoff
 from roomkit.models.channel import RetryPolicy
+from tests.media_clock import SetClock
 
 FAST = RetryPolicy(max_retries=3, base_delay_seconds=0.001, max_delay_seconds=0.002)
 
@@ -118,3 +120,23 @@ class TestSuccess:
 
         assert await retry_with_backoff(fn, FAST) == "ok"
         assert calls["n"] == 3
+
+
+class TestTheDelays:
+    async def test_each_retry_waits_its_delay_on_roomkit_s_clock(self) -> None:
+        """min(base * exponential_base ^ attempt, max), waited on the clock seam."""
+        calls = {"n": 0}
+
+        async def fn() -> str:
+            calls["n"] += 1
+            if calls["n"] < 4:
+                raise _UnmarkedError("not yet")
+            return "ok"
+
+        policy = RetryPolicy(
+            max_retries=3, base_delay_seconds=1.0, exponential_base=2.0, max_delay_seconds=3.0
+        )
+        clock = SetClock()
+        with _clock.installed(clock):
+            assert await retry_with_backoff(fn, policy) == "ok"
+        assert clock.slept == [1.0, 2.0, 3.0]
