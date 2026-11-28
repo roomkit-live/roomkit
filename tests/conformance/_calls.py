@@ -64,7 +64,7 @@ from roomkit.providers.sms import WebhookMeta
 from roomkit.tasks import DelegatedTask
 from roomkit.voice import VoiceSession, parse_voice_session
 from tests.conformance._acp import scripted_acp_channel
-from tests.conformance._agent import ScriptedAIRouter, scripted_agent
+from tests.conformance._agent import ConstructionRefusedError, ScriptedAIRouter, scripted_agent
 from tests.conformance._conference_faults import ScriptedBackendError
 from tests.conformance._extra_tools import read as read_extra_tools
 from tests.conformance._extra_tools import replace as replace_extra_tool
@@ -130,6 +130,8 @@ _ERRORS: tuple[tuple[type[Exception], str], ...] = (
     (VerificationRefusedError, "verification_refused"),
     (TurnLinkError, "turn_link"),
     (ValueError, "invalid_argument"),
+    # The implementation refused to build a register_channel call's channel.
+    (ConstructionRefusedError, "invalid_argument"),
     (ConferenceCapabilityError, "capability_missing"),
     (HandleWaitsForItselfError, "waits_for_itself"),
     (CleanupIncompleteError, "cleanup_incomplete"),
@@ -545,6 +547,19 @@ async def _direct_prompt(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
     return output.responded
 
 
+async def _channel_provider(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
+    """What the registered channel says serves it (README, ``channel.provider``):
+    an AI channel's provider by its name, none for another channel."""
+    channel = kit.get_channel(spec["channel_id"])
+    if channel is None:
+        raise UnreadableError(f"no registered channel {spec['channel_id']!r}")
+    provider = channel.provider if isinstance(channel, AIChannel) else None
+    return {
+        "provider": None if provider is None else provider.name,
+        "provider_name": channel.provider_name,
+    }
+
+
 async def _register_channel(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     register_channel(kit, harness, spec["channel"])
 
@@ -625,7 +640,9 @@ def scripted_channel(
         if isinstance(agent.router, ScriptedAIRouter):
             harness.ai_routers[channel["id"]] = agent.router
         return agent
-    channel_type = read(lambda: ChannelType(channel["type"]))
+    # Built outside `read`: a channel type the grammar refuses refuses the
+    # channel, the call's invalid_argument (README, "Errors").
+    channel_type = ChannelType(channel["type"])
     # Built outside `read`: a country code the implementation refuses
     # refuses the channel, the call's invalid_argument (README, `addressing`).
     transport = addressed_transport(channel, channel_type)
@@ -813,6 +830,7 @@ CALLS: dict[str, Call] = {
     "acp.cancel": _acp_cancel,
     "acp.close": _acp_close,
     "agent.direct_prompt": _direct_prompt,
+    "channel.provider": _channel_provider,
     "agent.extra_tools": read_extra_tools,
     "agent.replace_extra_tool": replace_extra_tool,
 }

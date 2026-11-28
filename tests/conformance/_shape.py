@@ -210,6 +210,10 @@ CHANNEL = {
     "on_event",
     "deliver",
     "streams",
+    "default_deliver_stream",
+    "deliver_cut",
+    "steers_room_turns",
+    "serializes_room_turns",
     "reads_usage",
     "reads_loop_end",
     "deliver_stream",
@@ -257,9 +261,12 @@ CHANNEL = {
     "text_coalesce_chars",
     "publish_text_deltas",
     "tool_call_intents",
+    "tool_call_intents_required",
+    "tool_call_intents_only",
     "retry_policy",
     "fallback_model",
     "router",
+    "serving",
     "max_author_images",
     "evict_threshold_tokens",
     "describe_empty_event",
@@ -311,6 +318,8 @@ MODEL = {
     "response_schema",
     "response_schema_with_tools",
     "fails_once_closed",
+    "stream_text_only",
+    "refuses_images",
 }
 _FINISH_REASONS = frozenset(reason.value for reason in FinishReason)
 """The words a scripted round may end on: the provider contract's (RFC §6.7)."""
@@ -333,7 +342,7 @@ MODEL_ROUND = {
     "whole_response",
 }
 REFUSES = {"status", "message", "context_overflow", "provider", "retryable"}
-AI_ROUTER = {"models", "turns", "retries"}
+AI_ROUTER = {"models", "turns", "retries", "name"}
 RETRY_POLICY = {"max_retries", "base_delay_ms", "max_delay_ms", "exponential_base"}
 MODEL_CALL = {"id", "name", "arguments", "cut", "metadata", "served"}
 TOOL = {
@@ -504,6 +513,7 @@ OUTPUT = {
     "response_metadata",
     "error",
     "provider_result",
+    "responded",
 }
 PROVIDER_RESULT = {"success", "provider_message_id", "error", "metadata"}
 RESULT = {"action", "event", "reason", "injected_events", "tasks", "observations", "metadata"}
@@ -678,6 +688,7 @@ CALLS: dict[str, set[str]] = {
     "acp.close": {"channel_id"},
     "agent.direct_prompt": {"room_id", "channel_id", "event"},
     "agent.extra_tools": {"channel_id"},
+    "channel.provider": {"channel_id"},
     "agent.replace_extra_tool": {"channel_id", "index", "definition"},
     "close": set(),
     "enter": set(),
@@ -971,6 +982,7 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
         "on_event",
         "deliver",
         "deliver_stream",
+        "deliver_cut",
         "on_room_attached",
         "on_room_detached",
         "close",
@@ -1010,6 +1022,7 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
     if "memory" in channel:
         _memory(channel["memory"], f"{path}.memory", found)
     _channel_settings(channel, path, found)
+    _declarations(channel, path, found)
     found.extend(continuation_problems(channel, path))
     found.extend(speaking_problems(channel, path))
     found.extend(thinking_problems(channel, path))
@@ -1017,6 +1030,47 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
         found.extend(
             handler_problems(channel["external_tool_handler"], f"{path}.external_tool_handler")
         )
+
+
+_STREAM_ONLY_FIELDS = (
+    "thinking",
+    "stream",
+    "done",
+    "usage_at_start",
+    "failure_after_calls",
+    "failure_after_done",
+)
+"""A round's fields only a structured stream writes; ``deltas`` aside."""
+
+
+def _declarations(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
+    """What a channel declares beside its reactions (README, Setup and
+    Scripted agents): its default stream reader and its cut's reactions on a
+    streaming channel, its room turns' steering and serializing given
+    together on a channel that is no scripted agent, an agent's intents
+    lists and how it is served."""
+    for member in ("default_deliver_stream", "deliver_cut"):
+        if member in channel and channel.get("streams") is not True:
+            found.append(f"{path}.{member}: requires streams")
+    if channel.get("default_deliver_stream", True) is not True:
+        found.append(f"{path}.default_deliver_stream: true or absent")
+    steering = {"steers_room_turns", "serializes_room_turns"} & set(channel)
+    if steering and ("model" in channel or len(steering) != 2):
+        found.append(f"{path}: steers_room_turns and serializes_room_turns go together, no agent")
+    for flag in ("steers_room_turns", "serializes_room_turns", "tool_call_intents_required"):
+        if flag in channel and not isinstance(channel[flag], bool):
+            found.append(f"{path}.{flag}: expected a boolean")
+    only = channel.get("tool_call_intents_only", [])
+    if not isinstance(only, list) or not all(isinstance(name, str) for name in only):
+        found.append(f"{path}.tool_call_intents_only: expected tool names")
+    serving = channel.get("serving")
+    if "serving" in channel and serving not in ("both", "neither"):
+        found.append(f"{path}.serving: both or neither")
+    if serving == "both" and "router" not in channel:
+        found.append(f"{path}.serving: both needs a router")
+    for member in ("tool_call_intents_required", "tool_call_intents_only", "serving"):
+        if member in channel and "model" not in channel:
+            found.append(f"{path}.{member}: a scripted agent's")
 
 
 def _realtime(realtime: Mapping[str, Any], path: str, found: list[str]) -> None:
@@ -1200,6 +1254,12 @@ def _model(model: Mapping[str, Any], path: str, found: list[str]) -> None:
     _members(model, MODEL, path, found)
     if "streaming" in model and not isinstance(model["streaming"], bool):
         found.append(f"{path}.streaming: expected a boolean")
+    for flag in ("stream_text_only", "refuses_images"):
+        if flag in model and not isinstance(model[flag], bool):
+            found.append(f"{path}.{flag}: expected a boolean")
+    text_only = model.get("stream_text_only") is True
+    if text_only and model.get("streaming") is True:
+        found.append(f"{path}.stream_text_only: streams no structured stream")
     for index, round_ in enumerate(model.get("rounds", [])):
         _members(round_, MODEL_ROUND, f"{path}.rounds[{index}]", found)
         finish = round_.get("finish_reason")
@@ -1219,6 +1279,10 @@ def _model(model: Mapping[str, Any], path: str, found: list[str]) -> None:
                     found.append(f"{path}.rounds[{index}].{field}: requires streaming")
             if "whole_response" in round_ and ("fails" in round_ or "refuses" in round_):
                 found.append(f"{path}.rounds[{index}]: whole_response cannot also fail")
+        if text_only:
+            for field in _STREAM_ONLY_FIELDS:
+                if field in round_:
+                    found.append(f"{path}.rounds[{index}].{field}: requires a structured stream")
         if "refuses" in round_:
             _members(round_["refuses"], REFUSES, f"{path}.rounds[{index}].refuses", found)
         _model_calls(round_, f"{path}.rounds[{index}]", found)
@@ -1273,13 +1337,13 @@ def _router(router: Mapping[str, Any], path: str, found: list[str]) -> None:
 def _invalid_return_kinds(hook: Mapping[str, Any]) -> frozenset[str]:
     """The unusable returns a hook's reaction may script: both on a SYNC
     BEFORE_BROADCAST hook, a MODIFY with no payload alone on a SYNC
-    ON_TOOL_CALL one, whose typed Rust callback returns no other (README,
-    Reactions)."""
+    ON_TOOL_CALL or AFTER_TOOL_ROUND one, whose typed Rust callback returns no
+    other (README, Reactions)."""
     if hook.get("execution", "sync") != "sync" or "router" in hook:
         return frozenset()
     if hook.get("trigger") == "before_broadcast":
         return frozenset({"no_result", "missing_payload"})
-    if hook.get("trigger") == "on_tool_call":
+    if hook.get("trigger") in ("on_tool_call", "after_tool_round"):
         return frozenset({"missing_payload"})
     return frozenset()
 

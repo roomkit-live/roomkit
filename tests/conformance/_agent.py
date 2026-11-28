@@ -140,6 +140,16 @@ class ModelFailedError(Exception):
     """What a round's ``fails`` raises, once its deltas are written."""
 
 
+class ConstructionRefusedError(Exception):
+    """The implementation refused to build a scripted agent's channel: a
+    ``register_channel`` call's ``invalid_argument`` (README, "Errors")."""
+
+
+_IMAGE_REFUSED = "the model's provider cannot send this image"
+"""What a model that cannot send an author's image refuses a request with
+(README, ``model.refuses_images``)."""
+
+
 class ScriptedModel(AIProvider):
     """A provider answering each generation with the next round of a script,
     and keeping what each request carried; *labelled* reads a call's
@@ -162,8 +172,12 @@ class ScriptedModel(AIProvider):
         response_schema_with_tools: bool = False,
         streaming: bool = True,
         fails_once_closed: bool = False,
+        stream_text_only: bool = False,
+        refuses_images: bool = False,
     ) -> None:
         self._fails_once_closed = fails_once_closed
+        self._stream_text_only = stream_text_only
+        self._refuses_images = refuses_images
         self._closed = False
         self._chat_dialect = None if chat_dialect is None else chat_dialect_of(chat_dialect)
         self._response_schema = response_schema
@@ -198,7 +212,12 @@ class ScriptedModel(AIProvider):
 
     @property
     def supports_structured_streaming(self) -> bool:
-        return self._streaming
+        return self._streaming and not self._stream_text_only
+
+    @property
+    def supports_streaming(self) -> bool:
+        """Whether the model streams text alone (README, ``model.stream_text_only``)."""
+        return self._stream_text_only
 
     @property
     def supports_response_schema(self) -> bool:
@@ -229,6 +248,7 @@ class ScriptedModel(AIProvider):
     async def generate(self, context: AIContext) -> AIResponse:
         self._refuse_closed()
         self._refuse_unsupported(context)
+        self._refuse_images(context)
         round_ = self._next_round(context, "generate")
         await self._hold(round_)
         if "fails" in round_:
@@ -240,6 +260,34 @@ class ScriptedModel(AIProvider):
         if not response.tool_calls and not is_malformed_call(response.finish_reason):
             _check_answer(context, response.content, response.finish_reason, self._provider)
         return response
+
+    def _refuse_images(self, context: AIContext) -> None:
+        """Refuse, before the request is made or kept, a request carrying an
+        image the model's provider cannot send (README, ``model.refuses_images``):
+        a refusal of the content, neither retryable nor before any request."""
+        if self._refuses_images and any(
+            isinstance(part, AIImagePart)
+            for message in context.messages
+            if isinstance(message.content, list)
+            for part in message.content
+        ):
+            raise ProviderError(_IMAGE_REFUSED, provider=self._provider)
+
+    async def generate_stream(self, context: AIContext) -> AsyncIterator[str]:
+        """The round's text in its deltas, the model waiting between two
+        (README, ``model.stream_text_only``); a round that ``fails`` raises
+        once they are written, one that ``refuses`` then refuses."""
+        self._refuse_closed()
+        self._refuse_images(context)
+        round_ = self._next_round(context, "generate_stream")
+        await self._hold(round_)
+        for position, delta in enumerate(_deltas(round_)):
+            if position:
+                await asyncio.sleep(0)
+            yield delta
+        if (message := round_.get("fails")) is not None:
+            raise ModelFailedError(message)
+        _refuse(round_)
 
     def _refuse_unsupported(self, context: AIContext) -> None:
         """Refuse, before the request is made or kept, a schema the model
@@ -261,10 +309,11 @@ class ScriptedModel(AIProvider):
         request when the model takes none, and checked before its done event
         (README, ``model.response_schema``)."""
         self._refuse_closed()
-        if not self._streaming:
+        if not self.supports_structured_streaming:
             stream = super().generate_structured_stream(context)
         else:
             self._refuse_unsupported(context)
+            self._refuse_images(context)
             stream = checked_stream(
                 self._scripted_stream(context), context, provider=self._provider, refusal=_refused
             )
@@ -673,7 +722,13 @@ class ScriptedAIRouter(AIRouter):
         self._models = dict(models)
         self._picks = {"turn": list(spec["turns"]), "retry": list(spec.get("retries", [None]))}
         self._asked = {"turn": 0, "retry": 0}
+        self._name = spec.get("name")
         self.requests: list[dict[str, Any]] = []
+
+    @property
+    def name(self) -> str:
+        """The router's name (README, ``router.name``), its type's by default."""
+        return self._name if self._name is not None else super().name
 
     async def route(self, request: RouteRequest) -> AIProvider | None:
         self.requests.append(
@@ -719,6 +774,8 @@ def _scripted_model(
         response_schema=bool(spec.get("response_schema", False)),
         response_schema_with_tools=bool(spec.get("response_schema_with_tools", False)),
         fails_once_closed=bool(spec.get("fails_once_closed", False)),
+        stream_text_only=bool(spec.get("stream_text_only", False)),
+        refuses_images=bool(spec.get("refuses_images", False)),
     )
 
 
@@ -811,6 +868,8 @@ def scripted_agent(
         "text_coalesce_chars",
         "publish_text_deltas",
         "tool_call_intents",
+        "tool_call_intents_required",
+        "tool_call_intents_only",
     ):
         if setting in spec:
             kwargs[setting] = spec[setting]
@@ -883,30 +942,44 @@ def scripted_agent(
     if "agent" in spec:
         build = Agent
         kwargs.update(spec["agent"])
-    if "router" not in kwargs:
-        kwargs["provider"] = model
+    _serve(kwargs, spec.get("serving"), model)
     handler = _tool_handler(tools, gates, kit)
     if mcp:
         handler = compose_tool_handlers(*tool_handlers(mcp), handler)
-    channel = build(
-        spec["id"],
-        tools=declared_tools(mcp)
-        + [
-            AITool(
-                name=tool["name"],
-                description=tool.get("description", ""),
-                parameters=dict(tool.get("parameters", {})),
-                tags=list(tool.get("tags", [])),
-                changes_state=bool(tool.get("changes_state", False)),
-            )
-            for tool in tools
-            if tool.get("declared", True)
-        ]
-        + _kit_tools(spec.get("kit_tools", []), kit),
-        tool_handler=_audited(handler, spec, auditors) if host_handler else None,
-        **kwargs,
-    )
+    try:
+        channel = build(
+            spec["id"],
+            tools=declared_tools(mcp)
+            + [
+                AITool(
+                    name=tool["name"],
+                    description=tool.get("description", ""),
+                    parameters=dict(tool.get("parameters", {})),
+                    tags=list(tool.get("tags", [])),
+                    changes_state=bool(tool.get("changes_state", False)),
+                )
+                for tool in tools
+                if tool.get("declared", True)
+            ]
+            + _kit_tools(spec.get("kit_tools", []), kit),
+            tool_handler=_audited(handler, spec, auditors) if host_handler else None,
+            **kwargs,
+        )
+    except ValueError as error:
+        # The implementation's own refusal, a pydantic one included: the
+        # call's invalid_argument, never the runner's failure.
+        raise ConstructionRefusedError(str(error)) from error
     return channel, models
+
+
+def _serve(kwargs: dict[str, Any], serving: str | None, model: ScriptedModel) -> None:
+    """What serves the agent's turns (README, ``serving``): its router when it
+    has one, its model otherwise; ``both`` gives it both, ``neither`` none."""
+    if serving == "neither":
+        kwargs.pop("router", None)
+        return
+    if serving == "both" or "router" not in kwargs:
+        kwargs["provider"] = model
 
 
 def _told(

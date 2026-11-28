@@ -288,6 +288,10 @@ class ScriptedChannel(Channel):
         self._reads_loop_end = bool(spec.get("reads_loop_end", False))
         self._streams_in = spec.get("streams_in")
         self._deliver_stream = Reactions(spec.get("deliver_stream"))
+        self._default_reader = bool(spec.get("default_deliver_stream", False))
+        self._deliver_cut = Reactions(spec.get("deliver_cut"))
+        self._steers = bool(spec.get("steers_room_turns", False))
+        self._serializes = bool(spec.get("serializes_room_turns", False))
         self._on_room_attached = Reactions(spec.get("on_room_attached"))
         self._on_room_detached = Reactions(spec.get("on_room_detached"))
         self._close = Reactions(spec.get("close"))
@@ -399,6 +403,15 @@ class ScriptedChannel(Channel):
     def supports_streaming_delivery(self) -> bool:
         return self._streams
 
+    @property
+    def steers_room_turns(self) -> bool:
+        return self._steers
+
+    @property
+    def serializes_room_turns(self) -> bool:
+        # Declared with steers_room_turns (README, `steers_room_turns`).
+        return self._serializes
+
     async def deliver_stream(
         self,
         text_stream: AsyncIterator[Any],
@@ -408,7 +421,10 @@ class ScriptedChannel(Channel):
     ) -> ChannelOutput:
         """Reads the stream it is handed, recording each delta and row, until
         its end, or until the delta its reaction's ``stop_after`` names, or
-        the row its ``stop_after_rows`` counts."""
+        the row its ``stop_after_rows`` counts; with ``default_deliver_stream``,
+        the implementation's default reads it instead."""
+        if self._default_reader:
+            return await super().deliver_stream(text_stream, event, binding, context)
         room_id = binding.room_id
         reaction = self._deliver_stream.pick({"room_id": room_id}) or {}
         await perform(self._harness, {**reaction, "fail": None}, {"room": room_id})
@@ -480,9 +496,13 @@ class ScriptedChannel(Channel):
         binding: ChannelBinding,
         context: RoomContext,
     ) -> None:
-        """Records the end of a stream cut from outside, the row it is handed."""
+        """Records the end of a stream cut from outside, the row it is handed,
+        then reacts (README, ``deliver_cut``)."""
         cut = {"cut": None if row is None else row.model_dump(mode="json")}
         self._harness.record_streamed(binding.room_id, self.channel_id, cut)
+        reaction = self._deliver_cut.pick({"room_id": binding.room_id})
+        if reaction is not None:
+            await perform(self._harness, reaction, {"room": binding.room_id})
 
     async def connect_session(self, session: Any, room_id: str, binding: ChannelBinding) -> None:
         self._harness.record_room_callback(
@@ -587,7 +607,7 @@ class ScriptedChannel(Channel):
         ]
         return self._side_effects(output, event.room_id).model_copy(
             update={
-                "responded": respond and "respond" in reaction,
+                "responded": respond and output.get("responded", "respond" in reaction),
                 "response_events": responses if respond else [],
             }
         )

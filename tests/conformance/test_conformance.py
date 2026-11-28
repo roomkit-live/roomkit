@@ -39,6 +39,7 @@ PROVIDED_FEATURES = {
     "realtime",
     "recording",
     "scoring",
+    "serving_arguments",
     "video",
     "voice",
 }

@@ -98,8 +98,19 @@ def test_decision_patch_replaces_the_decision_and_preserves_its_event() -> None:
     patched = patched_decision(report, {"decision": {"mode": "silent", "reason": "hand up"}})
     assert patched.decision == SpeakDecision("silent", "hand up")
     assert patched.event is report.event and patched.channel_id == "ai"
-    with pytest.raises(ValueError, match="only decision"):
+    with pytest.raises(ValueError, match="only event, room_id or channel_id"):
         patched_decision(report, {"decision": {"mode": "silent"}, "misspelled": 1})
+    named = patched_decision(
+        report,
+        {
+            "decision": {"mode": "speak"},
+            "event": {"content": {"type": "text", "body": "other"}},
+            "room_id": "r2",
+            "channel_id": "other",
+        },
+    )
+    assert (named.room_id, named.channel_id) == ("r2", "other")
+    assert named.event.id == report.event.id and named.event.content.body == "other"
 
 
 @pytest.mark.parametrize(

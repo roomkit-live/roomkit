@@ -90,3 +90,37 @@ def test_a_round_ends_on_a_stop_reason_of_the_contract(
     round_ = {"text": "Half an ans", "finish_reason": finish_reason}
     scenario = {"setup": {"channels": [{"id": "ai", "type": "ai", "model": {"rounds": [round_]}}]}}
     assert unknown_members(scenario) == problems
+
+
+_MODEL = {"rounds": []}
+
+
+@pytest.mark.parametrize(
+    ("channel", "valid"),
+    [
+        ({"streams": True, "default_deliver_stream": True}, True),
+        ({"default_deliver_stream": True}, False),
+        ({"streams": True, "default_deliver_stream": False}, False),
+        ({"streams": True, "deliver_cut": []}, True),
+        ({"steers_room_turns": True, "serializes_room_turns": False}, True),
+        ({"steers_room_turns": True}, False),
+        ({"model": _MODEL, "steers_room_turns": True, "serializes_room_turns": True}, False),
+        ({"model": _MODEL, "tool_call_intents_only": ["a"]}, True),
+        ({"model": _MODEL, "tool_call_intents_only": "a"}, False),
+        ({"tool_call_intents_required": True}, False),
+        ({"model": _MODEL, "serving": "neither"}, True),
+        ({"model": _MODEL, "serving": "both"}, False),
+        ({"model": _MODEL, "serving": None}, False),
+        ({"model": {"stream_text_only": True, "rounds": [{"deltas": ["a"]}]}}, True),
+        ({"model": {"stream_text_only": True, "streaming": True, "rounds": []}}, False),
+        ({"model": {"stream_text_only": True, "rounds": [{"done": False}]}}, False),
+        ({"model": {"refuses_images": "yes", "rounds": []}}, False),
+    ],
+)
+def test_a_channel_s_declarations_are_read_whole(channel: dict, valid: bool) -> None:
+    """A channel's default reader and cut reactions, its room-turn
+    declarations, an agent's intents lists and serving, a model that streams
+    text alone (README, Setup and Scripted agents); roomkit-rs's
+    channel_declarations::tests reads the same cases."""
+    scenario = {"setup": {"channels": [{"id": "c", "type": "ai", **channel}]}}
+    assert (unknown_members(scenario) == []) is valid

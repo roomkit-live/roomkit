@@ -2,7 +2,8 @@
 ``conformance/README.md``, "Setup"): ``setup.kit.media_resolver`` answers
 each reference it names with its bytes, written in base64, recording each
 call under ``media_resolver``, and ``setup.kit.attached_media`` names as an
-event's media the media contents its metadata lists under ``key`` (RFC §6.4).
+event's media the media contents its metadata lists under ``key``, and fails
+for an event whose metadata holds its ``fails_on`` (RFC §6.4).
 """
 
 from __future__ import annotations
@@ -20,7 +21,7 @@ if TYPE_CHECKING:
 
 # The members of each reader a scenario names.
 MEDIA_RESOLVER = {"media"}
-ATTACHED_MEDIA = {"key"}
+ATTACHED_MEDIA = {"key", "fails_on"}
 
 
 def media_options(kit: Mapping[str, Any], harness: Harness) -> dict[str, Any]:
@@ -30,7 +31,8 @@ def media_options(kit: Mapping[str, Any], harness: Harness) -> dict[str, Any]:
     if "media_resolver" in kit:
         options["media_resolver"] = _resolver(kit["media_resolver"]["media"], harness)
     if "attached_media" in kit:
-        options["attached_media"] = _reader(kit["attached_media"]["key"])
+        reader = kit["attached_media"]
+        options["attached_media"] = _reader(reader["key"], reader.get("fails_on"))
     return options
 
 
@@ -44,8 +46,14 @@ def _resolver(media: Mapping[str, str], harness: Harness) -> Any:
     return resolve
 
 
-def _reader(key: str) -> Any:
+class AttachedMediaUnreadableError(Exception):
+    """What the scripted reader raises for an event it fails on."""
+
+
+def _reader(key: str, fails_on: str | None) -> Any:
     def read(event: RoomEvent) -> list[MediaContent]:
+        if fails_on is not None and fails_on in event.metadata:
+            raise AttachedMediaUnreadableError(f"cannot read the media of {event.id}")
         found: list[MediaContent] = []
         for record in event.metadata.get(key, []):
             try:

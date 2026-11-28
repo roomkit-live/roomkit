@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from roomkit.classifiers import Answers, Classifier
+from roomkit.models.event import RoomEvent
 from roomkit.speaking import (
     AnswerOnly,
     ClassifierSpeakPolicy,
@@ -179,6 +180,10 @@ def channel_problems(channel: Mapping[str, Any], path: str) -> list[str]:
     return found
 
 
+_DECISION_PATCH = frozenset({"decision", "event", "room_id", "channel_id"})
+"""What a speak decision's patch may name (README, ``speak_policy``)."""
+
+
 def hook_problems(hook: Mapping[str, Any], path: str) -> list[str]:
     if hook.get("trigger") != "on_speak_decision":
         return []
@@ -189,8 +194,10 @@ def hook_problems(hook: Mapping[str, Any], path: str) -> list[str]:
             continue
         patch = result.get("event")
         at = f"{path}.reactions[{index}].result.event"
-        if not isinstance(patch, Mapping) or set(patch) != {"decision"}:
-            found.append(f"{at}: a speak decision patch must contain only decision")
+        if not isinstance(patch, Mapping) or "decision" not in patch:
+            found.append(f"{at}: a speak decision patch must contain decision")
+        elif set(patch) - _DECISION_PATCH:
+            found.append(f"{at}: a speak decision patch names only {sorted(_DECISION_PATCH)}")
         else:
             found.extend(f"{at}: {problem}" for problem in decision_problems(patch["decision"]))
     return found
@@ -318,6 +325,15 @@ def decision_record(report: SpeakDecisionEvent) -> dict[str, Any]:
 
 
 def patched_decision(report: SpeakDecisionEvent, patch: Mapping[str, Any]) -> SpeakDecisionEvent:
-    if not isinstance(patch, Mapping) or set(patch) != {"decision"}:
-        raise ValueError("speak decision patch must contain only decision")
-    return dataclasses.replace(report, decision=decision(patch["decision"]))
+    """*report* with the patch's decision, and the event decided on (a patch
+    on it), the room and the channel it names written into it too."""
+    if not isinstance(patch, Mapping) or "decision" not in patch or set(patch) - _DECISION_PATCH:
+        raise ValueError("speak decision patch: decision, and only event, room_id or channel_id")
+    update: dict[str, Any] = {"decision": decision(patch["decision"])}
+    if "event" in patch:
+        patched = {**report.event.model_dump(mode="json"), **patch["event"]}
+        update["event"] = RoomEvent.model_validate(patched)
+    for member in ("room_id", "channel_id"):
+        if member in patch:
+            update[member] = patch[member]
+    return dataclasses.replace(report, **update)

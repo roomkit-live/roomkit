@@ -13,6 +13,7 @@ import dataclasses
 from collections.abc import Mapping
 from typing import Any
 
+from roomkit.channels import add_turn_note
 from roomkit.models.response_metadata import ResponseMetadata
 from roomkit.models.tool_call import AIGenerationEvent, AIResponseEvent, ToolRoundEvent
 from roomkit.providers.ai import AIMessage, AITool
@@ -29,6 +30,7 @@ _GENERATION_PATCH = frozenset(
         "response_metadata",
         "tools",
         "define",
+        "turn_notes",
     }
 )
 _TOOL_ROUND_PATCH = frozenset({"withdrawn", "messages"})
@@ -60,7 +62,9 @@ def patched_generation(payload: AIGenerationEvent, patch: Mapping[str, Any]) -> 
     ``response_metadata`` are the patch's,
     its ``tools`` those of the context the patch names, in their order, and
     each tool ``define`` gives in place of the tool of its name, or after
-    them."""
+    them, and its messages then hold each block of ``turn_notes`` added to
+    the turn's notes, in order, through the implementation's
+    ``add_turn_note``."""
     _refuse_unknown(patch, _GENERATION_PATCH)
     context = payload.ai_context
     update: dict[str, Any] = {}
@@ -81,6 +85,11 @@ def patched_generation(payload: AIGenerationEvent, patch: Mapping[str, Any]) -> 
         update["tools"] = [tool for tool in context.tools or [] if tool.name in kept]
     if "define" in patch:
         update["tools"] = _defined(update.get("tools", context.tools or []), patch["define"])
+    if "turn_notes" in patch:
+        noted = list(update.get("messages", context.messages))
+        for block in patch["turn_notes"]:
+            noted = add_turn_note(noted, block)
+        update["messages"] = noted
     return dataclasses.replace(payload, ai_context=context.model_copy(update=update))
 
 
