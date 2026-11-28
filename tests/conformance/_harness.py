@@ -50,7 +50,7 @@ from roomkit.recorder.mock import MockMediaRecorder
 from roomkit.speaking import SpeakDecisionEvent, ThoughtEvent
 from roomkit.store.base import ConversationStore
 from roomkit.store.sqlite import SQLiteStore
-from roomkit.tasks import DelegatedTask, DelegateHandler
+from roomkit.tasks import CompletedTaskCache, DelegatedTask, DelegateHandler, InMemoryTaskRunner
 from roomkit.voice.events import RecordingStartedEvent, RecordingStoppedEvent
 from roomkit.voice.realtime.events import RealtimeDelegationEvent
 from tests import redis_turn_mode
@@ -134,6 +134,7 @@ from tests.conformance._strategies import (
     strategies,
 )
 from tests.conformance._subscriptions import SUBSCRIPTION_CALLS
+from tests.conformance._task_runner import task_runner_options
 from tests.conformance._tasks import TASK_CALLS
 from tests.conformance._thinking import thought_record
 from tests.conformance._traces import TRACE_CALLS, TraceCallbacks, trace_record
@@ -343,6 +344,8 @@ class Harness:
         self.mcp = MCPServers()
         self.handoff_handlers: dict[str, HandoffHandler] = {}
         self.delegate_handlers: dict[str, DelegateHandler] = {}
+        # The cache each handler made with one keeps (README, ``task_cache.put``).
+        self.delegate_caches: dict[str, CompletedTaskCache] = {}
         # The human-input handler the runner holds per channel id (README,
         # `human_input.create`), made at the first call naming it.
         self.human_inputs: dict[str, HumanInputHandler] = {}
@@ -394,6 +397,7 @@ class Harness:
             router = kit_setup["router"]
             kwargs["inbound_router"] = ScriptedRouter(router["room_id"], self, router.get("gate"))
         kwargs |= kit_options(kit_setup, self)
+        kwargs |= task_runner_options(kit_setup)
         kwargs |= delivery_options(kit_setup)
         kwargs |= lock_options(kit_setup)
         kwargs |= verification_options(kit_setup)
@@ -531,6 +535,11 @@ class Harness:
     def executor_calls(self, executor_id: str) -> list[dict[str, Any]]:
         """What an executor did so far (README, ``executors``)."""
         return list(self.executors.calls.get(executor_id, []))
+
+    def record_completion(self, name: str, call: dict[str, Any]) -> None:
+        """A call of the scripted completion callback *name* that ended."""
+        if self._recording:
+            self.observed.completions.setdefault(name, []).append(call)
 
     def record_dispatch_turn(self, strategy_id: str, turn: dict[str, Any]) -> None:
         """A turn the scripted dispatch policy of *strategy_id* was handed."""
@@ -1165,8 +1174,11 @@ class Harness:
         A task can finish its turn before its result has been handed back.
         """
         runner = self.kit.task_runner
-        held = list(runner._tasks.values())  # ty: ignore[attr-defined]
-        held.extend(runner._ends.values())  # ty: ignore[attr-defined]
+        held: list[asyncio.Task[Any]] = []
+        if isinstance(runner, InMemoryTaskRunner):
+            # A scripted runner (README, ``kit.task_runner``) runs nothing.
+            held.extend(runner._tasks.values())
+            held.extend(runner._ends.values())
         for handler in self.delegate_handlers.values():
             held.extend(handler._background_tasks)
         return [task for task in held if not task.done()]

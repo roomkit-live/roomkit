@@ -83,6 +83,7 @@ from tests.conformance._script import (
 )
 from tests.conformance._store_faults import StoreFaultError
 from tests.conformance._strategies import room_orchestration
+from tests.conformance._task_runner import RunnerRefusedError
 from tests.conformance._voice_synthesis import UnsupportedError
 
 if TYPE_CHECKING:
@@ -136,6 +137,7 @@ _ERRORS: tuple[tuple[type[Exception], str], ...] = (
     (HandleWaitsForItselfError, "waits_for_itself"),
     (CleanupIncompleteError, "cleanup_incomplete"),
     (StoreFaultError, "store_failed"),
+    (RunnerRefusedError, "runner_failed"),
     (ChannelCloseFailedError, "channel_close_failed"),
     (ShutdownCancelledError, "shutdown_cancelled"),
     (ConferenceAlreadyAttachedError, "conference_already_attached"),

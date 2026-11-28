@@ -2,7 +2,8 @@
 
 ``delegate_handler`` builds the implementation's DelegateHandler under a name the
 later calls use; ``setup_delegation`` serves the tool on an agent, whose model
-then calls it; ``delegate.handle`` is the handler's own call.
+then calls it; ``delegate.handle`` is the handler's own call; ``task_cache.put`` the host's
+write into the cache of a handler made with one.
 """
 
 from __future__ import annotations
@@ -17,6 +18,7 @@ from roomkit.tasks import (
     build_delegate_tool,
     setup_delegation,
 )
+from tests.conformance._calls import UnreadableError
 
 if TYPE_CHECKING:
     from tests.conformance._calls import Call
@@ -37,6 +39,8 @@ async def _delegate_handler(kit: RoomKit, harness: Harness, spec: Mapping[str, A
         if name in spec
     }
     cache = CompletedTaskCache() if spec.get("cache") else None
+    if cache is not None:
+        harness.delegate_caches[spec["handler"]] = cache
     harness.delegate_handlers[spec["handler"]] = DelegateHandler(kit, cache=cache, **options)
 
 
@@ -55,10 +59,24 @@ async def _handle(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> An
     return answer
 
 
+async def _cache_put(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
+    cache = harness.delegate_caches.get(spec["handler"])
+    if cache is None:
+        raise UnreadableError(f"handler {spec['handler']!r} was made with no cache")
+    cache.put(
+        spec["room_id"],
+        spec["agent_id"],
+        spec["task"],
+        dict(spec["result"]),
+        context=spec.get("context"),
+    )
+
+
 DELEGATE_TOOL_CALLS: dict[str, Call] = {
     "delegate_handler": _delegate_handler,
     "setup_delegation": _setup_delegation,
     "delegate.handle": _handle,
+    "task_cache.put": _cache_put,
 }
 
 DELEGATE_TOOL_ARGUMENTS: dict[str, set[str]] = {
@@ -74,4 +92,5 @@ DELEGATE_TOOL_ARGUMENTS: dict[str, set[str]] = {
     },
     "setup_delegation": {"agent_id", "handler", "targets"},
     "delegate.handle": {"handler", "room_id", "calling_agent_id", "arguments"},
+    "task_cache.put": {"handler", "room_id", "agent_id", "task", "result", "context"},
 }

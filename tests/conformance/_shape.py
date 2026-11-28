@@ -93,6 +93,7 @@ from tests.conformance._strategies import (
     SUPERVISOR,
     SWARM,
 )
+from tests.conformance._task_runner import ON_COMPLETE, TASK_RUNNER
 from tests.conformance._tasks import TASK_ARGUMENTS
 from tests.conformance._thinking import channel_problems as thinking_problems
 from tests.conformance._traces import TRACE_ARGUMENTS
@@ -180,6 +181,7 @@ KIT = {
     "store_faults",
     "store_spans",
     "store_owner",
+    "task_runner",
     "shared_realtime",
     "turn_backend_faults",
     "executor_catalogue",
@@ -581,6 +583,7 @@ EXPECT = {
     "session_audit",
     "own_audit",
     "trace_callbacks",
+    "completions",
     "executors",
     "turn_ends",
     "killed_owner_frames",
@@ -789,6 +792,7 @@ def _kit(kit: Mapping[str, Any], found: list[str]) -> None:
         "media_resolver": MEDIA_RESOLVER,
         "attached_media": ATTACHED_MEDIA,
         "turn_timeouts": TURN_TIMEOUTS,
+        "task_runner": TASK_RUNNER,
     }
     for record, members in records.items():
         if record in kit:
@@ -1508,6 +1512,8 @@ def _call(call: Mapping[str, Any], extra: set[str], path: str, found: list[str])
         _outcome(call["expect"], f"{path}.expect", found)
     if name == "create_room":
         _members(call.get("room", {}), NEW_ROOM, f"{path}.room", found)
+    if name == "delegate" and isinstance(call.get("on_complete"), Mapping):
+        _members(call["on_complete"], ON_COMPLETE, f"{path}.on_complete", found)
     if name == "register_channel":
         _channel(call.get("channel", {}), f"{path}.channel", found)
     if name == "register_hook":

@@ -175,6 +175,9 @@ class _Comparison:
         for name, expected in self.expect.get("trace_callbacks", {}).items():
             actual = self.observed.trace_callbacks.get(name, MISSING)
             self._check(expected, actual, f"trace_callbacks.{name}")
+        for name, expected in self.expect.get("completions", {}).items():
+            actual = self.observed.completions.get(name, [])
+            self._check(expected, actual, f"completions.{name}")
 
     def executors(self) -> None:
         """What the run's executors did, and what its turn backend's fixtures

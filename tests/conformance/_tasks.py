@@ -28,6 +28,7 @@ from roomkit.orchestration import StatusEntry
 from roomkit.turns._error_codec import error_record
 from tests.conformance._calls import Call, UnreadableError, read
 from tests.conformance._script import complete_observation
+from tests.conformance._task_runner import close_task_runner, completion_callback
 
 if TYPE_CHECKING:
     from tests.conformance._harness import Harness
@@ -71,8 +72,10 @@ TASK_ARGUMENTS: dict[str, set[str]] = {
         "max_result_chars",
         "require_structured_result",
         "max_result_retries",
+        "on_complete",
     },
     "task.wait": {"task_id"},
+    "task_runner.close": set(),
     "cancel_task": {"task_id"},
     "start_task": {"room_id", "agent_id", "task", "hand_back"},
     "setup_background": {"agent_id", "worker", "hand_back"},
@@ -184,10 +187,11 @@ async def _list_tasks(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -
 
 
 async def _delegate(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
-    names = TASK_ARGUMENTS["delegate"] - {"room_id", "agent_id", "task"} | {"organization_id"}
-    task = await kit.delegate(
-        spec["room_id"], spec["agent_id"], spec["task"], **_named(spec, names)
-    )
+    names = TASK_ARGUMENTS["delegate"] - {"room_id", "agent_id", "task", "on_complete"}
+    options = _named(spec, names | {"organization_id"})
+    if "on_complete" in spec:
+        options["on_complete"] = completion_callback(harness, spec["on_complete"])
+    task = await kit.delegate(spec["room_id"], spec["agent_id"], spec["task"], **options)
     harness.tasks[task.id] = task
     return task
 
@@ -292,6 +296,7 @@ TASK_CALLS: dict[str, Call] = {
     "list_tasks": _list_tasks,
     "delegate": _delegate,
     "task.wait": _task_wait,
+    "task_runner.close": close_task_runner,
     "cancel_task": _cancel_task,
     "start_task": _start_task,
     "setup_background": _setup_background,
