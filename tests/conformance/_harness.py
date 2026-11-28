@@ -172,6 +172,10 @@ LEVEL_0_EVENTS = (
     "identity_timeout",
 )
 
+# The framework events of a channel's circuit breaker (§8.2, §13.1), which
+# name no room.
+BREAKER_EVENTS = ("circuit_breaker_opened", "circuit_breaker_closed")
+
 # The framework events of the Level 2 features a scenario exercises: the
 # status bus's (§19.8) and a feedback's (§15.9).
 LEVEL_2_EVENTS = ("status_posted", "feedback")
@@ -766,7 +770,7 @@ class Harness:
     async def _setup(self) -> None:
         setup = self.scenario.get("setup", {})
         recorded = LEVEL_0_EVENTS + LEVEL_2_EVENTS + INPUT_EVENTS + VERIFICATION_EVENTS + AI_EVENTS
-        recorded += LOCK_EVENTS + VOICE_EVENTS + MEDIA_EVENTS
+        recorded += LOCK_EVENTS + VOICE_EVENTS + MEDIA_EVENTS + BREAKER_EVENTS
         for event_type in recorded:
             self.kit.on(event_type)(self._on_framework_event)
         self.auditors.set_up(setup.get("session_auditor"), setup.get("audit_files"), self.kit)

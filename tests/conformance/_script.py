@@ -60,6 +60,10 @@ class ScriptedFailureError(Exception):
     """What a reaction's ``fail`` raises."""
 
 
+# The built-in errors a reaction's ``raises`` names (README, Reactions).
+RAISED_KINDS: dict[str, type[Exception]] = {"TimeoutError": TimeoutError}
+
+
 class Gates:
     """Named gates: a call held at one waits until a step opens it."""
 
@@ -171,6 +175,8 @@ async def _perform(
         harness.leave_after_turn(later, scope)
     if (message := reaction.get("fail")) is not None:
         raise ScriptedFailureError(message)
+    if (raised := reaction.get("raises")) is not None:
+        raise RAISED_KINDS[raised["kind"]](raised["message"])
     if (refusal := reaction.get("refuse")) is not None:
         raise ProviderDeliveryError(
             ProviderResult(

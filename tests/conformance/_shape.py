@@ -362,6 +362,8 @@ TOOL = {
     "returns_parts",
 }
 RAISES = {"kind", "message"}
+# The built-in errors a reaction's ``raises`` names (README, Reactions).
+RAISED_KINDS = {"TimeoutError"}
 MCP_SERVER = {"label", "gate_discovery", "declare", "tools"}
 MCP_TOOL = {"name", "description", "input_schema", "returns", "is_error"}
 HUMAN_INPUT = {"tool_names", "timeout_ms", "tools"}
@@ -485,6 +487,7 @@ REACTION = {
     "writes_record",
     "parsed",
     "refuse",
+    "raises",
     "after_turn",
     "on_cut",
     "spawn",
@@ -493,6 +496,9 @@ REACTION = {
 SPAWN = {"gate", "delay_ms", "do", "after_do_gate"}
 INVALID_RESULT = {"kind", "tasks", "observations", "injected_events"}
 REFUSE = {"error", "code", "retryable", "provider_message_id"}
+RAISES = {"kind", "message"}
+# The built-in errors a reaction's ``raises`` names (README, Reactions).
+RAISED_KINDS = {"TimeoutError"}
 WHEN = {"room_id", "text", "type", "source_channel_id", "chain_depth"}
 OUTPUT = {
     "tasks",
@@ -1311,6 +1317,9 @@ def _reaction(
     _members(reaction.get("output", {}), OUTPUT, f"{path}.output", found)
     _provider_result(reaction.get("output", {}), f"{path}.output", found)
     _members(reaction.get("refuse", {}), REFUSE, f"{path}.refuse", found)
+    _members(reaction.get("raises", {}), RAISES, f"{path}.raises", found)
+    if "raises" in reaction and reaction["raises"].get("kind") not in RAISED_KINDS:
+        found.append(f"{path}.raises.kind: {reaction['raises'].get('kind')!r}")
     if "result" in reaction:
         _members(reaction["result"], RESULT, f"{path}.result", found)
         for index, item in enumerate(reaction["result"].get("injected_events", [])):
