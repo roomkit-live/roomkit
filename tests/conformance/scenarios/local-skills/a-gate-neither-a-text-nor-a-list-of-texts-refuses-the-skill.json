@@ -1,0 +1,90 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-gate-neither-a-text-nor-a-list-of-texts-refuses-the-skill",
+  "title": "A frontmatter read as YAML whose allowed_tools or requires is neither a text nor a list of texts (a mapping, a nested list, a number, a list holding a boolean) cannot be parsed; the same value quoted is a text",
+  "rules": [
+    "§24.1"
+  ],
+  "requirements": [
+    "RK-24.1-012"
+  ],
+  "notes": "Every frontmatter here is YAML. The line reader's half of the rule is local-skills/a-gate-the-line-reader-cannot-read-whole-refuses-the-skill.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/gate-map/SKILL.md": "---\nname: gate-map\ndescription: A gate held as a mapping\nallowed_tools:\n  pay: all\n---\nRules for gate-map.\n",
+        "skills/needs-nested/SKILL.md": "---\nname: needs-nested\ndescription: A requirement held as a nested list\nrequires:\n  - [lookup]\n---\nRules for needs-nested.\n",
+        "skills/gate-number/SKILL.md": "---\nname: gate-number\ndescription: A gate YAML reads as a number\nallowed_tools: 3\n---\nRules for gate-number.\n",
+        "skills/needs-boolean/SKILL.md": "---\nname: needs-boolean\ndescription: A requirement holding a boolean\nrequires:\n  - lookup\n  - true\n---\nRules for needs-boolean.\n",
+        "skills/gate-quoted/SKILL.md": "---\nname: gate-quoted\ndescription: A gate quoted as a text\nallowed_tools: \"3\"\n---\nRules for gate-quoted.\n"
+      },
+      "operations": [
+        {
+          "method": "register",
+          "skill_dir": "skills/gate-map"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/needs-nested"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/gate-number"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/needs-boolean"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/gate-quoted"
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "name": "gate-quoted",
+                "allowed_tools": "3"
+              }
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_names": [
+                  "gate-quoted"
+                ],
+                "gated_tool_names": [
+                  "3"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

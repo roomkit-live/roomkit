@@ -1,0 +1,73 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/get-unavailable-reason-reads-a-mark-s-reason-and-null-otherwise",
+  "title": "get_unavailable_reason returns the reason a skill was marked unavailable with, and null for an available skill and for a name the registry does not hold",
+  "rules": [
+    "§24.3"
+  ],
+  "requirements": [
+    "RK-24.3-011"
+  ],
+  "notes": "ops stays available; search is registered nowhere.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/ops/SKILL.md": "---\nname: ops\ndescription: The ops procedure\n---\nRules for ops.\n",
+        "skills/billing/SKILL.md": "---\nname: billing\ndescription: The billing procedure\n---\nRules for billing.\n"
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ]
+        },
+        {
+          "method": "mark_unavailable",
+          "name": "billing",
+          "reason": "Needs the billing tools, which this agent is not granted"
+        },
+        {
+          "method": "get_unavailable_reason",
+          "name": "billing"
+        },
+        {
+          "method": "get_unavailable_reason",
+          "name": "ops"
+        },
+        {
+          "method": "get_unavailable_reason",
+          "name": "search"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 2
+            },
+            {
+              "status": "ok",
+              "result": null
+            },
+            {
+              "status": "ok",
+              "result": "Needs the billing tools, which this agent is not granted"
+            },
+            {
+              "status": "ok",
+              "result": null
+            },
+            {
+              "status": "ok",
+              "result": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

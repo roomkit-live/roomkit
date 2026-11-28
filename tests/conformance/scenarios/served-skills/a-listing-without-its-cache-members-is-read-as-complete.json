@@ -1,0 +1,144 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "served-skills/a-listing-without-its-cache-members-is-read-as-complete",
+  "title": "A skills/list result without ttlMs, cacheScope and resultType is read as a complete listing, as one that carries them is",
+  "rules": [
+    "§24.7"
+  ],
+  "requirements": [
+    "RK-24.7-019"
+  ],
+  "notes": "In part: the registry's server interface carries no negotiated protocol revision in either implementation, so no scenario scripts the earlier revision itself; what is observed is that a listing lacking the three members registers every skill it holds and asks for nothing more.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {
+        "earlier": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": [
+                  {
+                    "uri": "skill://calendar/SKILL.md",
+                    "frontmatter": {
+                      "name": "calendar",
+                      "description": "Calendar rules"
+                    },
+                    "resources": [
+                      {
+                        "uri": "skill://calendar/SKILL.md",
+                        "digest": "sha256:fe7a5f9e6b9b32dcec318a3d745c69c955c1e67403e705741168fb82f9786b27",
+                        "size": 100
+                      }
+                    ]
+                  },
+                  {
+                    "uri": "skill://planner/SKILL.md",
+                    "frontmatter": {
+                      "name": "planner",
+                      "description": "Planner rules"
+                    },
+                    "resources": [
+                      {
+                        "uri": "skill://planner/SKILL.md",
+                        "digest": "sha256:513c2cdd86eafa905a9dbde0ed96377b51f4954fbe6cf4fef1f4196be56404c8",
+                        "size": 98
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        },
+        "current": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": [
+                  {
+                    "uri": "skill://calendar/SKILL.md",
+                    "frontmatter": {
+                      "name": "calendar",
+                      "description": "Calendar rules"
+                    },
+                    "resources": [
+                      {
+                        "uri": "skill://calendar/SKILL.md",
+                        "digest": "sha256:fe7a5f9e6b9b32dcec318a3d745c69c955c1e67403e705741168fb82f9786b27",
+                        "size": 100
+                      }
+                    ]
+                  }
+                ],
+                "ttlMs": 60000,
+                "cacheScope": "private",
+                "resultType": "complete"
+              }
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "method": "add_mcp_server",
+          "server": "earlier",
+          "label": "old"
+        },
+        {
+          "method": "add_mcp_server",
+          "server": "current",
+          "label": "new"
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 2
+            },
+            {
+              "status": "ok",
+              "result": 1
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_names": {
+                  "$unordered": [
+                    "old:calendar",
+                    "old:planner",
+                    "new:calendar"
+                  ]
+                },
+                "skill_count": 3
+              }
+            }
+          ],
+          "requests": {
+            "earlier": [
+              {
+                "method": "skills/list",
+                "params": {}
+              }
+            ],
+            "current": [
+              {
+                "method": "skills/list",
+                "params": {}
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

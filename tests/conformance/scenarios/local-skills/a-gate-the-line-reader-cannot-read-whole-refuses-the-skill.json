@@ -1,0 +1,122 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-gate-the-line-reader-cannot-read-whole-refuses-the-skill",
+  "title": "A frontmatter read line by line whose allowed_tools or requires it cannot read whole (a list spread over several lines, a block scalar, its content or none on the lines after it, a line under the key that is not a - item) cannot be parsed; the two list forms it reads are read",
+  "rules": [
+    "§24.1"
+  ],
+  "requires_features": [
+    "frontmatter_lines"
+  ],
+  "requirements": [
+    "RK-24.1-012"
+  ],
+  "notes": "Each summary's ': ' makes the frontmatter no YAML, so it is read line by line (RK-24.1-008). The block list and the [a, b] list are read whole, as a check that the line reader is the one reached. The YAML reader's half of the rule is local-skills/a-gate-neither-a-text-nor-a-list-of-texts-refuses-the-skill.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/spread/SKILL.md": "---\nname: spread\ndescription: Spread\nsummary: Gates: payments\nallowed_tools: [pay_*,\n  wire_*]\n---\nRules for spread.\n",
+        "skills/block/SKILL.md": "---\nname: block\ndescription: Block\nsummary: Gates: payments\nallowed_tools: |\n  pay_*\n---\nRules for block.\n",
+        "skills/under/SKILL.md": "---\nname: under\ndescription: Under\nsummary: Gates: payments\nallowed_tools:\n  pay_*\n---\nRules for under.\n",
+        "skills/needs-folded/SKILL.md": "---\nname: needs-folded\ndescription: Folded\nsummary: Needs: lookup\nrequires: >\n  lookup\n---\nRules for needs-folded.\n",
+        "skills/block-empty/SKILL.md": "---\nname: block-empty\ndescription: Block, empty\nsummary: Gates: payments\nallowed_tools: |\n---\nRules for block-empty.\n",
+        "skills/block-list/SKILL.md": "---\nname: block-list\ndescription: Block list\nsummary: Gates: payments\nallowed_tools:\n  - pay_*\n  - wire_*\n---\nRules for block-list.\n",
+        "skills/flow-list/SKILL.md": "---\nname: flow-list\ndescription: Flow list\nsummary: Gates: payments\nallowed_tools: [pay_*, wire_*]\n---\nRules for flow-list.\n"
+      },
+      "operations": [
+        {
+          "method": "register",
+          "skill_dir": "skills/spread"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/block"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/under"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/needs-folded"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/block-empty"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/block-list"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/flow-list"
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "name": "block-list",
+                "allowed_tools": [
+                  "pay_*",
+                  "wire_*"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "result": {
+                "name": "flow-list",
+                "allowed_tools": [
+                  "pay_*",
+                  "wire_*"
+                ]
+              }
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_names": [
+                  "block-list",
+                  "flow-list"
+                ],
+                "gated_tool_names": [
+                  "pay_*",
+                  "wire_*"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

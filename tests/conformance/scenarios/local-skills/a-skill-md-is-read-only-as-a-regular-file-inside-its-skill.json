@@ -1,0 +1,90 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-skill-md-is-read-only-as-a-regular-file-inside-its-skill",
+  "title": "A SKILL.md is read once its links are followed only as a regular file inside its skill's directory: one linked out of it, or to a directory, is refused, and one linked to a file inside it is read",
+  "rules": [
+    "§24.6",
+    "§17.8"
+  ],
+  "requirements": [
+    "RK-24.6-007",
+    "RK-17.8-003"
+  ],
+  "notes": "In part: what is observed is that a SKILL.md is read where its link leads, and only inside its skill. That it is read through the file its check opened, never by its name again, is a race between the check and the read, which no operation can stage (RK-24.6-007's last clause, RK-17.8-003's first item). That it is a regular file is not told apart either: a SKILL.md linked to a directory is refused, but a reader without that check fails on it as well.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/linked-out/SKILL.md": {
+          "link": "../../outside/SKILL.md"
+        },
+        "outside/SKILL.md": "---\nname: linked-out\ndescription: Read from outside its skill\n---\nRules for linked-out.\n",
+        "skills/linked-in/SKILL.md": {
+          "link": "docs/main.md"
+        },
+        "skills/linked-in/docs/main.md": "---\nname: linked-in\ndescription: Read through a link inside its skill\n---\nInside rules.\n",
+        "skills/folder/SKILL.md": {
+          "link": "docs"
+        },
+        "skills/folder/docs/main.md": "---\nname: folder\ndescription: A SKILL.md that is a directory\n---\nRules for folder.\n"
+      },
+      "operations": [
+        {
+          "method": "register",
+          "skill_dir": "skills/linked-out"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/folder"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/linked-in"
+        },
+        {
+          "method": "get_skill",
+          "name": "linked-in"
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "name": "linked-in",
+                "description": "Read through a link inside its skill"
+              }
+            },
+            {
+              "status": "ok",
+              "result": {
+                "instructions": "Inside rules."
+              }
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_names": [
+                  "linked-in"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

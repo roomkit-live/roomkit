@@ -1,0 +1,106 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/closed-tool-names-are-the-patterns-only-unavailable-skills-gate",
+  "title": "closed_tool_names returns the patterns that only skills marked unavailable gate: a pattern an activated skill gates is open, and naming the unavailable skill or one that gates nothing opens none",
+  "rules": [
+    "§24.3",
+    "§24.2"
+  ],
+  "requirements": [
+    "RK-24.3-015"
+  ],
+  "notes": "Before any mark, the gated patterns of available skills are not closed. treasury, marked unavailable, gates pay_* and wire_*; payments, available, gates pay_* too. Naming treasury opens nothing: a skill marked unavailable can never be activated (RK-24.3-034), and the patterns an activated skill gates are its own to open (RK-24.3-036). The patterns are listed in code-point order.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/payments/SKILL.md": "---\nname: payments\ndescription: Card payments\nallowed_tools:\n  - pay_*\n---\nRules for payments.\n",
+        "skills/treasury/SKILL.md": "---\nname: treasury\ndescription: Treasury moves\nallowed_tools:\n  - pay_*\n  - wire_*\n---\nRules for treasury.\n",
+        "skills/notes/SKILL.md": "---\nname: notes\ndescription: Note taking\n---\nRules for notes.\n"
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ]
+        },
+        {
+          "method": "closed_tool_names"
+        },
+        {
+          "method": "mark_unavailable",
+          "name": "treasury",
+          "reason": "Not in this region"
+        },
+        {
+          "method": "closed_tool_names"
+        },
+        {
+          "method": "closed_tool_names",
+          "activated": [
+            "payments"
+          ]
+        },
+        {
+          "method": "closed_tool_names",
+          "activated": [
+            "treasury"
+          ]
+        },
+        {
+          "method": "closed_tool_names",
+          "activated": [
+            "notes"
+          ]
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 3
+            },
+            {
+              "status": "ok",
+              "result": []
+            },
+            {
+              "status": "ok",
+              "result": null
+            },
+            {
+              "status": "ok",
+              "result": [
+                "pay_*",
+                "wire_*"
+              ]
+            },
+            {
+              "status": "ok",
+              "result": [
+                "wire_*"
+              ]
+            },
+            {
+              "status": "ok",
+              "result": [
+                "pay_*",
+                "wire_*"
+              ]
+            },
+            {
+              "status": "ok",
+              "result": [
+                "pay_*",
+                "wire_*"
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

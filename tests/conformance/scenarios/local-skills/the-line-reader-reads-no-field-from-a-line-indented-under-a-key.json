@@ -1,0 +1,55 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/the-line-reader-reads-no-field-from-a-line-indented-under-a-key",
+  "title": "A frontmatter read line by line takes each top-level key line as a field and none of the lines indented under a key: a gate and a description written there replace nothing",
+  "rules": [
+    "§24.1"
+  ],
+  "requires_features": [
+    "frontmatter_lines"
+  ],
+  "requirements": [
+    "RK-24.1-009"
+  ],
+  "notes": "The description's ': ' makes the frontmatter no YAML, so it is read line by line (RK-24.1-008). Under owner, two lines spell allowed_tools and description: read as fields, they would gate other_* and describe the skill as Shadowed. What the reader keeps of owner itself is not asserted.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/invoice/SKILL.md": "---\nname: invoice\ndescription: Billing: invoices\nallowed_tools: invoice_*\nowner:\n  allowed_tools: other_*\n  description: Shadowed\n---\nRules for invoices.\n"
+      },
+      "operations": [
+        {
+          "method": "register",
+          "skill_dir": "skills/invoice"
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": {
+                "name": "invoice",
+                "description": "Billing: invoices",
+                "allowed_tools": "invoice_*"
+              }
+            },
+            {
+              "status": "ok",
+              "result": {
+                "gated_tool_names": [
+                  "invoice_*"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

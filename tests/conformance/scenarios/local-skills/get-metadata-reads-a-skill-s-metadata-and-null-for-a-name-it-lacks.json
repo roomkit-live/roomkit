@@ -1,0 +1,60 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/get-metadata-reads-a-skill-s-metadata-and-null-for-a-name-it-lacks",
+  "title": "get_metadata returns the metadata of a registered skill and null for a name the registry does not hold",
+  "rules": [
+    "§24.3"
+  ],
+  "requirements": [
+    "RK-24.3-004"
+  ],
+  "notes": "Both skills are discovered first; search is registered nowhere.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/ops/SKILL.md": "---\nname: ops\ndescription: The ops procedure\nallowed_tools: deploy_*\n---\nRules for ops.\n",
+        "skills/billing/SKILL.md": "---\nname: billing\ndescription: The billing procedure\n---\nRules for billing.\n"
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ]
+        },
+        {
+          "method": "get_metadata",
+          "name": "ops"
+        },
+        {
+          "method": "get_metadata",
+          "name": "search"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 2
+            },
+            {
+              "status": "ok",
+              "result": {
+                "name": "ops",
+                "description": "The ops procedure",
+                "allowed_tools": "deploy_*"
+              }
+            },
+            {
+              "status": "ok",
+              "result": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

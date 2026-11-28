@@ -1,0 +1,72 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/discover-returns-how-many-skills-it-registered",
+  "title": "discover scans each directory it is given for skills and returns how many it registered",
+  "rules": [
+    "§24.3"
+  ],
+  "requirements": [
+    "RK-24.3-002"
+  ],
+  "notes": "Two directories are scanned in one call: each subdirectory holding a SKILL.md is a skill, a subdirectory without one and a file beside them are not. A second call returns the skills it registered, not the registry's size. The order of skill_names is not asserted: the RFC gives none. No skill name is read twice (two directories holding one name, one directory given twice): roomkit then counts each SKILL.md it read, roomkit-rs each skill it registered, until RMK-2260 aligns them.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "team/ops/SKILL.md": "---\nname: ops\ndescription: The ops procedure\n---\nRules for ops.\n",
+        "team/billing/SKILL.md": "---\nname: billing\ndescription: The billing procedure\n---\nRules for billing.\n",
+        "team/notes/readme.txt": "A directory without a SKILL.md.",
+        "team/readme.txt": "A file beside the skills.",
+        "shared/search/SKILL.md": "---\nname: search\ndescription: The search procedure\n---\nRules for search.\n",
+        "later/plan/SKILL.md": "---\nname: plan\ndescription: The planning procedure\n---\nRules for plan.\n"
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "team",
+            "shared"
+          ]
+        },
+        {
+          "method": "discover",
+          "directories": [
+            "later"
+          ]
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 3
+            },
+            {
+              "status": "ok",
+              "result": 1
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_names": {
+                  "$unordered": [
+                    "ops",
+                    "billing",
+                    "search",
+                    "plan"
+                  ]
+                },
+                "skill_count": 4
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

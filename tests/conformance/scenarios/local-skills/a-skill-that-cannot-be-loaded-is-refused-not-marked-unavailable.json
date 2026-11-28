@@ -1,0 +1,67 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-skill-that-cannot-be-loaded-is-refused-not-marked-unavailable",
+  "title": "A SKILL.md that cannot be parsed, and one whose metadata does not validate, are refused when they are registered: neither is held as a skill unavailable here",
+  "rules": [
+    "§24.5",
+    "§24.1"
+  ],
+  "requirements": [
+    "RK-24.5-002"
+  ],
+  "notes": "broken has no frontmatter; misnamed's name is not its directory's. A skill marked unavailable would be listed with its reason, for the model to read: these are not, and the registry has nothing to tell.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/broken/SKILL.md": "Rules without a frontmatter.\n",
+        "skills/misnamed/SKILL.md": "---\nname: another-name\ndescription: A skill named for another directory\n---\nRules for another-name.\n"
+      },
+      "operations": [
+        {
+          "method": "register",
+          "skill_dir": "skills/broken"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills/misnamed"
+        },
+        {
+          "method": "get_unavailable_reason",
+          "name": "broken"
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillValidationError"
+            },
+            {
+              "status": "ok",
+              "result": null
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_count": 0,
+                "unavailable_skills": {},
+                "has_entries": false,
+                "manifest": ""
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,71 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-reference-that-is-no-regular-file-is-not-read",
+  "title": "A reference that resolves inside its skill to no regular file, a directory or a link to one, is not read: it is refused as a reference the skill does not have",
+  "rules": [
+    "§24.6"
+  ],
+  "requirements": [
+    "RK-24.6-004"
+  ],
+  "notes": "In part: that the file read is the one the check opened, the path resolved again still naming it, is a race between the check and the read, which no operation can stage. Reading a directory fails anyway; the refusal's name, no such file, is what tells it from a read that failed (an OSError), and it is the reference's.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/ops/SKILL.md": "---\nname: ops\ndescription: The ops procedure\n---\nRules for ops.\n",
+        "skills/ops/references/notes.md": "Ops notes.",
+        "skills/ops/references/drafts/one.md": "A draft.",
+        "skills/ops/references/folder.md": {
+          "link": "drafts"
+        }
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ]
+        },
+        {
+          "method": "read_file",
+          "name": "ops",
+          "filename": "folder.md"
+        },
+        {
+          "method": "read_file",
+          "name": "ops",
+          "filename": "drafts"
+        },
+        {
+          "method": "read_file",
+          "name": "ops",
+          "filename": "notes.md"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 1
+            },
+            {
+              "status": "error",
+              "error": "FileNotFoundError"
+            },
+            {
+              "status": "error",
+              "error": "FileNotFoundError"
+            },
+            {
+              "status": "ok",
+              "result": "Ops notes."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

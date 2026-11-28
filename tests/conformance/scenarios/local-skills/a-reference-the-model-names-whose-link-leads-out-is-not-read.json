@@ -1,0 +1,159 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-reference-the-model-names-whose-link-leads-out-is-not-read",
+  "title": "A reference name the model chooses that resolves out of the skill only once its link is followed is not read; one linked to a file beside it is",
+  "rules": [
+    "§17.8",
+    "§24.6"
+  ],
+  "requirements": [
+    "RK-17.8-002",
+    "RK-24.6-003"
+  ],
+  "notes": "The model asks for leak.md, a plain name whose link leads out of the skill: what it is told holds nothing of the file outside. Only that is asserted of the refusal, not its words.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/ops/SKILL.md": "---\nname: ops\ndescription: The ops procedure\n---\nRules for ops.\n",
+        "skills/ops/references/notes.md": "Ops notes.",
+        "skills/ops/references/alias.md": {
+          "link": "notes.md"
+        },
+        "skills/ops/references/leak.md": {
+          "link": "../../../outside/secret.md"
+        },
+        "outside/secret.md": "Text outside every skill."
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ]
+        },
+        {
+          "method": "install_channel",
+          "channel": {
+            "id": "agent",
+            "type": "ai",
+            "model": {
+              "rounds": [
+                {
+                  "calls": [
+                    {
+                      "id": "r1",
+                      "name": "read_skill_reference",
+                      "arguments": {
+                        "skill_name": "ops",
+                        "filename": "leak.md"
+                      }
+                    },
+                    {
+                      "id": "r2",
+                      "name": "read_skill_reference",
+                      "arguments": {
+                        "skill_name": "ops",
+                        "filename": "alias.md"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "text": "done"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "attach_channel",
+            "room_id": "room-1",
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "process_inbound",
+            "room_id": "room-1",
+            "message": {
+              "channel_id": "ws",
+              "sender_id": "ada",
+              "content": {
+                "type": "text",
+                "body": "Read the notes."
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 1
+            },
+            {
+              "status": "ok",
+              "result": null
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "r1",
+              "content": {
+                "$lacks": "Text outside every skill."
+              }
+            },
+            {
+              "tool_call_id": "r2",
+              "content": {
+                "$contains": "Ops notes."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

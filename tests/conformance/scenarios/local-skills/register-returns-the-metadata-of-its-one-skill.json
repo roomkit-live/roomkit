@@ -1,0 +1,70 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/register-returns-the-metadata-of-its-one-skill",
+  "title": "register reads the one skill of the directory it is given and returns its metadata; a directory of skills is no skill",
+  "rules": [
+    "§24.3",
+    "§24.2"
+  ],
+  "requirements": [
+    "RK-24.3-003"
+  ],
+  "notes": "The metadata is the SKILL.md's frontmatter, a key it does not name kept as text in extra_metadata. The directory holding plan is not a skill directory: it has no SKILL.md of its own, and registering it is refused without registering plan.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/invoice/SKILL.md": "---\nname: invoice\ndescription: Invoice rules\nlicense: MIT\ncompatibility: Needs the billing tools\nallowed_tools:\n  - invoice_*\nowner: billing\n---\nRules for invoice.\n",
+        "skills/plan/SKILL.md": "---\nname: plan\ndescription: The planning procedure\n---\nRules for plan.\n"
+      },
+      "operations": [
+        {
+          "method": "register",
+          "skill_dir": "skills/invoice"
+        },
+        {
+          "method": "register",
+          "skill_dir": "skills"
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": {
+                "name": "invoice",
+                "description": "Invoice rules",
+                "license": "MIT",
+                "compatibility": "Needs the billing tools",
+                "allowed_tools": [
+                  "invoice_*"
+                ],
+                "extra_metadata": {
+                  "owner": "billing"
+                }
+              }
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_names": [
+                  "invoice"
+                ],
+                "skill_count": 1
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

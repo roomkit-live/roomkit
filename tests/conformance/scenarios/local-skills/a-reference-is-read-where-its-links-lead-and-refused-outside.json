@@ -1,0 +1,87 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-reference-is-read-where-its-links-lead-and-refused-outside",
+  "title": "A reference whose name holds no traversal, separator or drive is resolved with its links followed: one linked to a file beside it is read, one linked out of the skill is refused, and so is any reference of a skill whose references directory is a link out",
+  "rules": [
+    "§24.6"
+  ],
+  "requirements": [
+    "RK-24.6-003"
+  ],
+  "notes": "Every name read is a plain file name: only where it leads once resolved tells the readings apart. The references directory a reader confines a reference to is the reference's (both implementations take the skill's references/).",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/ops/SKILL.md": "---\nname: ops\ndescription: The ops procedure\n---\nRules for ops.\n",
+        "skills/ops/references/notes.md": "Ops notes.",
+        "skills/ops/references/alias.md": {
+          "link": "notes.md"
+        },
+        "skills/ops/references/leak.md": {
+          "link": "../../../outside/secret.md"
+        },
+        "skills/vault/SKILL.md": "---\nname: vault\ndescription: The vault procedure\n---\nRules for vault.\n",
+        "skills/vault/references": {
+          "link": "../../outside"
+        },
+        "outside/secret.md": "Text outside every skill."
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ]
+        },
+        {
+          "method": "read_file",
+          "name": "ops",
+          "filename": "alias.md"
+        },
+        {
+          "method": "read_file",
+          "name": "ops",
+          "filename": "leak.md"
+        },
+        {
+          "method": "read_file",
+          "name": "vault",
+          "filename": "secret.md"
+        },
+        {
+          "method": "read_file",
+          "name": "ops",
+          "filename": "notes.md"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 2
+            },
+            {
+              "status": "ok",
+              "result": "Ops notes."
+            },
+            {
+              "status": "error",
+              "error": "SkillPathError"
+            },
+            {
+              "status": "error",
+              "error": "SkillPathError"
+            },
+            {
+              "status": "ok",
+              "result": "Ops notes."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

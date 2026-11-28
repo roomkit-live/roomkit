@@ -1,0 +1,87 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/lenient-discovery-is-asked-for-and-skips-what-it-cannot-load",
+  "title": "Discovery skips a skill it cannot load only when its caller asks for it: by default, as when asked to be strict, it fails",
+  "rules": [
+    "§24.5"
+  ],
+  "requirements": [
+    "RK-24.5-008"
+  ],
+  "notes": "The log of the skipped skill (RK-24.5-009) is not observed.",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/alpha/SKILL.md": "---\nname: alpha\ndescription: The alpha procedure\n---\nRules for alpha.\n",
+        "skills/broken/SKILL.md": "Rules without a frontmatter.\n",
+        "skills/zeta/SKILL.md": "---\nname: zeta\ndescription: The zeta procedure\n---\nRules for zeta.\n"
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ]
+        },
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ],
+          "strict": true
+        },
+        {
+          "method": "snapshot"
+        },
+        {
+          "method": "discover",
+          "directories": [
+            "skills"
+          ],
+          "strict": false
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "error",
+              "error": "SkillParseError"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_count": 0
+              }
+            },
+            {
+              "status": "ok",
+              "result": 2
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_names": {
+                  "$unordered": [
+                    "alpha",
+                    "zeta"
+                  ]
+                },
+                "skill_count": 2
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

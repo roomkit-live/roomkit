@@ -1,0 +1,90 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "local-skills/a-directory-discovery-cannot-scan-fails-it",
+  "title": "Discovery fails on a directory it cannot scan, one that does not exist or is a file, beside a directory it reads, while a directory that holds no skill counts none",
+  "rules": [
+    "§24.5"
+  ],
+  "requirements": [
+    "RK-24.5-006"
+  ],
+  "notes": "A directory the user may not read is not staged: a privileged user reads any. Both implementations read it as they read a missing one (roomkit SkillRegistry.discover, roomkit-rs roomkit-ai skills/registry.rs candidates).",
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {},
+      "files": {
+        "skills/ops/SKILL.md": "---\nname: ops\ndescription: The ops procedure\n---\nRules for ops.\n",
+        "empty/readme.txt": "A directory that holds no skill.",
+        "listing.txt": "A file, not a directory."
+      },
+      "operations": [
+        {
+          "method": "discover",
+          "directories": [
+            "missing"
+          ]
+        },
+        {
+          "method": "discover",
+          "directories": [
+            "listing.txt"
+          ]
+        },
+        {
+          "method": "discover",
+          "directories": [
+            "skills",
+            "missing"
+          ]
+        },
+        {
+          "method": "discover",
+          "directories": [
+            "empty"
+          ]
+        },
+        {
+          "method": "snapshot"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "error",
+              "error": "SkillDiscoveryError",
+              "message": {
+                "$contains": "missing"
+              }
+            },
+            {
+              "status": "error",
+              "error": "SkillDiscoveryError",
+              "message": {
+                "$contains": "listing.txt"
+              }
+            },
+            {
+              "status": "error",
+              "error": "SkillDiscoveryError",
+              "message": {
+                "$contains": "missing"
+              }
+            },
+            {
+              "status": "ok",
+              "result": 0
+            },
+            {
+              "status": "ok",
+              "result": {
+                "skill_count": 0
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
