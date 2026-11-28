@@ -1,0 +1,168 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/a-caller-holding-a-room-s-lock-that-finds-no-drain-drains-as-any-caller",
+  "title": "A caller holding a room's lock that finds no drain under way drains the kit's Queued strategy as any caller does: the requests made while its delivery is held wait behind it, and are batched",
+  "rules": [
+    "§22.2",
+    "§13.5",
+    "§9.5.1"
+  ],
+  "requirements": [
+    "RK-22.2-020"
+  ],
+  "notes": "The kit's strategy is one Queued that every deliver naming none shares. A SYNC BEFORE_BROADCAST hook of the message holds its room's lock and delivers from its body while no drain is under way: its delivery drains, and is held at its own gate. The two requests for another room made meanwhile wait behind that drain (on a store whose reads never suspend, as the in-memory one, a background deliver is in the queue once its call ran to its first wait), and the caller of the first delivers both, joined by a blank line, once the drain passes to it. Delivered at once instead, the hook's request would leave no drain to wait behind, and each would be published alone. Where the room orders the hook's delivery and the message is §9.5.1's, not asserted here.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued"
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      },
+      {
+        "id": "room-2",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "react",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "go"
+            },
+            "do": [
+              {
+                "call": "deliver",
+                "room_id": "room-1",
+                "content": "from the hook",
+                "as": "hooked",
+                "expect": {
+                  "result": {
+                    "status": "sent"
+                  }
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "from the hook"
+            },
+            "gate": "hook-delivery"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "human",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "background": true,
+      "as": "go"
+    },
+    {
+      "wait_for": "hook-delivery"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-2",
+      "content": "second",
+      "background": true,
+      "as": "two"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-2",
+      "content": "third",
+      "background": true,
+      "as": "three"
+    },
+    {
+      "open": "hook-delivery"
+    },
+    {
+      "await": "go",
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "await": "two",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-2#0"
+        }
+      }
+    },
+    {
+      "await": "three",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-2#0"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": {
+        "$unordered": [
+          {
+            "content": {
+              "type": "text",
+              "body": "from the hook"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "go"
+            }
+          }
+        ]
+      },
+      "room-2": [
+        {
+          "content": {
+            "type": "text",
+            "body": "second\n\nthird"
+          }
+        }
+      ]
+    }
+  }
+}

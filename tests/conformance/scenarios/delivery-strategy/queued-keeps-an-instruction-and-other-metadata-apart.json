@@ -1,0 +1,250 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/queued-keeps-an-instruction-and-other-metadata-apart",
+  "title": "The kit's Queued strategy batches only requests of one intent and one metadata: an instruction, and a message with other metadata, waiting beside alike messages, are each delivered alone",
+  "rules": [
+    "§22.2",
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.2-030"
+  ],
+  "notes": "The kit's strategy is one Queued that every deliver naming none shares. The first request drains at once and is held under its room's lock at its BEFORE_BROADCAST gate; the requests made meanwhile wait in the queue: on a store whose reads never suspend, as the in-memory one, a background deliver is in the queue once its call ran to its first wait. Once the first is published, the drain passes to the caller whose request heads the queue. On a text transport the strategy waits for no idle and no buffer (§22.2): the buffer's wait is not observed. The second and third requests are alike and are batched; the instruction and the flagged message differ from them in their intent or their metadata alone. The order in which the drain delivers the batches is the implementation's.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued"
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "a",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "first"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "first",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "one"
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "second",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "two"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "third",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "three"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "a direction",
+      "addressed_to": [
+        "a"
+      ],
+      "instruction": true,
+      "background": true,
+      "as": "directed"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "flagged",
+      "addressed_to": [
+        "a"
+      ],
+      "metadata": {
+        "topic": "billing"
+      },
+      "background": true,
+      "as": "flagged"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "await": "one",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#0"
+        }
+      }
+    },
+    {
+      "await": "two",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "joined"
+          }
+        }
+      }
+    },
+    {
+      "await": "three",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "joined"
+          }
+        }
+      }
+    },
+    {
+      "await": "directed",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "directed"
+          }
+        }
+      }
+    },
+    {
+      "await": "flagged",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "flagged"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": {
+        "$unordered": [
+          {
+            "content": {
+              "type": "text",
+              "body": "first"
+            },
+            "metadata": {
+              "topic": {
+                "$absent": true
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "second\n\nthird"
+            },
+            "metadata": {
+              "topic": {
+                "$absent": true
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "flagged"
+            },
+            "metadata": {
+              "topic": "billing"
+            }
+          }
+        ]
+      }
+    },
+    "turns": {
+      "room-1": {
+        "a": {
+          "$unordered": [
+            {
+              "content": {
+                "type": "text",
+                "body": "first"
+              },
+              "type": "message"
+            },
+            {
+              "content": {
+                "type": "text",
+                "body": "second\n\nthird"
+              },
+              "type": "message"
+            },
+            {
+              "content": {
+                "type": "text",
+                "body": "a direction"
+              },
+              "type": "instruction"
+            },
+            {
+              "content": {
+                "type": "text",
+                "body": "flagged"
+              },
+              "type": "message"
+            }
+          ]
+        }
+      }
+    }
+  }
+}

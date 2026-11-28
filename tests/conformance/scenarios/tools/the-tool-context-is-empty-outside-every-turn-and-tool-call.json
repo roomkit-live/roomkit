@@ -1,0 +1,138 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/the-tool-context-is-empty-outside-every-turn-and-tool-call",
+  "title": "Read by a host outside every turn and tool call, each per-call tool accessor answers its empty value, before a turn whose tool read its actor and after it",
+  "rules": [
+    "§21.4"
+  ],
+  "requirements": [
+    "RK-21.4-013"
+  ],
+  "notes": "A host's direct call: the step reads each accessor where the runner runs it, outside every turn, before a turn and after it; the tool reads its actor inside its call, which shows the context set there. A read inside a turn, outside its tool calls, is not observed: the unit is cited in part.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "whoami",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "You are alice."
+            }
+          ]
+        },
+        "tools": [
+          {
+            "name": "whoami",
+            "description": "Who is asking",
+            "parameters": {
+              "type": "object",
+              "properties": {}
+            },
+            "returns_actor": true
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "tool_context.read",
+      "expect": {
+        "result": {
+          "room_id": null,
+          "room": null,
+          "actor_id": null,
+          "allowed_names": null,
+          "call": null,
+          "chain_depth": 0,
+          "requester": null,
+          "response_metadata": null,
+          "turn_host": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Who am I?"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "tool_context.read",
+      "expect": {
+        "result": {
+          "room_id": null,
+          "room": null,
+          "actor_id": null,
+          "allowed_names": null,
+          "call": null,
+          "chain_depth": 0,
+          "requester": null,
+          "response_metadata": null,
+          "turn_host": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "content": "\"alice\"",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

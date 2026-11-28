@@ -1,0 +1,159 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/each-caller-gets-its-own-outcome-one-arriving-while-a-batch-is-delivered-too",
+  "title": "Every caller waiting on the kit's Queued strategy gets its own outcome: two requests delivered as one batch, joined by a blank line, each its outcome, and one made while that batch is delivered its own, published after it",
+  "rules": [
+    "§22.2"
+  ],
+  "requirements": [
+    "RK-22.2-011",
+    "RK-22.2-018"
+  ],
+  "notes": "The kit's strategy is one Queued that every deliver naming none shares. The first request drains at once and is held under its room's lock at its BEFORE_BROADCAST gate; the requests made meanwhile wait in the queue: on a store whose reads never suspend, as the in-memory one, a background deliver is in the queue once its call ran to its first wait. Once the first is published, the drain passes to the caller whose request heads the queue. On a text transport the strategy waits for no idle and no buffer (§22.2): the buffer's wait is not observed. The fourth request is made while the batch of the second and third is held at its own gate: it waits for that batch, then is published alone.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued"
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "first"
+          },
+          {
+            "when": {
+              "text": "second\n\nthird"
+            },
+            "gate": "batch"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "first",
+      "background": true,
+      "as": "one"
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "second",
+      "background": true,
+      "as": "two"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "third",
+      "background": true,
+      "as": "three"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "wait_for": "batch"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "fourth",
+      "background": true,
+      "as": "four"
+    },
+    {
+      "open": "batch"
+    },
+    {
+      "await": "one",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#0"
+        }
+      }
+    },
+    {
+      "await": "two",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#1"
+        }
+      }
+    },
+    {
+      "await": "three",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#1"
+        }
+      }
+    },
+    {
+      "await": "four",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#2"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "first"
+          }
+        },
+        {
+          "content": {
+            "type": "text",
+            "body": "second\n\nthird"
+          }
+        },
+        {
+          "content": {
+            "type": "text",
+            "body": "fourth"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,65 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/a-custom-strategy-that-returns-no-outcome-is-reported-unknown",
+  "title": "A custom strategy that delivers a request and returns no outcome stays usable, and deliver() reports its outcome unknown, with a reason, never sent, though its content was published",
+  "rules": [
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-011",
+    "RK-22.1-012"
+  ],
+  "notes": "The kit's strategy is the runner's scripted one: it delivers the request as Immediate does, then returns nothing. What else the outcome holds is the implementation's.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "scripted"
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "done",
+      "expect": {
+        "result": {
+          "status": "unknown"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "done"
+          },
+          "source": {
+            "channel_id": "human",
+            "participant_id": "system"
+          }
+        }
+      ]
+    }
+  }
+}

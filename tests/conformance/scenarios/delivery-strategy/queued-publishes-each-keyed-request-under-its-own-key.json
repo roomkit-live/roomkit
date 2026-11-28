@@ -1,0 +1,221 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/queued-publishes-each-keyed-request-under-its-own-key",
+  "title": "The kit's Queued strategy publishes each keyed request alone, under its own key, and tells its caller the event of its own publication, while alike unkeyed requests beside them are batched",
+  "rules": [
+    "§22.2",
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.2-017"
+  ],
+  "notes": "The kit's strategy is one Queued that every deliver naming none shares. The first request drains at once and is held under its room's lock at its BEFORE_BROADCAST gate; the requests made meanwhile wait in the queue: on a store whose reads never suspend, as the in-memory one, a background deliver is in the queue once its call ran to its first wait. Once the first is published, the drain passes to the caller whose request heads the queue. On a text transport the strategy waits for no idle and no buffer (§22.2): the buffer's wait is not observed. The second and third requests are keyed, otherwise alike the fourth and fifth, which are batched. The order in which the drain publishes them is the implementation's.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued"
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "first"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "first",
+      "background": true,
+      "as": "one"
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "second",
+      "idempotency_key": "k2",
+      "background": true,
+      "as": "two"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "third",
+      "idempotency_key": "k3",
+      "background": true,
+      "as": "three"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "fourth",
+      "background": true,
+      "as": "four"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "fifth",
+      "background": true,
+      "as": "five"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "await": "one",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#0"
+        }
+      }
+    },
+    {
+      "await": "two",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "second"
+          },
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "await": "three",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "third"
+          },
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "await": "four",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "joined"
+          }
+        }
+      }
+    },
+    {
+      "await": "five",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "joined"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.get_event_by_idempotency_key",
+      "room_id": "room-1",
+      "key": "roomkit:publication:k2",
+      "channel_id": null,
+      "expect": {
+        "result": {
+          "id": {
+            "$as": "second"
+          },
+          "content": {
+            "type": "text",
+            "body": "second"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.get_event_by_idempotency_key",
+      "room_id": "room-1",
+      "key": "roomkit:publication:k3",
+      "channel_id": null,
+      "expect": {
+        "result": {
+          "id": {
+            "$as": "third"
+          },
+          "content": {
+            "type": "text",
+            "body": "third"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": {
+        "$unordered": [
+          {
+            "content": {
+              "type": "text",
+              "body": "first"
+            },
+            "idempotency_key": null
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "second"
+            },
+            "idempotency_key": "roomkit:publication:k2"
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "third"
+            },
+            "idempotency_key": "roomkit:publication:k3"
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "fourth\n\nfifth"
+            },
+            "idempotency_key": null
+          }
+        ]
+      }
+    }
+  }
+}

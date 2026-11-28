@@ -1,0 +1,298 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/queued-keeps-requests-for-another-room-transport-or-agent-apart",
+  "title": "The kit's Queued strategy batches only requests for one room, one transport and one intelligence address: requests for another room, another transport or another agent, waiting beside them, are each published alone",
+  "rules": [
+    "§22.2"
+  ],
+  "requirements": [
+    "RK-22.2-016"
+  ],
+  "notes": "The kit's strategy is one Queued that every deliver naming none shares. The first request drains at once and is held under its room's lock at its BEFORE_BROADCAST gate; the requests made meanwhile wait in the queue: on a store whose reads never suspend, as the in-memory one, a background deliver is in the queue once its call ran to its first wait. Once the first is published, the drain passes to the caller whose request heads the queue. On a text transport the strategy waits for no idle and no buffer (§22.2): the buffer's wait is not observed. The second and third requests are alike and are batched, which shows the queue batches; each other differs from them in one of room, transport or address. The order in which the drain publishes the batches is the implementation's.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued"
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "category": "intelligence"
+      },
+      {
+        "id": "b",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "a",
+            "category": "intelligence"
+          },
+          {
+            "channel_id": "b",
+            "category": "intelligence"
+          }
+        ]
+      },
+      {
+        "id": "room-2",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "a",
+            "category": "intelligence"
+          },
+          {
+            "channel_id": "b",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "first"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "first",
+      "channel_id": "human",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "one"
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "second",
+      "channel_id": "human",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "two"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "third",
+      "channel_id": "human",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "three"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-2",
+      "content": "another room",
+      "channel_id": "human",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "room"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "another transport",
+      "channel_id": "sms",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "transport"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "another agent",
+      "channel_id": "human",
+      "addressed_to": [
+        "b"
+      ],
+      "background": true,
+      "as": "agent"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "await": "one",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#0"
+        }
+      }
+    },
+    {
+      "await": "two",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "joined"
+          }
+        }
+      }
+    },
+    {
+      "await": "three",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "joined"
+          }
+        }
+      }
+    },
+    {
+      "await": "room",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-2#0"
+        }
+      }
+    },
+    {
+      "await": "transport",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "transport"
+          }
+        }
+      }
+    },
+    {
+      "await": "agent",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": {
+            "$as": "agent"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": {
+        "$unordered": [
+          {
+            "content": {
+              "type": "text",
+              "body": "first"
+            },
+            "source": {
+              "channel_id": "human"
+            },
+            "addressed_to": [
+              "a"
+            ]
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "second\n\nthird"
+            },
+            "source": {
+              "channel_id": "human"
+            },
+            "addressed_to": [
+              "a"
+            ]
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "another transport"
+            },
+            "source": {
+              "channel_id": "sms"
+            },
+            "addressed_to": [
+              "a"
+            ]
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "another agent"
+            },
+            "source": {
+              "channel_id": "human"
+            },
+            "addressed_to": [
+              "b"
+            ]
+          }
+        ]
+      },
+      "room-2": [
+        {
+          "content": {
+            "type": "text",
+            "body": "another room"
+          },
+          "source": {
+            "channel_id": "human"
+          },
+          "addressed_to": [
+            "a"
+          ]
+        }
+      ]
+    }
+  }
+}

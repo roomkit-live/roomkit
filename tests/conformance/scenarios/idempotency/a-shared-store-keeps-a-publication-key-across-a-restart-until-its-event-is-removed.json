@@ -1,0 +1,114 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "idempotency/a-shared-store-keeps-a-publication-key-across-a-restart-until-its-event-is-removed",
+  "title": "On the store the processes share, a delivery's key outlives its process's restart, a replay answered as the duplicate, until its event is removed: the same key then publishes anew",
+  "rules": [
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-072"
+  ],
+  "notes": "The process's kit is built over the run's store, which outlives the process as a durable store does; the event is removed by a hard delete, whose index stays given out (§8.1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      }
+    ],
+    "processes": [
+      {
+        "id": "p2"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "kit": "p2",
+      "room_id": "room-1",
+      "content": "first",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": false,
+          "event_id": {
+            "$as": "first"
+          }
+        }
+      }
+    },
+    {
+      "restart_process": "p2"
+    },
+    {
+      "call": "deliver",
+      "kit": "p2",
+      "room_id": "room-1",
+      "content": "again",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": true,
+          "reason": "duplicate_publication",
+          "event_id": {
+            "$as": "first"
+          }
+        }
+      }
+    },
+    {
+      "call": "delete_event",
+      "room_id": "room-1",
+      "event_id": "room-1#0",
+      "expect": {
+        "result": [
+          {
+            "$as": "first"
+          }
+        ]
+      }
+    },
+    {
+      "call": "deliver",
+      "kit": "p2",
+      "room_id": "room-1",
+      "content": "after the removal",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": false,
+          "event_id": "room-1#1"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "after the removal"
+          },
+          "index": 1,
+          "idempotency_key": "roomkit:publication:k"
+        }
+      ]
+    }
+  }
+}

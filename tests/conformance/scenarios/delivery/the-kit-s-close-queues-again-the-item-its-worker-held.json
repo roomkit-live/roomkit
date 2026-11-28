@@ -1,0 +1,100 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery/the-kit-s-close-queues-again-the-item-its-worker-held",
+  "title": "The kit's close stops its delivery worker, the item the worker held queued again on the backend: a worker reading the backend after the close takes it as it was enqueued, nothing of it published",
+  "rules": [
+    "§22.2",
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-22.2-033"
+  ],
+  "notes": "The worker holds the item at its publication's BEFORE_BROADCAST gate, which no step opens: the close, past its grace, cuts the worker. The backend is read after the close, by its own calls.",
+  "setup": {
+    "kit": {
+      "delivery_backend": {},
+      "close_grace_ms": 100
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "held"
+            },
+            "gate": "held"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "held",
+      "expect": {
+        "result": {
+          "status": "queued",
+          "delivery_item_id": {
+            "$as": "item"
+          }
+        }
+      }
+    },
+    {
+      "wait_for": "held"
+    },
+    {
+      "call": "close",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "delivery_backend.get_queue_depth",
+      "expect": {
+        "result": 1
+      }
+    },
+    {
+      "call": "delivery_backend.dequeue",
+      "timeout_ms": 1000,
+      "expect": {
+        "result": [
+          {
+            "id": {
+              "$as": "item"
+            },
+            "room_id": "room-1",
+            "content": "held"
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": []
+    }
+  }
+}

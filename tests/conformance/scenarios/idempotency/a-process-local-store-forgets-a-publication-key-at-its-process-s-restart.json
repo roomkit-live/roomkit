@@ -1,0 +1,107 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "idempotency/a-process-local-store-forgets-a-publication-key-at-its-process-s-restart",
+  "title": "A process on a store of its own keeps a delivery's key while it runs, a replay answered as the duplicate, and forgets it at its restart: the same key then publishes anew",
+  "rules": [
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-072"
+  ],
+  "notes": "The process's store is an in-memory one of its own, made anew at its restart: it holds the room only once a call of the process creates it again. Whether a fresh store gives its events ids an earlier one gave is the implementation's: only that the replay is no duplicate is asserted.",
+  "setup": {
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "processes": [
+      {
+        "id": "p2",
+        "store": "own"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "create_room",
+      "kit": "p2",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "attach_channel",
+      "kit": "p2",
+      "room_id": "room-1",
+      "channel_id": "human"
+    },
+    {
+      "call": "deliver",
+      "kit": "p2",
+      "room_id": "room-1",
+      "content": "first",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": false,
+          "event_id": {
+            "$as": "first"
+          }
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "kit": "p2",
+      "room_id": "room-1",
+      "content": "again",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": true,
+          "reason": "duplicate_publication",
+          "event_id": {
+            "$as": "first"
+          }
+        }
+      }
+    },
+    {
+      "restart_process": "p2"
+    },
+    {
+      "call": "create_room",
+      "kit": "p2",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "attach_channel",
+      "kit": "p2",
+      "room_id": "room-1",
+      "channel_id": "human"
+    },
+    {
+      "call": "deliver",
+      "kit": "p2",
+      "room_id": "room-1",
+      "content": "after the restart",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": false,
+          "event_id": {
+            "$present": true
+          }
+        }
+      }
+    }
+  ]
+}

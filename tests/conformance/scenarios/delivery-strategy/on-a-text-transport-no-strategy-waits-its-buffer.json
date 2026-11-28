@@ -1,0 +1,103 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/on-a-text-transport-no-strategy-waits-its-buffer",
+  "title": "On a transport that is neither a voice channel nor hosts a realtime model, WaitForIdle and Queued deliver at once, whatever buffer and playback timeout they were built with",
+  "rules": [
+    "§22.2"
+  ],
+  "requirements": [
+    "RK-22.2-008"
+  ],
+  "notes": "The kit's strategy, a WaitForIdle built with a buffer and a playback timeout of a minute, and the calls' own WaitForIdle and Queued built with the same buffer: waited, a buffer would hold each call past its 10 s bound. Queued waits for idle as WaitForIdle does (§22.2).",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "wait_for_idle",
+        "buffer_ms": 60000,
+        "playback_timeout_ms": 60000
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "the kit's",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#0"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "its own wait",
+      "strategy": "wait_for_idle",
+      "buffer_ms": 60000,
+      "playback_timeout_ms": 60000,
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#1"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "its own queue",
+      "strategy": "queued",
+      "buffer_ms": 60000,
+      "separator": " | ",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "event_id": "room-1#2"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "the kit's"
+          }
+        },
+        {
+          "content": {
+            "type": "text",
+            "body": "its own wait"
+          }
+        },
+        {
+          "content": {
+            "type": "text",
+            "body": "its own queue"
+          }
+        }
+      ]
+    }
+  }
+}
