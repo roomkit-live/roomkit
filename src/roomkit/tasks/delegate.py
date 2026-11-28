@@ -13,6 +13,7 @@ import logging
 from collections.abc import AsyncGenerator, Mapping
 from typing import TYPE_CHECKING, Any
 
+from roomkit import _clock
 from roomkit.channels._tool_registry import ToolEntry, orchestration_tool
 from roomkit.channels.declared import id_of, owner_tools_of
 from roomkit.core.exceptions import ChannelNotRegisteredError
@@ -39,6 +40,11 @@ if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
 
 logger = logging.getLogger("roomkit.tasks")
+
+_REMEMBER_WITHIN = 600.0
+"""How long, in seconds, a cache waits for a task's end before it keeps
+none: a task running past it is not kept (RFC §23.4). Waited out on the clock
+of ``roomkit._clock``."""
 
 
 # -- Tool definition ----------------------------------------------------------
@@ -456,11 +462,12 @@ class DelegateHandler:
         """Cache what the task returned once it completes, so a repeat of its
         call gets the result, as ``task_status`` gives it, not the receipt of
         its start. Only a completed task answers a repeat: a failed or
-        cancelled one is run again, as a strategy's dispatch is. One handed the
-        room's last messages (*count*) answers none: what it returned holds for
-        the room as it stood."""
+        cancelled one is run again, as a strategy's dispatch is, and one that
+        ends past ``_REMEMBER_WITHIN`` is not kept. One handed the room's last
+        messages (*count*) answers none: what it returned holds for the room as
+        it stood."""
         try:
-            ended = await task.wait(timeout=600.0)
+            ended = await _clock.wait_for(task.wait(), _REMEMBER_WITHIN)
         except Exception:
             return  # timeout or error — don't cache
         if ended.status != TaskStatus.COMPLETED:

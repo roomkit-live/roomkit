@@ -3,17 +3,20 @@
 from __future__ import annotations
 
 import asyncio
-import time
+from collections.abc import Awaitable
 from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock
 
-from roomkit import RoomKit
+import pytest
+
+from roomkit import RoomKit, _clock
 from roomkit.channels.ai import AIChannel
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.tasks.cache import CompletedTaskCache
 from roomkit.tasks.delegate import DelegateHandler
-from roomkit.tasks.models import DelegatedTask
+from roomkit.tasks.models import DelegatedTask, DelegatedTaskResult, TaskStatus
 from tests.conference.test_conference_realtime import until
+from tests.media_clock import SetClock
 from tests.test_framework import SimpleChannel
 
 
@@ -29,11 +32,20 @@ class TestCompletedTaskCache:
         cache = CompletedTaskCache()
         assert cache.get("room-1", "agent-a", "unknown task") is None
 
-    def test_get_returns_none_when_expired(self) -> None:
-        cache = CompletedTaskCache(ttl_seconds=0.01)
-        cache.put("room-1", "agent-a", "task", {"status": "done"})
-        time.sleep(0.02)
-        assert cache.get("room-1", "agent-a", "task") is None
+    def test_a_kept_task_expires_past_its_time_to_live_on_roomkit_s_clock(self) -> None:
+        """The time to live is counted from when the task was kept, on the clock
+        seam (RFC §23.4): kept at its end, read until it passed, not after."""
+        clock = SetClock(now=100.0)
+        with _clock.installed(clock):
+            cache = CompletedTaskCache(ttl_seconds=300.0)
+            cache.put("room-1", "agent-a", "task", {"status": "done"})
+            clock.now = 400.0
+            kept = (cache.get("room-1", "agent-a", "task"), cache.recent_context("room-1"))
+            clock.now = 400.001
+            gone = (cache.get("room-1", "agent-a", "task"), cache.recent_context("room-1"))
+
+        assert kept == ({"status": "done"}, ["task"])
+        assert gone == (None, [])
 
     def test_case_insensitive_hash(self) -> None:
         """Task hash should be case-insensitive."""
@@ -208,6 +220,47 @@ class TestDelegateHandlerWithCache:
             "Your task, as the delegating agent wrote it:\n<task>\ndo more work\n</task>\n\n"
         )
         assert '<previous_tasks>\n"previous task"\n</previous_tasks>' in read
+
+
+class _PastTheBound(SetClock):
+    """A clock on which every bounded wait runs past its bound."""
+
+    async def wait_for[T](self, awaitable: Awaitable[T], timeout: float | None) -> T:
+        self.waited.append(timeout)
+        if asyncio.iscoroutine(awaitable):
+            awaitable.close()
+        raise TimeoutError
+
+
+@pytest.mark.parametrize(
+    ("clock", "kept"), [(SetClock(), True), (_PastTheBound(), False)], ids=["within", "past"]
+)
+async def test_a_task_is_kept_once_it_ends_within_600_s_on_roomkit_s_clock(
+    clock: SetClock, kept: bool
+) -> None:
+    """The handler waits for a task's end 600 s at most, on the clock seam: a
+    task that ends past that bound is not kept (RFC §23.4)."""
+    task = DelegatedTask(
+        id="t1", child_room_id="child-1", parent_room_id="room-1", agent_id="worker", task="t"
+    )
+    task._set_result(
+        DelegatedTaskResult(
+            task_id="t1",
+            child_room_id="child-1",
+            parent_room_id="room-1",
+            agent_id="worker",
+            status=TaskStatus.COMPLETED,
+            output="Done.",
+        )
+    )
+    cache = CompletedTaskCache()
+    receipt = {"status": "delegated", "task_id": "t1", "agent_id": "worker"}
+    with _clock.installed(clock):
+        await DelegateHandler._remember_when_completed(cache, task, receipt, "t", {}, 0, "caller")
+        answer = cache._answer_for("room-1", "worker", "t", {}, "caller")
+
+    assert clock.waited == [600.0]
+    assert (answer is not None) is kept
 
 
 class TestDelegateHandlerSerialization:

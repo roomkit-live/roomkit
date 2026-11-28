@@ -4,17 +4,19 @@ Prevents re-delegation of recently completed tasks by caching results
 keyed on ``(room_id, agent_id, task_hash)``, the hash reading the task and
 what the call passed with it: another context is other work (RFC §23.4). An
 entry also keeps the agent whose call ran it, whose repeat alone it answers.
-Entries expire after a configurable TTL.
+Entries expire after a configurable TTL, counted from when an entry is kept,
+on the clock of ``roomkit._clock``.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from typing import Any
+
+from roomkit import _clock
 
 
 @dataclass(frozen=True)
@@ -86,7 +88,7 @@ class CompletedTaskCache:
         )
         self._entries[key] = _CacheEntry(
             result=result,
-            created_at=time.monotonic(),
+            created_at=_clock.monotonic(),
             task_text=task,
         )
 
@@ -132,7 +134,7 @@ class CompletedTaskCache:
         entry = self._entries.get(key)
         if entry is None:
             return None
-        if time.monotonic() - entry.created_at > self._ttl:
+        if _clock.monotonic() - entry.created_at > self._ttl:
             del self._entries[key]
             return None
         return entry
@@ -158,7 +160,7 @@ class CompletedTaskCache:
         limit: int,
         read: Callable[[_CacheKey], bool] = lambda _: True,
     ) -> list[str]:
-        now = time.monotonic()
+        now = _clock.monotonic()
         relevant: list[tuple[float, str]] = []
         expired_keys: list[_CacheKey] = []
 
