@@ -1,0 +1,143 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/a-strategy-installed-directly-claims-a-room-whatever-its-organization",
+  "title": "A strategy's own install, called below the kit, claims the room with no organization, where the kit's install_strategy reads the room for the caller's organization first",
+  "rules": [
+    "§17.2",
+    "§19.7"
+  ],
+  "requirements": [
+    "RK-17.2-027"
+  ],
+  "notes": "room-1 and room-2 are org-a's. The kit's install_strategy of team for org-b reads no room; team's own install in room-1, which names no organization, claims the room and installs. Its claim is the kit's claim_room_strategy, unscoped: in room-2, which holds solo, it is refused. room_strategy reads only what the kit's own installs recorded, so it does not read team in room-1. Not observed: the organization its hooks are set up with. Python: orchestration/strategies/supervisor/core.py install, core/mixins/strategies.py claim_room_strategy; roomkit-rs: orchestration/strategies/supervisor, kit/strategies.rs.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "sup",
+        "type": "ai",
+        "agent": {
+          "role": "Coordinator"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "On it."
+            }
+          ]
+        },
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look it up.",
+            "returns": "found"
+          }
+        ]
+      },
+      {
+        "id": "researcher",
+        "type": "ai",
+        "agent": {
+          "role": "Researcher"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "The facts."
+            }
+          ]
+        }
+      },
+      {
+        "id": "helper",
+        "type": "ai",
+        "agent": {
+          "role": "Helper"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Hi."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "organization_id": "org-a",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "room-2",
+        "organization_id": "org-a",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "team",
+        "supervisor": {
+          "supervisor": "sup",
+          "workers": [
+            "researcher"
+          ]
+        }
+      },
+      {
+        "id": "solo",
+        "swarm": {
+          "agents": [
+            "helper"
+          ]
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_strategy",
+      "room_id": "room-1",
+      "strategy": "team",
+      "organization_id": "org-b",
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "strategy.install",
+      "room_id": "room-1",
+      "strategy": "team",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "install_strategy",
+      "room_id": "room-2",
+      "strategy": "solo",
+      "organization_id": "org-a"
+    },
+    {
+      "call": "strategy.install",
+      "room_id": "room-2",
+      "strategy": "team",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    }
+  ]
+}

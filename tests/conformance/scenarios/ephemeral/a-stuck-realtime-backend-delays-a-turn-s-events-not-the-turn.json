@@ -1,0 +1,143 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "ephemeral/a-stuck-realtime-backend-delays-a-turn-s-events-not-the-turn",
+  "title": "A turn whose realtime backend is stuck runs to its end all the same: its answer is stored, and the events it published reach the room's subscribers once the backend goes on",
+  "rules": [
+    "§6.4",
+    "§8.4"
+  ],
+  "requirements": [
+    "RK-8.4-021"
+  ],
+  "notes": "Every publication on the kit's realtime backend holds at stuck: the agent's turn calls lookup, which publishes its tool call's start and end, then answers; the inbound call returns with the answer stored while stuck holds. Python: the owner publishes a turn's events on tasks of their own (turns/_owner_publish.py); roomkit-rs: turns/owner publication.",
+  "setup": {
+    "kit": {
+      "realtime": {
+        "publish_gate": "stuck"
+      }
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ai",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "lookup",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "done"
+            }
+          ],
+          "streaming": false
+        },
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look it up.",
+            "returns": "found"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ai"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "subscribe_room",
+      "room_id": "room-1",
+      "subscriber": "watcher",
+      "types": [
+        "tool_call_start",
+        "tool_call_end"
+      ],
+      "gate": "read"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "look it up"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "get_timeline",
+      "room_id": "room-1",
+      "newest_first": true,
+      "limit": 1,
+      "expect": {
+        "result": [
+          {
+            "source": {
+              "channel_id": "ai"
+            },
+            "content": {
+              "type": "text",
+              "body": "done"
+            },
+            "responds_to": "room-1#0"
+          }
+        ]
+      }
+    },
+    {
+      "open": "stuck"
+    },
+    {
+      "wait_for": "read",
+      "times": 2
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "subscribers": {
+      "watcher": [
+        {
+          "type": "tool_call_start",
+          "room_id": "room-1"
+        },
+        {
+          "type": "tool_call_end",
+          "room_id": "room-1"
+        }
+      ]
+    }
+  }
+}

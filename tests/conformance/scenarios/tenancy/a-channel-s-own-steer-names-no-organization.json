@@ -1,0 +1,142 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/a-channel-s-own-steer-names-no-organization",
+  "title": "A channel's own steering names no organization: it reaches the loop of a turn in a room of an organization the kit's steer, given another, reads as no room",
+  "rules": [
+    "§17.2",
+    "§21.3"
+  ],
+  "requirements": [
+    "RK-17.2-025"
+  ],
+  "notes": "room-1 is org-a's. While the agent's loop holds at working, the kit's steer for org-b reads no room; the channel's own steer, which holds no store and names no organization, reaches the loop, and the turn gives no answer. Not observed: a turn client's steer (TurnClient.steer()) with an organization, which needs a turn client the runners do not build. Python: channels/_ai_steering.py, core/mixins (the kit's steer reads the room for the caller's organization); roomkit-rs: roomkit-ai AiChannel::steer, kit/steering.rs.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ai",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "lookup",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "done"
+            }
+          ],
+          "streaming": false
+        },
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look it up.",
+            "returns": "found",
+            "gate": "working"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "organization_id": "org-a",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ai"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "background": true,
+      "as": "inbound"
+    },
+    {
+      "wait_for": "working"
+    },
+    {
+      "call": "steer",
+      "room_id": "room-1",
+      "channel_id": "ai",
+      "organization_id": "org-b",
+      "directive": {
+        "type": "cancel",
+        "reason": "other organization"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "channel.steer",
+      "channel_id": "ai",
+      "room_id": "room-1",
+      "directive": {
+        "type": "cancel",
+        "reason": "the host's"
+      },
+      "expect": {
+        "result": 1
+      }
+    },
+    {
+      "open": "working"
+    },
+    {
+      "await": "inbound",
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "go"
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end"
+        }
+      ]
+    }
+  }
+}

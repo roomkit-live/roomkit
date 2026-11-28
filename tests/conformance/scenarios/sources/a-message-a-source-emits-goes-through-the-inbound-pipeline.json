@@ -1,0 +1,136 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-message-a-source-emits-goes-through-the-inbound-pipeline",
+  "title": "A message a source emits goes through the standard inbound pipeline: it is routed, its room's hooks see it, it is stored and delivered to the room's other channels",
+  "rules": [
+    "§6.5",
+    "§10.1"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-6.5-005"
+  ],
+  "notes": "The source's start emits one message through the callback the kit handed it, and the kit's scripted router answers room-1. Python: core/mixins/source_ops.py attach_source, whose emit callback is process_inbound. roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "kit": {
+      "router": {
+        "room_id": "room-1"
+      }
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "seen",
+        "trigger": "before_broadcast"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "start": [
+          {
+            "emit": [
+              {
+                "channel_id": "sms",
+                "sender_id": "+15551234567",
+                "content": {
+                  "type": "text",
+                  "body": "from the source"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "router_calls": [
+      {
+        "channel_id": "sms",
+        "channel_type": "sms",
+        "participant_id": "+15551234567"
+      }
+    ],
+    "hooks": {
+      "seen": [
+        {
+          "trigger": "before_broadcast",
+          "room_id": "room-1",
+          "event": {
+            "content": {
+              "type": "text",
+              "body": "from the source"
+            }
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "message",
+          "content": {
+            "type": "text",
+            "body": "from the source"
+          },
+          "source": {
+            "channel_id": "sms",
+            "direction": "inbound",
+            "participant_id": "+15551234567"
+          },
+          "status": "delivered"
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "ws": [
+          {
+            "content": {
+              "type": "text",
+              "body": "from the source"
+            }
+          }
+        ]
+      }
+    },
+    "sources": {
+      "sms": [
+        "start"
+      ]
+    }
+  }
+}

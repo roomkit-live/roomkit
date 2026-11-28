@@ -1,0 +1,116 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "locks/a-lane-delivers-under-the-room-s-claim-not-its-lock",
+  "title": "A room's delivery runs under its delivery claim, a lock of the room's lock manager held apart from the room lock: while the delivery runs the claim is held and the room lock is not",
+  "rules": [
+    "§13.5"
+  ],
+  "requirements": [
+    "RK-13.5-031"
+  ],
+  "notes": "The kit's lock manager is of no in-memory kind, so that the kit takes every kind of lock from it. While ws's delivery of the message holds at delivering, locks.read reads the room's claim held and its lock free; once the delivery ended, neither. Not observed: that the lane never holds both at any other instant (the locks are read once, while the delivery runs), and that the next event's set waits for this one across processes. Python: core/lanes.py (the claim, DELIVERY_CLAIM_PREFIX) and core/locks.py _NulLedKeys; roomkit-rs: gaps.rs and lock_manager.rs NulLedKeys.",
+  "setup": {
+    "kit": {
+      "lock_manager": {
+        "kind": "recording"
+      }
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "deliver": [
+          {
+            "gate": "delivering"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "hello"
+        }
+      },
+      "background": true,
+      "as": "inbound"
+    },
+    {
+      "wait_for": "delivering"
+    },
+    {
+      "call": "locks.read",
+      "expect": {
+        "result": {
+          "room_locks": [],
+          "delivery_claims": [
+            "room-1"
+          ]
+        }
+      }
+    },
+    {
+      "open": "delivering"
+    },
+    {
+      "await": "inbound",
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "locks.read",
+      "expect": {
+        "result": {
+          "room_locks": [],
+          "delivery_claims": []
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "ws": [
+          {
+            "content": {
+              "type": "text",
+              "body": "hello"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

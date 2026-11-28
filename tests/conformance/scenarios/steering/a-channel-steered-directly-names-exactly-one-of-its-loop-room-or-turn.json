@@ -1,0 +1,149 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "steering/a-channel-steered-directly-names-exactly-one-of-its-loop-room-or-turn",
+  "title": "A host steering an AI channel itself names exactly one of the loop, the room or the turn: a steer naming none, or several, is refused before any loop is reached",
+  "rules": [
+    "§21.3"
+  ],
+  "requirements": [
+    "RK-21.3-012"
+  ],
+  "notes": "The agent's loop runs lookup, held at working. Two cancels refused, one naming nothing, one naming the room and a turn: the loop is reached by neither, and the turn answers. Python: channels/_ai_steering.py; roomkit-rs: roomkit-ai AiChannel::steer (AiError::SteerAddress).",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ai",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "lookup",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "done"
+            }
+          ],
+          "streaming": false
+        },
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look it up.",
+            "returns": "found",
+            "gate": "working"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ai"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "background": true,
+      "as": "inbound"
+    },
+    {
+      "wait_for": "working"
+    },
+    {
+      "call": "channel.steer",
+      "channel_id": "ai",
+      "directive": {
+        "type": "cancel",
+        "reason": "none named"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "channel.steer",
+      "channel_id": "ai",
+      "directive": {
+        "type": "cancel",
+        "reason": "two named"
+      },
+      "room_id": "room-1",
+      "turn_id": "t-1",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "open": "working"
+    },
+    {
+      "await": "inbound",
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "go"
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end"
+        },
+        {
+          "source": {
+            "channel_id": "ai"
+          },
+          "content": {
+            "type": "text",
+            "body": "done"
+          },
+          "responds_to": "room-1#0"
+        }
+      ]
+    }
+  }
+}

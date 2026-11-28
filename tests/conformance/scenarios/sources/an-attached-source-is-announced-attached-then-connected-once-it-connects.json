@@ -1,0 +1,110 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/an-attached-source-is-announced-attached-then-connected-once-it-connects",
+  "title": "Attaching a source announces source_attached at once and source_connected only once the source connects, each naming its channel and its source",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-8.2-014",
+    "RK-8.2-016"
+  ],
+  "notes": "sms connects once a step opens its start's gate; ws never connects, and is never announced connected. A scripted source's name is its channel id. Python: core/mixins/source_ops.py attach_source and _ConnectionAnnouncer, source_connected emitted as the source's status becomes CONNECTED (RMK-2190), after source_attached reached its handlers. roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "start": [
+          {
+            "gate": "connecting",
+            "connect": true
+          }
+        ]
+      }
+    },
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "ws"
+      }
+    },
+    {
+      "wait_for": "connecting"
+    },
+    {
+      "open": "connecting"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "connected"
+      }
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_attached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_attached",
+          "channel_id": "ws",
+          "source_name": "ws"
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "start",
+        "healthcheck"
+      ],
+      "ws": [
+        "start"
+      ]
+    }
+  }
+}

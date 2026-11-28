@@ -1,0 +1,96 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-detached-source-is-announced-detached-and-disconnected",
+  "title": "Detaching a connected source stops it, cuts its start, and announces source_detached and source_disconnected, each naming its channel and its source",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-8.2-015",
+    "RK-8.2-017"
+  ],
+  "notes": "The source connects as its setup's start runs, before recording starts; detach_source stops it, then cuts its start. The RFC orders neither event before the other. Not observed for RK-8.2-015: a connection the source loses while it stays attached, which roomkit does not announce (RMK-2195). Python: core/mixins/source_ops.py _detach_source. roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "channel_id": "sms",
+        "start": [
+          {
+            "connect": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "connected"
+      }
+    },
+    {
+      "call": "detach_source",
+      "channel_id": "sms"
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "$unordered": [
+            {
+              "event": "source_detached",
+              "channel_id": "sms",
+              "source_name": "sms"
+            },
+            {
+              "event": "source_disconnected",
+              "channel_id": "sms",
+              "source_name": "sms"
+            }
+          ]
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "healthcheck",
+        "stop",
+        "cut"
+      ]
+    }
+  }
+}

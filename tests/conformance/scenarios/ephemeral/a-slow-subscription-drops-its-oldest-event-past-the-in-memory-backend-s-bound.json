@@ -1,0 +1,91 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "ephemeral/a-slow-subscription-drops-its-oldest-event-past-the-in-memory-backend-s-bound",
+  "title": "The in-memory realtime backend holds a bounded queue per subscription: while its callback is held, the oldest queued event is dropped past the bound, and the callback then reads the newest ones in order",
+  "rules": [
+    "§8.4"
+  ],
+  "requirements": [
+    "RK-8.4-010"
+  ],
+  "notes": "max_queue_size is 2. The subscriber's callback holds once it read u0; u1, u2 and u3 are published meanwhile, and u1 is dropped. Not observed: a publication after the backend's close, since its close stops every subscription, so that nothing tells a refused publication from one no subscription reads. Python: realtime/_subscription.py enqueue; roomkit-rs: realtime/memory.rs Queue::enqueue.",
+  "setup": {
+    "kit": {
+      "realtime": {
+        "max_queue_size": 2
+      }
+    },
+    "rooms": [
+      {
+        "id": "room-1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "subscribe_room",
+      "room_id": "room-1",
+      "subscriber": "slow",
+      "gate": "read",
+      "hold_gate": "held"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u0"
+    },
+    {
+      "wait_for": "read"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u1"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u2"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u3"
+    },
+    {
+      "open": "held"
+    },
+    {
+      "wait_for": "read",
+      "times": 3
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "subscribers": {
+      "slow": [
+        {
+          "type": "typing_start",
+          "room_id": "room-1",
+          "user_id": "u0"
+        },
+        {
+          "type": "typing_start",
+          "room_id": "room-1",
+          "user_id": "u2"
+        },
+        {
+          "type": "typing_start",
+          "room_id": "room-1",
+          "user_id": "u3"
+        }
+      ]
+    }
+  }
+}

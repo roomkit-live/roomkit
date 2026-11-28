@@ -1,0 +1,100 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "verification/a-restarted-process-re-arms-the-expiry-of-a-verification-in-force",
+  "title": "A process started over a store that holds a verification in force re-arms its expiry: the verification ends when its time runs out, though the process that completed it was closed",
+  "rules": [
+    "§11.7.5",
+    "§14.1"
+  ],
+  "requirements": [
+    "RK-14.1-052"
+  ],
+  "notes": "p2 opens and completes alice's verification, which arms its expiry, then restart_process closes p2, its timer with it, and opens a new p2, which takes its room hook, then the enter step starts it: it reads the verifications in force from the store and re-arms the expiry. The hook sees the verification end 1000 ms after its completion. The run's own kit never armed one. Python: core/mixins/verification.py check_verifications (RoomKit.__aenter__); roomkit-rs: kit/verification/timers.rs resume_verifications (the kit's start).",
+  "setup": {
+    "processes": [
+      {
+        "id": "p2",
+        "verification_policy": {
+          "ttl_ms": 1000
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "request_verification",
+      "kit": "p2",
+      "identity_id": "alice",
+      "room_id": "room-1",
+      "channel_id": "sms",
+      "as": "req"
+    },
+    {
+      "call": "complete_verification",
+      "kit": "p2",
+      "request_id": "$req",
+      "secret": "$req.secret",
+      "expect": {
+        "result": {
+          "status": "verified"
+        }
+      }
+    },
+    {
+      "restart_process": "p2"
+    },
+    {
+      "call": "add_room_hook",
+      "kit": "p2",
+      "room_id": "room-1",
+      "hook": {
+        "name": "ended",
+        "trigger": "on_verification_ended",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "ended"
+          }
+        ]
+      }
+    },
+    {
+      "call": "enter",
+      "kit": "p2"
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "open": "ended"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "store.get_verification",
+      "identity_id": "alice",
+      "expect": {
+        "result": {
+          "status": "expired",
+          "ended_reason": "expired"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "ended": [
+        {
+          "trigger": "on_verification_ended",
+          "room_id": "room-1"
+        }
+      ]
+    }
+  }
+}

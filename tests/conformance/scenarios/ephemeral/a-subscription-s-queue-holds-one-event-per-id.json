@@ -1,0 +1,93 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "ephemeral/a-subscription-s-queue-holds-one-event-per-id",
+  "title": "The in-memory realtime backend's queue holds one event per id: an event published again under an id the subscription still queues is read once",
+  "rules": [
+    "§8.4"
+  ],
+  "requirements": [
+    "RK-8.4-010"
+  ],
+  "notes": "max_queue_size is 3, so that no event is dropped: while the subscriber's callback holds once it read u0, the event a is published twice under one id, then u2. Python: realtime/_subscription.py enqueue (keyed by the event's id); roomkit-rs: realtime/memory.rs Queue::enqueue.",
+  "setup": {
+    "kit": {
+      "realtime": {
+        "max_queue_size": 3
+      }
+    },
+    "rooms": [
+      {
+        "id": "room-1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "subscribe_room",
+      "room_id": "room-1",
+      "subscriber": "slow",
+      "gate": "read",
+      "hold_gate": "held"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u0"
+    },
+    {
+      "wait_for": "read"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u1",
+      "id": "a"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u1",
+      "id": "a"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-1",
+      "type": "typing_start",
+      "user_id": "u2"
+    },
+    {
+      "open": "held"
+    },
+    {
+      "wait_for": "read",
+      "times": 3
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "subscribers": {
+      "slow": [
+        {
+          "type": "typing_start",
+          "room_id": "room-1",
+          "user_id": "u0"
+        },
+        {
+          "type": "typing_start",
+          "room_id": "room-1",
+          "user_id": "u1"
+        },
+        {
+          "type": "typing_start",
+          "room_id": "room-1",
+          "user_id": "u2"
+        }
+      ]
+    }
+  }
+}

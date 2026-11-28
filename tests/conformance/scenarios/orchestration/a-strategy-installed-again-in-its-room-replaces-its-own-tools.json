@@ -1,0 +1,130 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "orchestration/a-strategy-installed-again-in-its-room-replaces-its-own-tools",
+  "title": "The same strategy installed again for a room replaces its own tools: no collision is refused, and the agent declares its own tools and each of the strategy's once",
+  "rules": [
+    "§19.7.3",
+    "§21.1"
+  ],
+  "requirements": [
+    "RK-21.1-056"
+  ],
+  "notes": "The kit refuses a second install_strategy for a room that holds a strategy, so the second install is the supervisor's own, below the kit. The supervisor's next turn declares lookup, its own tool, and its strategy's delegate_to_researcher and read_stored_result, once each. Python: orchestration/strategies/supervisor (install), channels/_tool_registry.py; roomkit-rs: orchestration/strategies/supervisor.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "sup",
+        "type": "ai",
+        "agent": {
+          "role": "Coordinator"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "On it."
+            }
+          ]
+        },
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look it up.",
+            "returns": "found"
+          }
+        ]
+      },
+      {
+        "id": "researcher",
+        "type": "ai",
+        "agent": {
+          "role": "Researcher"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "The facts."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "team",
+        "supervisor": {
+          "supervisor": "sup",
+          "workers": [
+            "researcher"
+          ]
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "team"
+    },
+    {
+      "call": "strategy.install",
+      "room_id": "r1",
+      "strategy": "team",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Look up Acme."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "sup": [
+        {
+          "tool_names": {
+            "$unordered": [
+              "lookup",
+              "delegate_to_researcher",
+              "read_stored_result"
+            ]
+          }
+        }
+      ],
+      "researcher": []
+    }
+  }
+}

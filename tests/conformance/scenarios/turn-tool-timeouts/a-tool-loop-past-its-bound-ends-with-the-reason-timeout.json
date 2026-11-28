@@ -1,0 +1,118 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "turn-tool-timeouts/a-tool-loop-past-its-bound-ends-with-the-reason-timeout",
+  "title": "An agent's tool loop that runs past its bound ends with the reason timeout",
+  "rules": [
+    "§6.4",
+    "Appendix A.9"
+  ],
+  "requirements": [
+    "RK-A.9-011"
+  ],
+  "notes": "tool_loop_timeout_ms is 100: the first round's call hangs until its own bound, 300 ms, answers it, and the model would then call again, then answer. The loop, past its bound, ends with the reason timeout; where it stops (cutting the call, before a generation, or before a round's calls) the RFC leaves open, and the scenario does not assert it. Not observed: the default of 300 s, which no scenario can wait out. Python: channels/_ai_loop_rules.py limit_reached (before a round's calls); roomkit-rs: roomkit-ai tool_loop/rules.rs.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "slow",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "id": "c2",
+                  "name": "slow",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "too late"
+            }
+          ],
+          "streaming": false
+        },
+        "tools": [
+          {
+            "name": "slow",
+            "description": "Slow.",
+            "hangs": true
+          }
+        ],
+        "tool_loop_timeout_ms": 100,
+        "tool_timeout_ms": 300
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "agent"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "responses",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "responses": [
+        {
+          "trigger": "on_ai_response",
+          "room_id": "room-1",
+          "response": {
+            "channel_id": "agent",
+            "loop_end_reason": "timeout"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,73 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "ephemeral/an-event-published-on-the-backend-with-no-mark-reaches-every-subscription-of-the-id",
+  "title": "An ephemeral event that carries no creation mark, published on the realtime backend directly, reaches every subscription of the room's id, one made before the room existed included",
+  "rules": [
+    "§8.4",
+    "§17.2"
+  ],
+  "requirements": [
+    "RK-8.4-015"
+  ],
+  "notes": "early subscribes through the kit while no room holds room-2, late once it exists, keeping its mark: an event published below the kit carries none, and both read it. Not observed: a subscription keeping another room's mark, which a kit ends as it creates the room again (RK-8.4-016): nothing tells an unmarked event read as every subscription's from one read as the current room's. Python: core/mixins/realtime_ops.py (a subscription's mark filter); roomkit-rs: kit/realtime.rs.",
+  "setup": {
+    "rooms": [
+      {
+        "id": "room-1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "subscribe_room",
+      "room_id": "room-2",
+      "subscriber": "early",
+      "gate": "early_read"
+    },
+    {
+      "call": "create_room",
+      "room": {
+        "id": "room-2"
+      }
+    },
+    {
+      "call": "subscribe_room",
+      "room_id": "room-2",
+      "subscriber": "late",
+      "gate": "late_read"
+    },
+    {
+      "call": "realtime_backend.publish_to_room",
+      "room_id": "room-2",
+      "type": "typing_start",
+      "user_id": "u1"
+    },
+    {
+      "wait_for": "early_read"
+    },
+    {
+      "wait_for": "late_read"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "subscribers": {
+      "early": [
+        {
+          "type": "typing_start",
+          "room_id": "room-2",
+          "user_id": "u1"
+        }
+      ],
+      "late": [
+        {
+          "type": "typing_start",
+          "room_id": "room-2",
+          "user_id": "u1"
+        }
+      ]
+    }
+  }
+}
