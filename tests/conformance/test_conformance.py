@@ -34,6 +34,7 @@ PROVIDED_FEATURES = {
     "source_provider",
     "executor_media",
     "conference",
+    "frontmatter_lines",
     "message_session",
     "protocol_trace",
     "realtime",

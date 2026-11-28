@@ -28,9 +28,21 @@ class SessionFiles:
                     target.write_bytes(content.encode("utf-8"))
                 else:
                     os.symlink(content["link"], target)
+            for name, content in files.items():
+                if not isinstance(content, str) and not self._leads_inside(name):
+                    raise UnreadableError(f"files.{name}: the link leads to nothing files wrote")
         except BaseException:
             self.close()
             raise
+
+    def _leads_inside(self, name: str) -> bool:
+        """Whether the link *name*, followed through every link on its way,
+        leads to something written inside the session's directory."""
+        try:
+            resolved = (self.root / name).resolve(strict=True)
+        except (OSError, RuntimeError):
+            return False
+        return self.root.resolve() in resolved.parents
 
     def path(self, name: str) -> Path:
         """The path *name* of the session's directory, which may not exist."""

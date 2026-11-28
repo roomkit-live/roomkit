@@ -8,7 +8,9 @@ from typing import Any
 
 import pytest
 
+from tests.conformance._calls import UnreadableError
 from tests.conformance._harness import Harness
+from tests.conformance._skill_files import SessionFiles
 from tests.conformance._skill_registry_shape import registry_problems
 
 
@@ -60,6 +62,12 @@ from tests.conformance._skill_registry_shape import registry_problems
         {"operations": [{"method": "get_metadata"}]},
         {"operations": [{"method": "get_unavailable_reason", "name": 1}]},
         {"operations": [{"method": "closed_tool_names", "activated": "a"}]},
+        {
+            "files": {"a/b/SKILL.md": "x"},
+            "operations": [{"method": "register", "skill_dir": "a/c"}],
+        },
+        {"files": {"a/b/SKILL.md": "x"}, "operations": [{"method": "register", "skill_dir": "x"}]},
+        {"files": {"a": {"link": "b"}, "a/x.md": "text", "b/y.md": "text"}},
     ],
 )
 def test_malformed_registry_controls_are_refused(update: dict[str, Any]) -> None:
@@ -143,3 +151,15 @@ async def test_approval_exhaustion_cannot_hide_behind_an_execution_refusal() -> 
     scenario["steps"][0]["servers"]["remote"]["approvals"] = []
     problems = await Harness(scenario).run()
     assert any("the runner cannot read the call" in problem for problem in problems)
+
+
+def test_a_link_that_leads_out_through_another_fails_the_session() -> None:
+    files = {"a/b": {"link": ".."}, "c": {"link": "a/b/.."}}
+    assert (
+        registry_problems(
+            {"servers": {}, "files": files, "operations": [{"method": "snapshot"}]}, "s"
+        )
+        == []
+    )
+    with pytest.raises(UnreadableError, match="leads to nothing files wrote"):
+        SessionFiles(files)

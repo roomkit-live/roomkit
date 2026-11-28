@@ -43,7 +43,7 @@ def _object(value: Any, allowed: set[str], path: str, found: list[str]) -> bool:
     return True
 
 
-def _operations(values: Any, path: str, found: list[str]) -> None:
+def _operations(values: Any, path: str, found: list[str], made: set[str]) -> None:
     if not isinstance(values, list) or not values:
         found.append(f"{path}: expected nonempty operations")
         return
@@ -70,7 +70,7 @@ def _operations(values: Any, path: str, found: list[str]) -> None:
         for key in required | ({"registry"} if "registry" in value else set()):
             if not isinstance(value.get(key), str):
                 found.append(f"{at}.{key}: expected a string")
-        _local_paths(value, at, found)
+        _local_paths(value, at, found, made)
         for key in ("allow_dynamic", "marks", "strict"):
             if key in value and type(value[key]) is not bool:
                 found.append(f"{at}.{key}: expected a boolean")
@@ -91,16 +91,36 @@ def path_problem(value: Any) -> str | None:
     return None
 
 
-def _local_paths(value: Mapping[str, Any], at: str, found: list[str]) -> None:
-    """A local operation's paths: ``directories`` a list of them, ``skill_dir`` one."""
+def _made(files: Any) -> set[str]:
+    """The directories ``files`` makes: each one that holds one of its paths."""
+    if not isinstance(files, Mapping):
+        return set()
+    return {
+        "/".join(parts[:end])
+        for name in files
+        if isinstance(name, str)
+        for parts in [name.split("/")]
+        for end in range(1, len(parts))
+    }
+
+
+def _local_paths(value: Mapping[str, Any], at: str, found: list[str], made: set[str]) -> None:
+    """A local operation's paths: ``directories`` a list of them, any of which
+    may not be there, and ``skill_dir`` a directory ``files`` makes, so that a
+    misspelt one fails here rather than as the refusal a scenario expects."""
     if value.get("method") == "discover":
         directories = value.get("directories")
         if not isinstance(directories, list):
             found.append(f"{at}.directories: expected a list of paths")
             return
         found.extend(f"{at}.directories: {p}" for d in directories if (p := path_problem(d)))
-    if value.get("method") == "register" and (problem := path_problem(value.get("skill_dir"))):
+    if value.get("method") != "register":
+        return
+    skill_dir = value.get("skill_dir")
+    if problem := path_problem(skill_dir):
         found.append(f"{at}.skill_dir: {problem}")
+    elif skill_dir not in made:
+        found.append(f"{at}.skill_dir: {skill_dir!r} names no directory files makes")
 
 
 def _leaves(name: str, target: str) -> bool:
@@ -124,10 +144,13 @@ def files_problems(files: Any, path: str) -> list[str]:
     if not isinstance(files, Mapping):
         return [f"{path}: expected an object"]
     found: list[str] = []
+    links = {name for name, content in files.items() if isinstance(content, Mapping)}
     for name, content in files.items():
         if problem := path_problem(name):
             found.append(f"{path}: {problem}")
             continue
+        if _made({name: None}) & links:
+            found.append(f"{path}.{name}: the path passes through a link")
         if isinstance(content, str):
             continue
         if (
@@ -189,7 +212,7 @@ def registry_problems(spec: Mapping[str, Any], path: str) -> list[str]:
     else:
         for name, server in servers.items():
             _server(server, f"{path}.servers.{name}", found)
-    _operations(spec.get("operations"), f"{path}.operations", found)
+    _operations(spec.get("operations"), f"{path}.operations", found, _made(spec.get("files")))
     if "files" in spec:
         found.extend(files_problems(spec["files"], f"{path}.files"))
     return found

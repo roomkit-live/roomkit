@@ -97,6 +97,16 @@ class RegistrySession:
             ),
         }
 
+    def _add_mcp_server(self, registry: SkillRegistry, operation: Mapping[str, Any]) -> Any:
+        server = self.servers[operation["server"]]
+        return registry.add_mcp_server(
+            server,
+            operation["label"],
+            allow_dynamic=operation.get("allow_dynamic", False),
+            execution_tools=operation.get("execution_tools", []),
+            approve_execution=server.approve if server.approval_answers is not None else None,
+        )
+
     def _copy(self, registry: SkillRegistry, operation: Mapping[str, Any]) -> None:
         target = operation["target"]
         if target in self.registries:
@@ -116,29 +126,28 @@ class RegistrySession:
             raise UnreadableError("unknown skill registry")
         method = operation["method"]
         if method in {"install_channel", "room_call"}:
-            if kit is None or harness is None:
-                raise UnreadableError("channel operation requires the scenario runtime")
-            if method == "install_channel":
-                register_channel(kit, harness, operation["channel"], skills=registry)
-                return {"status": "ok", "result": None}
-            result = await harness.invoke(operation["action"], {})
-            await harness.idle()
-            return {"status": "ok", "result": result}
+            return await _channel_operation(registry, operation, kit, harness)
         if method == "add_mcp_server" and operation["server"] not in self.servers:
             raise UnreadableError("unknown skill server")
+        try:
+            value = self._calls(registry, operation)[method]()
+            if inspect.isawaitable(value):
+                value = await value
+        except (SkillError, KeyError, OSError) as error:
+            if (refusal := _refusal(error, operation, registry)) is None:
+                raise
+            return refusal
+        if method in {"get_skill", "load_skill"}:
+            value = _skill(value)
+        return {"status": "ok", "result": value}
+
+    def _calls(
+        self, registry: SkillRegistry, operation: Mapping[str, Any]
+    ) -> dict[str, Callable[[], Any]]:
+        """Each registry operation as a public call of *registry*."""
         name = operation.get("name", "")
-        calls: dict[str, Callable[[], Any]] = {
-            "add_mcp_server": lambda: registry.add_mcp_server(
-                self.servers[operation["server"]],
-                operation["label"],
-                allow_dynamic=operation.get("allow_dynamic", False),
-                execution_tools=operation.get("execution_tools", []),
-                approve_execution=(
-                    self.servers[operation["server"]].approve
-                    if self.servers[operation["server"]].approval_answers is not None
-                    else None
-                ),
-            ),
+        return {
+            "add_mcp_server": lambda: self._add_mcp_server(registry, operation),
             "load_skill": lambda: registry.load_skill(name),
             "get_skill": lambda: registry.get_skill(name),
             "read_file": lambda: registry.read_file(name, operation["filename"]),
@@ -149,25 +158,44 @@ class RegistrySession:
             "mark_unlisted": lambda: registry.mark_unlisted(name),
             "snapshot": lambda: _snapshot(registry),
         } | self._local_calls(registry, operation)
-        try:
-            value = calls[method]()
-            if inspect.isawaitable(value):
-                value = await value
-        except SkillError as error:
-            return {"status": "error", "error": type(error).__name__, "message": str(error)}
-        except KeyError as error:
-            if method != "read_file" or error.args != (name,):
-                raise
-            return {"status": "error", "error": "KeyError", "message": name}
-        except OSError as error:
-            # A host's skill's reference read from the filesystem (README).
-            if method != "read_file":
-                raise
-            kind = "FileNotFoundError" if isinstance(error, FileNotFoundError) else "OSError"
-            return {"status": "error", "error": kind, "message": str(error)}
-        if method in {"get_skill", "load_skill"}:
-            value = _skill(value)
-        return {"status": "ok", "result": value}
+
+
+async def _channel_operation(
+    registry: SkillRegistry,
+    operation: Mapping[str, Any],
+    kit: RoomKit | None,
+    harness: Harness | None,
+) -> dict[str, Any]:
+    """A channel installed with *registry*, or a call of the room it serves."""
+    if kit is None or harness is None:
+        raise UnreadableError("channel operation requires the scenario runtime")
+    if operation["method"] == "install_channel":
+        register_channel(kit, harness, operation["channel"], skills=registry)
+        return {"status": "ok", "result": None}
+    result = await harness.invoke(operation["action"], {})
+    await harness.idle()
+    return {"status": "ok", "result": result}
+
+
+def _refusal(
+    error: Exception, operation: Mapping[str, Any], registry: SkillRegistry
+) -> dict[str, Any] | None:
+    """The product error *operation* answered, or ``None`` for one that is
+    the runner's own failure."""
+    if isinstance(error, SkillError):
+        return {"status": "error", "error": type(error).__name__, "message": str(error)}
+    name = operation.get("name", "")
+    if operation["method"] != "read_file":
+        return None
+    if isinstance(error, KeyError):
+        if error.args != (name,):
+            return None
+        return {"status": "error", "error": "KeyError", "message": name}
+    if registry.is_served(name):
+        return None
+    # A host's skill's reference read from the filesystem (README).
+    kind = "FileNotFoundError" if isinstance(error, FileNotFoundError) else "OSError"
+    return {"status": "error", "error": kind, "message": str(error)}
 
 
 async def session(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict[str, Any]:
