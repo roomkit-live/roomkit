@@ -1,0 +1,138 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/a-task-the-host-writes-at-the-instant-an-agent-s-own-was-kept-is-the-latest",
+  "title": "A task the host writes into a handler's cache at the very instant the agent's own was kept is the latest of the two, and answers the agent's repeat",
+  "rules": [
+    "§23.4"
+  ],
+  "requirements": [
+    "RK-23.4-033"
+  ],
+  "notes": "Python: tests/tasks/test_cache.py::TestCompletedTaskCache::test_the_latest_of_what_is_kept_answers; tasks/cache.py CompletedTaskCache, its entries ordered as they were kept. roomkit-rs: tasks/cache.rs, the order field. On the virtual clock, which never moves here, the assistant's own task ends and is kept, then the host writes the same work: both share an instant, and the one kept last answers.",
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "source_channel_id": "system"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Ran."
+                }
+              }
+            ],
+            "repeat": true
+          }
+        ]
+      },
+      {
+        "id": "assistant",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "assistant"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate_handler",
+      "handler": "tool",
+      "cache": true
+    },
+    {
+      "call": "delegate.handle",
+      "handler": "tool",
+      "room_id": "room-1",
+      "calling_agent_id": "assistant",
+      "arguments": {
+        "agent": "worker",
+        "task": "Count."
+      },
+      "expect": {
+        "result": {
+          "status": "delegated",
+          "agent_id": "worker",
+          "from_cache": {
+            "$absent": true
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "delegate.handle",
+      "handler": "tool",
+      "room_id": "room-1",
+      "calling_agent_id": "assistant",
+      "arguments": {
+        "agent": "worker",
+        "task": "Count."
+      },
+      "expect": {
+        "result": {
+          "status": "completed",
+          "from_cache": true,
+          "agent_id": "worker",
+          "result": "Ran."
+        }
+      }
+    },
+    {
+      "call": "task_cache.put",
+      "handler": "tool",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Count.",
+      "result": {
+        "status": "completed",
+        "agent_id": "worker",
+        "result": "Written by the host."
+      }
+    },
+    {
+      "call": "delegate.handle",
+      "handler": "tool",
+      "room_id": "room-1",
+      "calling_agent_id": "assistant",
+      "arguments": {
+        "agent": "worker",
+        "task": "Count."
+      },
+      "expect": {
+        "result": {
+          "status": "completed",
+          "from_cache": true,
+          "agent_id": "worker",
+          "result": "Written by the host."
+        }
+      }
+    }
+  ]
+}

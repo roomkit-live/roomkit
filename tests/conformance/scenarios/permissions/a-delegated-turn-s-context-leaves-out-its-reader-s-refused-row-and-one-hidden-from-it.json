@@ -1,0 +1,140 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "permissions/a-delegated-turn-s-context-leaves-out-its-reader-s-refused-row-and-one-hidden-from-it",
+  "title": "In a delegated room too, a channel's turn is handed the context filtered for it: its own refused row and a row hidden from it are left out",
+  "rules": [
+    "§7.5 rule 8",
+    "§23.3"
+  ],
+  "requirements": [
+    "RK-7.5-026",
+    "RK-7.5-027"
+  ],
+  "notes": "Python: turns/_executor_turn.py _reader_context, core/visibility.py visible_events; roomkit-rs: history.rs turn_context. An observer shared into the child room answers the task's first message with a row a hook refuses, and has the host write a row only the worker may see; the worker answers without a result and is asked again, and the observer's turn on that second message is handed the child room's conversation without either row.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "First try."
+            },
+            {
+              "text": "Second try."
+            }
+          ]
+        }
+      },
+      {
+        "id": "observer",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "Find the order."
+            },
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "observer",
+                "content": {
+                  "type": "text",
+                  "body": "Refused."
+                }
+              },
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "worker",
+                "visibility": "worker",
+                "content": {
+                  "type": "text",
+                  "body": "For the worker."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "parent",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "observer",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "refuse",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "Refused."
+            },
+            "result": {
+              "action": "block",
+              "reason": "not here"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "parent",
+      "agent_id": "worker",
+      "task": "Find the order.",
+      "share_channels": [
+        "observer"
+      ],
+      "require_structured_result": true,
+      "max_result_retries": 1,
+      "wait": true
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "contexts": {
+      "$r1": {
+        "observer": [
+          {
+            "call": "on_event",
+            "recent_events": [
+              "$r1#0"
+            ]
+          },
+          {
+            "call": "on_event",
+            "recent_events": [
+              "$r1#0",
+              "$r1#3",
+              "$r1#4"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
