@@ -140,7 +140,7 @@ class SincResamplerProvider(ResamplerProvider):
 
     With NumPy each frame is a matrix product; without it, the same kernel in
     pure Python, 15 to 50 times slower. A kernel longer than 1024 taps (a
-    downsampling past about 31 to 1 at the default ``taps``), or rates too
+    downsampling of 32 to 1 or more at the default ``taps``), or rates too
     close to coprime for a table of phases, is replaced by linear
     interpolation, with a warning.
 

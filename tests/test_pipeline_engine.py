@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 from unittest.mock import patch
 
@@ -852,7 +853,7 @@ class TestResamplerStage:
         assert "original_sample_rate" not in frame.metadata
 
     @pytest.mark.parametrize(("without_numpy", "default"), [(False, "sinc"), (True, "linear")])
-    def test_auto_default_resampler_when_contract_set(self, without_numpy, default):
+    def test_auto_default_resampler_when_contract_set(self, without_numpy, default, caplog):
         """A contract builds the windowed sinc, or linear interpolation without NumPy.
 
         Without NumPy the sinc's pure-Python path costs 0.2 to 0.8 ms per
@@ -862,11 +863,17 @@ class TestResamplerStage:
             internal_format=AudioFormat(sample_rate=16000, channels=1, sample_width=2),
         )
         config = AudioPipelineConfig(contract=contract)
-        with patch.dict(sys.modules, {"numpy": None} if without_numpy else {}):
+        with (
+            patch.dict(sys.modules, {"numpy": None} if without_numpy else {}),
+            caplog.at_level(logging.WARNING, logger="roomkit.voice.pipeline"),
+        ):
             pipeline = AudioPipeline(config)
 
         assert pipeline._resampler is not None
         assert pipeline._resampler.name == default
+        # One pipeline, one warning, though outbound has an instance of its own.
+        warned = [r for r in caplog.records if r.getMessage().startswith("NumPy is not installed")]
+        assert len(warned) == int(without_numpy)
 
     def test_no_auto_default_without_contract(self):
         """No auto-default resampler without contract."""

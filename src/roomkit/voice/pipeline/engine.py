@@ -260,7 +260,7 @@ class AudioPipeline:
         # can be dropped (_end_outbound) without touching what inbound keeps.
         # A resampler the integrator configured serves both directions.
         self._outbound_resampler = (
-            _create_default_resampler()
+            _create_default_resampler(warn=False)
             if config.resampler is None and config.contract is not None
             else self._resampler
         )
@@ -1345,8 +1345,11 @@ class AudioPipeline:
             )
 
 
-def _create_default_resampler() -> ResamplerProvider:
+def _create_default_resampler(*, warn: bool = True) -> ResamplerProvider:
     """Return the windowed sinc with NumPy (RFC 12.3.3), linear interpolation without it.
+
+    *warn* logs the missing NumPy; a pipeline's second instance leaves it to
+    the first.
 
     Without NumPy the sinc's pure-Python path costs 0.2 to 0.8 ms per 20 ms
     frame, on every frame of every stream: linear interpolation is the one
@@ -1355,6 +1358,8 @@ def _create_default_resampler() -> ResamplerProvider:
     try:
         import numpy  # noqa: F401 - only whether it is there
     except ImportError:
+        if not warn:
+            return LinearResamplerProvider()
         logger.warning(
             "NumPy is not installed: the audio pipeline falls back to the "
             "pure-Python linear resampler, which folds what the target rate "
