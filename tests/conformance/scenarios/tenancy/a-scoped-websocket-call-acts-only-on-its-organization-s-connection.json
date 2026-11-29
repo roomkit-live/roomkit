@@ -1,0 +1,272 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/a-scoped-websocket-call-acts-only-on-its-organization-s-connection",
+  "title": "A WebSocket registry call acting for an organization refuses alike a connection of another organization, one registered for none and one that does not exist, and changes nothing",
+  "rules": [
+    "§17.2",
+    "Appendix A.8"
+  ],
+  "requirements": [
+    "RK-17.2-020"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "Each call acts for acme: c2 is globex's, c3 is held for none, c4 does not exist. Each subscription, unsubscription and unregistration of them, and each registration again of c2 and c3, is refused with the same error; each connection then reads its rooms as before, and none reads r3.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "organization_id": "globex",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "organization_id": "acme"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r2",
+      "organization_id": "globex"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c3",
+      "room_id": "r1"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r3",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c3",
+      "room_id": "r3",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c4",
+      "room_id": "r3",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.unsubscribe",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r2",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.unsubscribe",
+      "channel_id": "ws",
+      "connection_id": "c3",
+      "room_id": "r1",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.unsubscribe",
+      "channel_id": "ws",
+      "connection_id": "c4",
+      "room_id": "r1",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c3",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c4",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r3",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c3",
+      "room_id": "r3",
+      "organization_id": "acme",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For r1."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For r2."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r3",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For r3."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "For r1."
+              }
+            }
+          }
+        ],
+        "c2": [
+          {
+            "event": {
+              "id": "r2#0",
+              "content": {
+                "body": "For r2."
+              }
+            }
+          }
+        ],
+        "c3": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "For r1."
+              }
+            }
+          }
+        ],
+        "c4": []
+      }
+    }
+  }
+}

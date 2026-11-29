@@ -1,0 +1,155 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-websocket-connection-subscribed-to-a-room-also-reads-its-events",
+  "title": "A WebSocket connection subscribed to another room also reads that room's events; a subscription for another organization is refused and subscribes nothing",
+  "rules": [
+    "Appendix A.8",
+    "§17.2"
+  ],
+  "requirements": [
+    "RK-A.8-006"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "organization_id": "acme"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r2",
+      "organization_id": "acme"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r3",
+      "organization_id": "globex",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "One."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Two."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r3",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Three."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "One."
+              }
+            }
+          },
+          {
+            "event": {
+              "id": "r2#0",
+              "content": {
+                "body": "Two."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

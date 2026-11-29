@@ -1,0 +1,291 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/a-failed-send-of-a-websocket-registration-gone-counts-against-none",
+  "title": "Sends of a WebSocket registration that fail once the id was registered again count against no registration: the new one is not evicted for them",
+  "rules": [
+    "§17.2",
+    "Appendix A.8"
+  ],
+  "requirements": [
+    "RK-17.2-023"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "RK-17.2-023 in part: a send failure of a registration gone. Five sends of the first registration, one per room, each recorded, are held while c1 is registered again, then fail: five failures, past the number that evicts a connection in roomkit (three; the RFC names none). Counted against the new registration, they would evict it, and it would read nothing of r1's next event.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r4",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r5",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "send_fn": [
+        {
+          "when": {
+            "text": "Held."
+          },
+          "gate": "sending",
+          "fail": "connection gone",
+          "repeat": true
+        }
+      ],
+      "record_as": "old"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r2"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r3"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r4"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r5"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Held."
+        }
+      },
+      "background": true,
+      "as": "held_1"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Held."
+        }
+      },
+      "background": true,
+      "as": "held_2"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r3",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Held."
+        }
+      },
+      "background": true,
+      "as": "held_3"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r4",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Held."
+        }
+      },
+      "background": true,
+      "as": "held_4"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r5",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Held."
+        }
+      },
+      "background": true,
+      "as": "held_5"
+    },
+    {
+      "wait_for": "sending",
+      "times": 5
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "record_as": "new"
+    },
+    {
+      "open": "sending"
+    },
+    {
+      "await": "held_1"
+    },
+    {
+      "await": "held_2"
+    },
+    {
+      "await": "held_3"
+    },
+    {
+      "await": "held_4"
+    },
+    {
+      "await": "held_5"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "After."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "new": [
+          {
+            "event": {
+              "id": "r1#1",
+              "content": {
+                "body": "After."
+              }
+            }
+          }
+        ],
+        "old": {
+          "$unordered": [
+            {
+              "event": {
+                "id": "r1#0"
+              }
+            },
+            {
+              "event": {
+                "id": "r2#0"
+              }
+            },
+            {
+              "event": {
+                "id": "r3#0"
+              }
+            },
+            {
+              "event": {
+                "id": "r4#0"
+              }
+            },
+            {
+              "event": {
+                "id": "r5#0"
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,191 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/an-unscoped-websocket-call-acts-on-any-connection",
+  "title": "A WebSocket registry call that names no organization subscribes, unsubscribes and unregisters any connection, and registering an id again without one registers it for none",
+  "rules": [
+    "§17.2",
+    "Appendix A.8"
+  ],
+  "requirements": [
+    "RK-17.2-022"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "c1 is acme's and c2 globex's; every later call names no organization. c1 registered again for none then reads a room of globex's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "organization_id": "globex",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "organization_id": "acme"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r2",
+      "organization_id": "globex"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r3"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r3",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Subscribed."
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "websocket.unsubscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r3"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r3",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Unsubscribed."
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c2"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Unregistered."
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r2"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For none."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r3#0",
+              "content": {
+                "body": "Subscribed."
+              }
+            }
+          },
+          {
+            "event": {
+              "id": "r2#1",
+              "content": {
+                "body": "For none."
+              }
+            }
+          }
+        ],
+        "c2": []
+      }
+    }
+  }
+}

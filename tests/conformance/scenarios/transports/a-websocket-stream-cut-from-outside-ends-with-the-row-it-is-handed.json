@@ -1,0 +1,167 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-websocket-stream-cut-from-outside-ends-with-the-row-it-is-handed",
+  "title": "A WebSocket stream cut from outside ends with the stored row of its text: a connection with a stream function reads it in its end, one without reads it once",
+  "rules": [
+    "Appendix A.8",
+    "§12.2 step 13s",
+    "§6.1"
+  ],
+  "requirements": [
+    "RK-A.8-009"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "The stream is held at c1's send of its first delta while its delivery is cancelled. The message comes from the WebSocket channel itself, which is not delivered its own event. RK-A.8-009 in part: a stream cut from outside ends with the row deliver_cut is handed.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "deltas": [
+                "Partial ",
+                "more."
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "stream_send_fn": [
+        {
+          "when": {
+            "stream": "delta",
+            "text": "Partial "
+          },
+          "gate": "read"
+        }
+      ]
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r1"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Go."
+        },
+        "delivery_key": "k1"
+      },
+      "background": true,
+      "as": "turn"
+    },
+    {
+      "wait_for": "read"
+    },
+    {
+      "call": "cancel_delivery",
+      "key": "k1",
+      "expect": {
+        "result": 1
+      }
+    },
+    {
+      "open": "read"
+    },
+    {
+      "await": "turn"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "id": "r1#0"
+        },
+        {
+          "id": "r1#1",
+          "content": {
+            "body": "Partial "
+          },
+          "metadata": {
+            "cancelled": true
+          }
+        }
+      ]
+    },
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "stream": "start"
+          },
+          {
+            "stream": "delta",
+            "text": "Partial "
+          },
+          {
+            "stream": "end",
+            "event": {
+              "id": "r1#1",
+              "content": {
+                "body": "Partial "
+              },
+              "metadata": {
+                "cancelled": true
+              }
+            }
+          }
+        ],
+        "c2": [
+          {
+            "event": {
+              "id": "r1#1",
+              "content": {
+                "body": "Partial "
+              },
+              "metadata": {
+                "cancelled": true
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

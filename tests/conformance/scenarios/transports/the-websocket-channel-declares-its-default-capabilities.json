@@ -1,0 +1,50 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/the-websocket-channel-declares-its-default-capabilities",
+  "title": "The implementation's WebSocket channel declares no length limit, and typing, read receipts, reactions, buttons, cards, quick replies, audio, video, media, edit and delete",
+  "rules": [
+    "Appendix A.8",
+    "§6.1",
+    "§5.8"
+  ],
+  "requirements": [
+    "RK-A.8-003"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "The channel is the implementation's own, built with its defaults; the capabilities the appendix does not list are not compared.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "ws",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": null,
+            "supports_typing": true,
+            "supports_read_receipts": true,
+            "supports_reactions": true,
+            "supports_buttons": true,
+            "supports_cards": true,
+            "supports_quick_replies": true,
+            "supports_audio": true,
+            "supports_video": true,
+            "supports_media": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    }
+  ]
+}

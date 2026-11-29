@@ -1,0 +1,193 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/a-websocket-stream-under-way-sends-nothing-more-to-a-registration-gone-since-it-started",
+  "title": "A WebSocket stream under way sends nothing more, its row and its end included, to an id unregistered or registered again since it started, for the same organization or another, nor to the new registration",
+  "rules": [
+    "§17.2",
+    "Appendix A.8"
+  ],
+  "requirements": [
+    "RK-17.2-019",
+    "RK-A.8-009"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "The stream is held at its first delta, c3's send of it, while c1 is unregistered, c2, held for none, is registered again for none, and c4, acme's, is registered again for none, each new registration recording apart (c2_again, c4_again). c3's stream function records apart too (c3_stream): what its send function is handed during the stream is the implementation's. The message comes from the WebSocket channel itself, which is not delivered its own event. The scenario relies on the first delta reaching c1, c2 and c4 before c3's send of it is held, as a stream's sends to its connections run side by side in roomkit; the RFC fixes no order between them. RK-17.2-019 in part: an id evicted since the stream started is left out, the number of failed sends that evicts a connection being the implementation's. RK-A.8-009 in part: a stream sends only to the registrations present when it started, checked as each send starts.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "deltas": [
+                "One ",
+                "two."
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ],
+        "organization_id": "acme"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "stream_send_fn": []
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r1",
+      "stream_send_fn": []
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c3",
+      "room_id": "r1",
+      "stream_send_fn": [
+        {
+          "when": {
+            "stream": "delta",
+            "text": "One "
+          },
+          "gate": "first_delta"
+        }
+      ],
+      "stream_record_as": "c3_stream"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c4",
+      "room_id": "r1",
+      "organization_id": "acme",
+      "stream_send_fn": []
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Go."
+        }
+      },
+      "background": true,
+      "as": "turn"
+    },
+    {
+      "wait_for": "first_delta"
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c1"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r1",
+      "stream_send_fn": [],
+      "record_as": "c2_again"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c4",
+      "room_id": "r1",
+      "stream_send_fn": [],
+      "record_as": "c4_again"
+    },
+    {
+      "open": "first_delta"
+    },
+    {
+      "await": "turn"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "stream": "start"
+          },
+          {
+            "stream": "delta",
+            "text": "One "
+          }
+        ],
+        "c2": [
+          {
+            "stream": "start"
+          },
+          {
+            "stream": "delta",
+            "text": "One "
+          }
+        ],
+        "c2_again": [],
+        "c3_stream": [
+          {
+            "stream": "start"
+          },
+          {
+            "stream": "delta",
+            "text": "One "
+          },
+          {
+            "stream": "delta",
+            "text": "two."
+          },
+          {
+            "stream": "end"
+          }
+        ],
+        "c4": [
+          {
+            "stream": "start"
+          },
+          {
+            "stream": "delta",
+            "text": "One "
+          }
+        ],
+        "c4_again": []
+      }
+    }
+  }
+}

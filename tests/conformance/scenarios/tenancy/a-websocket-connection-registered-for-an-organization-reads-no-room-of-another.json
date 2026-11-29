@@ -1,0 +1,213 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/a-websocket-connection-registered-for-an-organization-reads-no-room-of-another",
+  "title": "A WebSocket connection registered for an organization reads no event of a room of another organization or of none, streamed or not, whatever rooms it follows; one registered for none reads them all",
+  "rules": [
+    "§17.2",
+    "Appendix A.8"
+  ],
+  "requirements": [
+    "RK-17.2-017",
+    "RK-17.2-018",
+    "RK-A.8-009"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "The subscriptions name no organization, so they are made whoever registered the connection (§17.2). r2 is globex's, r3 has no organization, and the agent's answer in r2 is streamed to the room's connections with a stream function, c1's: the message comes from the WebSocket channel itself, which is not delivered its own event. c2, registered for none and with no stream function, reads the answer's row. RK-A.8-009 in part: a delivery reaches no connection registered for another organization than the room's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "deltas": [
+                "Secret ",
+                "reply."
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "organization_id": "globex",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "organization_id": "acme",
+      "stream_send_fn": []
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r2"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r3"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r1"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r2"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r3"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For acme."
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r3",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For no one."
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Go."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "For acme."
+              }
+            }
+          }
+        ],
+        "c2": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "For acme."
+              }
+            }
+          },
+          {
+            "event": {
+              "id": "r3#0",
+              "content": {
+                "body": "For no one."
+              }
+            }
+          },
+          {
+            "event": {
+              "id": "r2#1",
+              "content": {
+                "body": "Secret reply."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

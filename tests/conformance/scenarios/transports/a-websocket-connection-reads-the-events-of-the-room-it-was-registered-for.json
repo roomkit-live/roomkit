@@ -1,0 +1,120 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-websocket-connection-reads-the-events-of-the-room-it-was-registered-for",
+  "title": "A connection registered on the WebSocket channel for a room is sent that room's events, and none of another room the channel delivers",
+  "rules": [
+    "Appendix A.8"
+  ],
+  "requirements": [
+    "RK-A.8-004",
+    "RK-A.8-009"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "RK-A.8-004 in part: the registration's subscription to its room; the stream function's part is transports/a-websocket-connection-with-a-stream-function-reads-a-streamed-answer-as-it-is-written. RK-A.8-009 in part: a delivery reaches the connections subscribed to the event's room; its other parts are the stream scenarios of the WebSocket channel and tenancy/a-websocket-connection-registered-for-an-organization-reads-no-room-of-another.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r2"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For room one."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For room two."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "For room one."
+              }
+            }
+          }
+        ],
+        "c2": [
+          {
+            "event": {
+              "id": "r2#0",
+              "content": {
+                "body": "For room two."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,51 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/the-websocket-channel-declares-its-type-category-direction-and-media-types",
+  "title": "The implementation's WebSocket channel declares the type websocket, the category transport, the direction bidirectional and the media types text, rich, media, audio, video and location",
+  "rules": [
+    "Appendix A.8",
+    "§6.1",
+    "§5.8"
+  ],
+  "requirements": [
+    "RK-A.8-002"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "The channel is the implementation's own, built with its defaults. Its media types are a set, matched in any order; they are content types, not the media pipeline of §12.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "ws",
+      "expect": {
+        "result": {
+          "channel_type": "websocket",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "audio",
+                "video",
+                "location"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

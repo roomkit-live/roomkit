@@ -1,0 +1,64 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "identity/a-websocket-channel-s-integrator-supplied-sender-is-resolved",
+  "title": "The WebSocket channel, whose sender the integrator supplies, does not name its own senders: its sender is resolved",
+  "rules": [
+    "§11.6",
+    "§11.4",
+    "§10.1 step 5"
+  ],
+  "requirements": [
+    "RK-11.6-012"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "The kit resolves every channel type (identity_channel_types absent): the configuration of §11.4, not the channel, decides, and identity/the-resolver-runs-for-the-configured-channel-types shows a type it leaves out not resolved. The sender here is an address the integrator put on the message.",
+  "setup": {
+    "kit": {
+      "identity_resolver": {
+        "answers": []
+      }
+    },
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "resolver": [
+      {
+        "room_id": "r1",
+        "channel_id": "ws",
+        "sender_id": "+15551234567"
+      }
+    ]
+  }
+}

@@ -1,0 +1,147 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tenancy/a-scoped-websocket-registration-of-a-free-id-succeeds",
+  "title": "A WebSocket registration for an organization of an id no connection holds succeeds, one freed by an unregistration included; an id another organization holds is refused",
+  "rules": [
+    "§17.2",
+    "Appendix A.8"
+  ],
+  "requirements": [
+    "RK-17.2-021"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "RK-17.2-021 in part: connection ids are one namespace across organizations, as the refused registration shows; that the host generates them, never a client, is the host's own and left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "organization_id": "globex",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "organization_id": "acme"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r2",
+      "organization_id": "globex",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r2",
+      "organization_id": "globex"
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "organization_id": "globex"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r1",
+      "organization_id": "acme"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For acme."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "For globex."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "For acme."
+              }
+            }
+          }
+        ],
+        "c2": [
+          {
+            "event": {
+              "id": "r1#0",
+              "content": {
+                "body": "For acme."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

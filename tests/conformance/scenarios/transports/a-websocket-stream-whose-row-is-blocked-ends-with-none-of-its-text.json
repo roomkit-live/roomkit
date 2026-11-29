@@ -1,0 +1,147 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-websocket-stream-whose-row-is-blocked-ends-with-none-of-its-text",
+  "title": "A WebSocket stream whose answer's row a hook blocks ends, for a connection with a stream function, with none of the text it streamed, and hands one without a stream function nothing",
+  "rules": [
+    "Appendix A.8",
+    "§6.1",
+    "§12.2 step 13s",
+    "§10.1"
+  ],
+  "requirements": [
+    "RK-A.8-009"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "A BEFORE_BROADCAST hook blocks the agent's row, so the stream hands no row. The message comes from the WebSocket channel itself, which is not delivered its own event. RK-A.8-009 in part: a connection without a stream function reads no more than the rows the stream hands, here none, and the end a connection with one reads carries no text a handed row does not carry.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "deltas": [
+                "Secret ",
+                "reply."
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "blocker",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "source_channel_id": "agent"
+            },
+            "result": {
+              "action": "block",
+              "reason": "withheld"
+            },
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r1",
+      "stream_send_fn": []
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Go."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "id": "r1#0"
+        },
+        {
+          "id": "r1#1",
+          "status": "blocked",
+          "content": {
+            "body": "Secret reply."
+          }
+        }
+      ]
+    },
+    "websocket_sends": {
+      "ws": {
+        "c1": [],
+        "c2": [
+          {
+            "stream": "start"
+          },
+          {
+            "stream": "delta",
+            "text": "Secret "
+          },
+          {
+            "stream": "delta",
+            "text": "reply."
+          },
+          {
+            "stream": "end",
+            "event": {
+              "content": {
+                "body": {
+                  "$lacks": "Secret"
+                }
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

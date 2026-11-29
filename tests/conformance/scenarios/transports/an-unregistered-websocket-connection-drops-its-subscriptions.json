@@ -1,0 +1,173 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-unregistered-websocket-connection-drops-its-subscriptions",
+  "title": "An unregistered WebSocket connection reads nothing more, and the id registered again follows none of the rooms it was subscribed to; an unregistration for another organization is refused and changes nothing",
+  "rules": [
+    "Appendix A.8",
+    "§17.2"
+  ],
+  "requirements": [
+    "RK-A.8-008"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "c1 registered again for none would keep the rooms it followed had its unregistration left them (an id registered again for the same organization keeps its rooms in roomkit; §17.2 drops them only when the organization changes).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "organization_id": "acme",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1",
+      "organization_id": "acme"
+    },
+    {
+      "call": "websocket.subscribe",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r2",
+      "organization_id": "acme"
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "organization_id": "globex",
+      "expect": {
+        "error": "connection_not_found"
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Kept."
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "websocket.unregister_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "organization_id": "acme"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Gone."
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Dropped."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15550000001",
+        "content": {
+          "type": "text",
+          "body": "Back."
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r2#0",
+              "content": {
+                "body": "Kept."
+              }
+            }
+          },
+          {
+            "event": {
+              "id": "r1#1",
+              "content": {
+                "body": "Back."
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

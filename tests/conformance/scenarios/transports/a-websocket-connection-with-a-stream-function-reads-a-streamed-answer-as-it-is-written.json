@@ -1,0 +1,134 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-websocket-connection-with-a-stream-function-reads-a-streamed-answer-as-it-is-written",
+  "title": "A WebSocket connection registered with a stream function reads a streamed answer as it is written, then the stream's end; one without reads the answer's row once and nothing more",
+  "rules": [
+    "Appendix A.8",
+    "§6.1",
+    "§12.2 step 13s"
+  ],
+  "requirements": [
+    "RK-A.8-004",
+    "RK-A.8-009"
+  ],
+  "requires_features": [
+    "websocket_channel"
+  ],
+  "notes": "The message comes from the WebSocket channel itself, which is not delivered its own event. c2's stream function records apart (c2_stream): what its send function is handed during the stream is the implementation's, the RFC naming none for a connection with a stream function (roomkit hands it the row too). RK-A.8-004 in part: the stream function's part; the subscription to the room is transports/a-websocket-connection-reads-the-events-of-the-room-it-was-registered-for. RK-A.8-009 in part: a connection without a stream function reads each row the stream hands once and nothing more; what the end carries is transports/a-websocket-stream-whose-row-is-blocked-ends-with-none-of-its-text, the RFC leaving the end free to carry the text a handed row carries.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "websocket": {}
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "deltas": [
+                "Hel",
+                "lo."
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c1",
+      "room_id": "r1"
+    },
+    {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c2",
+      "room_id": "r1",
+      "stream_send_fn": [],
+      "stream_record_as": "c2_stream"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "hi"
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "id": "r1#0",
+          "content": {
+            "body": "hi"
+          }
+        },
+        {
+          "id": "r1#1",
+          "content": {
+            "body": "Hello."
+          }
+        }
+      ]
+    },
+    "websocket_sends": {
+      "ws": {
+        "c1": [
+          {
+            "event": {
+              "id": "r1#1",
+              "content": {
+                "body": "Hello."
+              }
+            }
+          }
+        ],
+        "c2_stream": [
+          {
+            "stream": "start"
+          },
+          {
+            "stream": "delta",
+            "text": "Hel"
+          },
+          {
+            "stream": "delta",
+            "text": "lo."
+          },
+          {
+            "stream": "end"
+          }
+        ]
+      }
+    }
+  }
+}
