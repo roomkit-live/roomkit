@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic import TypeAdapter, ValidationError
 
-from roomkit import ACPChannel, Agent, AIChannel, HostChannel, RoomKit
+from roomkit import ACPChannel, Agent, AIChannel, HostChannel, RoomKit, WebSocketChannel
 from roomkit.channels.base import Channel
 from roomkit.core.exceptions import (
     AddressLinkedError,
@@ -230,6 +230,10 @@ def error_of(error: Exception) -> dict[str, Any]:
         return {"name": "kind_not_stored"}
     if isinstance(error, ChannelNotBoundError):
         return {"name": "channel_not_bound"}
+    if isinstance(error, ValueError) and str(error).startswith("No connection "):
+        # A WebSocket registry call refused for the organization it acts for:
+        # another organization's connection, one for none, or none (§17.2).
+        return {"name": "connection_not_found"}
     if isinstance(error, RefusedArgumentError):
         return {"name": "invalid_argument"}
     if isinstance(error, ScriptedFailureError):
@@ -621,6 +625,9 @@ def scripted_channel(
     if "platform" in channel:
         # The implementation's own channel of its type (README, `platform`).
         return harness.platform.build(channel)
+    if "websocket" in channel:
+        # The implementation's WebSocket channel (README, `websocket`).
+        return WebSocketChannel(channel["id"])
     if "acp" in channel:
         if process and "process" in channel["acp"]:
             # One fixture agent per channel the run's kit holds (README,

@@ -61,6 +61,9 @@ class Observed:
     deliveries: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     # Per room and platform channel, each send its mock provider was handed.
     provider_sends: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
+    # Per WebSocket channel and recording name, what its connections' send
+    # and stream functions were handed.
+    websocket_sends: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     contexts: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     streamed: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     thinking_events: dict[str, list[Any]] = field(default_factory=dict)
@@ -300,6 +303,7 @@ def _instants(observed: Observed) -> list[datetime]:
             observed.dispatch_turns,
             observed.deliveries,
             observed.provider_sends,
+            observed.websocket_sends,
             observed.streamed,
             observed.room_callbacks,
             observed.timelines,

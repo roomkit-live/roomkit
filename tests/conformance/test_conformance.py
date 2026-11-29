@@ -44,6 +44,7 @@ PROVIDED_FEATURES = {
     "transport_provider",
     "video",
     "voice",
+    "websocket_channel",
 }
 
 # Scenario id → the rule this implementation breaks (roomkit-specs

@@ -105,6 +105,11 @@ from tests.conformance._traces import TRACE_ARGUMENTS
 from tests.conformance._verification import VERIFICATION_ARGUMENTS
 from tests.conformance._video import VIDEO_ARGUMENTS
 from tests.conformance._voice import VOICE_ARGUMENTS
+from tests.conformance._websocket import (
+    WEBSOCKET_ARGUMENTS,
+    connection_problems,
+    websocket_problems,
+)
 
 # `rules` and `requirements` cite the RFC for the checker; the runner ignores them.
 TOP = {
@@ -300,6 +305,7 @@ CHANNEL = {
     "addresses",
     "addressing",
     "platform",
+    "websocket",
     "streams_in",
     "recent_events_window",
     "sender_is_participant",
@@ -583,6 +589,7 @@ EXPECT = {
     "sources",
     "deliveries",
     "provider_sends",
+    "websocket_sends",
     "contexts",
     "turns",
     "ingested",
@@ -771,6 +778,7 @@ CALLS |= HOST_ARGUMENTS
 CALLS |= SOURCE_ARGUMENTS | CAPTURE_ARGUMENTS
 CALLS |= TRACE_ARGUMENTS | AUDIT_ARGUMENTS
 CALLS |= DELIVERY_ARGUMENTS | TOOL_CONTEXT_ARGUMENTS
+CALLS |= WEBSOCKET_ARGUMENTS
 STEPS = {
     "await": {"await", "expect"},
     "concurrent": {"concurrent"},
@@ -1070,6 +1078,8 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
     _members(channel, CHANNEL, path, found)
     if "platform" in channel:
         found.extend(platform_problems(channel, path))
+    if "websocket" in channel:
+        found.extend(websocket_problems(channel, path))
     if "enable_planning" in channel and not isinstance(channel["enable_planning"], bool):
         found.append(f"{path}.enable_planning: expected a boolean")
     if "update_binding" in channel:
@@ -1611,6 +1621,8 @@ def _call(call: Mapping[str, Any], extra: set[str], path: str, found: list[str])
         _members(call["on_complete"], ON_COMPLETE, f"{path}.on_complete", found)
     if name == "register_channel":
         _channel(call.get("channel", {}), f"{path}.channel", found)
+    if name in ("websocket.register_connection", "connect_websocket"):
+        found.extend(connection_problems(call, path))
     if name == "attach_source":
         _source(call.get("source", {}), f"{path}.source", found)
     if name == "register_hook":

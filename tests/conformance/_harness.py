@@ -152,6 +152,7 @@ from tests.conformance._verification import (
 )
 from tests.conformance._video import VIDEO_CALLS, VideoFixture, video_payload
 from tests.conformance._voice import VOICE_CALLS, VoiceFixture, voice_payload
+from tests.conformance._websocket import WEBSOCKET_CALLS, WEBSOCKET_EVENTS
 
 # The framework events of the §26.1 table, and Processing timeout's (§8.2).
 LEVEL_0_EVENTS = (
@@ -863,6 +864,7 @@ class Harness:
         setup = self.scenario.get("setup", {})
         recorded = LEVEL_0_EVENTS + LEVEL_2_EVENTS + INPUT_EVENTS + VERIFICATION_EVENTS + AI_EVENTS
         recorded += LOCK_EVENTS + VOICE_EVENTS + MEDIA_EVENTS + BREAKER_EVENTS + SOURCE_EVENTS
+        recorded += WEBSOCKET_EVENTS
         for event_type in recorded:
             self.kit.on(event_type)(self._on_framework_event)
         self.auditors.set_up(setup.get("session_auditor"), setup.get("audit_files"), self.kit)
@@ -1158,7 +1160,7 @@ class Harness:
         calls |= SUBSCRIPTION_CALLS | SOURCE_CALLS | LOCK_CALLS
         calls |= BELOW_KIT_CALLS | VOICE_CALLS | VIDEO_CALLS | RECORDING_CALLS
         calls |= AV_CALLS | CAPTURE_CALLS | CLOCK_CALLS | TRACE_CALLS | AUDIT_CALLS
-        calls |= DELIVERY_CALLS | TOOL_CONTEXT_CALLS
+        calls |= DELIVERY_CALLS | TOOL_CONTEXT_CALLS | WEBSOCKET_CALLS
         call = (calls | DELEGATE_TOOL_CALLS | EXECUTOR_CALLS | KIT_EXECUTOR_CALLS)[spec["call"]]
         try:
             kit = self.kit_of(spec)

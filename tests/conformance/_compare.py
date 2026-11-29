@@ -150,6 +150,11 @@ class _Comparison:
                 for channel_id, expected in channels.items():
                     actual = per_room.get(channel_id, [])
                     self._check(expected, actual, f"{kind}.{alias}.{channel_id}")
+        for channel_id, names in self.expect.get("websocket_sends", {}).items():
+            per_channel = self.observed.websocket_sends.get(channel_id, {})
+            for name, expected in names.items():
+                actual = per_channel.get(name, [])
+                self._check(expected, actual, f"websocket_sends.{channel_id}.{name}")
 
     def models(self) -> None:
         if "resolver" in self.expect:
@@ -360,4 +365,9 @@ def _lifecycle_never_delivered(observed: Observed) -> list[str]:
         for channel_id, sends in channels.items():
             if any(send["event"].get("id") in records for send in sends):
                 found.append(f"provider_sends.{room_id}.{channel_id}: lifecycle record delivered")
+    # A WebSocket connection is sent events, and a stream's end carries one.
+    for channel_id, names in observed.websocket_sends.items():
+        for name, sends in names.items():
+            if any(send.get("event", {}).get("id") in records for send in sends):
+                found.append(f"websocket_sends.{channel_id}.{name}: lifecycle record delivered")
     return found

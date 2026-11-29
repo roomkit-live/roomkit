@@ -163,3 +163,46 @@ def test_a_platform_channel_takes_its_type_s_factory_options_alone(
     channel: dict[str, object], problems: list[str]
 ) -> None:
     assert unknown_members({"setup": {"channels": [channel]}}) == problems
+
+
+_WS = {"id": "ws", "type": "websocket", "websocket": {}}
+_REGISTER = {
+    "call": "websocket.register_connection",
+    "channel_id": "ws",
+    "connection_id": "c1",
+    "room_id": "r1",
+}
+
+
+@pytest.mark.parametrize(
+    ("scenario", "problems"),
+    [
+        ({"setup": {"channels": [_WS]}}, []),
+        (
+            {"setup": {"channels": [{**_WS, "websocket": {"send_timeout_ms": 5}}]}},
+            ["setup.channels[0].websocket: expected {}"],
+        ),
+        (
+            {"setup": {"channels": [{**_WS, "type": "sms"}]}},
+            ["setup.channels[0].type: a websocket channel is of type 'websocket'"],
+        ),
+        (
+            {"setup": {"channels": [{**_WS, "streams": True}]}},
+            ["setup.channels[0]: streams"],
+        ),
+        ({"steps": [{**_REGISTER, "send_fn": [{"gate": "g", "fail": "gone"}]}]}, []),
+        (
+            {"steps": [{**_REGISTER, "send_fn": [{"gate": "g", "do": []}]}]},
+            ["steps[0].send_fn[0]: do"],
+        ),
+        (
+            {"steps": [{**_REGISTER, "stream_send_fn": [{"when": {"type": "stream_chunk"}}]}]},
+            ["steps[0].stream_send_fn[0].when: type"],
+        ),
+    ],
+    ids=["the-channel", "an-option", "a-type", "a-member", "reactions", "an-action", "a-when"],
+)
+def test_a_websocket_channel_and_its_registrations_take_their_members_alone(
+    scenario: dict[str, object], problems: list[str]
+) -> None:
+    assert unknown_members(scenario) == problems
