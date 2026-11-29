@@ -180,6 +180,10 @@ TELEGRAM_CAPABILITIES = ChannelCapabilities(
     max_length=4096,
     # The provider sends a message's buttons as an inline keyboard (RFC §6.3).
     supports_buttons=True,
+    # The provider renders a message's formatting in the platform's own, and
+    # shows the platform's typing status (RFC Appendix A.13).
+    supports_rich_text=True,
+    supports_typing=True,
     supports_edit=True,
     supports_delete=True,
     supports_reactions=True,
