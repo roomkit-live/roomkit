@@ -31,6 +31,27 @@ _LOCK_BOUND_S = 5.0
 _WORKER_ID = "conformance-reader"
 
 
+class _RedeliveringBackend(InMemoryDeliveryBackend):
+    """The in-memory backend, delivering each item once more after its worker
+    acknowledged it, as an at-least-once queue may (README, Setup
+    ``delivery_backend.redelivers_acknowledged``; RFC §22.1)."""
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._redelivered: set[str] = set()
+
+    async def ack(self, item_id: str) -> None:
+        item = self._in_flight.get(item_id)
+        await super().ack(item_id)
+        if item is None or item_id in self._redelivered:
+            return
+        self._redelivered.add(item_id)
+        # The item as the queue holds it: what its worker made of it is not kept.
+        await self.enqueue(
+            item.model_copy(deep=True, update={"outcome": None, "worker_id": None, "error": None})
+        )
+
+
 def delivery_options(kit: Mapping[str, Any]) -> dict[str, Any]:
     """The kit's ``delivery_backend`` keyword a scenario's ``setup.kit`` names."""
     if "delivery_backend" not in kit:
@@ -38,7 +59,10 @@ def delivery_options(kit: Mapping[str, Any]) -> dict[str, Any]:
     spec = kit["delivery_backend"]
     kwargs: dict[str, Any] = {key: spec[key] for key in _SIZES if key in spec}
     kwargs |= {name: spec[key] / 1000 for key, name in _BOUNDS.items() if key in spec}
-    return {"delivery_backend": read(lambda: InMemoryDeliveryBackend(**kwargs))}
+    backend = (
+        _RedeliveringBackend if spec.get("redelivers_acknowledged") else InMemoryDeliveryBackend
+    )
+    return {"delivery_backend": read(lambda: backend(**kwargs))}
 
 
 async def start_backend(kit: RoomKit) -> None:

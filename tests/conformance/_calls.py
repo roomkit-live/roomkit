@@ -645,7 +645,9 @@ def scripted_channel(
         session = ScriptedRealtimeSession(
             channel["id"], channel["realtime"], harness.gates, kit, harness, options
         )
-        harness.realtime_sessions[channel["id"]] = session
+        # Each kit holds its own fixture of the channel (README, "Scripted
+        # realtime sessions": a process's).
+        harness.realtime_fixtures(kit)[channel["id"]] = session
         return session.channel
     if "model" in channel:
         agent, models = read(
@@ -765,6 +767,9 @@ _DELIVER_ARGS = (
 
 async def _deliver(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     kwargs = {key: spec[key] for key in _DELIVER_ARGS if key in spec}
+    if kwargs.get("session_id") is not None:
+        # A name a realtime.start gave stands for its session's id (README).
+        kwargs["session_id"] = harness.realtime_session_id(kwargs["session_id"])
     strategy = call_strategy(spec)
     return await kit.deliver(
         spec["room_id"], spec["content"], strategy=strategy, **kwargs, **_org(spec)

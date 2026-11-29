@@ -15,6 +15,10 @@ With ``kit.store_owner`` the wrapper is the run's store as its owner closes it:
 ``kit``, its close closes it and every operation made after fails with
 :class:`StoreClosedError`, as a closed store refuses them; ``integrator``, its
 close leaves it open, as a pool the integrator handed in.
+
+With ``kit.store_voice_reservations: false`` the wrapper is
+:class:`WithoutVoiceReservations`, a store without the voice delivery
+operations.
 """
 
 from __future__ import annotations
@@ -25,6 +29,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any
 
+from roomkit import VoiceDeliveryRecord
 from roomkit.store.base import ConversationStore
 
 Hold = Callable[[str], Awaitable[None]]
@@ -224,3 +229,19 @@ for _name, _member in inspect.getmembers(ConversationStore, inspect.iscoroutinef
     if _name.startswith("_") and not _name.startswith("__"):
         setattr(FaultingStore, _name, _delegating(_name))
 FaultingStore.__abstractmethods__ = frozenset()
+
+
+class WithoutVoiceReservations(FaultingStore):
+    """*inner* as a store without voice delivery reservations (README,
+    ``kit.store_voice_reservations``): each of the three operations is the
+    store interface's own, which refuses as unsupported (RFC §14.1, §22.1);
+    every other operation is *inner*'s, faults and all."""
+
+    async def get_voice_delivery(self, room_id: str, key_hash: str) -> VoiceDeliveryRecord | None:
+        return await ConversationStore.get_voice_delivery(self, room_id, key_hash)
+
+    async def claim_voice_delivery(self, record: VoiceDeliveryRecord) -> VoiceDeliveryRecord:
+        return await ConversationStore.claim_voice_delivery(self, record)
+
+    async def complete_voice_delivery(self, record: VoiceDeliveryRecord) -> bool:
+        return await ConversationStore.complete_voice_delivery(self, record)

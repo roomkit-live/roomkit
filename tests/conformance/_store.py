@@ -28,6 +28,7 @@ from tests.conformance._script import (
     complete_participant,
     complete_task,
 )
+from tests.conformance._voice_reservations import VOICE_DELIVERY_ARGUMENTS, voice_delivery_call
 
 if TYPE_CHECKING:
     from roomkit.store.base import ConversationStore
@@ -156,6 +157,7 @@ STORE_ARGUMENTS: dict[str, set[str]] = {
     "store.get_task": {"task_id"},
     "store.update_task": {"task"},
     "store.list_tasks": {"room_id", "status"},
+    **VOICE_DELIVERY_ARGUMENTS,
     "store.put_verification": {"verification"},
     "store.get_verification": {"identity_id", "organization_id"},
     "store.list_verifications_in_force": set(),
@@ -230,6 +232,8 @@ async def _kept_created_at(store: ConversationStore, spec: Mapping[str, Any]) ->
 async def _store_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     operation = spec["call"].removeprefix("store.")
     store = harness.store_of(kit)
+    if spec["call"] in VOICE_DELIVERY_ARGUMENTS:
+        return await voice_delivery_call(store, harness, spec)
     if spec["call"] in _WHOLE_ROOM_WRITES:
         spec = await _kept_created_at(store, spec)
     arguments = {

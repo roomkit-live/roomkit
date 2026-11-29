@@ -65,9 +65,10 @@ def session_names(session: VoiceSession) -> dict[str, str]:
 
 
 def configuration(session: VoiceSession, kwargs: Mapping[str, Any]) -> dict[str, Any]:
-    """A connect's or a reconfiguration's entry: the session's room, and the
-    prompt and voice the provider was asked."""
+    """A connect's or a reconfiguration's entry: the session's id and room,
+    and the prompt and voice the provider was asked."""
     return {
+        "session_id": session.id,
         "room_id": session.room_id,
         "system_prompt": kwargs.get("system_prompt"),
         "voice": kwargs.get("voice"),
@@ -144,7 +145,7 @@ READS_ARGUMENTS = {
 
 
 async def reads_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
-    fixture = harness.realtime_sessions[spec["channel_id"]]
+    fixture = harness.realtime_fixture(kit, spec["channel_id"])
     match spec["call"]:
         case "realtime.reconfigure":
             # The session of the room the call names, the channel's first

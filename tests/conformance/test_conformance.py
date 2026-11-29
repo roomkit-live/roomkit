@@ -154,8 +154,9 @@ _ON_EACH_STORE = (
 # the depth a turn's framework-event handlers send at, which raced the store's
 # awaits, beside an ASYNC hook on the turn's trigger doing the same (§8.3, RMK-1699),
 # every scenario with other processes, whose kits each open their own store and
-# advisory lock manager there, and every scenario whose steps make the store's
-# operations fail or hold (``setup.kit.store_faults``).
+# advisory lock manager there, every scenario whose steps make the store's
+# operations fail or hold (``setup.kit.store_faults``), and a voice delivery's
+# reservation, which each store keeps itself (§14.1, §22.1).
 _ON_POSTGRES = (
     "executors/a-failed-state-discard-is-retried-before-the-next-turn",
     "executors/the-kit-s-own-executor-serves-every-organization",
@@ -177,6 +178,7 @@ _ON_POSTGRES = (
     "store/identity-resolution-reads-the-organization-it-names-and-none-reads-none",
     "store/link-address-links-to-an-identity-of-the-organization-it-names",
     "store/unlink-address-removes-an-address-the-identity-holds-in-its-organization",
+    "store/a-voice-reservation-",
     "tenancy/a-deleted-room-s-",
     "discussion/a-discussion-regeneration-carries-its-selection-lock-release-error",
     "reentrancy/a-before-ai-generation-handler-",

@@ -52,12 +52,14 @@ SESSION_MEMBERS = {
     "supports_tools",
     "supports_mid_session_reconfigure",
     "inject_result",
+    "inject_script",
     "submit_gate",
     "submit_error",
     "mute_on_tool_call",
     "pipeline",
 }
 INJECT_RESULT_MEMBERS = {"status", "reason", "retryable"}
+INJECT_ANSWER_MEMBERS = {"gate", "result", "fails"}
 PIPELINE_MEMBERS = {"vad", "speakers", "aec", "agc", "denoiser", "recorder"}
 # What ``realtime.start`` and ``realtime.read`` take beside their own members.
 START_MEMBERS = {"gate", "fail"}
@@ -76,6 +78,8 @@ class IOProvider(MockRealtimeProvider):
         # a held start address it (README, "Scripted realtime sessions").
         self.connecting: VoiceSession | None = None
         self.hold: Mapping[str, Any] = {}
+        # Every inject_text call, whatever it answered (README, ``inject_calls``).
+        self.inject_calls: list[dict[str, Any]] = []
 
     @property
     def supports_tools(self) -> bool:
@@ -99,10 +103,25 @@ class IOProvider(MockRealtimeProvider):
     async def inject_text(
         self, session: VoiceSession, text: str, *, role: str = "user", silent: bool = False
     ) -> VoiceInjectionResult | None:
+        self.inject_calls.append({"session_id": session.id, "text": text})
         result = await super().inject_text(session, text, role=role, silent=silent)
+        if "inject_script" in self._spec:
+            return await self._scripted_answer(len(self.inject_calls) - 1)
         if "inject_result" not in self._spec:
             return result
         scripted = self._spec["inject_result"]
+        return None if scripted is None else VoiceInjectionResult(**scripted)
+
+    async def _scripted_answer(self, call: int) -> VoiceInjectionResult | None:
+        """The answer ``inject_script`` gives the call numbered *call*, the
+        last repeating: held at its gate, then its result or its raise."""
+        script = self._spec["inject_script"]
+        answer = script[min(call, len(script) - 1)]
+        if (gate := answer.get("gate")) is not None:
+            await self._gates.hold(gate)
+        if (message := answer.get("fails")) is not None:
+            raise ScriptedProviderError(message)
+        scripted = answer.get("result", {"status": "sent"})
         return None if scripted is None else VoiceInjectionResult(**scripted)
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
@@ -143,10 +162,11 @@ def read(
     provider: IOProvider, channel: RealtimeVoiceChannel, trace: Trace, spec: Mapping[str, Any]
 ) -> dict[str, Any]:
     """What ``realtime.read`` adds: the audio the provider and the transport
-    received, each mute of the input, the provider's connects, the stages'
-    calls."""
+    received, each mute of the input, the provider's connects and inject_text
+    calls, the stages' calls."""
     transport = _transport(channel)
     return {
+        "inject_calls": list(provider.inject_calls),
         "provider_audio": [_b64(audio) for _, audio in provider.sent_audio],
         "transport_audio": [_b64(audio) for _, audio in transport.sent_audio],
         "input_muted": [
@@ -189,12 +209,15 @@ IO_ARGUMENTS = {
 
 async def io_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     if spec["channel_id"] in harness.conferences:
+        if kit is not harness.kit:
+            # A conference is the run's own kit's (README, ``kit``).
+            raise AssertionError("a conference's realtime model takes no kit")
         if "room_id" in spec and spec["call"] == "realtime.audio":
             # A conference's model has the one session of its room (README,
             # ``realtime.audio``): the runner cannot read another.
             raise AssertionError("realtime.audio takes no room_id on a conference")
         return await _conference_model_call(harness.conferences[spec["channel_id"]], spec)
-    fixture = harness.realtime_sessions[spec["channel_id"]]
+    fixture = harness.realtime_fixture(kit, spec["channel_id"])
     provider, session = fixture.provider, fixture.session
     match spec["call"]:
         case "realtime.transcribe":

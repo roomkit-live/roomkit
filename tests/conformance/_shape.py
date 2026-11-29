@@ -58,6 +58,7 @@ from tests.conformance._media import ATTACHED_MEDIA, MEDIA_RESOLVER
 from tests.conformance._members import MEMBER_ARGUMENTS
 from tests.conformance._platform import platform_problems
 from tests.conformance._realtime_io import (
+    INJECT_ANSWER_MEMBERS,
     INJECT_RESULT_MEMBERS,
     PIPELINE_MEMBERS,
     SESSION_MEMBERS,
@@ -188,6 +189,7 @@ KIT = {
     "store_spans",
     "injects_context",
     "store_owner",
+    "store_voice_reservations",
     "task_runner",
     "shared_realtime",
     "turn_backend_faults",
@@ -203,6 +205,7 @@ DELIVERY_BACKEND = {
     "max_retry_delay_ms",
     "max_queue_size",
     "max_dead_letter_size",
+    "redelivers_acknowledged",
 }
 RESOLVER = {"answers"}
 RESOLVER_ANSWER = {"when", "repeat", "gate", "fail", "result"}
@@ -1195,6 +1198,11 @@ def _realtime(realtime: Mapping[str, Any], path: str, found: list[str]) -> None:
         _members(tool, REALTIME_TOOL, f"{path}.tools.{name}", found)
     if isinstance(realtime.get("inject_result"), dict):
         _members(realtime["inject_result"], INJECT_RESULT_MEMBERS, f"{path}.inject_result", found)
+    for index, answer in enumerate(realtime.get("inject_script", [])):
+        where = f"{path}.inject_script[{index}]"
+        _members(answer, INJECT_ANSWER_MEMBERS, where, found)
+        if isinstance(answer.get("result"), dict):
+            _members(answer["result"], INJECT_RESULT_MEMBERS, f"{where}.result", found)
     if "pipeline" in realtime:
         _members(realtime["pipeline"], PIPELINE_MEMBERS, f"{path}.pipeline", found)
     if "tool_policy" in realtime:

@@ -69,7 +69,9 @@ class _Provider(IOProvider):
         result = await super().inject_text(session, text, role=role, silent=silent)
         # A not_sent result submitted nothing (README, "Scripted realtime sessions").
         if result is None or result.status != "not_sent":
-            self.injections.append({"text": text, "role": role, "silent": silent})
+            self.injections.append(
+                {"session_id": session.id, "text": text, "role": role, "silent": silent}
+            )
         return result
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
@@ -115,9 +117,12 @@ class ScriptedRealtimeSession:
         self._tools = spec.get("tools", {})
         self._gates = gates
         self._kit = kit
+        self._harness = harness
         self._session: VoiceSession | None = None
-        # Every session started, by room: a channel starts one per room.
+        # The first session started in each room, and each session a start
+        # named (README, ``realtime.start``'s ``session_id``).
         self._rooms: dict[str, VoiceSession] = {}
+        self._named: dict[str, VoiceSession] = {}
         self.handlers: list[dict[str, str]] = []
         self.backend = BackendRecord()
         options = dict(options) | channel_options(spec, self.trace) | prompt_and_voice(spec)
@@ -154,7 +159,8 @@ class ScriptedRealtimeSession:
 
     async def start(self, spec: Mapping[str, Any]) -> None:
         held = self._session is None and self.provider.connecting is not None
-        if held or spec["room_id"] in self._rooms:
+        name = spec.get("session_id")
+        if held or (spec["room_id"] in self._rooms and name is None):
             raise ValueError("this scripted channel already started a session in that room")
         self.provider.hold = {key: spec[key] for key in START_MEMBERS if key in spec}
         # The session's own prompt, voice and tools, given as it opens
@@ -174,7 +180,18 @@ class ScriptedRealtimeSession:
             **organization,
         )
         self._session = self._session or session
-        self._rooms[spec["room_id"]] = session
+        self._rooms.setdefault(spec["room_id"], session)
+        if name is not None:
+            # Another room's start or a session of a restarted process may
+            # not take a name already given (README, Normalization).
+            self._harness.name_session(name, session.id)
+            self._named[name] = session
+
+    def named(self, name: str) -> VoiceSession:
+        """The session a ``realtime.start`` of this channel named *name*."""
+        if name not in self._named:
+            raise AssertionError(f"no session named {name} on this channel")
+        return self._named[name]
 
     def session_in(self, room_id: str) -> VoiceSession:
         """The session this channel started in *room_id*. A room with no
@@ -251,10 +268,17 @@ class ScriptedRealtimeSession:
 
 
 REALTIME_ARGUMENTS = {
-    "realtime.start": {"channel_id", "room_id", "participant_id", "tools", "capture_since"}
+    "realtime.start": {
+        "channel_id",
+        "room_id",
+        "participant_id",
+        "tools",
+        "capture_since",
+        "session_id",
+    }
     | START_MEMBERS
     | set(CONFIGURATION),
-    "realtime.end": {"channel_id"},
+    "realtime.end": {"channel_id", "session_id"},
     "realtime.read": {"channel_id"} | READ_MEMBERS,
     "realtime.inject": {"channel_id", "text", "role"},
     "realtime.tool_call": {"channel_id", "call_id", "name", "arguments", "arguments_text"},
@@ -272,13 +296,16 @@ async def realtime_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any])
     if spec["call"] in MODEL_CALLS and spec["channel_id"] in harness.conferences:
         # A conference's model (README, "Scripted conference model").
         return await io_call(kit, harness, spec)
-    fixture = harness.realtime_sessions[spec["channel_id"]]
+    fixture = harness.realtime_fixture(kit, spec["channel_id"])
     provider = fixture.provider
     match spec["call"]:
         case "realtime.start":
             await fixture.start(spec)
         case "realtime.end":
-            await fixture.channel.end_session(fixture.session)
+            name = spec.get("session_id")
+            await fixture.channel.end_session(
+                fixture.session if name is None else fixture.named(name)
+            )
         case "realtime.read":
             return fixture.read(spec)
         case "realtime.inject":

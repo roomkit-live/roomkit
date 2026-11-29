@@ -131,7 +131,7 @@ from tests.conformance._skill_registry import SKILL_REGISTRY_CALLS
 from tests.conformance._sources import SOURCE_CALLS, SOURCE_EVENTS, attach_sources
 from tests.conformance._speaking import decision_record
 from tests.conformance._store import STORE_CALLS
-from tests.conformance._store_faults import FaultingStore, StoreFaults
+from tests.conformance._store_faults import FaultingStore, StoreFaults, WithoutVoiceReservations
 from tests.conformance._store_spans import trace_cursor
 from tests.conformance._strategies import (
     STRATEGY_CALLS,
@@ -294,6 +294,9 @@ KIT_CALLS = frozenset(
         "talk_again",
         "close",
     }
+    # A realtime voice channel's calls address the channel that process holds
+    # (README, "Scripted realtime sessions").
+    | set(REALTIME_CALLS)
 )
 
 
@@ -347,6 +350,10 @@ class Harness:
         self._problems: list[str] = []
         self.models: dict[str, ScriptedModel] = {}
         self.realtime_sessions: dict[str, ScriptedRealtimeSession] = {}
+        # The fixtures of each process's realtime channels, by its kit, and
+        # the names realtime.start gave sessions, run-wide, to their ids.
+        self._process_realtime: dict[RoomKit, dict[str, ScriptedRealtimeSession]] = {}
+        self._session_ids: dict[str, str] = {}
         self.ai_routers: dict[str, ScriptedAIRouter] = {}
         self.acp_agents: dict[str, ScriptedACPAgent | FixtureACPAgent] = {}
         self.acp_handlers: dict[str, ScriptedExternalHandler] = {}
@@ -409,11 +416,13 @@ class Harness:
             kwargs["persistence_policy"] = PersistencePolicy(**kit_setup["persistence_policy"])
         if store is not None:
             kwargs["store"] = store
-        if kit_setup.get("store_faults") or "store_owner" in kit_setup:
+        unsupported = kit_setup.get("store_voice_reservations") is False
+        if kit_setup.get("store_faults") or "store_owner" in kit_setup or unsupported:
             self.store_faults.owner = kit_setup.get("store_owner")
-            kwargs["store"] = FaultingStore(
-                kwargs.get("store") or InMemoryStore(), self.store_faults
-            )
+            # A store without voice delivery reservations lacks them alone
+            # (README, ``kit.store_voice_reservations``).
+            wrapper = WithoutVoiceReservations if unsupported else FaultingStore
+            kwargs["store"] = wrapper(kwargs.get("store") or InMemoryStore(), self.store_faults)
         if self._lock_manager is not None:
             kwargs["lock_manager"] = self._lock_manager
         if "router" in kit_setup:
@@ -447,6 +456,34 @@ class Harness:
         if name not in self.processes:
             raise UnreadableError(f"no process {name!r} in setup.processes")
         return self.processes[name]
+
+    def realtime_fixtures(self, kit: RoomKit) -> dict[str, ScriptedRealtimeSession]:
+        """The fixtures of the realtime channels *kit* holds: the run's own
+        kit's, or a process's, each process holding its own (README,
+        "Scripted realtime sessions")."""
+        if kit is self.kit:
+            return self.realtime_sessions
+        return self._process_realtime.setdefault(kit, {})
+
+    def realtime_fixture(self, kit: RoomKit, channel_id: str) -> ScriptedRealtimeSession:
+        """The fixture of the realtime channel *channel_id* on *kit*."""
+        fixtures = self.realtime_fixtures(kit)
+        if channel_id not in fixtures:
+            raise UnreadableError(f"no realtime voice channel {channel_id!r} on that kit")
+        return fixtures[channel_id]
+
+    def name_session(self, name: str, session_id: str) -> None:
+        """*name*, which a realtime.start gave, stands for *session_id* in the
+        steps, and *session_id* reads as *name* in the results."""
+        if name in self._session_ids:
+            raise ValueError(f"a session is named {name} already")
+        self._session_ids[name] = session_id
+        self.observed.realtime_sessions[session_id] = name
+
+    def realtime_session_id(self, name: str) -> str:
+        """The id of the session a realtime.start named *name*; any other
+        id as it is written."""
+        return self._session_ids.get(name, name)
 
     def closed(self, kit: RoomKit) -> None:
         """*kit* was closed by a ``close`` call: no wait, no close of it again."""
@@ -858,12 +895,14 @@ class Harness:
             store, lock_manager = InMemoryStore(), InMemoryLockManager()
         elif self._open_process is not None:
             store, lock_manager = await self._open_process()
+            store = self._under_the_run_s_faults(store)
         else:
             store, lock_manager = self.kit.store, self.kit.lock_manager
-            if isinstance(store, SQLiteStore):
+            file = store.inner if isinstance(store, FaultingStore) else store
+            if isinstance(file, SQLiteStore) and self.store_faults.owner is None:
                 # Processes share the file, never a connection that one's close
                 # would close for all the others (as in the Rust SQLite runner).
-                store = SQLiteStore(store._path)
+                store = self._under_the_run_s_faults(SQLiteStore(file._path))
         kit = RoomKit(
             store=store,
             lock_manager=lock_manager,
@@ -874,6 +913,16 @@ class Harness:
         for channel in self.scenario.get("setup", {}).get("channels", []):
             register_channel(kit, self, channel, process=True)
         return kit
+
+    def _under_the_run_s_faults(self, store: ConversationStore) -> ConversationStore:
+        """*store*, a process's own on the run's database, wrapped as the run's
+        store is, so that a fault a step arms is taken by whichever process
+        makes the call (README, ``kit.store_faults``). A store an owner closes
+        stays the one object that owner's close reaches."""
+        run = self.kit.store
+        if isinstance(run, FaultingStore) and self.store_faults.owner is None:
+            return type(run)(store, self.store_faults)
+        return store
 
     def _process_spec(self, process_id: str) -> Mapping[str, Any]:
         """The setup's entry of the process *process_id* (README, ``processes``)."""
@@ -1205,7 +1254,7 @@ class Harness:
         if publishing:
             busy = True
             await asyncio.sleep(0.001)
-        for fixture in self.realtime_sessions.values():
+        for fixture in self._open_realtime_fixtures():
             # A session's resident audio send worker lives until the session
             # ends: it is busy only while it has audio to send.
             workers, working = parked_send_workers(fixture.channel)
@@ -1232,6 +1281,15 @@ class Harness:
             busy = True
             await asyncio.sleep(0.001)
         return busy
+
+    def _open_realtime_fixtures(self) -> list[ScriptedRealtimeSession]:
+        """The realtime fixtures of the run's kit and of each process's kit
+        that runs now."""
+        held = [
+            self.realtime_sessions,
+            *(self._process_realtime.get(kit, {}) for kit in self.processes.values()),
+        ]
+        return [fixture for fixtures in held for fixture in fixtures.values()]
 
     def _task_runs(self) -> list[asyncio.Task[Any]]:
         """Task work and completion callbacks, including tasks an agent's

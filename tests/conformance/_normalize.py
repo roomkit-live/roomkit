@@ -77,6 +77,8 @@ class Observed:
     # each read of its scripted memory.
     footprints: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     text_events: dict[str, list[Any]] = field(default_factory=dict)
+    # The id of each realtime session a realtime.start named, to its name.
+    realtime_sessions: dict[str, str] = field(default_factory=dict)
     room_callbacks: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     turns: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     ingested: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
@@ -138,6 +140,8 @@ class Normalizer:
                     index = self.index(room_id, event["index"])
                     self._events[event["id"]] = f"{self.room(room_id)}#{index}"
         self._others: dict[str, str] = {}
+        # A realtime session a realtime.start named reads as its name.
+        self._sessions = dict(observed.realtime_sessions)
         # Human-input requests are $p1, $p2... in the order the run showed them.
         self._requests = {
             pending_id: f"$p{number}" for number, pending_id in enumerate(observed.requests, 1)
@@ -210,8 +214,9 @@ class Normalizer:
             metadata["follows_index"] = self.index(room_id, raw)
 
     def _key(self, key: str) -> str:
-        """An object's key, an event of a timeline's id named as its event."""
-        return self._events.get(key, key)
+        """An object's key, an event of a timeline's id named as its event, a
+        named realtime session's id as its name."""
+        return self._events.get(key, self._sessions.get(key, key))
 
     def _indexes_of(self, value: dict[str, Any]) -> dict[str, Any]:
         """How the members of *value* that hold an index of its room are read."""
@@ -252,6 +257,8 @@ class Normalizer:
             return self._rooms[value]
         if value in self._events:
             return self._events[value]
+        if value in self._sessions:
+            return self._sessions[value]
         if value in self._others:
             return self._others[value]
         if value in self._requests:
