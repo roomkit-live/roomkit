@@ -25,11 +25,15 @@ from roomkit import (
     ConferenceInterruptionScope,
     ConferenceRealtimeConfig,
     ToolPolicy,
+    UnservedToolCallError,
 )
 from roomkit.recorder.mock import MockMediaRecorder
+from roomkit.tools import compose_tool_handlers
 from roomkit.voice import InterruptionStrategy
 from roomkit.voice.pipeline import AudioPipelineConfig
 from tests.conformance._calls import UnreadableError
+from tests.conformance._handler_scripts import act as script_act
+from tests.conformance._mcp import declared_dicts, tool_handlers
 from tests.conformance._voice_pipeline import add_pipeline_stages
 from tests.conformance._voice_stt import ScriptedSTT
 from tests.conformance._voice_synthesis import ScriptedTTS, _context_record, scripted_tts
@@ -60,6 +64,8 @@ OPTIONS_OPEN = {
     "tool_policy",
     "tool_timeout_seconds",
     "tool_timeouts",
+    "system_prompt",
+    "mcp_servers",
 }
 # ConferenceChannel's own keywords, each passed as the scenario writes it.
 _PLAIN = (
@@ -169,13 +175,24 @@ def realtime_config(
     spec: Mapping[str, Any], harness: Harness, model: MockRealtimeProvider, kept: ConferenceOptions
 ) -> ConferenceRealtimeConfig:
     """The model ``conference.open``'s ``tools`` declares, each tool served by
-    its scripted handler, with the policy and bounds it names."""
+    its scripted handler, after its MCP servers' (README, ``mcp_servers``),
+    with the prompt, the policy and the bounds it names."""
     tools: Mapping[str, Any] = spec["tools"]
+    mcp = harness.mcp.by_channel.get(spec["channel_id"], ())
 
-    async def answer(room_id: str, name: str, arguments: dict[str, Any]) -> str:
+    async def scripted(name: str, arguments: dict[str, Any]) -> str:
+        if name not in tools:
+            raise UnservedToolCallError(name)
         return await _handle(name, tools[name], harness, kept.handlers)
 
+    chain = compose_tool_handlers(*tool_handlers(mcp), scripted) if mcp else scripted
+
+    async def answer(room_id: str, name: str, arguments: dict[str, Any]) -> str:
+        return await chain(name, arguments)
+
     members: dict[str, Any] = {}
+    if "system_prompt" in spec:
+        members["system_prompt"] = spec["system_prompt"]
     if "tool_policy" in spec:
         members["tool_policy"] = ToolPolicy.model_validate(spec["tool_policy"])
     if "tool_timeout_seconds" in spec:
@@ -185,7 +202,11 @@ def realtime_config(
     return ConferenceRealtimeConfig(
         provider=model,
         tools=[
-            {"name": name, "description": name, "parameters": {"type": "object"}} for name in tools
+            *(
+                {"name": name, "description": name, "parameters": {"type": "object"}}
+                for name in tools
+            ),
+            *declared_dicts(mcp),
         ],
         tool_handler=answer,
         **members,
@@ -203,8 +224,14 @@ async def _handle(
     try:
         if "gate" in tool:
             await harness.gates.hold(tool["gate"])
+        # Declines the call, or delegates a task (README, a tool's
+        # ``declines`` and ``delegate``).
+        await script_act(name, tool, harness.kit)
     except asyncio.CancelledError:
         handlers.append({"name": name, "outcome": "interrupted"})
+        raise
+    except UnservedToolCallError:
+        handlers.append({"name": name, "outcome": "declined"})
         raise
     if "fails" in tool:
         handlers.append({"name": name, "outcome": "raised"})

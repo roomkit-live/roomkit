@@ -95,6 +95,7 @@ class ConferenceModel(MockRealtimeProvider):
                 "room_id": session.room_id,
                 "input_sample_rate": kwargs.get("input_sample_rate"),
                 "tools": [tool["name"] for tool in kwargs.get("tools") or []],
+                "system_prompt": kwargs.get("system_prompt"),
                 "failed": "fail" in script,
             }
         )

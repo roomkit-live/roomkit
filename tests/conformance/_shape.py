@@ -43,6 +43,7 @@ from tests.conformance._discussion import (
     classifier_dispatch_problems,
 )
 from tests.conformance._executors import EXECUTOR_ARGUMENTS
+from tests.conformance._handler_scripts import DELEGATE_MEMBERS as SCRIPT_DELEGATE
 from tests.conformance._handoff import HANDOFF_ARGUMENTS
 from tests.conformance._host_verbs import (
     HOST_ARGUMENTS,
@@ -1134,14 +1135,7 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
             _raises_native(tool["raises_native"], f"{path}.tools[{index}].raises_native", found)
     if "tool_policy" in channel:
         _tool_policy(channel["tool_policy"], f"{path}.tool_policy", found)
-    for index, server in enumerate(channel.get("mcp_servers", [])):
-        _members(server, MCP_SERVER, f"{path}.mcp_servers[{index}]", found)
-        if "process" in server:
-            _members(server["process"], {"args"}, f"{path}.mcp_servers[{index}].process", found)
-            if "label" not in server:
-                found.append(f"{path}.mcp_servers[{index}].process: needs a label")
-        for position, tool in enumerate(server.get("tools", [])):
-            _members(tool, MCP_TOOL, f"{path}.mcp_servers[{index}].tools[{position}]", found)
+    _mcp_servers(channel.get("mcp_servers", []), f"{path}.mcp_servers", found)
     if "addresses" in channel:
         _members(channel["addresses"], ADDRESSES, f"{path}.addresses", found)
     if "addressing" in channel:
@@ -1214,6 +1208,18 @@ def _declarations(channel: Mapping[str, Any], path: str, found: list[str]) -> No
         found.append(f"{path}.tool_handler: false or absent")
 
 
+def _mcp_servers(servers: Any, path: str, found: list[str]) -> None:
+    """The members of an agent's or a realtime channel's MCP servers."""
+    for index, server in enumerate(servers):
+        _members(server, MCP_SERVER, f"{path}[{index}]", found)
+        if "process" in server:
+            _members(server["process"], {"args"}, f"{path}[{index}].process", found)
+            if "label" not in server:
+                found.append(f"{path}[{index}].process: needs a label")
+        for position, tool in enumerate(server.get("tools", [])):
+            _members(tool, MCP_TOOL, f"{path}[{index}].tools[{position}]", found)
+
+
 def _realtime(realtime: Mapping[str, Any], path: str, found: list[str]) -> None:
     """A realtime channel's members, its tools', its policy's, its backend's,
     its injection result's and its pipeline's."""
@@ -1223,6 +1229,9 @@ def _realtime(realtime: Mapping[str, Any], path: str, found: list[str]) -> None:
         _members(realtime["on_usage"], ON_USAGE_MEMBERS, f"{path}.on_usage", found)
     for name, tool in realtime.get("tools", {}).items():
         _members(tool, REALTIME_TOOL, f"{path}.tools.{name}", found)
+        if "delegate" in tool:
+            _members(tool["delegate"], SCRIPT_DELEGATE, f"{path}.tools.{name}.delegate", found)
+    _mcp_servers(realtime.get("mcp_servers", []), f"{path}.mcp_servers", found)
     if isinstance(realtime.get("inject_result"), dict):
         _members(realtime["inject_result"], INJECT_RESULT_MEMBERS, f"{path}.inject_result", found)
     for index, answer in enumerate(realtime.get("inject_script", [])):

@@ -22,13 +22,14 @@ from roomkit.tools import (
     current_tool_room,
     current_tool_room_id,
 )
-from tests.conformance._calls import Call
 
 if TYPE_CHECKING:
+    from tests.conformance._calls import Call
     from tests.conformance._harness import Harness
 
 
-async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict[str, Any]:
+def read_context() -> dict[str, Any]:
+    """Each accessor's answer where it is read, as ``tool_context.read`` gives it."""
     room = current_tool_room()
     names = current_tool_allowed_names()
     call = current_tool_call()
@@ -44,6 +45,10 @@ async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict
         "response_metadata": None if record is None else dict(record),
         "turn_host": None if current_turn_host() is None else True,
     }
+
+
+async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict[str, Any]:
+    return read_context()
 
 
 TOOL_CONTEXT_CALLS: dict[str, Call] = {"tool_context.read": _read}

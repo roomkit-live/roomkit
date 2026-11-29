@@ -61,10 +61,12 @@ def _operations(values: Any, path: str, found: list[str], made: set[str]) -> Non
                 method == "install_channel"
                 and isinstance(value.get("channel"), Mapping)
                 and (
-                    "model" not in value.get("channel", {}) or "skills" in value.get("channel", {})
+                    not ({"model", "realtime"} & set(value.get("channel", {})))
+                    or "skills" in value.get("channel", {})
+                    or "skills" in value.get("channel", {}).get("realtime", {})
                 )
             ):
-                found.append(f"{at}: install requires a model and its selected registry")
+                found.append(f"{at}: install requires a model or a realtime session, no skills")
         _object(value, {"method", "registry"} | OPERATIONS[method], at, found)
         required = _REQUIRED.get(method, {"name"} if "name" in OPERATIONS[method] else set())
         for key in required | ({"registry"} if "registry" in value else set()):

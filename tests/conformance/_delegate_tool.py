@@ -2,7 +2,8 @@
 
 ``delegate_handler`` builds the implementation's DelegateHandler under a name the
 later calls use; ``setup_delegation`` serves the tool on an agent, whose model
-then calls it; ``delegate.handle`` is the handler's own call; ``task_cache.put`` the host's
+then calls it, and ``setup_realtime_delegation`` on a realtime voice channel;
+``delegate.handle`` is the handler's own call; ``task_cache.put`` the host's
 write into the cache of a handler made with one.
 """
 
@@ -17,6 +18,7 @@ from roomkit.tasks import (
     DelegateHandler,
     build_delegate_tool,
     setup_delegation,
+    setup_realtime_delegation,
 )
 from tests.conformance._calls import UnreadableError
 
@@ -53,6 +55,19 @@ async def _setup_delegation(kit: RoomKit, harness: Harness, spec: Mapping[str, A
     )
 
 
+async def _setup_realtime_delegation(
+    kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
+) -> None:
+    """The tool on a realtime voice channel, whose sessions declare it
+    (README, ``setup_realtime_delegation``; RFC §23.4)."""
+    targets = spec.get("targets")
+    setup_realtime_delegation(
+        harness.realtime_fixture(kit, spec["channel_id"]).channel,
+        harness.delegate_handlers[spec["handler"]],
+        tool=None if targets is None else build_delegate_tool([tuple(t) for t in targets]),
+    )
+
+
 async def _handle(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     handler = harness.delegate_handlers[spec["handler"]]
     answer = await handler.handle(spec["room_id"], spec["calling_agent_id"], spec["arguments"])
@@ -75,6 +90,7 @@ async def _cache_put(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) ->
 DELEGATE_TOOL_CALLS: dict[str, Call] = {
     "delegate_handler": _delegate_handler,
     "setup_delegation": _setup_delegation,
+    "setup_realtime_delegation": _setup_realtime_delegation,
     "delegate.handle": _handle,
     "task_cache.put": _cache_put,
 }
@@ -91,6 +107,7 @@ DELEGATE_TOOL_ARGUMENTS: dict[str, set[str]] = {
         "wait_in_task_rooms",
     },
     "setup_delegation": {"agent_id", "handler", "targets"},
+    "setup_realtime_delegation": {"channel_id", "handler", "targets"},
     "delegate.handle": {"handler", "room_id", "calling_agent_id", "arguments"},
     "task_cache.put": {"handler", "room_id", "agent_id", "task", "result", "context"},
 }

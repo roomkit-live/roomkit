@@ -37,9 +37,11 @@ class MCPServers:
         self.by_channel: dict[str, list[tuple[Mapping[str, Any], MCPToolProvider]]] = {}
 
     async def connect(self, channels: Sequence[Mapping[str, Any]]) -> None:
-        """Start and connect the servers of each of *channels*, in order."""
+        """Start and connect the servers of each of *channels*, in order: an
+        agent's, or a realtime channel's (README, "Scripted realtime sessions")."""
         for channel in channels:
-            for spec in channel.get("mcp_servers", []):
+            realtime = channel.get("realtime", {})
+            for spec in [*channel.get("mcp_servers", []), *realtime.get("mcp_servers", [])]:
                 label = spec.get("label")
                 fixture = spec.get("process")
                 report = self._reports.report(
@@ -73,6 +75,15 @@ def declared_tools(servers: Connected) -> list[AITool]:
                 alias = f"mcp__{spec['label']}__{tool.name}"
                 tools.append(tool.model_copy(update={"name": alias}))
     return tools
+
+
+def declared_dicts(servers: Connected) -> list[dict[str, Any]]:
+    """The declarations a realtime channel or a conference gives *servers*,
+    as dicts, each as ``declare`` says (``declared_tools``)."""
+    return [
+        {"name": tool.name, "description": tool.description, "parameters": tool.parameters}
+        for tool in declared_tools(servers)
+    ]
 
 
 def tool_handlers(servers: Connected) -> list[ToolHandler]:

@@ -3,16 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections.abc import AsyncIterator, Mapping
 from typing import TYPE_CHECKING, Any
 
-from roomkit import RoomKit
+from roomkit import RealtimeAudioVideoChannel, RoomKit, UnservedToolCallError
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
+from roomkit.tools import compose_tool_handlers
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.reasoning import ReasoningBackend, ReasoningOutput, ReasoningRequest
 from tests.conformance._capture import CAPTURE_SINCE
 from tests.conformance._conference_model import MODEL_CALLS
+from tests.conformance._handler_scripts import act as script_act
+from tests.conformance._handler_scripts import context_answer
+from tests.conformance._mcp import declared_dicts, tool_handlers
 from tests.conformance._realtime_io import (
     IO_ARGUMENTS,
     READ_MEMBERS,
@@ -37,6 +42,7 @@ from tests.conformance._realtime_tools import (
     act,
     declaration,
     declared_names,
+    nameless_tools,
     reasoning_backend,
 )
 from tests.conformance._voice_pipeline import Trace
@@ -57,10 +63,16 @@ class _Provider(IOProvider):
         self.injections: list[dict[str, Any]] = []
         self.outstanding: set[str] = set()
         self.declared: list[dict[str, int]] = []
+        # Per declaration, the tools it declares that name nothing.
+        self.nameless: list[list[dict[str, Any]]] = []
         self.reconfigures: list[dict[str, Any]] = []
 
+    def _declare(self, tools: Any) -> None:
+        self.declared.append(declared_names(tools))
+        self.nameless.append(nameless_tools(tools))
+
     async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
-        self.declared.append(declared_names(kwargs.get("tools")))
+        self._declare(kwargs.get("tools"))
         await super().connect(session, **kwargs)
 
     async def inject_text(
@@ -86,7 +98,7 @@ class _Provider(IOProvider):
             # ``reconnects_on_reconfigure``).
             await super().reconfigure(session, **kwargs)
         elif kwargs.get("tools") is not None:
-            self.declared.append(declared_names(kwargs["tools"]))
+            self._declare(kwargs["tools"])
         orphaned = sorted(self.outstanding)
         self.outstanding.clear()
         await self.simulate_tool_call_cancellation(session, orphaned)
@@ -111,6 +123,8 @@ class ScriptedRealtimeSession:
         kit: RoomKit,
         harness: Harness,
         options: Mapping[str, Any],
+        *,
+        audio_video: bool = False,
     ) -> None:
         self.provider = _Provider(spec, gates)
         self.trace: Trace = []
@@ -138,16 +152,25 @@ class ScriptedRealtimeSession:
             )
         if "reasoning_error" in spec:
             options["reasoning_backend"] = _FailingBackend(spec["reasoning_error"])
-        self.channel = RealtimeVoiceChannel(
+        # The audio-video channel of a realtime model, or its voice channel
+        # (README, "Scripted realtime sessions").
+        kind = RealtimeAudioVideoChannel if audio_video else RealtimeVoiceChannel
+        mcp = harness.mcp.by_channel.get(channel_id, ())
+        self.channel = kind(
             channel_id,
             provider=self.provider,
             transport=self.transport,
             tools=[
-                declaration(name, tool)
-                for name, tool in self._tools.items()
-                if tool.get("declared", True)
+                *(
+                    declaration(name, tool)
+                    for name, tool in self._tools.items()
+                    if tool.get("declared", True)
+                ),
+                *declared_dicts(mcp),
+                # Provider-native tools, which name nothing (README, ``native_tools``).
+                *(dict(tool) for tool in spec.get("native_tools", [])),
             ],
-            tool_handler=None if spec.get("tool_handler") is False else self._handle,
+            tool_handler=self._tool_handler(spec, tool_handlers(mcp)),
             **options,
         )
         if source_id is not None:
@@ -220,6 +243,21 @@ class ScriptedRealtimeSession:
             voice=spec.get("voice"),
         )
 
+    def _tool_handler(self, spec: Mapping[str, Any], mcp: list[Any]) -> Any:
+        """The channel's tool handler: none with ``tool_handler: false``; its
+        MCP servers' handlers chained before the scripted tools' (README,
+        ``mcp_servers``), which then decline a name they do not hold."""
+        if spec.get("tool_handler") is False:
+            return None
+        if not mcp:
+            return self._handle
+        return compose_tool_handlers(*mcp, self._scripted)
+
+    async def _scripted(self, name: str, arguments: dict[str, Any]) -> str:
+        if name not in self._tools:
+            raise UnservedToolCallError(name)
+        return await self._handle(name, arguments)
+
     async def _handle(self, name: str, arguments: dict[str, Any]) -> str:
         tool = self._tools[name]
         try:
@@ -234,6 +272,9 @@ class ScriptedRealtimeSession:
                 else:
                     await change
             await act(tool, self.channel, self.session, self._kit)
+            # Declines the call, or delegates a task (README, a tool's
+            # ``declines`` and ``delegate``).
+            await script_act(name, tool, self._kit)
             if "after_gate" in tool:
                 await self._gates.hold(tool["after_gate"])
             if "delay_ms" in tool:
@@ -242,6 +283,15 @@ class ScriptedRealtimeSession:
         except asyncio.CancelledError:
             self.handlers.append({"name": name, "outcome": "interrupted"})
             raise
+        except UnservedToolCallError:
+            self.handlers.append({"name": name, "outcome": "declined"})
+            raise
+        if tool.get("returns_context"):
+            # The call's tool context, read where it runs, which ``handlers``
+            # shows too (README, ``returns_context``).
+            context = context_answer()
+            self.handlers.append({"name": name, "outcome": "returned", "context": context})
+            return json.dumps(context)
         if "fails" in tool:
             self.handlers.append({"name": name, "outcome": "raised"})
             raise RuntimeError(tool["fails"])
@@ -262,6 +312,7 @@ class ScriptedRealtimeSession:
             ],
             "handlers": list(self.handlers),
             "declared": list(self.provider.declared),
+            "declared_nameless": list(self.provider.nameless),
             "backend_requests": list(self.backend.requests),
             "backend_calls": list(self.backend.calls),
             **io_read(self.provider, self.channel, self.trace, spec),

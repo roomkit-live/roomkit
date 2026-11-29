@@ -69,6 +69,9 @@ class ConferenceFixture:
 
 
 async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
+    if "mcp_servers" in spec:
+        # Connected for the run, as a setup channel's (README, ``mcp_servers``).
+        await harness.mcp.connect([{"id": spec["channel_id"], "mcp_servers": spec["mcp_servers"]}])
     backend = media_backend(spec, capabilities(spec))
     backend.held = SFUFaults(harness.gates)
     backend.joined_at = bot_joined_at(spec)

@@ -51,6 +51,7 @@ SESSION_MEMBERS = {
     "full_duplex",
     "supports_tools",
     "supports_mid_session_reconfigure",
+    "supports_context_preservation",
     "inject_result",
     "inject_script",
     "submit_gate",
@@ -88,6 +89,10 @@ class IOProvider(MockRealtimeProvider):
     @property
     def supports_mid_session_reconfigure(self) -> bool:
         return self._spec.get("supports_mid_session_reconfigure", True)
+
+    @property
+    def supports_context_preservation(self) -> bool:
+        return self._spec.get("supports_context_preservation", False)
 
     async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
         self.connecting = session

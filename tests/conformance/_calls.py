@@ -647,10 +647,20 @@ def scripted_channel(
         return acp_channel
     if "realtime" in channel:
         options = read(lambda: channel_options(channel["id"], channel["realtime"], harness))
+        if skills is not None:
+            # The registry a registry session installs (README, "Served skill
+            # registries").
+            options["skills"] = skills
         # Built outside `read`: a backend the implementation refuses refuses
         # the channel, the call's invalid_argument (README, `realtime.reasoning`).
         session = ScriptedRealtimeSession(
-            channel["id"], channel["realtime"], harness.gates, kit, harness, options
+            channel["id"],
+            channel["realtime"],
+            harness.gates,
+            kit,
+            harness,
+            options,
+            audio_video=channel["type"] == ChannelType.REALTIME_AUDIO_VIDEO,
         )
         # Each kit holds its own fixture of the channel (README, "Scripted
         # realtime sessions": a process's).

@@ -20,6 +20,7 @@ from roomkit import (
 )
 from roomkit.recorder import ChannelRecordingConfig
 from tests.conformance._agent import human_input_handler, scripted_agent
+from tests.conformance._handler_scripts import SCRIPT_MEMBERS
 from tests.conformance._realtime_reads import session_names
 from tests.conformance._script_executor import ScriptedScriptExecutor
 from tests.conformance._skills import scripted_skill_registry
@@ -49,6 +50,11 @@ REALTIME = {
     "recording",
     "human_input",
     "server_instructions",
+    "mcp_servers",
+    "native_tools",
+    "tool_timeout_ms",
+    "tool_timeouts_ms",
+    "skill_delivery_mode",
 }
 REALTIME_TOOL = {
     "gate",
@@ -61,6 +67,7 @@ REALTIME_TOOL = {
     "after_gate",
     "delay_ms",
     "declared",
+    *SCRIPT_MEMBERS,
 }
 REASONING = {"runs", "agent"}
 BACKEND_ACTION = {
@@ -93,6 +100,14 @@ def declared_names(tools: Any) -> dict[str, int]:
     return {name: position for position, name in enumerate(n for n in names if n)}
 
 
+def nameless_tools(tools: Any) -> list[dict[str, Any]]:
+    """The tools of one declaration that name nothing, as declared (README,
+    ``realtime.read``'s ``declared_nameless``)."""
+    return [
+        dict(tool) for tool in tools or [] if isinstance(tool, Mapping) and not tool.get("name")
+    ]
+
+
 @dataclass
 class BackendRecord:
     """What a scripted backend was handed and what its calls read."""
@@ -122,11 +137,31 @@ def channel_options(channel_id: str, spec: Mapping[str, Any], harness: Harness) 
         options["human_input_handler"] = human_input_handler(spec["human_input"])
     if "server_instructions" in spec:
         options["server_instructions"] = dict(spec["server_instructions"])
+    if "skill_delivery_mode" in spec:
+        options["skill_delivery_mode"] = spec["skill_delivery_mode"]
+    options.update(_tool_bounds(spec))
     if spec.get("recording"):
         # A room that records records its sessions' audio (README, "Scripted
         # realtime sessions").
         options["recording"] = ChannelRecordingConfig(audio=True)
     return options
+
+
+def _seconds(ms: int | None) -> float | None:
+    return None if ms is None else ms / 1000
+
+
+def _tool_bounds(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The bound on each call of the channel's tools, and per tool name, in
+    seconds, null bounding nothing (README, ``tool_timeout_ms``; RFC §21.6)."""
+    bounds: dict[str, Any] = {}
+    if "tool_timeout_ms" in spec:
+        bounds["tool_timeout_seconds"] = _seconds(spec["tool_timeout_ms"])
+    if "tool_timeouts_ms" in spec:
+        bounds["tool_timeouts"] = {
+            name: _seconds(ms) for name, ms in spec["tool_timeouts_ms"].items()
+        }
+    return bounds
 
 
 def reasoning_backend(
