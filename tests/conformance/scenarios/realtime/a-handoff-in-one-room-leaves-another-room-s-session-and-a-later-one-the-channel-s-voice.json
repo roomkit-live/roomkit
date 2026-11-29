@@ -12,7 +12,7 @@
   "requires_features": [
     "realtime"
   ],
-  "notes": "sales sets no voice, so its sessions take the channel's; a handoff in r1 makes support, with a voice of its own, r1's agent. A voice written into the channel for r1 would reach r3's session, which starts with sales. Cited in part: on a voice channel, a Pipeline strategy installed in one room writes its agents' voices into the channel's voice map, which every room the channel serves reads (RK-19.7.1-009 asks for that map); which of the two units gives way there is HITL 17c449c2. roomkit-rs reports it skipped (realtime, O1).",
+  "notes": "sales sets no voice, so its sessions take the channel's; a handoff in r1 makes support, with a voice of its own, r1's agent. A voice written into the channel for r1 would reach r3's session, which starts with sales. The voice channel's side is voice/a-pipeline-s-agents-speak-with-their-own-voices-in-every-room-its-voice-channel-serves: with it, RK-19.7-069 is observed in full. roomkit-rs reports it skipped (realtime, O1).",
   "setup": {
     "channels": [
       {

@@ -1,0 +1,205 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-pipeline-s-agents-speak-with-their-own-voices-in-every-room-its-voice-channel-serves",
+  "title": "A Pipeline strategy installed in one room on a voice channel that serves two rooms writes no room's voice: an agent of the pipeline speaks with its own voice in the other room, the person's words keep the channel's own voice, and the uninstall leaves the agent's",
+  "rules": [
+    "§19.7",
+    "§19.7.1"
+  ],
+  "requirements": [
+    "RK-19.7-069",
+    "RK-19.7.1-009"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "a is bound in r2, where no strategy runs, and answers there before the install in r1, after it and after its uninstall; the voice channel serves r1 and r2, bob holding its session in r2. The voice map is the agents' own voices, the same in every room the channel serves (RK-19.7.1-009): a speaks with a-voice in r2 once the install wrote it, and the person's words, no agent's, keep the channel's own voice (none here). With realtime/a-handoff-in-one-room-leaves-another-room-s-session-and-a-later-one-the-channel-s-voice, on a realtime channel, RK-19.7-069 is observed in full. Python: orchestration/pipeline.py wire_voice_map; channels/voice.py update_voice_map. roomkit-rs reports it skipped (voice, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "agent": {
+          "role": "Sales",
+          "voice": "a-voice"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Before."
+            },
+            {
+              "text": "During."
+            },
+            {
+              "text": "After."
+            }
+          ]
+        }
+      },
+      {
+        "id": "b",
+        "type": "ai",
+        "agent": {
+          "role": "Billing",
+          "voice": "b-voice"
+        },
+        "model": {
+          "rounds": []
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "a"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "p",
+        "pipeline": {
+          "agents": [
+            "a",
+            "b"
+          ],
+          "voice_channel_id": "voice"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "room_id": "r1",
+      "channel_id": "voice",
+      "participants": [
+        "alice"
+      ]
+    },
+    {
+      "call": "attach_channel",
+      "room_id": "r2",
+      "channel_id": "voice"
+    },
+    {
+      "call": "voice.join",
+      "channel_id": "voice",
+      "participant_id": "bob",
+      "room_id": "r2"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "One"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "voice"
+    },
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "p"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Two"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "voice"
+    },
+    {
+      "call": "uninstall_strategy",
+      "room_id": "r1",
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Three"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "voice"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "voice",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "One",
+            "Before.",
+            "Two",
+            "During.",
+            "Three",
+            "After."
+          ],
+          "synthesized_voices": [
+            null,
+            null,
+            null,
+            "a-voice",
+            null,
+            "a-voice"
+          ]
+        }
+      }
+    }
+  ]
+}
