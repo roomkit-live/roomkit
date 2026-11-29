@@ -30,9 +30,10 @@ CUTOFF = 0.44
 # The Kaiser window's shape: about 60 dB of stopband.
 BETA = 6.0
 # A kernel past these would cost more per frame, or more memory, than a stream
-# can spend: rates that far apart (beyond 32 to 1), or that close to coprime,
-# are converted by linear interpolation instead. Every pair of the usual rates
-# (8 to 96 kHz, 11025 Hz and its multiples among them) fits.
+# can spend: rates that far apart (a downsampling past about 31 to 1 at the
+# default 16 taps, fewer with more taps), or that close to coprime, are
+# converted by linear interpolation instead. Every pair of the usual rates
+# (8 to 96 kHz, 11025 Hz and its multiples among them) fits at 16 taps.
 MAX_TAPS = 1024
 MAX_TABLE = 1 << 16
 

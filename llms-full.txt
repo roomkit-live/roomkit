@@ -4943,9 +4943,9 @@ from roomkit.voice import VoiceCapability
 ### Resampler
 
 Converts audio between sample rates (e.g., 8kHz SIP to 16kHz STT). A contract
-with no resampler gets `SincResamplerProvider`, a windowed sinc (no alias,
-THD+N under -90 dB, 13 to 30 µs per 20 ms frame, a delay of 1 to 2 ms), or
-`LinearResamplerProvider` when NumPy is not installed.
+with no resampler gets `SincResamplerProvider`, a windowed sinc (alias 69 to
+83 dB down, THD+N under -90 dB, 13 to 31 µs per 20 ms frame, a delay of 1 to
+2 ms), or `LinearResamplerProvider` when NumPy is not installed.
 
 ```python
 from roomkit.voice.pipeline.resampler import NumpyResamplerProvider, SincResamplerProvider

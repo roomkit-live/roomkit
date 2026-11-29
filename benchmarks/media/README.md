@@ -58,6 +58,34 @@ most, when it is above 10 % of a core. Quantiles are nearest rank over the passe
 
 Compare runs from one machine only.
 
+### 2026-11-29, i7-13700KF, Python 3.13.3: `resample`, the sinc default
+
+Commit 823b066b5 (RMK-2029), one performance core (`taskset -c 2`), Linux 7.0,
+three passes; other load on the core under 2 % of it in every pass, none run
+again. The figures are of the settled output (the 2026-11-27 ones were of the
+whole output; the linear resamplers' differ by less than 0.1 dB).
+
+**`resample`**: pass, every pair of the default within the three thresholds.
+
+| Pair (Hz) | THD+N (dB) | Alias (dB) | Image (dB) | sinc p50 (µs/frame) | sinc p99 | sinc, pure Python, p50 | numpy p50 | linear p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8000 → 16000 | -97.6 | | -97.9 | 13.8 | 74.8 | 273.3 | 10.4 | 64.8 |
+| 16000 → 8000 | -99.8 | -77.0 | | 12.7 | 66.2 | 224.0 | 10.4 | 40.3 |
+| 24000 → 16000 | -97.6 | -69.1 | | 14.8 | 32.6 | 366.5 | 11.0 | 79.2 |
+| 48000 → 16000 | -97.6 | -83.0 | | 15.5 | 43.4 | 613.2 | 11.8 | 99.8 |
+| 16000 → 48000 | -93.5 | | -99.9 | 17.0 | 37.2 | 818.4 | 13.0 | 193.2 |
+| 44100 → 16000 | -95.8 | -78.2 | | 30.9 | 79.7 | 582.2 | 12.1 | 97.9 |
+
+- The quality figures are the sinc's, the same on both of its paths (one
+  kernel) and in every pass; `numpy` and `linear` measure as on 2026-11-27
+  (THD+N -18.6 to -28.4 dB, alias -2.1 to -3.8 dB, image -31.2 and -41.4 dB).
+- Without NumPy the default stays `LinearResamplerProvider`: the sinc's
+  pure-Python path costs 224 to 818 µs per frame, 4 to 16 times the threshold
+  and 3 to 6 times linear interpolation's.
+- The cost is a performance core's. On this host's efficiency cores (CPUs 16
+  to 23) the review of RMK-2029 measured 42 to 93 µs per mono frame: 16000 →
+  48000, 44100 → 16000 and 16000 → 44100 past 50 µs there.
+
 ### 2026-11-27, i7-13700KF, Python 3.13.3
 
 Commit b70b004a3, one performance core (`taskset -c 2`), Linux 7.0, three

@@ -271,7 +271,25 @@ class VoiceTTSMixin:
     async def _wrap_outbound(
         self, session: VoiceSession, chunks: AsyncIterator[AudioChunk]
     ) -> AsyncIterator[AudioChunk]:
-        """Wrap a TTS stream through the pipeline outbound path.
+        """Wrap one reply's TTS stream through the pipeline outbound path.
+
+        A reply is a stream of its own: once it ends, or is cut, the pipeline
+        drops what its outbound resampler kept of it, which would otherwise
+        open the next reply.
+        """
+        processed = self._outbound_chunks(session, chunks)
+        try:
+            async for chunk in processed:
+                yield chunk
+        finally:
+            await processed.aclose()
+            if self._pipeline is not None:
+                self._pipeline._end_outbound(session.id)
+
+    async def _outbound_chunks(
+        self, session: VoiceSession, chunks: AsyncIterator[AudioChunk]
+    ) -> AsyncGenerator[AudioChunk, None]:
+        """Each TTS chunk through the pipeline outbound path.
 
         Each chunk is converted to an AudioFrame, processed through
         ``pipeline.process_outbound()`` (which feeds AEC reference,

@@ -135,11 +135,13 @@ class SincResamplerProvider(ResamplerProvider):
     jump at a frame's edge. The price is a delay of the kernel's reach, about
     a millisecond at 16 kHz and two at 8 kHz: a frame gives as many samples
     as its duration holds at the target rate, and ``flush`` gives the few the
-    end of a stream's last frame still owes.
+    end of a stream's last frame still owes. A frame keeps its
+    ``timestamp_ms``, so its audio starts that delay before it.
 
     With NumPy each frame is a matrix product; without it, the same kernel in
-    pure Python, some hundred times slower. Rates further apart than 32 to 1,
-    or too close to coprime for a table of phases, are converted by linear
+    pure Python, 15 to 50 times slower. A kernel longer than 1024 taps (a
+    downsampling past about 31 to 1 at the default ``taps``), or rates too
+    close to coprime for a table of phases, is replaced by linear
     interpolation, with a warning.
 
     Args:

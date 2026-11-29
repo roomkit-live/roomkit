@@ -10,6 +10,7 @@ from unittest.mock import patch
 
 import numpy as np
 import pytest
+from benchmarks.media import resample as figures
 
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
@@ -39,16 +40,30 @@ def _tone(rate: int, n: int, hz: float = 400.0, amplitude: float = 10000.0) -> n
 
 
 def _convert(
-    provider: SincResamplerProvider, pcm: np.ndarray, src: int, dst: int, frame: int
+    provider: SincResamplerProvider,
+    pcm: np.ndarray,
+    src: int,
+    dst: int,
+    frame: int,
+    channels: tuple[int, int] = (1, 1),
 ) -> list[np.ndarray]:
-    """*pcm* sent in frames of *frame* samples; what each call gives, then the flush."""
+    """Interleaved *pcm* sent in frames of *frame* samples a channel, from
+    ``channels[0]`` channels to ``channels[1]``; what each call gives, then the flush."""
     out = []
-    for i in range(0, len(pcm), frame):
-        sent = _frame(pcm[i : i + frame].tobytes(), rate=src)
-        out.append(np.frombuffer(provider.resample(sent, dst, 1, 2, STREAM).data, dtype=np.int16))
-    flushed = provider.flush(dst, 1, 2, STREAM)
+    step = frame * channels[0]
+    for i in range(0, len(pcm), step):
+        sent = _frame(pcm[i : i + step].tobytes(), rate=src, channels=channels[0])
+        result = provider.resample(sent, dst, channels[1], 2, STREAM)
+        out.append(np.frombuffer(result.data, dtype=np.int16))
+    flushed = provider.flush(dst, channels[1], 2, STREAM)
     assert flushed is not None
     return [*out, np.frombuffer(flushed.data, dtype=np.int16)]
+
+
+def _settled_level(provider: SincResamplerProvider, hz: float, src: int, dst: int) -> np.ndarray:
+    """A tone of *hz* sent in 20 ms frames: the settled output, as the benchmark reads it."""
+    frames = _convert(provider, _tone(src, src, hz), src, dst, src // 50)[:-1]
+    return figures.settled([f.astype(np.float64) for f in frames])
 
 
 def _pure_python(taps: int = 16) -> SincResamplerProvider:
@@ -92,6 +107,7 @@ class TestSincResamplerProvider:
             (16000, 48000, 112),
             (44100, 16000, 441),
             (44100, 16000, 256),  # frames that end mid-cycle
+            (11025, 16000, 441),  # a bank too large: each output's taps gathered
         ],
     )
     def test_a_tone_cut_into_frames_comes_out_as_the_tone_converted_whole(self, src, dst, frame):
@@ -105,13 +121,64 @@ class TestSincResamplerProvider:
         assert diff.max() <= 1, f"framed and whole differ by {diff.max()}"
 
     @pytest.mark.parametrize(
-        ("src", "dst"), [(8000, 16000), (16000, 8000), (24000, 16000), (44100, 16000)]
+        ("src", "dst", "channels"),
+        [
+            (8000, 16000, (1, 1)),
+            (16000, 8000, (1, 1)),
+            (24000, 16000, (1, 1)),
+            (44100, 16000, (1, 1)),
+            (16000, 11025, (1, 1)),  # NumPy gathers each output's taps
+            (24000, 16000, (2, 1)),
+            (24000, 16000, (2, 2)),
+            (16000, 48000, (1, 2)),
+        ],
     )
-    def test_without_numpy_the_same_kernel_gives_the_same_samples(self, src, dst):
-        pcm = _tone(src, src // 50 * 3, hz=1000.0)
-        with_numpy = np.concatenate(_convert(SincResamplerProvider(), pcm, src, dst, src // 50))
-        pure = np.concatenate(_convert(_pure_python(), pcm, src, dst, src // 50))
-        assert np.abs(with_numpy.astype(np.int32) - pure).max() <= 1
+    def test_without_numpy_the_same_kernel_gives_the_same_samples(self, src, dst, channels):
+        frame = src // 50
+        pcm = _tone(src, frame * 3 * channels[0], hz=1000.0)
+        if channels[0] == 2:
+            pcm[1::2] = _tone(src, frame * 3, hz=300.0)  # the right channel differs
+        with_numpy = _convert(SincResamplerProvider(), pcm, src, dst, frame, channels)
+        pure = _convert(_pure_python(), pcm, src, dst, frame, channels)
+        diff = np.concatenate(with_numpy).astype(np.int32) - np.concatenate(pure)
+        assert np.abs(diff).max() <= 1
+
+    @pytest.mark.parametrize(
+        ("src", "dst"),
+        [(16000, 8000), (24000, 16000), (48000, 16000), (44100, 16000), (16000, 11025)],
+    )
+    def test_what_lies_just_past_the_target_nyquist_frequency_is_removed(self, src, dst):
+        """At 0.53 of the target rate the kernel gives about -65 dB; a broken window
+        or cutoff lets it through (-31 dB without the window, 0 dB at a cutoff past it)."""
+        hz = 0.53 * dst
+        reference = _tone(src, src, hz).astype(np.float64)
+        alias_db = figures.level_db(
+            _settled_level(SincResamplerProvider(), hz, src, dst), reference
+        )
+        assert alias_db <= -55.0
+
+    @pytest.mark.parametrize(("src", "dst"), [(8000, 16000), (16000, 48000), (11025, 16000)])
+    def test_an_upsampling_leaves_no_image_just_past_the_source_band(self, src, dst):
+        """A tone at 0.47 of the source rate: its image above the source's Nyquist
+        frequency about -46 dB against what comes out (-10 dB without the window)."""
+        out = _settled_level(SincResamplerProvider(), 0.47 * src, src, dst)
+        assert figures.image_db(out, dst, src / 2) <= -40.0
+
+    @pytest.mark.parametrize(
+        ("src", "dst", "frame"),
+        [(8000, 16000, 160), (48000, 16000, 1000), (16000, 48000, 320), (44100, 16000, 256)],
+    )
+    def test_the_stream_and_its_flush_give_every_input_after_the_delay(self, src, dst, frame):
+        """An impulse on the first input marks the delay; after it, the input's whole
+        duration at the target rate, its last sample's kernel included."""
+        pcm = _tone(src, frame * 10)
+        pcm[: 2 * frame] = 0
+        pcm[0] = 30000
+        out = np.concatenate(_convert(SincResamplerProvider(), pcm, src, dst, frame))
+        reach = dst * 3 // 1000  # the kernel's reach is under 3 ms, never a frame
+        delay = int(np.argmax(np.abs(out[:reach].astype(np.int32))))
+        assert delay > 0
+        assert len(out) == delay + -(-len(pcm) * dst // src)
 
     def test_channel_conversion_stereo_to_mono(self):
         """Stereo -> mono averages L+R channels."""
@@ -139,19 +206,28 @@ class TestSincResamplerProvider:
         assert result.channels == 1
         assert result.sample_width == 2
 
-    def test_sample_width_conversion_2_to_4(self):
-        """16-bit -> 32-bit scales sample values."""
-        provider = SincResamplerProvider()
-        samples = [1000, -1000]
-        data = struct.pack("<2h", *samples)
+    @pytest.mark.parametrize("make", [SincResamplerProvider, _pure_python])
+    def test_sample_width_conversion_2_to_4(self, make):
+        """16-bit -> 32-bit scales by full scale, and clips the one value past it."""
+        data = struct.pack("<4h", 1000, -1000, 32767, -32768)
         frame = _frame(data, rate=16000, channels=1, width=2)
 
-        result = provider.resample(frame, 16000, 1, 4, STREAM)
+        result = make().resample(frame, 16000, 1, 4, STREAM)
         assert result.sample_width == 4
-        out = _decode(result.data, width=4)
-        assert len(out) == 2
-        assert out[0] > 1000
-        assert out[1] < -1000
+        assert _decode(result.data, width=4) == [65538000, -65538000, 2147483647, -2147483648]
+
+    def test_a_full_scale_square_saturates_without_wrapping(self):
+        """The kernel overshoots a square's edges: clipped to the width, never wrapped.
+
+        Python's path clamps integers, so the NumPy path agreeing with it
+        shows its float samples are clipped before they are cast.
+        """
+        square = np.where(np.sin(2 * np.pi * 1000 * np.arange(2880) / 48000) >= 0, 32767, -32768)
+        pcm = square.astype(np.int16)
+        with_numpy = np.concatenate(_convert(SincResamplerProvider(), pcm, 48000, 16000, 960))
+        pure = np.concatenate(_convert(_pure_python(), pcm, 48000, 16000, 960))
+        assert (with_numpy.max(), with_numpy.min()) == (32767, -32768)
+        assert np.abs(with_numpy.astype(np.int32) - pure).max() <= 1
 
     def test_preserves_timestamp(self):
         provider = SincResamplerProvider()

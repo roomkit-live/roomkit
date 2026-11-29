@@ -541,6 +541,9 @@ class RealtimeAudioMixin:
             if is_barge_in:
                 self._barge_in_active.add(session.id)
             self._reset_outbound_resampler(self._session_resamplers.get(session.id))
+            if self._pipeline is not None:
+                # The cut response's end must not open the next one.
+                self._pipeline._end_outbound(session.id)
             queue = self._audio_send_queues.get(session.id)
             if queue is not None:
                 endings: list[Any] = []

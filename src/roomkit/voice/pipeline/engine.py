@@ -16,6 +16,8 @@ from roomkit.voice.base import VoiceCapability, speaker_label
 from roomkit.voice.pipeline._ended_streams import EndedStreams
 from roomkit.voice.pipeline._telemetry import _PipelineTelemetry, active_stage_names
 from roomkit.voice.pipeline.aec.base import AECProvider
+from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
+from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 from roomkit.voice.pipeline.vad.base import VADEventType
 
 if TYPE_CHECKING:
@@ -253,6 +255,15 @@ class AudioPipeline:
             self._resampler = _create_default_resampler()
         else:
             self._resampler = None
+        # The default keeps a stream's last millisecond or two for its next
+        # frame: outbound gets an instance of its own, so the end of a reply
+        # can be dropped (_end_outbound) without touching what inbound keeps.
+        # A resampler the integrator configured serves both directions.
+        self._outbound_resampler = (
+            _create_default_resampler()
+            if config.resampler is None and config.contract is not None
+            else self._resampler
+        )
         # Spans, stage timings and counters — instrumentation, no audio.  The
         # stage list is fixed once the config is: nothing here reads it again.
         self._telemetry = _PipelineTelemetry(
@@ -705,6 +716,28 @@ class AudioPipeline:
         self._release_if_released(session.id)
         return processed
 
+    def _end_outbound(self, stream: str) -> None:
+        """Drop what the default outbound resampler keeps of a reply that ended or was cut.
+
+        Its kernel holds the stream's last millisecond or two for the next
+        frame, and the next reply does not continue this one: it would open
+        with the end of this reply, a click when a barge-in cut it. The
+        dropped end is the reply's last millisecond or two, its trailing
+        silence when the reply ran to its end. A resampler the integrator
+        configured serves both directions, and is left as it is.
+        """
+        resampler = self._outbound_resampler
+        if resampler is None or resampler is self._resampler:
+            return
+        lock = self._outbound_locks.get(stream)
+        if lock is not None:
+            lock.acquire()
+        try:
+            resampler.reset(stream)
+        finally:
+            if lock is not None:
+                lock.release()
+
     def _process_outbound_unlocked(self, session: VoiceSession, frame: AudioFrame) -> AudioFrame:
         """Internal outbound processing (caller holds per-session lock)."""
         current_frame = frame
@@ -743,10 +776,10 @@ class AudioPipeline:
         self._feed_generated_reference(current_frame, session.id)
 
         # Stage 4: Outbound resampler (internal → transport format)
-        if self._resampler is not None and self._config.contract is not None:
+        if self._outbound_resampler is not None and self._config.contract is not None:
             out_fmt = self._config.contract.transport_outbound_format
             try:
-                current_frame = self._resampler.resample(
+                current_frame = self._outbound_resampler.resample(
                     current_frame,
                     out_fmt.sample_rate,
                     out_fmt.channels,
@@ -1104,6 +1137,7 @@ class AudioPipeline:
 
         stages = (
             self._resampler,
+            self._outbound_resampler if self._outbound_resampler is not self._resampler else None,
             self._aec_resampler,
             self._playback_aec_resampler,
             self._config.vad,
@@ -1220,6 +1254,9 @@ class AudioPipeline:
             self._playback_aec_resampler.reset()
         if self._resampler is not None:
             self._resampler.reset()
+        outbound = self._outbound_resampler
+        if outbound is not None and outbound is not self._resampler:
+            outbound.reset()
         # Stage state is keyed by stream, so a blanket reset releases every
         # stream the stages were given rather than one anonymous slot.
         with self._aec_active_sources_lock:
@@ -1287,6 +1324,8 @@ class AudioPipeline:
             _close(dt)
         self._debug_tap_sessions.clear()
         _close(self._resampler)
+        if self._outbound_resampler is not self._resampler:
+            _close(self._outbound_resampler)
         _close(self._aec_resampler)
         _close(self._playback_aec_resampler)
         _close(self._config.vad)
@@ -1309,15 +1348,13 @@ class AudioPipeline:
 def _create_default_resampler() -> ResamplerProvider:
     """Return the windowed sinc with NumPy (RFC 12.3.3), linear interpolation without it.
 
-    Without NumPy the sinc's pure-Python path costs milliseconds per frame,
-    on every frame of every stream: linear interpolation is the one cheap
-    enough, at the cost of the alias and distortion the RFC warns of.
+    Without NumPy the sinc's pure-Python path costs 0.2 to 0.8 ms per 20 ms
+    frame, on every frame of every stream: linear interpolation is the one
+    cheap enough, at the cost of the alias and distortion the RFC warns of.
     """
     try:
         import numpy  # noqa: F401 - only whether it is there
     except ImportError:
-        from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
-
         logger.warning(
             "NumPy is not installed: the audio pipeline falls back to the "
             "pure-Python linear resampler, which folds what the target rate "
@@ -1327,6 +1364,4 @@ def _create_default_resampler() -> ResamplerProvider:
             "the windowed-sinc default."
         )
         return LinearResamplerProvider()
-    from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
-
     return SincResamplerProvider()

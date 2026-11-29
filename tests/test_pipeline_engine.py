@@ -855,8 +855,8 @@ class TestResamplerStage:
     def test_auto_default_resampler_when_contract_set(self, without_numpy, default):
         """A contract builds the windowed sinc, or linear interpolation without NumPy.
 
-        Without NumPy the sinc's pure-Python path costs some hundred times
-        more per frame (RMK-2029): linear is the one cheap enough.
+        Without NumPy the sinc's pure-Python path costs 0.2 to 0.8 ms per
+        frame (RMK-2029): linear is the one cheap enough.
         """
         contract = AudioPipelineContract(
             internal_format=AudioFormat(sample_rate=16000, channels=1, sample_width=2),

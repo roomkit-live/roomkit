@@ -223,6 +223,9 @@ class RealtimeResponseMixin:
             if self._audio_generation.get(session.id, 0) == generation:
                 self._transport.end_of_response(session)
         pipeline = getattr(self, "_pipeline", None)
+        if pipeline is not None:
+            # The next response does not continue this one.
+            pipeline._end_outbound(session.id)
         if (
             not self._transport.supports_playback_callback
             and self._response_generation.get(session.id, 0) == response_generation

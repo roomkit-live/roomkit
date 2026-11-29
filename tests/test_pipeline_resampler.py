@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import struct
+from collections.abc import AsyncIterator
 
 import numpy as np
 import pytest
 from benchmarks.media import resample as figures
 
+from roomkit import RoomKit, VoiceChannel
 from roomkit.voice.audio_frame import AudioFrame
-from roomkit.voice.base import VoiceSession
+from roomkit.voice.backends.mock import MockVoiceBackend
+from roomkit.voice.base import AudioChunk, VoiceSession
 from roomkit.voice.pipeline import (
     AudioFormat,
     AudioPipeline,
@@ -19,6 +22,7 @@ from roomkit.voice.pipeline import (
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.pipeline.resampler.mock import MockResamplerProvider
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
+from roomkit.voice.tts.base import TTSProvider
 
 # These exercise one stream's conversions; isolation between streams is the
 # subject of tests/voice/pipeline/test_stream_conformance.py.
@@ -209,10 +213,9 @@ class TestMockResamplerProvider:
 # The default a contract builds (RFC 12.3.3, RK-12.3.3-007)
 # ---------------------------------------------------------------------------
 
-# Decided by the maintainer on 2026-11-27 (RMK-2029). The cost, a figure of
-# the real clock, is the benchmark's: ``python -m benchmarks.media resample``.
-THDN_DB = -50.0
-ALIAS_DB = -40.0
+# The thresholds the maintainer decided on 2026-11-27 (RMK-2029) are the
+# benchmark's, figures.THDN_DB and figures.ALIAS_DB. The cost, a figure of the
+# real clock, is the benchmark's alone: ``python -m benchmarks.media resample``.
 
 
 def _through_the_default(signal: np.ndarray, src: int, dst: int) -> np.ndarray:
@@ -244,7 +247,7 @@ def _tone(rate: int, hz: float) -> np.ndarray:
 def test_the_default_resampler_leaves_a_tone_clean(src: int, dst: int) -> None:
     out = _through_the_default(_tone(src, figures.TONE_HZ), src, dst)
     thdn_db = figures.thdn_db(out, dst, figures.TONE_HZ)
-    assert thdn_db <= THDN_DB
+    assert thdn_db <= figures.THDN_DB
 
 
 @pytest.mark.parametrize(("src", "dst"), [p for p in figures.PAIRS if p[1] < p[0]])
@@ -253,4 +256,69 @@ def test_the_default_resampler_removes_what_the_target_rate_cannot_carry(
 ) -> None:
     high = _tone(src, figures.alias_tone_hz(src, dst))
     alias_db = figures.level_db(_through_the_default(high, src, dst), high)
-    assert alias_db <= ALIAS_DB
+    assert alias_db <= figures.ALIAS_DB
+
+
+class _ReplyTTS(TTSProvider):
+    """Each reply a 20 ms chunk at 16 kHz: a loud tone, or silence."""
+
+    async def synthesize(self, text: str, *, voice: str | None = None) -> object:
+        raise NotImplementedError
+
+    async def synthesize_stream(
+        self, text: str, *, voice: str | None = None
+    ) -> AsyncIterator[AudioChunk]:
+        pcm = _tone(16000, 440.0)[:320] * (text == "loud")
+        yield AudioChunk(data=np.rint(pcm).astype(np.int16).tobytes(), sample_rate=16000)
+
+
+async def _speaking_room() -> tuple[RoomKit, VoiceChannel, MockVoiceBackend, VoiceSession]:
+    """A voice session whose replies go out at 8 kHz, from TTS at 16 kHz."""
+    backend = MockVoiceBackend()
+    contract = AudioPipelineContract(transport_outbound_format=AudioFormat(sample_rate=8000))
+    channel = VoiceChannel(
+        "voice-1",
+        tts=_ReplyTTS(),
+        backend=backend,
+        pipeline=AudioPipelineConfig(contract=contract),
+    )
+    kit = RoomKit(voice=backend)
+    kit.register_channel(channel)
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "voice-1")
+    session = await kit.connect_voice("r1", "user-1", "voice-1")
+    return kit, channel, backend, session
+
+
+async def test_a_reply_does_not_open_with_the_end_of_the_one_before() -> None:
+    """The default keeps a stream's last samples for its next frame; a reply is a new stream."""
+    kit, channel, backend, session = await _speaking_room()
+
+    await channel.say(session, "loud")
+    await channel.say(session, "quiet")
+
+    loud, quiet = (np.frombuffer(audio, dtype=np.int16) for _, audio in backend.sent_audio)
+    assert np.abs(loud).max() > 10000
+    opening = int(np.abs(quiet).max())  # the loud reply's end, carried over
+    assert opening == 0
+    await kit.close()
+
+
+async def test_a_reply_cut_short_leaves_nothing_for_the_next() -> None:
+    """A barge-in closes the reply's stream mid-way: its kept samples go with it."""
+    kit, channel, backend, session = await _speaking_room()
+
+    async def loud() -> AsyncIterator[AudioChunk]:
+        for _ in range(5):
+            async for chunk in _ReplyTTS().synthesize_stream("loud"):
+                yield chunk
+
+    reply = channel._wrap_outbound(session, loud())  # noqa: SLF001 - the TTS path's own wrapper
+    await anext(reply)
+    await reply.aclose()  # the transport stops reading: a cut
+    await channel.say(session, "quiet")
+
+    [(_, quiet)] = backend.sent_audio
+    opening = int(np.abs(np.frombuffer(quiet, dtype=np.int16)).max())
+    assert opening == 0
+    await kit.close()
