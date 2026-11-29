@@ -1,0 +1,139 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-delivery-naming-no-session-selects-its-session-when-its-worker-runs-it",
+  "title": "A queued delivery naming the realtime channel but no session selects its session when the worker executes it: a session that ended after the request was queued is not taken, and the one started since is",
+  "rules": [
+    "§22.1",
+    "§22.2"
+  ],
+  "requirements": [
+    "RK-22.1-095"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The worker's attempt is held at a BEFORE_DELIVER gate while s1 ends and s2 starts.",
+  "setup": {
+    "kit": {
+      "delivery_backend": {
+        "retry_delay_ms": 10
+      }
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_deliver",
+        "reactions": [
+          {
+            "gate": "held",
+            "result": {
+              "action": "allow"
+            }
+          }
+        ]
+      },
+      {
+        "name": "seen",
+        "trigger": "after_deliver",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Later.",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "wait_for": "held"
+    },
+    {
+      "call": "realtime.end",
+      "channel_id": "rt",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "bob",
+      "session_id": "s2"
+    },
+    {
+      "open": "held"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s2",
+              "text": "Later."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "seen": [
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "sent",
+                "session_ids": [
+                  "s2"
+                ]
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

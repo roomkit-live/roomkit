@@ -1,0 +1,256 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-queued-injection-is-retried-only-after-an-explicit-retryable-not-sent",
+  "title": "The delivery backend's worker attempts a queued injection again only when the provider reported nothing sent with retry allowed: a not_sent without retry, an unknown result and a raised injection are never injected again",
+  "rules": [
+    "§22.1",
+    "§22.2"
+  ],
+  "requirements": [
+    "RK-22.1-088",
+    "RK-22.1-085"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "Each delivery is keyed and names its own session; each ends before the next is made. The outcomes are read as the AFTER_DELIVER hook sees each attempt. Cited in part for RK-22.1-085: the unknown and raised injections are not injected again by the worker; a concurrent caller is realtime/an-injection-cut-raised-or-left-unrecorded-is-unknown-and-never-injected-again.",
+  "setup": {
+    "kit": {
+      "delivery_backend": {
+        "retry_delay_ms": 10,
+        "max_retry_delay_ms": 50
+      }
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "inject_script": [
+            {
+              "result": {
+                "status": "not_sent",
+                "reason": "busy",
+                "retryable": true
+              }
+            },
+            {},
+            {
+              "result": {
+                "status": "not_sent",
+                "reason": "rejected"
+              }
+            },
+            {
+              "result": {
+                "status": "unknown"
+              }
+            },
+            {
+              "fails": "connection lost"
+            }
+          ]
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "seen",
+        "trigger": "after_deliver",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "bob",
+      "session_id": "s2"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "carol",
+      "session_id": "s3"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "dave",
+      "session_id": "s4"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "One.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k1",
+      "expect": {
+        "result": {
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Two.",
+      "channel_id": "rt",
+      "session_id": "s2",
+      "idempotency_key": "k2",
+      "expect": {
+        "result": {
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Three.",
+      "channel_id": "rt",
+      "session_id": "s3",
+      "idempotency_key": "k3",
+      "expect": {
+        "result": {
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Four.",
+      "channel_id": "rt",
+      "session_id": "s4",
+      "idempotency_key": "k4",
+      "expect": {
+        "result": {
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s1",
+              "text": "One."
+            },
+            {
+              "session_id": "s1",
+              "text": "One."
+            },
+            {
+              "session_id": "s2",
+              "text": "Two."
+            },
+            {
+              "session_id": "s3",
+              "text": "Three."
+            },
+            {
+              "session_id": "s4",
+              "text": "Four."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "seen": [
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "failed"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "sent"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "failed"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "unknown"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "unknown"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

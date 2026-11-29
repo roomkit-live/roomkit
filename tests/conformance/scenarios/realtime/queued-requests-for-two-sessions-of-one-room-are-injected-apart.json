@@ -1,0 +1,134 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/queued-requests-for-two-sessions-of-one-room-are-injected-apart",
+  "title": "The kit's Queued strategy keeps two requests for two sessions of one room's realtime channel apart, each injected into its own session alone, while two requests for one session are joined into one injection",
+  "rules": [
+    "§22.2"
+  ],
+  "requirements": [
+    "RK-22.2-029"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The three requests share the kit's strategy and arrive within its buffer; nothing holds the sessions busy.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued",
+        "buffer_ms": 300
+      }
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "bob",
+      "session_id": "s2"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "For alice.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "background": true,
+      "as": "d1"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "For bob.",
+      "channel_id": "rt",
+      "session_id": "s2",
+      "background": true,
+      "as": "d2"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Also for alice.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "background": true,
+      "as": "d3"
+    },
+    {
+      "await": "d1",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "await": "d2",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "await": "d3",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": {
+            "$unordered": [
+              {
+                "session_id": "s1",
+                "text": "For alice.\n\nAlso for alice."
+              },
+              {
+                "session_id": "s2",
+                "text": "For bob."
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

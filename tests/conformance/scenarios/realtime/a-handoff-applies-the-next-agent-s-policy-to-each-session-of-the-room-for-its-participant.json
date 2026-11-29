@@ -1,0 +1,214 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-handoff-applies-the-next-agent-s-policy-to-each-session-of-the-room-for-its-participant",
+  "title": "A handoff on a realtime pipeline declares the next agent's tools to every session of the room, each filtered by the next agent's policy read for that session's participant: each session is withheld the tool the policy denies its participant's role, and keeps the one it denies the other's",
+  "rules": [
+    "§19.5"
+  ],
+  "requirements": [
+    "RK-19.5-031"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "alice is an observer, whom the expert's policy denies weather, and bob a member, whom it denies lookup; the guide's policy denies neither. The handoff is s1's call. Cited in part: that the policy holds on every session before any declares is not observed, since the gate judges each call by the agent the room talks to as the call reaches it (RK-19.5-032), so no call can tell the two orders apart.",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "lookup": {
+              "result": "found"
+            },
+            "weather": {
+              "result": "sunny"
+            }
+          }
+        }
+      },
+      {
+        "id": "guide",
+        "type": "ai",
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Guide prompt",
+        "agent": {}
+      },
+      {
+        "id": "expert",
+        "type": "ai",
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Expert prompt",
+        "agent": {},
+        "tool_policy": {
+          "role_overrides": {
+            "observer": {
+              "deny": [
+                "weather"
+              ]
+            },
+            "member": {
+              "deny": [
+                "lookup"
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ],
+        "participants": [
+          {
+            "id": "alice",
+            "room_id": "r1",
+            "role": "observer",
+            "channel_id": "src"
+          },
+          {
+            "id": "bob",
+            "room_id": "r1",
+            "role": "member",
+            "channel_id": "src"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "intake",
+          "agent_id": "guide",
+          "next": "expert"
+        },
+        {
+          "phase": "expert",
+          "agent_id": "expert"
+        }
+      ],
+      "agents": [
+        "guide",
+        "expert"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "bob",
+      "session_id": "s2"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "handoff_conversation",
+      "arguments": {
+        "target": "expert",
+        "reason": "a question for the expert",
+        "summary": "Asks about the weather."
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "connects": [
+            {
+              "session_id": "s1",
+              "room_id": "r1"
+            },
+            {
+              "session_id": "s2",
+              "room_id": "r1"
+            }
+          ],
+          "reconfigures": [
+            {
+              "session_id": "s1",
+              "room_id": "r1",
+              "system_prompt": {
+                "$contains": "Expert prompt"
+              }
+            },
+            {
+              "session_id": "s2",
+              "room_id": "r1",
+              "system_prompt": {
+                "$contains": "Expert prompt"
+              }
+            }
+          ],
+          "declared": [
+            {
+              "lookup": {
+                "$present": true
+              },
+              "weather": {
+                "$present": true
+              }
+            },
+            {
+              "lookup": {
+                "$present": true
+              },
+              "weather": {
+                "$present": true
+              }
+            },
+            {
+              "lookup": {
+                "$present": true
+              },
+              "weather": {
+                "$absent": true
+              }
+            },
+            {
+              "lookup": {
+                "$absent": true
+              },
+              "weather": {
+                "$present": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

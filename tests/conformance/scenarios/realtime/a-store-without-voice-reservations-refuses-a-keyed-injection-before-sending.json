@@ -1,0 +1,149 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-store-without-voice-reservations-refuses-a-keyed-injection-before-sending",
+  "title": "On a store without voice delivery reservations, a keyed injection is refused before its provider is called, whether it names its session or reaches every session of the room; an unkeyed one goes out",
+  "rules": [
+    "§22.1",
+    "§14.1"
+  ],
+  "requirements": [
+    "RK-22.1-082",
+    "RK-14.1-083"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The store lacks the three voice delivery operations, each raising the implementation's not-supported failure, as the three store calls show. A refusal is blocked (§22.1); its reason is the implementation's.",
+  "setup": {
+    "kit": {
+      "store_voice_reservations": false
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Keyed.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "blocked"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Keyed for all.",
+      "idempotency_key": "k2",
+      "expect": {
+        "result": {
+          "status": "blocked"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Unkeyed.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s1",
+              "text": "Unkeyed."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "error": "not_supported"
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a1"
+      },
+      "expect": {
+        "error": "not_supported"
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a1",
+        "outcome": {
+          "status": "sent",
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "error": "not_supported"
+      }
+    }
+  ]
+}

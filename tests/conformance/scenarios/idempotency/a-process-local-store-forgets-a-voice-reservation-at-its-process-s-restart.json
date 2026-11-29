@@ -1,0 +1,120 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "idempotency/a-process-local-store-forgets-a-voice-reservation-at-its-process-s-restart",
+  "title": "A voice reservation in a process-local store lasts as long as its process: a repeat within the process reuses the outcome, and once the process restarted, onto a store made anew, the identity is no duplicate any more",
+  "rules": [
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-081"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The process's store is an in-memory one of its own, made anew at its restart: it holds the room only once a call of the process creates it again. After the restart the named session is not a live session of the process, so the delivery is no success; with its reservation kept, it would have been the duplicate the shared store replays (idempotency/a-shared-store-keeps-a-voice-reservation-across-a-restart-until-its-room-is-deleted). Cited in part: the durable half is that scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "processes": [
+      {
+        "id": "p2",
+        "store": "own"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "create_room",
+      "kit": "p2",
+      "room": {
+        "id": "r1"
+      }
+    },
+    {
+      "call": "attach_channel",
+      "kit": "p2",
+      "room_id": "r1",
+      "channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1",
+      "kit": "p2"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "restart_process": "p2"
+    },
+    {
+      "call": "create_room",
+      "kit": "p2",
+      "room": {
+        "id": "r1"
+      }
+    },
+    {
+      "call": "attach_channel",
+      "kit": "p2",
+      "room_id": "r1",
+      "channel_id": "rt"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": {
+            "$lacks": "sent"
+          },
+          "duplicate": false
+        }
+      }
+    }
+  ]
+}

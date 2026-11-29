@@ -1,0 +1,548 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/a-voice-reservation-is-claimed-by-one-attempt-whose-owner-alone-completes-it",
+  "title": "The store's voice delivery reservation has one owner: a claim of a held identity returns the held attempt unchanged, a completion by another attempt or of an identity the store holds nothing for is false, the owner's completion is kept, repeated as it is and never replaced; a retry claims the identity again only over an attempt completed retryable with the same content, after which the old owner's completion is false; a claim holding an outcome, a claim for a room the store lacks and a completion holding none are refused; the reservations go with their room",
+  "rules": [
+    "§14.1",
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-078",
+    "RK-22.1-079",
+    "RK-14.1-078",
+    "RK-14.1-079",
+    "RK-14.1-080",
+    "RK-14.1-081",
+    "RK-14.1-082",
+    "RK-14.1-084"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The calls are made on the store itself, one after the other, with attempts the scenario names. A completion retryable is a failed or unavailable outcome whose error is retryable and whose session_ids is empty: k2's is claimed again, k3's, which names a session, is not. Cited in part for RK-22.1-079: the claims are not made concurrently, which the stores' own tests do (tests/test_voice_delivery_store.py, test_concurrent_claims_have_one_owner).",
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a1"
+      },
+      "expect": {
+        "result": {
+          "room_id": "r1",
+          "channel_id": "rt",
+          "session_id": "s1",
+          "idempotency_key": "k",
+          "content_hash": "h",
+          "attempt_id": "a1",
+          "outcome": null
+        }
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a2"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "a1",
+          "outcome": null
+        }
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "room_id": "r1",
+          "channel_id": "rt",
+          "session_id": "s1",
+          "idempotency_key": "k",
+          "content_hash": "h",
+          "attempt_id": "a1",
+          "outcome": null,
+          "created_at": {
+            "$present": true
+          }
+        }
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a2",
+        "outcome": {
+          "status": "sent",
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a1",
+        "outcome": {
+          "status": "failed",
+          "reason": "busy",
+          "error": {
+            "code": "busy",
+            "message": "busy",
+            "retryable": true
+          }
+        }
+      },
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a1",
+        "outcome": {
+          "status": "failed",
+          "reason": "busy",
+          "error": {
+            "code": "busy",
+            "message": "busy",
+            "retryable": true
+          }
+        }
+      },
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a1",
+        "outcome": {
+          "status": "sent",
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "attempt_id": "a1",
+          "outcome": {
+            "status": "failed",
+            "error": {
+              "retryable": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "other",
+        "attempt_id": "a2"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "a1",
+          "outcome": {
+            "status": "failed"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a2"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "a2",
+          "outcome": null
+        }
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a1",
+        "outcome": {
+          "status": "sent",
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a2",
+        "outcome": {
+          "status": "sent",
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a2",
+        "outcome": {
+          "status": "unknown"
+        }
+      },
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a3"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "a2",
+          "outcome": {
+            "status": "sent"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "attempt_id": "a2",
+          "outcome": {
+            "status": "sent",
+            "session_ids": [
+              "s1"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k2",
+        "content_hash": "h",
+        "attempt_id": "u1"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "u1"
+        }
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k2",
+        "content_hash": "h",
+        "attempt_id": "u1",
+        "outcome": {
+          "status": "unavailable",
+          "reason": "gone",
+          "error": {
+            "code": "gone",
+            "message": "gone",
+            "retryable": true
+          }
+        }
+      },
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k2",
+        "content_hash": "h",
+        "attempt_id": "u2"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "u2",
+          "outcome": null
+        }
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k3",
+        "content_hash": "h",
+        "attempt_id": "n1"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "n1"
+        }
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k3",
+        "content_hash": "h",
+        "attempt_id": "n1",
+        "outcome": {
+          "status": "failed",
+          "reason": "busy",
+          "error": {
+            "code": "busy",
+            "message": "busy",
+            "retryable": true
+          },
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k3",
+        "content_hash": "h",
+        "attempt_id": "n2"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": "n1",
+          "outcome": {
+            "status": "failed"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k4",
+        "content_hash": "h",
+        "attempt_id": "x1",
+        "outcome": {
+          "status": "sent",
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a4",
+        "outcome": {
+          "status": "sent",
+          "session_ids": [
+            "s1"
+          ]
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r9",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a4"
+      },
+      "expect": {
+        "error": "room_not_found"
+      }
+    },
+    {
+      "call": "store.complete_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "h",
+        "attempt_id": "a2"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.delete_room",
+      "room_id": "r1",
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k2",
+      "expect": {
+        "result": null
+      }
+    }
+  ]
+}

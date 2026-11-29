@@ -1,0 +1,159 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/an-unresolved-injection-is-never-authorized-again-by-a-repeat-or-a-restart",
+  "title": "A keyed injection whose outcome the store failed to write stays an unresolved reservation: neither a repeat, nor the restart of the process that made it, authorizes it again; after the restart, the same identity is still reported unknown and nothing is injected",
+  "rules": [
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-083"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The process's kit is built over the run's store, which outlives the process as a durable store does; the store fault fails the completion of the injection's reservation. After the restart, the process's channel holds a new session, and the delivery still names the first. The implementation's reservations do not expire, so no expiry is staged.",
+  "setup": {
+    "kit": {
+      "store_faults": true
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "processes": [
+      {
+        "id": "p2"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1",
+      "kit": "p2"
+    },
+    {
+      "store_fault": "complete_voice_delivery",
+      "fail": "receipt lost"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "kit": "p2",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s1",
+              "text": "Hi."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "restart_process": "p2"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s2",
+      "kit": "p2"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "attempt_id": {
+            "$present": true
+          },
+          "outcome": null
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "kit": "p2",
+      "expect": {
+        "result": {
+          "inject_calls": []
+        }
+      }
+    }
+  ]
+}

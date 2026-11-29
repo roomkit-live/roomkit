@@ -1,0 +1,161 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-keyed-injection-is-reserved-in-the-store-before-its-provider-is-called",
+  "title": "A keyed injection's attempt is reserved in the store before the provider is called: while the reservation is held, the provider has received nothing, the store holds the reservation with no outcome, and a concurrent claim of the same identity gets the held attempt back; once released, one injection goes out and the store holds its outcome under the same attempt",
+  "rules": [
+    "§22.1",
+    "§14.1"
+  ],
+  "requirements": [
+    "RK-22.1-074"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The claim of the delivery's reservation is held at a gate once the store answered it. The concurrent claim is made on the store itself, with another attempt and another content hash.",
+  "setup": {
+    "kit": {
+      "store_faults": true
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "store_fault": "claim_voice_delivery",
+      "gate": "claimed"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "background": true,
+      "as": "d1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k"
+    },
+    {
+      "wait_for": "claimed"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": []
+        }
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "room_id": "r1",
+          "channel_id": "rt",
+          "session_id": "s1",
+          "idempotency_key": "k",
+          "attempt_id": {
+            "$as": "owner"
+          },
+          "outcome": null
+        }
+      }
+    },
+    {
+      "call": "store.claim_voice_delivery",
+      "record": {
+        "room_id": "r1",
+        "channel_id": "rt",
+        "session_id": "s1",
+        "idempotency_key": "k",
+        "content_hash": "another",
+        "attempt_id": "late"
+      },
+      "expect": {
+        "result": {
+          "attempt_id": {
+            "$as": "owner"
+          },
+          "outcome": null
+        }
+      }
+    },
+    {
+      "open": "claimed"
+    },
+    {
+      "await": "d1",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s1",
+              "text": "Hi."
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "attempt_id": {
+            "$as": "owner"
+          },
+          "outcome": {
+            "status": "sent"
+          }
+        }
+      }
+    }
+  ]
+}

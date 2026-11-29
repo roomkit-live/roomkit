@@ -1,0 +1,147 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-greeting-reaches-each-session-of-the-realtime-channel-it-names",
+  "title": "A handoff handler's greeting naming a realtime channel is injected into each of that channel's sessions in the room, as the model's own line, and into no session of another room",
+  "rules": [
+    "§19.6",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-19.6-052"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "r1 holds two sessions of the channel, r2 one.",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "rounds": []
+        },
+        "agent": {
+          "auto_greet": false,
+          "role": "Sales"
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          },
+          {
+            "channel_id": "sales",
+            "category": "intelligence",
+            "access": "write_only"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          },
+          {
+            "channel_id": "sales",
+            "category": "intelligence",
+            "access": "write_only"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "bob",
+      "session_id": "s2"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r2",
+      "participant_id": "carol",
+      "session_id": "s3"
+    },
+    {
+      "call": "handoff_handler",
+      "handler": "h",
+      "router": {
+        "default_agent_id": "sales"
+      },
+      "greeting_map": {
+        "sales": "Hello"
+      }
+    },
+    {
+      "call": "save_conversation_state",
+      "room_id": "r1",
+      "transitions": [
+        {
+          "to_phase": "intake",
+          "to_agent": "sales"
+        }
+      ]
+    },
+    {
+      "call": "handoff.send_greeting",
+      "handler": "h",
+      "room_id": "r1",
+      "channel_id": "rt"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "injections": [
+            {
+              "session_id": "s1",
+              "text": "Hello",
+              "role": "assistant"
+            },
+            {
+              "session_id": "s2",
+              "text": "Hello",
+              "role": "assistant"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

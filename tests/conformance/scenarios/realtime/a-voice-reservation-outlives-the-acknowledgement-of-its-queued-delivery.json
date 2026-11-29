@@ -1,0 +1,119 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-voice-reservation-outlives-the-acknowledgement-of-its-queued-delivery",
+  "title": "A keyed injection's reservation outlives the delivery backend's acknowledgement of its item: the item delivered once more after its acknowledgement reuses the sent outcome, and its text is injected once",
+  "rules": [
+    "§22.1",
+    "§22.2"
+  ],
+  "requirements": [
+    "RK-22.1-080"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The backend delivers the item once more after its worker acknowledged it, as an at-least-once queue may. The outcomes are read as the AFTER_DELIVER hook sees each execution.",
+  "setup": {
+    "kit": {
+      "delivery_backend": {
+        "redelivers_acknowledged": true
+      }
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "seen",
+        "trigger": "after_deliver",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s1",
+              "text": "Hi."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "seen": [
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "sent",
+                "duplicate": false
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "metadata": {
+              "delivery_outcome": {
+                "status": "sent",
+                "duplicate": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

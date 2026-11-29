@@ -1,0 +1,183 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/an-explicit-session-takes-its-delivery-alone-and-a-channel-named-alone-needs-one-session",
+  "title": "A delivery naming a realtime session reaches that session alone, never every session of its room; one naming the channel alone reaches its one active session, and is no success where the room holds several sessions of it, or none",
+  "rules": [
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-050",
+    "RK-22.1-051"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "r1 holds two sessions of the channel, r2 none, r3 one. The reasons of the two refusals are the implementation's: §22.1 names none for them. Nothing is published into a room as text instead.",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "bob",
+      "session_id": "s2"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r3",
+      "participant_id": "carol",
+      "session_id": "s3"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "For bob.",
+      "channel_id": "rt",
+      "session_id": "s2",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "session_ids": [
+            "s2"
+          ]
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "For anyone.",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "status": {
+            "$lacks": "sent"
+          },
+          "reason": {
+            "$present": true
+          }
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r2",
+      "content": "For nobody.",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "status": {
+            "$lacks": "sent"
+          },
+          "reason": {
+            "$present": true
+          }
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r3",
+      "content": "For carol.",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "session_ids": [
+            "s3"
+          ]
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s2",
+              "text": "For bob."
+            },
+            {
+              "session_id": "s3",
+              "text": "For carol."
+            }
+          ],
+          "injections": [
+            {
+              "session_id": "s2",
+              "text": "For bob."
+            },
+            {
+              "session_id": "s3",
+              "text": "For carol."
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [],
+      "r2": [],
+      "r3": []
+    }
+  }
+}

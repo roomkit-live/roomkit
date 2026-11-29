@@ -1,0 +1,165 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-queued-batch-goes-in-at-its-playback-timeout-while-the-playback-still-plays",
+  "title": "The Queued strategy waits for a voice channel's playback as WaitForIdle does: the kit's, whose playback timeout passes first, delivers the batch of the requests that waited, the playback still playing; a delivery's own, whose playback timeout outlasts the playback, goes in once the playback ended",
+  "rules": [
+    "§22.2",
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-22.2-012"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "In r1 the reply's playback holds at its gate past the kit's strategy's 100 ms playback timeout, and is still held once both callers have their outcome. In r2 the delivery's own Queued keeps the implementation's playback timeout, longer than a call's bound: the delivery is still waiting while the playback holds, and is sent once it ended.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued",
+        "buffer_ms": 0,
+        "playback_timeout_ms": 100
+      }
+    },
+    "rooms": [
+      {
+        "id": "r1"
+      },
+      {
+        "id": "r2"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "playback_gate": "playing"
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "One moment please.",
+      "background": true,
+      "as": "reply"
+    },
+    {
+      "wait_for": "playing"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "First.",
+      "channel_id": "phone",
+      "background": true,
+      "as": "d1"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Second.",
+      "channel_id": "phone",
+      "background": true,
+      "as": "d2"
+    },
+    {
+      "await": "d1",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "await": "d2",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "wait_for": "playing",
+      "pending": "reply"
+    },
+    {
+      "open": "playing"
+    },
+    {
+      "await": "reply"
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "desk",
+      "room_id": "r2",
+      "participants": [
+        "bob"
+      ],
+      "playback_gate": "speaking"
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "desk",
+      "participant_id": "bob",
+      "text": "One moment please.",
+      "background": true,
+      "as": "answer"
+    },
+    {
+      "wait_for": "speaking"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r2",
+      "content": "Third.",
+      "channel_id": "desk",
+      "strategy": "queued",
+      "buffer_ms": 0,
+      "background": true,
+      "as": "d3"
+    },
+    {
+      "wait_for": "speaking",
+      "pending": "d3"
+    },
+    {
+      "open": "speaking"
+    },
+    {
+      "await": "answer"
+    },
+    {
+      "await": "d3",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "First.\n\nSecond."
+          }
+        }
+      ],
+      "r2": [
+        {
+          "content": {
+            "type": "text",
+            "body": "Third."
+          }
+        }
+      ]
+    }
+  }
+}

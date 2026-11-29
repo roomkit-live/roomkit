@@ -1,0 +1,132 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "idempotency/a-shared-store-keeps-a-voice-reservation-across-a-restart-until-its-room-is-deleted",
+  "title": "A voice reservation in a store that outlives its process is kept across the restart of the process that made it: a repeat of the identity after the restart reuses the sent outcome without injecting, and the reservation goes once its room is deleted",
+  "rules": [
+    "§22.1",
+    "§14.1"
+  ],
+  "requirements": [
+    "RK-22.1-081",
+    "RK-14.1-082"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The process's kit is built over the run's store, which outlives the process as a durable store does. The repeat names the session started before the restart, which a known outcome replays (RK-22.1-097). Cited in part: the process-local half is idempotency/a-process-local-store-forgets-a-voice-reservation-at-its-process-s-restart.",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "processes": [
+      {
+        "id": "p2"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1",
+      "kit": "p2"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "restart_process": "p2"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Hi.",
+      "kit": "p2",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "status": "sent",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "kit": "p2",
+      "expect": {
+        "result": {
+          "inject_calls": []
+        }
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": {
+          "outcome": {
+            "status": "sent"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.delete_room",
+      "room_id": "r1",
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "call": "store.get_voice_delivery",
+      "room_id": "r1",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k",
+      "expect": {
+        "result": null
+      }
+    }
+  ]
+}

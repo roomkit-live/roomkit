@@ -1,0 +1,228 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/an-injection-cut-raised-or-left-unrecorded-is-unknown-and-never-injected-again",
+  "title": "A keyed injection cut by its caller's cancellation as it was submitted, one whose provider raised, and one whose outcome the store failed to write are each unknown, and a repeat of each reuses that uncertainty without injecting again; a caller waiting for the owner of an attempt that raised learns it is unknown, and injects nothing",
+  "rules": [
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.1-086",
+    "RK-22.1-085"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The provider holds the first injection at a gate, where the caller is cancelled; it raises at the second; the store fault fails the third's completion, leaving its reservation unresolved. The fourth is held at a gate while a second caller of the same identity is made, then raises: the second caller may wait for the owner through the lock manager (RK-22.1-084) or come once it ended, and reads the owner's outcome either way. Cited in part for RK-22.1-085: the worker's retries are realtime/a-queued-injection-is-retried-only-after-an-explicit-retryable-not-sent.",
+  "setup": {
+    "kit": {
+      "store_faults": true
+    },
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "inject_script": [
+            {
+              "gate": "sending"
+            },
+            {
+              "fails": "connection lost"
+            },
+            {},
+            {
+              "gate": "owner",
+              "fails": "connection lost"
+            }
+          ]
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "One.",
+      "background": true,
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k1",
+      "as": "cut"
+    },
+    {
+      "wait_for": "sending"
+    },
+    {
+      "cancel": "cut"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "One.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k1",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Two.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k2",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Two.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k2",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "store_fault": "complete_voice_delivery",
+      "fail": "receipt lost"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Three.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k3",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Three.",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k3",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Four.",
+      "background": true,
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k4",
+      "as": "owner"
+    },
+    {
+      "wait_for": "owner"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Four.",
+      "background": true,
+      "channel_id": "rt",
+      "session_id": "s1",
+      "idempotency_key": "k4",
+      "as": "waiter"
+    },
+    {
+      "open": "owner"
+    },
+    {
+      "await": "owner",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": false
+        }
+      }
+    },
+    {
+      "await": "waiter",
+      "expect": {
+        "result": {
+          "status": "unknown",
+          "duplicate": true
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "inject_calls": [
+            {
+              "session_id": "s1",
+              "text": "One."
+            },
+            {
+              "session_id": "s1",
+              "text": "Two."
+            },
+            {
+              "session_id": "s1",
+              "text": "Three."
+            },
+            {
+              "session_id": "s1",
+              "text": "Four."
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
