@@ -1,0 +1,143 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "hooks/an-event-s-handlers-run-one-after-another-in-the-order-registered",
+  "title": "The handlers of a framework event run one after another in the order registered: the second starts only once the first, held at a gate, has returned",
+  "rules": [
+    "§8.2"
+  ],
+  "requirements": [
+    "RK-8.2-065"
+  ],
+  "notes": "Two handlers of event_processed, each reacting once, to whichever event reaches it first: the first holds at first, then sends first; the second sends second at once. Run in turn, first is stored before second; in the reverse order, second comes first; run side by side, the second sends at once while the first holds, so that second comes first but for a scheduling that ran the first's whole send before it. Python: core/mixins/helpers.py _emit_framework_event (each handler awaited in turn); roomkit-rs: events.rs Handlers::emit_at (each awaited in a loop on one task).",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "event_processed",
+        "reactions": [
+          {
+            "gate": "first",
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "ws",
+                "content": {
+                  "type": "text",
+                  "body": "first"
+                },
+                "as": "first"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "event": "event_processed",
+        "reactions": [
+          {
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "ws",
+                "content": {
+                  "type": "text",
+                  "body": "second"
+                },
+                "as": "second"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "background": true,
+      "as": "inbound"
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "await": "inbound",
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "go"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "type": "text",
+            "body": "first"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "type": "text",
+            "body": "second"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,187 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reentrancy/a-task-an-event-handler-starts-calls-at-its-own-depth-once-the-handler-returned",
+  "title": "A task a turn's framework-event handler starts calls at the depth of its own event once that handler has returned, while another handler of the same event still runs at the turn's depth",
+  "rules": [
+    "§8.2",
+    "§8.3",
+    "§9.5.1"
+  ],
+  "requirements": [
+    "RK-8.3-021"
+  ],
+  "notes": "Both handlers of ai_response run in the order registered, each ended before the next starts (RK-8.2-065): once the second holds at its gate, the first has returned. The first starts a task held at late, then sends within as it runs, at the turn's response depth 1; once the second holds, the task sends after at depth 0, its own; the second then sends from-b at depth 1. Python: core/mixins/helpers.py _emit_framework_event (floors_lent_while_it_runs per handler); roomkit-rs: events.rs Handlers::emit_at.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ai",
+        "type": "ai",
+        "category": "intelligence",
+        "model": {
+          "rounds": [
+            {
+              "text": "answer"
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ai"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "ai_response",
+        "reactions": [
+          {
+            "spawn": {
+              "gate": "late",
+              "do": [
+                {
+                  "call": "send_event",
+                  "room_id": "$room",
+                  "channel_id": "ai",
+                  "content": {
+                    "type": "text",
+                    "body": "after"
+                  },
+                  "as": "after"
+                }
+              ],
+              "after_do_gate": "after-sent"
+            },
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "ai",
+                "content": {
+                  "type": "text",
+                  "body": "within"
+                },
+                "as": "within"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "event": "ai_response",
+        "reactions": [
+          {
+            "gate": "second",
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "ai",
+                "content": {
+                  "type": "text",
+                  "body": "from-b"
+                },
+                "as": "from_b"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "background": true,
+      "as": "inbound"
+    },
+    {
+      "wait_for": "second"
+    },
+    {
+      "open": "late"
+    },
+    {
+      "wait_for": "after-sent"
+    },
+    {
+      "open": "second"
+    },
+    {
+      "open": "after-sent"
+    },
+    {
+      "await": "inbound",
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "actions": {
+      "within": [
+        {
+          "result": {
+            "content": {
+              "type": "text",
+              "body": "within"
+            },
+            "chain_depth": 1,
+            "blocked_by": null
+          }
+        }
+      ],
+      "after": [
+        {
+          "result": {
+            "content": {
+              "type": "text",
+              "body": "after"
+            },
+            "chain_depth": 0,
+            "blocked_by": null
+          }
+        }
+      ],
+      "from_b": [
+        {
+          "result": {
+            "content": {
+              "type": "text",
+              "body": "from-b"
+            },
+            "chain_depth": 1,
+            "blocked_by": null
+          }
+        }
+      ]
+    }
+  }
+}
