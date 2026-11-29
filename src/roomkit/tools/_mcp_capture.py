@@ -21,10 +21,19 @@ caller wrote, and no other. A connection that propagates the trace context
 as the kit's telemetry names it to another process, unless the caller wrote
 a trace context of its own, which goes whole instead (RK-21.2-057). roomkit-rs
 does the same (``roomkit-mcp``'s ``trace.rs``).
+
+On a connection that bounds its messages (stdio, whose SDK reader bounds no
+line), a message the transport read past the bound never reaches the session:
+an answer becomes an error for the request it answers, which fails at once,
+the connection going on; anything else is dropped. The SDK has already read it
+whole, so this bounds what the session takes, not what the pipe held, and it
+measures the message as the SDK writes it back, not the line.
+roomkit-rs fails the request the same way (``roomkit-mcp``'s ``bounded.rs``).
 """
 
 from __future__ import annotations
 
+import logging
 from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -32,6 +41,8 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from roomkit.telemetry.context import current_telemetry, get_current_span
+
+logger = logging.getLogger("roomkit.tools.mcp")
 
 Shown = Callable[[dict[str, Any]], dict[str, Any]]
 """What the session reads in place of a ticket's result, given that result."""
@@ -112,16 +123,31 @@ class WireCapture:
     """The raw results of the requests made under :meth:`ticket` on one
     connection."""
 
-    def __init__(self, *, propagate_trace_context: bool = False) -> None:
+    def __init__(
+        self, *, propagate_trace_context: bool = False, message_limit: int | None = None
+    ) -> None:
         from mcp.shared.message import SessionMessage
-        from mcp.types import JSONRPCNotification, JSONRPCRequest, JSONRPCResponse
+        from mcp.types import (
+            INTERNAL_ERROR,
+            ErrorData,
+            JSONRPCError,
+            JSONRPCNotification,
+            JSONRPCRequest,
+            JSONRPCResponse,
+        )
 
         self._message = SessionMessage
         self._request = JSONRPCRequest
         self._notification = JSONRPCNotification
         self._response = JSONRPCResponse
+        self._error = JSONRPCError
         self._sent: dict[Any, Ticket] = {}
         self._propagate = propagate_trace_context
+        self._limit = message_limit
+        self._too_long = ErrorData(
+            code=INTERNAL_ERROR,
+            message=f"the server's message exceeded the {message_limit} byte limit",
+        )
 
     def streams(self, read: Any, write: Any) -> tuple[Any, Any]:
         """The transport's *read* and *write* streams, as the session reads
@@ -195,7 +221,11 @@ class WireCapture:
         return self._message(message=rewritten, metadata=item.metadata)
 
     def _incoming(self, item: Any) -> Any:
+        """*item* as the session reads it, or ``None`` for a message it never
+        sees (one past the bound that answers no request)."""
         message = getattr(item, "message", None)
+        if message is not None and self._past_the_bound(message):
+            return self._refused(item, message)
         if not isinstance(message, self._response):
             return item
         answered = _correlated(message.id)
@@ -208,6 +238,26 @@ class WireCapture:
         ticket.result = message.result
         shown = self._response(jsonrpc="2.0", id=message.id, result=ticket.shown(message.result))
         return self._message(message=shown, metadata=item.metadata)
+
+    def _past_the_bound(self, message: Any) -> bool:
+        """Whether *message*, written as JSON, passes the connection's bound."""
+        if self._limit is None:
+            return False
+        written = message.model_dump_json(by_alias=True, exclude_unset=True)
+        # A character is one to four bytes in UTF-8: count bytes only between.
+        if len(written) * 4 <= self._limit:
+            return False
+        return len(written) > self._limit or len(written.encode()) > self._limit
+
+    def _refused(self, item: Any, message: Any) -> Any:
+        """What the session reads of *message*, past the bound: an error for
+        the request it answers, which fails at once; nothing else."""
+        logger.warning("MCP message past the %d byte limit refused", self._limit)
+        if not isinstance(message, (self._response, self._error)):
+            return None
+        self._sent.pop(_correlated(message.id), None)
+        refusal = self._error(jsonrpc="2.0", id=message.id, error=self._too_long)
+        return self._message(message=refusal, metadata=item.metadata)
 
 
 class _Outgoing:
@@ -241,13 +291,17 @@ class _Incoming:
         self._capture = capture
 
     async def receive(self) -> Any:
-        return self._capture._incoming(await self._stream.receive())
+        while (item := self._capture._incoming(await self._stream.receive())) is None:
+            pass
+        return item
 
     def __aiter__(self) -> _Incoming:
         return self
 
     async def __anext__(self) -> Any:
-        return self._capture._incoming(await self._stream.__anext__())
+        while (item := self._capture._incoming(await self._stream.__anext__())) is None:
+            pass
+        return item
 
     async def __aenter__(self) -> _Incoming:
         await self._stream.__aenter__()

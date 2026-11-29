@@ -288,10 +288,13 @@ def _empty_read(_result: dict[str, Any]) -> dict[str, Any]:
 
 
 _MESSAGE_LIMIT = 4 * 1024 * 1024
-"""The largest event a Streamable HTTP response's SSE stream may carry, in
-bytes: a larger one fails the request it answers (``MCPError``), the
-connection going on. roomkit-rs's bound on any MCP message. The SDK's
-default would be 1 MiB."""
+"""The largest event a Streamable HTTP response's SSE stream may carry, and
+the largest message over stdio, in bytes: a larger one fails the request it
+answers (``MCPError``), the connection going on. roomkit-rs's bound on any
+MCP message. The SDK's default SSE bound would be 1 MiB; its stdio reader has
+none, so a stdio message is refused once read (``WireCapture``), measured as
+the SDK writes it back as JSON: compact, without the members it does not
+model, where roomkit-rs counts the bytes of the line."""
 
 
 def _publish_structured_content(result: Any) -> None:
@@ -648,7 +651,11 @@ class MCPToolProvider:
         bound = asyncio.timeout(self._connect_timeout)
         try:
             async with bound:
-                capture = WireCapture(propagate_trace_context=self._propagate_trace_context)
+                capture = WireCapture(
+                    propagate_trace_context=self._propagate_trace_context,
+                    # The SDK's stdio reader bounds no line (RFC §21.2).
+                    message_limit=_MESSAGE_LIMIT if self._transport == "stdio" else None,
+                )
                 streams = capture.streams(*await self._open_transport(stack))
                 session, init = await self._negotiate(Client, streams, stack, capture)
                 self._modern = session.discover_result is not None
