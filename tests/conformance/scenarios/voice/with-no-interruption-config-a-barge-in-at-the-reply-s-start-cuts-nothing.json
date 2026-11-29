@@ -1,0 +1,87 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/with-no-interruption-config-a-barge-in-at-the-reply-s-start-cuts-nothing",
+  "title": "With no InterruptionConfig and no legacy threshold given, a transport barge-in at the start of the reply cuts nothing",
+  "rules": [
+    "Appendix A.10",
+    "§12.6"
+  ],
+  "requirements": [
+    "RK-A.10-007"
+  ],
+  "notes": "The reply is one word, 199 ms of audio, all of it sent before the gate holds the playback: whatever the time, what it has played stays under 200 ms. The legacy threshold's default maps to allow_during_first_ms and holds the barge-in back; voice/with-no-interruption-config-a-legacy-threshold-of-zero-lets-a-barge-in-cut shows the same barge-in cutting under a threshold of 0. In part: the default's value, 200 ms, is not pinned, the barge-in landing a few milliseconds into the reply, and a barge-in past 200 ms of played audio, which is on real time, is not observed.",
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "cut",
+        "trigger": "on_barge_in",
+        "execution": "async"
+      },
+      {
+        "name": "stopped",
+        "trigger": "on_tts_cancelled",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "playback_gates": [
+        "playing"
+      ],
+      "tts": {
+        "word_ms": 199
+      },
+      "interruption": null
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "Ready.",
+      "background": true,
+      "as": "reply"
+    },
+    {
+      "wait_for": "playing"
+    },
+    {
+      "call": "voice.barge_in",
+      "channel_id": "phone",
+      "participant_id": "alice"
+    },
+    {
+      "open": "playing"
+    },
+    {
+      "await": "reply"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "cut": [],
+      "stopped": []
+    }
+  }
+}

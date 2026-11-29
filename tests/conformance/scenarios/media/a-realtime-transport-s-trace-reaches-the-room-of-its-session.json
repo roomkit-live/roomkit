@@ -1,0 +1,81 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "media/a-realtime-transport-s-trace-reaches-the-room-of-its-session",
+  "title": "A realtime voice channel bridges its transport's protocol trace to its own emitter: a trace naming only its session reaches the session's room",
+  "rules": [
+    "§15.6"
+  ],
+  "requirements": [
+    "RK-15.6-015",
+    "RK-15.6-018"
+  ],
+  "notes": "The channel's transport emits through the emitter the channel set on it (set_trace_emitter), naming the session and no room: the framework's handler resolves the room through the realtime channel's sessions. In part: the voice channel's bridge is media/a-voice-transport-s-trace-reaches-the-room-of-its-session's; a transport forwarding to a backend of its own is not observed.",
+  "requires_features": [
+    "protocol_trace",
+    "realtime"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "capture",
+        "trigger": "on_protocol_trace",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.trace",
+      "channel_id": "rt",
+      "session_id": "s1",
+      "trace": {
+        "direction": "outbound",
+        "protocol": "scripted",
+        "summary": "Answer on the call"
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "capture": [
+        {
+          "trigger": "on_protocol_trace",
+          "room_id": "r1",
+          "trace": {
+            "channel_id": "rt",
+            "session_id": "s1",
+            "direction": "outbound",
+            "summary": "Answer on the call"
+          }
+        }
+      ]
+    }
+  }
+}

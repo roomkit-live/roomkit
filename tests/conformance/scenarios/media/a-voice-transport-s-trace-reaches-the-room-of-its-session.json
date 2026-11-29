@@ -1,0 +1,118 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "media/a-voice-transport-s-trace-reaches-the-room-of-its-session",
+  "title": "A voice channel bridges its transport's protocol trace to its own emitter: a trace naming only its session reaches the session's room",
+  "rules": [
+    "§15.6"
+  ],
+  "requirements": [
+    "RK-15.6-015",
+    "RK-15.6-016",
+    "RK-15.6-018"
+  ],
+  "notes": "The scripted transport emits through the emitter its channel set on it (set_trace_emitter), naming the session and no room: the framework's handler resolves the room through the voice channel's session bindings. The first trace is emitted once the channel is registered, before any callback of its own: the framework's handler enabled its trace and the bridge; the second, once a callback is registered too, reaches both. In part: the realtime voice channel's bridge is media/a-realtime-transport-s-trace-reaches-the-room-of-its-session's; every channel of a scenario is registered, so a transport with no emitter before trace was enabled, or once trace is disabled, is not observed.",
+  "requires_features": [
+    "protocol_trace",
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "capture",
+        "trigger": "on_protocol_trace",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "call-1"
+      }
+    },
+    {
+      "call": "voice.trace",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "trace": {
+        "direction": "inbound",
+        "protocol": "scripted",
+        "summary": "Offer on the call",
+        "metadata": {
+          "step": "offer"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "channel.on_trace",
+      "channel_id": "phone",
+      "callback": "observer"
+    },
+    {
+      "call": "voice.trace",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "trace": {
+        "direction": "outbound",
+        "protocol": "scripted",
+        "summary": "Answer on the call"
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "capture": [
+        {
+          "trigger": "on_protocol_trace",
+          "room_id": "r1",
+          "trace": {
+            "channel_id": "phone",
+            "session_id": "call-1",
+            "direction": "inbound",
+            "protocol": "scripted",
+            "summary": "Offer on the call",
+            "metadata": {
+              "step": "offer"
+            }
+          }
+        },
+        {
+          "trigger": "on_protocol_trace",
+          "room_id": "r1",
+          "trace": {
+            "channel_id": "phone",
+            "session_id": "call-1",
+            "direction": "outbound",
+            "summary": "Answer on the call"
+          }
+        }
+      ]
+    },
+    "trace_callbacks": {
+      "observer": [
+        {
+          "channel_id": "phone",
+          "session_id": "call-1",
+          "summary": "Answer on the call"
+        }
+      ]
+    }
+  }
+}
