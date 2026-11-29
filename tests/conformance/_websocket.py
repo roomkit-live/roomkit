@@ -40,6 +40,7 @@ _REGISTRATION = {
     "send_fn",
     "stream_send_fn",
     "record_as",
+    "stream_record_as",
 }
 
 # Each call's arguments, for the shape check.
@@ -99,12 +100,16 @@ def _stream_record(message: Any) -> dict[str, Any]:
 
 class _Recorder:
     """A registration's recording functions: each records the call it is
-    handed under the registration's name, then reacts."""
+    handed under the registration's name (its stream function's own, when
+    it names one), then reacts."""
 
     def __init__(self, harness: Harness, spec: Mapping[str, Any]) -> None:
         self._harness = harness
         channel_sends = harness.observed.websocket_sends.setdefault(spec["channel_id"], {})
-        self._sends = channel_sends.setdefault(spec.get("record_as", spec["connection_id"]), [])
+        name = spec.get("record_as", spec["connection_id"])
+        self._sends = channel_sends.setdefault(name, [])
+        # The stream function records apart under its own name when given.
+        self._streamed = channel_sends.setdefault(spec.get("stream_record_as", name), [])
         self._send_reactions = Reactions(spec.get("send_fn"))
         self._stream_reactions = Reactions(spec.get("stream_send_fn"))
 
@@ -114,7 +119,7 @@ class _Recorder:
 
     async def stream(self, connection_id: str, message: Any) -> None:
         record = _stream_record(message)
-        self._sends.append(record)
+        self._streamed.append(record)
         subject = {"stream": record["stream"], "text": record.get("text")}
         await self._react(self._stream_reactions.pick(subject))
 
