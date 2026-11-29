@@ -1,0 +1,172 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-pipeline-session-speaks-with-its-active-agent-s-voice-and-a-handoff-switches-it",
+  "title": "A realtime pipeline session is its active agent's configuration, its prompt, its voice and its tools, over the channel's own, and a handoff reconfigures it to the next agent's",
+  "rules": [
+    "§19.5",
+    "§19.1"
+  ],
+  "requirements": [
+    "RK-19.5-021",
+    "RK-19.1-004"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The channel sets a prompt and a voice of its own, which neither agent's session takes. A handoff call's own result is not read: the reconfiguration it makes reports the call abandoned (Scripted realtime sessions). Python: orchestration/_realtime_pipeline.py _agent_config (agent.voice), on_handoff_complete. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "system_prompt": "Channel prompt",
+          "voice": "channel-voice"
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "agent": {
+          "role": "Sales",
+          "voice": "sales-voice"
+        },
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Sales prompt",
+        "tools": [
+          {
+            "name": "book",
+            "description": "Books",
+            "returns": "booked"
+          }
+        ]
+      },
+      {
+        "id": "support",
+        "type": "ai",
+        "agent": {
+          "role": "Support",
+          "voice": "support-voice"
+        },
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Support prompt",
+        "tools": [
+          {
+            "name": "refund",
+            "description": "Refunds",
+            "returns": "refunded"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "intake",
+          "agent_id": "sales",
+          "next": "support"
+        },
+        {
+          "phase": "support",
+          "agent_id": "support"
+        }
+      ],
+      "agents": [
+        "sales",
+        "support"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "handoff_conversation",
+      "arguments": {
+        "target": "support",
+        "reason": "r",
+        "summary": "s"
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "connects": [
+            {
+              "room_id": "r1",
+              "system_prompt": "Sales prompt\n--- Agent Identity ---\nRole: Sales",
+              "voice": "sales-voice"
+            }
+          ],
+          "reconfigures": [
+            {
+              "room_id": "r1",
+              "system_prompt": "Support prompt\n--- Agent Identity ---\nRole: Support",
+              "voice": "support-voice"
+            }
+          ],
+          "declared": [
+            {
+              "book": {
+                "$present": true
+              },
+              "handoff_conversation": {
+                "$present": true
+              },
+              "refund": {
+                "$absent": true
+              }
+            },
+            {
+              "refund": {
+                "$present": true
+              },
+              "handoff_conversation": {
+                "$present": true
+              },
+              "book": {
+                "$absent": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

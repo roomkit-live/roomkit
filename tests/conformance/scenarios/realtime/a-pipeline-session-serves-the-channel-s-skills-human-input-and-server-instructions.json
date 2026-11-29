@@ -1,0 +1,134 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-pipeline-session-serves-the-channel-s-skills-human-input-and-server-instructions",
+  "title": "A realtime pipeline session serves the channel's skills, its human-input tools and its MCP servers' instructions under its agent's prompt",
+  "rules": [
+    "§19.5",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-19.5-033"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "Cited in part: never an agent's skills, human input, server instructions, planner, sandbox or external handler is observed at the install, which refuses such an agent (realtime/a-realtime-pipeline-refuses-the-agents-human-input and RK-19.5-034's scenarios), so no live session can show one. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "system_prompt": "Channel prompt",
+          "server_instructions": {
+            "docs": "Search the docs before answering."
+          },
+          "human_input": {
+            "tool_names": [
+              "ask_person"
+            ],
+            "tools": [
+              {
+                "name": "ask_person",
+                "description": "Asks a person"
+              }
+            ]
+          },
+          "skills": [
+            {
+              "name": "billing",
+              "description": "Billing work",
+              "instructions": "Refund with care."
+            }
+          ]
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "agent": {
+          "role": "Sales"
+        },
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Sales prompt"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "intake",
+          "agent_id": "sales"
+        }
+      ],
+      "agents": [
+        "sales"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "connects": [
+            {
+              "room_id": "r1",
+              "system_prompt": {
+                "$contains": [
+                  "Sales prompt\n--- Agent Identity ---\nRole: Sales",
+                  "## MCP server: docs\n<server_instructions>\nSearch the docs before answering.\n</server_instructions>",
+                  "<skill name=\"billing\">"
+                ]
+              }
+            }
+          ],
+          "declared": [
+            {
+              "activate_skill": {
+                "$present": true
+              },
+              "read_skill_reference": {
+                "$present": true
+              },
+              "handoff_conversation": {
+                "$present": true
+              },
+              "ask_person": {
+                "$present": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

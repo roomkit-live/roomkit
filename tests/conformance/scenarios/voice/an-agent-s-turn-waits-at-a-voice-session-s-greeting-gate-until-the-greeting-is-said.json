@@ -1,0 +1,183 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/an-agent-s-turn-waits-at-a-voice-session-s-greeting-gate-until-the-greeting-is-said",
+  "title": "An agent's delivery waits at a voice session's greeting gate while the greeting is played: a message for the agent reaches its turn only once the greeting was said",
+  "rules": [
+    "§19.1"
+  ],
+  "requirements": [
+    "RK-19.1-041"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "The voice transport holds every playback at playing, the greeting's first. The clock.advance waits until one wait on the virtual clock is pending, the gate's bound: the message's delivery to the agent is then held there, and the timeline holds no answer. Python: core/mixins/channel_ops.py (auto greet sets the gate), core/event_router.py (an intelligence channel's delivery waits on it), core/mixins/greeting.py _wait_greeting_gate. roomkit-rs reports it skipped (voice, O1).",
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "agent": {
+          "role": "Host",
+          "greeting": "Welcome!"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Answer."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "a"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "room_id": "r1",
+      "channel_id": "voice",
+      "participants": [
+        "alice"
+      ],
+      "playback_gate": "playing"
+    },
+    {
+      "wait_for": "playing"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "background": true,
+      "as": "m1"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "get_timeline",
+      "room_id": "r1",
+      "expect": {
+        "result": [
+          {
+            "type": "channel_attached"
+          },
+          {
+            "type": "channel_attached"
+          },
+          {
+            "type": "channel_attached"
+          },
+          {
+            "id": "r1#0",
+            "source": {
+              "channel_id": "a"
+            },
+            "content": {
+              "body": "Welcome!"
+            },
+            "metadata": {
+              "auto_greeting": true
+            }
+          },
+          {
+            "id": "r1#1",
+            "source": {
+              "channel_id": "sms"
+            },
+            "content": {
+              "body": "Hi"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "open": "playing"
+    },
+    {
+      "await": "m1"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "source": {
+            "channel_id": "a"
+          },
+          "content": {
+            "body": "Welcome!"
+          },
+          "metadata": {
+            "auto_greeting": true
+          }
+        },
+        {
+          "source": {
+            "channel_id": "sms"
+          },
+          "content": {
+            "body": "Hi"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "a"
+          },
+          "content": {
+            "body": "Answer."
+          },
+          "responds_to": "r1#1"
+        }
+      ]
+    },
+    "models": {
+      "a": [
+        {
+          "messages": [
+            {
+              "role": "assistant",
+              "text": "Welcome!"
+            },
+            {
+              "role": "user",
+              "text": "Hi"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

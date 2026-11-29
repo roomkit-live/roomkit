@@ -1,0 +1,204 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-pipeline-s-handoff-greets-with-the-new-agent-after-the-farewell-in-its-room-alone",
+  "title": "A Pipeline strategy that greets on handoff has the agent a handoff in its room made active greet on its voice channel, after the farewell; a handoff in another room is greeted by nobody",
+  "rules": [
+    "§19.7.1"
+  ],
+  "requirements": [
+    "RK-19.7.1-010",
+    "RK-19.7.1-011"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "The outgoing agent says nothing after its handoff call, so the farewell is the first thing spoken after the person's words. The voice channel serves r2 too, where bob holds a session of it and the handoff is a handoff handler's of its own, outside the strategy: its ON_HANDOFF reaches no greeting, which the room hooks of r1 hold, so b is cued once and nothing is spoken in r2. Python: orchestration/_handoff_greeting.py HandoffGreeting.register (room hooks), _greet. roomkit-rs reports it skipped (voice, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "agent": {
+          "role": "Sales"
+        },
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "h1",
+                  "name": "handoff_conversation",
+                  "arguments": {
+                    "target": "b",
+                    "reason": "billing",
+                    "summary": "Asks about a bill."
+                  }
+                }
+              ]
+            },
+            {}
+          ]
+        },
+        "max_empty_retries": 0
+      },
+      {
+        "id": "b",
+        "type": "ai",
+        "agent": {
+          "role": "Billing"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Billing here, how can I help?"
+            },
+            {
+              "text": "never"
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "a"
+          },
+          {
+            "channel_id": "b"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "p",
+        "pipeline": {
+          "agents": [
+            "a",
+            "b"
+          ],
+          "voice_channel_id": "voice",
+          "greet_on_handoff": true,
+          "greeting_prompt": "Introduce yourself.",
+          "farewell_prompt": "Goodbye from sales."
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "room_id": "r1",
+      "channel_id": "voice",
+      "participants": [
+        "alice"
+      ]
+    },
+    {
+      "call": "attach_channel",
+      "room_id": "r2",
+      "channel_id": "voice"
+    },
+    {
+      "call": "voice.join",
+      "channel_id": "voice",
+      "participant_id": "bob",
+      "room_id": "r2"
+    },
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "p"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "My bill"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "voice"
+    },
+    {
+      "call": "handoff_handler",
+      "handler": "h2",
+      "router": {
+        "default_agent_id": "a"
+      }
+    },
+    {
+      "call": "handoff.handle",
+      "handler": "h2",
+      "room_id": "r2",
+      "calling_agent_id": "a",
+      "arguments": {
+        "target": "b",
+        "reason": "r",
+        "summary": "s"
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "voice",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "My bill",
+            "Goodbye from sales.",
+            "Billing here, how can I help?"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "b": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "My bill"
+            },
+            {
+              "role": "user",
+              "text": "[Instruction from the application: nobody in this conversation said it. Act on it now, in your own words, without quoting it.]\nIntroduce yourself."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

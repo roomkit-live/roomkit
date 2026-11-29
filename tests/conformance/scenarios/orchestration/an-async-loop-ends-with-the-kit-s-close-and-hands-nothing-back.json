@@ -1,0 +1,151 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "orchestration/an-async-loop-ends-with-the-kit-s-close-and-hands-nothing-back",
+  "title": "Closing the kit cancels an asynchronous Loop at work: its producer's delegation posts its own end, then the loop's terminal entry is failed, cancelled, and nothing is handed back to the session",
+  "rules": [
+    "§19.7.4"
+  ],
+  "requirements": [
+    "RK-19.7.4-029"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The writer holds its turn at a gate no step opens. Cited as a supervisor's background run is (orchestration/a-supervisor-s-background-team-ends-with-the-kit-s-close): that the cancelled run frees its room is not observed, since nothing can run in the room once the kit is closed. Python: tests/orchestration/test_background_close.py; orchestration/_background.py _work. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "writer",
+        "type": "ai",
+        "agent": {
+          "role": "Writer"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Draft.",
+              "gate": "w"
+            }
+          ]
+        }
+      },
+      {
+        "id": "editor",
+        "type": "ai",
+        "agent": {
+          "role": "Editor"
+        },
+        "model": {
+          "rounds": []
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "review",
+        "loop": {
+          "agent": "writer",
+          "reviewer": "editor",
+          "async_delivery": true
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "review"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "delegate_loop",
+      "arguments": {
+        "task": "Write it."
+      }
+    },
+    {
+      "wait_for": "w"
+    },
+    {
+      "call": "close"
+    },
+    {
+      "call": "status.recent",
+      "n": 20,
+      "expect": {
+        "result": [
+          {
+            "agent_id": "writer",
+            "action": "iteration",
+            "status": "pending",
+            "detail": "Write it.",
+            "metadata": {
+              "room_id": "r1",
+              "role": "producer"
+            }
+          },
+          {
+            "agent_id": "writer",
+            "action": "iteration",
+            "status": "failed",
+            "detail": "cancelled",
+            "metadata": {
+              "room_id": "r1",
+              "role": "producer"
+            }
+          },
+          {
+            "agent_id": "orchestration",
+            "action": "loop",
+            "status": "failed",
+            "detail": "cancelled",
+            "metadata": {
+              "room_id": "r1",
+              "producer": "writer"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "injections": []
+        }
+      }
+    }
+  ]
+}

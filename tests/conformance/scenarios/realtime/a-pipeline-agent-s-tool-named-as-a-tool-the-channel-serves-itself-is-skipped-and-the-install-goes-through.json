@@ -1,0 +1,162 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-pipeline-agent-s-tool-named-as-a-tool-the-channel-serves-itself-is-skipped-and-the-install-goes-through",
+  "title": "A realtime pipeline agent's tools named as the channel's host definition, its human-input tools, declared or not, or the tools it serves itself, its skills' and Tool Search's, are left out of the agent's session, and the install goes through with the agent's other tool",
+  "rules": [
+    "§19.5",
+    "§21.1"
+  ],
+  "requirements": [
+    "RK-19.5-029"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "ask_quietly is a name the channel's human input serves without declaring it. The channel's Tool Search pins lookup, book, ask_person and ask_quietly, so that an agent's copy of any of them would be declared: each name is read at one position, which such a copy beside the channel's would move, and ask_quietly would appear. The positions are Python's order, which the RFC does not set. Cited in part: Tool Search's and the skills' tools are reserved while the session declares them; a name reserved while it is not declared (Tool Search under its threshold) is not observed. Python: orchestration/_realtime_pipeline.py _carried_tool_names. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "lookup": {
+              "result": "channel lookup"
+            }
+          },
+          "human_input": {
+            "tool_names": [
+              "ask_person",
+              "ask_quietly"
+            ],
+            "tools": [
+              {
+                "name": "ask_person",
+                "description": "Asks a person"
+              }
+            ]
+          },
+          "skills": [
+            {
+              "name": "billing",
+              "description": "Billing work",
+              "instructions": "Refund with care."
+            }
+          ],
+          "tool_search": true,
+          "tool_search_pinned": [
+            "lookup",
+            "book",
+            "ask_person",
+            "ask_quietly"
+          ]
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "agent": {
+          "role": "Sales"
+        },
+        "model": {
+          "rounds": []
+        },
+        "tool_search": false,
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "lookup",
+            "returns": "the agent's"
+          },
+          {
+            "name": "ask_person",
+            "description": "ask_person",
+            "returns": "the agent's"
+          },
+          {
+            "name": "ask_quietly",
+            "description": "ask_quietly",
+            "returns": "the agent's"
+          },
+          {
+            "name": "activate_skill",
+            "description": "activate_skill",
+            "returns": "the agent's"
+          },
+          {
+            "name": "find_tools",
+            "description": "find_tools",
+            "returns": "the agent's"
+          },
+          {
+            "name": "book",
+            "description": "book",
+            "returns": "the agent's"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "intake",
+          "agent_id": "sales"
+        }
+      ],
+      "agents": [
+        "sales"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "declared": [
+            {
+              "activate_skill": 0,
+              "read_skill_reference": 1,
+              "find_tools": 2,
+              "list_tools": 3,
+              "lookup": 4,
+              "book": 5,
+              "handoff_conversation": 6,
+              "ask_person": 7,
+              "ask_quietly": {
+                "$absent": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

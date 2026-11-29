@@ -1,0 +1,115 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-handoff-handler-over-a-realtime-channel-refuses-a-declared-agent-or-a-channel-that-is-no-agent",
+  "title": "A handoff handler whose event channel is a realtime channel refuses, when given its agents, one the kit holds by its declaration alone and an intelligence channel that is no agent, and takes live agents",
+  "rules": [
+    "§19.6"
+  ],
+  "requirements": [
+    "RK-19.6-044"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "plain is a scripted AI channel with no agent identity. A handler with no realtime channel takes declared agents (orchestration/a-handoff-handler-with-no-realtime-channel-takes-declared-agents). Python: orchestration/handoff.py HandoffHandler.agents, require_live_agents. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "front",
+        "type": "ai",
+        "agent": {
+          "role": "Front desk"
+        },
+        "model": {
+          "rounds": []
+        }
+      },
+      {
+        "id": "billing",
+        "type": "ai",
+        "agent": {
+          "role": "Billing"
+        },
+        "model": {
+          "rounds": []
+        },
+        "declared": true
+      },
+      {
+        "id": "plain",
+        "type": "ai",
+        "model": {
+          "rounds": []
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "handoff_handler",
+      "handler": "h1",
+      "router": {
+        "default_agent_id": "front"
+      },
+      "event_channel_id": "rt",
+      "agents": [
+        "front",
+        "billing"
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "handoff_handler",
+      "handler": "h2",
+      "router": {
+        "default_agent_id": "front"
+      },
+      "event_channel_id": "rt",
+      "agents": [
+        "front",
+        "plain"
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "handoff_handler",
+      "handler": "h3",
+      "router": {
+        "default_agent_id": "front"
+      },
+      "event_channel_id": "rt",
+      "agents": [
+        "front"
+      ],
+      "expect": {
+        "result": null
+      }
+    }
+  ]
+}

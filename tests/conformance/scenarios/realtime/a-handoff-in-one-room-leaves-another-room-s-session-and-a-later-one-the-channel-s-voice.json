@@ -1,0 +1,172 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-handoff-in-one-room-leaves-another-room-s-session-and-a-later-one-the-channel-s-voice",
+  "title": "A handoff in one room of a realtime pipeline reconfigures that room's session with the next agent's voice and writes no voice into the shared channel: another room's session and a session started later still speak with the channel's own",
+  "rules": [
+    "§19.7",
+    "§19.5"
+  ],
+  "requirements": [
+    "RK-19.7-069"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "sales sets no voice, so its sessions take the channel's; a handoff in r1 makes support, with a voice of its own, r1's agent. A voice written into the channel for r1 would reach r3's session, which starts with sales. Cited in part: on a voice channel, a Pipeline strategy installed in one room writes its agents' voices into the channel's voice map, which every room the channel serves reads (RK-19.7.1-009 asks for that map); which of the two units gives way there is HITL 17c449c2. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "voice": "channel-voice"
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "agent": {
+          "role": "Sales"
+        },
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Sales prompt"
+      },
+      {
+        "id": "support",
+        "type": "ai",
+        "agent": {
+          "role": "Support",
+          "voice": "support-voice"
+        },
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Support prompt"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "intake",
+          "agent_id": "sales",
+          "next": "support"
+        },
+        {
+          "phase": "support",
+          "agent_id": "support"
+        }
+      ],
+      "agents": [
+        "sales",
+        "support"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r2",
+      "participant_id": "bob"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "handoff_conversation",
+      "arguments": {
+        "target": "support",
+        "reason": "r",
+        "summary": "s"
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r3",
+      "participant_id": "carol"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "connects": [
+            {
+              "room_id": "r1",
+              "voice": "channel-voice"
+            },
+            {
+              "room_id": "r2",
+              "voice": "channel-voice"
+            },
+            {
+              "room_id": "r3",
+              "voice": "channel-voice"
+            }
+          ],
+          "reconfigures": [
+            {
+              "room_id": "r1",
+              "system_prompt": "Support prompt\n--- Agent Identity ---\nRole: Support",
+              "voice": "support-voice"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,164 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-pipeline-s-voice-channel-speaks-each-agent-with-the-agent-s-voice",
+  "title": "On the voice channel a Pipeline strategy names, each agent speaks with its own voice: the channel's voice map takes the agents' voices, and the person's words are synthesized with none",
+  "rules": [
+    "§19.7.1",
+    "§19.1"
+  ],
+  "requirements": [
+    "RK-19.7.1-009",
+    "RK-19.1-004"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "The voice channel speaks every text the room broadcasts to it, the person's messages included. Python: orchestration/pipeline.py wire_voice_map; channels/_voice_tts.py. roomkit-rs reports it skipped (voice, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "agent": {
+          "role": "Sales",
+          "voice": "a-voice"
+        },
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "h1",
+                  "name": "handoff_conversation",
+                  "arguments": {
+                    "target": "b",
+                    "reason": "billing",
+                    "summary": "Asks about a bill."
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Passing you on."
+            }
+          ]
+        }
+      },
+      {
+        "id": "b",
+        "type": "ai",
+        "agent": {
+          "role": "Billing",
+          "voice": "b-voice"
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Billing here."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "p",
+        "pipeline": {
+          "agents": [
+            "a",
+            "b"
+          ],
+          "voice_channel_id": "voice"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "room_id": "r1",
+      "channel_id": "voice",
+      "participants": [
+        "alice"
+      ]
+    },
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "p"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "voice"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "My bill"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "voice"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "voice",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "Hi",
+            "Passing you on.",
+            "My bill",
+            "Billing here."
+          ],
+          "synthesized_voices": [
+            null,
+            "a-voice",
+            null,
+            "b-voice"
+          ]
+        }
+      }
+    }
+  ]
+}

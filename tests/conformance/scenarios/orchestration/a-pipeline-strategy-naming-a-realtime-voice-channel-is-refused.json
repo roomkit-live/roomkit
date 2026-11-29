@@ -1,0 +1,101 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "orchestration/a-pipeline-strategy-naming-a-realtime-voice-channel-is-refused",
+  "title": "A Pipeline strategy whose voice channel is a realtime voice channel is refused at its install, which claims the room for nothing and writes no conversation state",
+  "rules": [
+    "§19.7.1"
+  ],
+  "requirements": [
+    "RK-19.7.1-012"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "Python: orchestration/strategies/pipeline.py Pipeline._refuse_realtime; tests/orchestration/test_room_installs.py::test_the_pipeline_strategy_refuses_a_realtime_voice_channel. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "agent": {
+          "role": "Sales"
+        },
+        "model": {
+          "rounds": []
+        }
+      },
+      {
+        "id": "support",
+        "type": "ai",
+        "agent": {
+          "role": "Support"
+        },
+        "model": {
+          "rounds": []
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "p",
+        "pipeline": {
+          "agents": [
+            "sales",
+            "support"
+          ],
+          "voice_channel_id": "rt"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "p",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "room_strategy",
+      "room_id": "r1",
+      "expect": {
+        "result": null
+      }
+    }
+  ],
+  "expect": {
+    "rooms": {
+      "r1": {
+        "metadata": {
+          "_conversation_state": {
+            "$absent": true
+          }
+        }
+      }
+    }
+  }
+}

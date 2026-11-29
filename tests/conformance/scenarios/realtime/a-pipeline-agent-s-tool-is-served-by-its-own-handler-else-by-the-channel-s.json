@@ -1,0 +1,193 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-pipeline-agent-s-tool-is-served-by-its-own-handler-else-by-the-channel-s",
+  "title": "On a realtime pipeline, a call to the active agent's tool is served by the handler the agent was given, and one to a tool the agent declares with no handler of its own by the channel's handler",
+  "rules": [
+    "§19.5"
+  ],
+  "requirements": [
+    "RK-19.5-027"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "support is given no tool handler (tool_handler: false); the channel's handler serves refund without declaring it. The channel's handler records only refund. Python: orchestration/_realtime_pipeline.py serve_agent_tool. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "refund": {
+              "result": "refunded by the channel",
+              "declared": false
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "agent": {
+          "role": "Sales"
+        },
+        "model": {
+          "rounds": []
+        },
+        "tools": [
+          {
+            "name": "book",
+            "description": "Books",
+            "returns": "booked by sales"
+          }
+        ]
+      },
+      {
+        "id": "support",
+        "type": "ai",
+        "agent": {
+          "role": "Support"
+        },
+        "model": {
+          "rounds": []
+        },
+        "tool_handler": false,
+        "tools": [
+          {
+            "name": "refund",
+            "description": "Refunds",
+            "returns": "refunded by support"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "intake",
+          "agent_id": "sales",
+          "next": "support"
+        },
+        {
+          "phase": "support",
+          "agent_id": "support"
+        }
+      ],
+      "agents": [
+        "sales",
+        "support"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "book",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c2",
+      "name": "handoff_conversation",
+      "arguments": {
+        "target": "support",
+        "reason": "r",
+        "summary": "s"
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c3",
+      "name": "refund",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "call_id": "c1",
+              "result": "booked by sales"
+            },
+            {
+              "call_id": "c3",
+              "result": "refunded by the channel"
+            }
+          ],
+          "handlers": [
+            {
+              "name": "refund",
+              "outcome": "returned"
+            }
+          ],
+          "declared": [
+            {
+              "book": {
+                "$present": true
+              },
+              "handoff_conversation": {
+                "$present": true
+              },
+              "refund": {
+                "$absent": true
+              }
+            },
+            {
+              "refund": {
+                "$present": true
+              },
+              "handoff_conversation": {
+                "$present": true
+              },
+              "book": {
+                "$absent": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

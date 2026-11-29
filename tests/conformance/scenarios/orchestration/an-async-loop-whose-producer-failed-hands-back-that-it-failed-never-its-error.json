@@ -1,0 +1,134 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "orchestration/an-async-loop-whose-producer-failed-hands-back-that-it-failed-never-its-error",
+  "title": "An asynchronous Loop whose producer's turn failed hands back that the producer's task failed and how its turn ended, never the task's error, and posts its terminal status entry failed",
+  "rules": [
+    "§19.7.4"
+  ],
+  "requirements": [
+    "RK-19.7.4-021",
+    "RK-19.7.4-026"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The writer's model fails with a message holding a secret; the hand-back says the task failed (error) and lacks the message. RK-19.7.4-021 is cited in part: the cut is the scenario beside it. Python: tests/orchestration/test_loop_producer_cut.py test_the_async_loop_says_its_producer_failed_without_the_error. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "writer",
+        "type": "ai",
+        "agent": {
+          "role": "Writer"
+        },
+        "model": {
+          "rounds": [
+            {
+              "fails": "upstream refused key sk-live-SECRET"
+            }
+          ]
+        }
+      },
+      {
+        "id": "editor",
+        "type": "ai",
+        "agent": {
+          "role": "Editor"
+        },
+        "model": {
+          "rounds": []
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "strategies": [
+      {
+        "id": "review",
+        "loop": {
+          "agent": "writer",
+          "reviewer": "editor",
+          "async_delivery": true
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_strategy",
+      "room_id": "r1",
+      "strategy": "review"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "delegate_loop",
+      "arguments": {
+        "task": "Write it."
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "injections": [
+            {
+              "text": "[Your background review loop stopped before any output: the producer's task failed: an error ended it (error). Tell the user.]",
+              "role": "system",
+              "silent": false
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "status.recent",
+      "agent_id": "orchestration",
+      "expect": {
+        "result": [
+          {
+            "agent_id": "orchestration",
+            "action": "loop",
+            "status": "failed",
+            "detail": "producer_failed",
+            "metadata": {
+              "room_id": "r1",
+              "producer": "writer"
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

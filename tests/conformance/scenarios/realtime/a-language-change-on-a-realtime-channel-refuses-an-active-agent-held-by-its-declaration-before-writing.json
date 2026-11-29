@@ -1,0 +1,136 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-language-change-on-a-realtime-channel-refuses-an-active-agent-held-by-its-declaration-before-writing",
+  "title": "A handoff handler's language change on a realtime channel whose room talks to an agent held by its declaration alone is refused before the room's language is written, though the handler took that agent over its text event channel",
+  "rules": [
+    "§19.6"
+  ],
+  "requirements": [
+    "RK-19.6-045"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The handler's event channel is sms, so it takes billing, a declared agent; the room's state makes billing active. The change naming rt is refused and writes nothing; the same change on the handler's own channel then writes the language. Python: orchestration/handoff.py HandoffHandler.set_language. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "front",
+        "type": "ai",
+        "agent": {
+          "role": "Front desk"
+        },
+        "model": {
+          "rounds": []
+        }
+      },
+      {
+        "id": "billing",
+        "type": "ai",
+        "agent": {
+          "role": "Billing"
+        },
+        "model": {
+          "rounds": []
+        },
+        "declared": true
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "handoff_handler",
+      "handler": "h",
+      "router": {
+        "default_agent_id": "front"
+      },
+      "event_channel_id": "sms",
+      "agents": [
+        "front",
+        "billing"
+      ]
+    },
+    {
+      "call": "save_conversation_state",
+      "room_id": "r1",
+      "transitions": [
+        {
+          "to_phase": "billing",
+          "to_agent": "billing",
+          "reason": "r"
+        }
+      ]
+    },
+    {
+      "call": "handoff.set_language",
+      "handler": "h",
+      "room_id": "r1",
+      "language": "French",
+      "channel_id": "rt",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "get_room",
+      "room_id": "r1",
+      "expect": {
+        "result": {
+          "metadata": {
+            "_conversation_state": {
+              "active_agent_id": "billing",
+              "context": {
+                "language": {
+                  "$absent": true
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "handoff.set_language",
+      "handler": "h",
+      "room_id": "r1",
+      "language": "French"
+    }
+  ],
+  "expect": {
+    "rooms": {
+      "r1": {
+        "metadata": {
+          "_conversation_state": {
+            "active_agent_id": "billing",
+            "context": {
+              "language": "French"
+            }
+          }
+        }
+      }
+    }
+  }
+}
