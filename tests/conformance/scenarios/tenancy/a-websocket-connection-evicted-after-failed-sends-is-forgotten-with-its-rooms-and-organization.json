@@ -1,18 +1,19 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "tenancy/a-websocket-connection-evicted-after-failed-sends-is-forgotten-with-its-rooms-and-organization",
-  "title": "A WebSocket connection evicted after its sends failed again and again is forgotten with its organization and its rooms: its id registers for another organization, and registered again for none follows no room it followed",
+  "title": "A WebSocket connection whose sends fail three times in a row is evicted and forgotten with its organization and its rooms; one whose failures a success interrupts is not",
   "rules": [
     "§17.2",
     "Appendix A.8"
   ],
   "requirements": [
-    "RK-17.2-023"
+    "RK-17.2-023",
+    "RK-A.8-010"
   ],
   "requires_features": [
     "websocket_channel"
   ],
-  "notes": "RK-17.2-023 in part: the eviction. The RFC names no number of failed sends that evicts a connection: the scenario fails five in a row, past roomkit's three, and its failing registrations record apart, under names the expectation does not compare. Once evicted, c1, acme's, registers for globex, which an id still held for acme is refused; c2, held for none and registered again for none, would keep the rooms it followed had the eviction left them.",
+  "notes": "c1, acme's, and c2, held for none, fail every send; each failing registration records apart, under names the expectation reads. Evicted at their third failure, they are handed none of r1's next events; c1 then registers for globex, which an id still held for acme is refused, and c2, registered again for none, would keep the rooms it followed had the eviction left them. c3 fails its first two sends, then sends one, then fails two more: never three in a row, it stays registered and reads r1's last event. RK-17.2-023 in part: the eviction; the change of organization and a failure of a registration gone are tenancy/a-websocket-registration-that-changes-an-id-s-organization-drops-its-rooms and tenancy/a-failed-send-of-a-websocket-registration-gone-counts-against-none.",
   "setup": {
     "channels": [
       {
@@ -106,6 +107,38 @@
       "room_id": "r2"
     },
     {
+      "call": "websocket.register_connection",
+      "channel_id": "ws",
+      "connection_id": "c3",
+      "room_id": "r1",
+      "send_fn": [
+        {
+          "when": {
+            "text": "Sent 1."
+          },
+          "fail": "connection gone"
+        },
+        {
+          "when": {
+            "text": "Sent 2."
+          },
+          "fail": "connection gone"
+        },
+        {
+          "when": {
+            "text": "Sent 4."
+          },
+          "fail": "connection gone"
+        },
+        {
+          "when": {
+            "text": "Sent 5."
+          },
+          "fail": "connection gone"
+        }
+      ]
+    },
+    {
       "call": "process_inbound",
       "room_id": "r1",
       "message": {
@@ -113,7 +146,7 @@
         "sender_id": "+15550000001",
         "content": {
           "type": "text",
-          "body": "Failed 1."
+          "body": "Sent 1."
         }
       }
     },
@@ -128,7 +161,7 @@
         "sender_id": "+15550000001",
         "content": {
           "type": "text",
-          "body": "Failed 2."
+          "body": "Sent 2."
         }
       }
     },
@@ -143,7 +176,7 @@
         "sender_id": "+15550000001",
         "content": {
           "type": "text",
-          "body": "Failed 3."
+          "body": "Sent 3."
         }
       }
     },
@@ -158,7 +191,7 @@
         "sender_id": "+15550000001",
         "content": {
           "type": "text",
-          "body": "Failed 4."
+          "body": "Sent 4."
         }
       }
     },
@@ -173,7 +206,7 @@
         "sender_id": "+15550000001",
         "content": {
           "type": "text",
-          "body": "Failed 5."
+          "body": "Sent 5."
         }
       }
     },
@@ -239,6 +272,40 @@
   "expect": {
     "websocket_sends": {
       "ws": {
+        "failing_c1": [
+          {
+            "event": {
+              "id": "r1#0"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#1"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#2"
+            }
+          }
+        ],
+        "failing_c2": [
+          {
+            "event": {
+              "id": "r1#0"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#1"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#2"
+            }
+          }
+        ],
         "c1": [
           {
             "event": {
@@ -256,6 +323,38 @@
               "content": {
                 "body": "After."
               }
+            }
+          }
+        ],
+        "c3": [
+          {
+            "event": {
+              "id": "r1#0"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#1"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#2"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#3"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#4"
+            }
+          },
+          {
+            "event": {
+              "id": "r1#5"
             }
           }
         ]

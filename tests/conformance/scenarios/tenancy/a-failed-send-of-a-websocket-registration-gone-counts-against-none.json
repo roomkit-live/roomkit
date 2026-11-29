@@ -12,7 +12,7 @@
   "requires_features": [
     "websocket_channel"
   ],
-  "notes": "RK-17.2-023 in part: a send failure of a registration gone. Five sends of the first registration, one per room, each recorded, are held while c1 is registered again, then fail: five failures, past the number that evicts a connection in roomkit (three; the RFC names none). Counted against the new registration, they would evict it, and it would read nothing of r1's next event.",
+  "notes": "RK-17.2-023 in part: a send failure of a registration gone. Five sends of the first registration, one per room, each recorded, are held while c1 is registered again, then fail: past the three failed sends in a row that evict a connection (Appendix A.8). Counted against the new registration, they would evict it, and it would read nothing of r1's next event.",
   "setup": {
     "channels": [
       {
