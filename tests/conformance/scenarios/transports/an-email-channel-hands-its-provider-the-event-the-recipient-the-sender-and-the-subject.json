@@ -1,0 +1,90 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-email-channel-hands-its-provider-the-event-the-recipient-the-sender-and-the-subject",
+  "title": "An email channel built with a sender address delivers an event by handing its provider the event, the recipient its binding holds under email_address, its sender address and the subject its binding holds",
+  "rules": [
+    "§6.7",
+    "§10.2",
+    "Appendix A.2"
+  ],
+  "requirements": [
+    "RK-A.2-004",
+    "RK-A.2-005",
+    "RK-A.2-006"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The email channel alone, as transports/a-platform-channel-hands-its-provider-the-event-and-the-binding-s-recipient hands one to each platform type. The provider is the implementation's public mock of the email provider interface; its own members (parse_inbound) are left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {
+          "from_address": "agent@example.com"
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "mail",
+            "metadata": {
+              "email_address": "alice@example.com",
+              "subject": "Your order"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "mail": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "alice@example.com",
+            "from": "agent@example.com",
+            "subject": "Your order"
+          }
+        ]
+      }
+    }
+  }
+}

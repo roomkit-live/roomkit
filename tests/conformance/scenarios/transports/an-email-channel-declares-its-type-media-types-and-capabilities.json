@@ -1,0 +1,56 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-email-channel-declares-its-type-media-types-and-capabilities",
+  "title": "An email channel built by its type's factory declares the type email, the category transport, the direction bidirectional, the media types text, rich and media, and its type's default capabilities",
+  "rules": [
+    "§5.8",
+    "§6.1",
+    "§6.3",
+    "Appendix A.2"
+  ],
+  "requirements": [
+    "RK-A.2-002",
+    "RK-A.2-003"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The email channel alone, so that an implementation that offers no other platform channel yet runs it: transports/a-platform-channel-declares-its-type-category-direction-and-media-types and transports/a-platform-channel-declares-its-type-s-default-capabilities read every platform type. The channel is built by its type's factory with no option; its media types are a set, matched in any order. The members the appendix does not list are not compared.",
+  "setup": {
+    "channels": [
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "mail",
+      "expect": {
+        "result": {
+          "channel_type": "email",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media"
+              ]
+            },
+            "max_length": null,
+            "supports_threading": true,
+            "supports_rich_text": true,
+            "supports_media": true,
+            "supports_edit": false,
+            "supports_delete": false
+          }
+        }
+      }
+    }
+  ]
+}
