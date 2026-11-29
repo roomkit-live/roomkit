@@ -136,6 +136,9 @@ class TestChannelCapabilities:
         assert caps.supports_buttons is True
         assert caps.supports_cards is True
         assert caps.supports_quick_replies is True
+        # RFC Appendix A.8: the audio and video its media types list.
+        assert caps.supports_audio is True
+        assert caps.supports_video is True
 
     def test_ai_capabilities(self) -> None:
         from roomkit.channels.ai import AIChannel

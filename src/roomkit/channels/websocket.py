@@ -144,6 +144,9 @@ class WebSocketChannel(Channel):
             supports_threading=True,
             supports_rich_text=True,
             supports_media=True,
+            # The audio and video its media types list (RFC Appendix A.8).
+            supports_audio=True,
+            supports_video=True,
             supports_buttons=True,
             supports_cards=True,
             supports_quick_replies=True,
