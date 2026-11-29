@@ -422,6 +422,8 @@ MCP_TOOL = {
     "structured_content",
 }
 HUMAN_INPUT = {"tool_names", "timeout_ms", "tools"}
+# The members of a conference's tool script (README, "Scripted conference options").
+CONFERENCE_TOOL = {"gate", "result", "fails", "declines", "delegate"}
 TURN_CONFIG = {
     "tool_timeouts_ms",
     "system_prompt",
@@ -1220,6 +1222,18 @@ def _mcp_servers(servers: Any, path: str, found: list[str]) -> None:
             _members(tool, MCP_TOOL, f"{path}[{index}].tools[{position}]", found)
 
 
+def _conference_tools(call: Mapping[str, Any], path: str, found: list[str]) -> None:
+    """The members of a conference's tool scripts and of its MCP servers."""
+    tools = call.get("tools", {})
+    for name, tool in tools.items() if isinstance(tools, Mapping) else ():
+        if not isinstance(tool, Mapping):
+            continue
+        _members(tool, CONFERENCE_TOOL, f"{path}.tools.{name}", found)
+        if "delegate" in tool:
+            _members(tool["delegate"], SCRIPT_DELEGATE, f"{path}.tools.{name}.delegate", found)
+    _mcp_servers(call.get("mcp_servers", []), f"{path}.mcp_servers", found)
+
+
 def _realtime(realtime: Mapping[str, Any], path: str, found: list[str]) -> None:
     """A realtime channel's members, its tools', its policy's, its backend's,
     its injection result's and its pipeline's."""
@@ -1624,6 +1638,8 @@ def _call(call: Mapping[str, Any], extra: set[str], path: str, found: list[str])
     _members(call, CALLS[name] | extra | {"call", "organization_id"}, path, found)
     if name == "mcp_session":
         found.extend(host_mcp_problems(call, path))
+    if name == "conference.open":
+        _conference_tools(call, path, found)
     if name == "skill_registry_session":
         found.extend(registry_problems(call, path))
         for index, operation in enumerate(call.get("operations", [])):

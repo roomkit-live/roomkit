@@ -181,11 +181,16 @@ def realtime_config(
     mcp = harness.mcp.by_channel.get(spec["channel_id"], ())
 
     async def scripted(name: str, arguments: dict[str, Any]) -> str:
-        if name not in tools:
-            raise UnservedToolCallError(name)
         return await _handle(name, tools[name], harness, kept.handlers)
 
-    chain = compose_tool_handlers(*tool_handlers(mcp), scripted) if mcp else scripted
+    async def chained(name: str, arguments: dict[str, Any]) -> str:
+        # Chained after the MCP servers, the scripted handler declines a name
+        # it does not hold (README, ``mcp_servers``).
+        if name not in tools:
+            raise UnservedToolCallError(name)
+        return await scripted(name, arguments)
+
+    chain = compose_tool_handlers(*tool_handlers(mcp), chained) if mcp else scripted
 
     async def answer(room_id: str, name: str, arguments: dict[str, Any]) -> str:
         return await chain(name, arguments)
