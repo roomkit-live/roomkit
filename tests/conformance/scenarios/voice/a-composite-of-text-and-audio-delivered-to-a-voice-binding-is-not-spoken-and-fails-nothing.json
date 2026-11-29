@@ -1,0 +1,155 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-composite-of-text-and-audio-delivered-to-a-voice-binding-is-not-spoken-and-fails-nothing",
+  "title": "A composite of a text and an audio delivered to a voice binding is neither spoken nor played, and its delivery fails nothing",
+  "rules": [
+    "Appendix A.10",
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-A.10-014"
+  ],
+  "notes": "The composite's audio part is a WAV file of 16 kHz mono 16-bit PCM in a data URL. The voice channel declares AUDIO, so content transcoding keeps the composite as sent (§6.6): it keeps a part that is not text. Neither its text part nor its audio part reaches the TTS, the outbound stages or the transport, and its delivery to the voice binding succeeds, with no failure recorded against it.",
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "s-alice"
+      },
+      "aec": {},
+      "recorder": {},
+      "postprocessors": [
+        {
+          "name": "post",
+          "output": "AQIDBA=="
+        }
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "send_event",
+      "room_id": "r1",
+      "channel_id": "src",
+      "participant_id": "bob",
+      "content": {
+        "type": "composite",
+        "parts": [
+          {
+            "type": "text",
+            "body": "Your table is ready."
+          },
+          {
+            "type": "audio",
+            "url": "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQgAAAABAAIAAwAEAA==",
+            "mime_type": "audio/wav"
+          }
+        ]
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "post",
+        "recorder",
+        "aec"
+      ],
+      "calls": [
+        "process",
+        "tap_outbound",
+        "feed_reference"
+      ],
+      "expect": {
+        "result": {
+          "stages": [],
+          "synthesized": [],
+          "audio": {
+            "alice": []
+          },
+          "chunks": {
+            "alice": []
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "type": "composite",
+            "parts": [
+              {
+                "type": "text",
+                "body": "Your table is ready."
+              },
+              {
+                "type": "audio",
+                "mime_type": "audio/wav"
+              }
+            ]
+          },
+          "delivery_results": {
+            "phone": {
+              "$absent": true
+            }
+          }
+        }
+      ]
+    },
+    "framework_events": {
+      "r1": [
+        {
+          "event": "room_channel_attached",
+          "channel_id": "phone"
+        },
+        {
+          "event": "session_started",
+          "session_id": "s-alice"
+        },
+        {
+          "event": "delivery_succeeded",
+          "channel_id": "phone"
+        },
+        "event_processed"
+      ]
+    }
+  }
+}
