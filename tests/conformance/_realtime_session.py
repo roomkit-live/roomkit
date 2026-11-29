@@ -142,7 +142,11 @@ class ScriptedRealtimeSession:
             channel_id,
             provider=self.provider,
             transport=self.transport,
-            tools=[declaration(name, tool) for name, tool in self._tools.items()],
+            tools=[
+                declaration(name, tool)
+                for name, tool in self._tools.items()
+                if tool.get("declared", True)
+            ],
             tool_handler=None if spec.get("tool_handler") is False else self._handle,
             **options,
         )
@@ -285,7 +289,14 @@ REALTIME_ARGUMENTS = {
     "realtime.end": {"channel_id", "session_id"},
     "realtime.read": {"channel_id"} | READ_MEMBERS,
     "realtime.inject": {"channel_id", "text", "role"},
-    "realtime.tool_call": {"channel_id", "call_id", "name", "arguments", "arguments_text"},
+    "realtime.tool_call": {
+        "channel_id",
+        "call_id",
+        "name",
+        "arguments",
+        "arguments_text",
+        "session_id",
+    },
     "realtime.cancel": {"channel_id", "call_ids"},
     "realtime.delegate": {"channel_id", "delegation_id", "target"},
     "realtime.error": {"channel_id", "code", "message"},
@@ -315,9 +326,10 @@ async def realtime_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any])
             provider.outstanding.add(spec["call_id"])
             # Text in place of an object: arguments as the model wrote them.
             arguments = spec.get("arguments_text", spec.get("arguments", {}))
-            await provider.simulate_tool_call(
-                fixture.session, spec["call_id"], spec["name"], arguments
-            )
+            # The session a start named makes the call, else the first.
+            name = spec.get("session_id")
+            session = fixture.session if name is None else fixture.named(name)
+            await provider.simulate_tool_call(session, spec["call_id"], spec["name"], arguments)
         case "realtime.cancel":
             provider.outstanding.difference_update(spec["call_ids"])
             await provider.simulate_tool_call_cancellation(fixture.session, spec["call_ids"])

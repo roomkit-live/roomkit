@@ -19,7 +19,7 @@ from roomkit import (
     ToolPolicy,
 )
 from roomkit.recorder import ChannelRecordingConfig
-from tests.conformance._agent import scripted_agent
+from tests.conformance._agent import human_input_handler, scripted_agent
 from tests.conformance._realtime_reads import session_names
 from tests.conformance._script_executor import ScriptedScriptExecutor
 from tests.conformance._skills import scripted_skill_registry
@@ -47,6 +47,8 @@ REALTIME = {
     "reasoning",
     "reasoning_timeout_ms",
     "recording",
+    "human_input",
+    "server_instructions",
 }
 REALTIME_TOOL = {
     "gate",
@@ -58,6 +60,7 @@ REALTIME_TOOL = {
     "in_task",
     "after_gate",
     "delay_ms",
+    "declared",
 }
 REASONING = {"runs", "agent"}
 BACKEND_ACTION = {
@@ -115,6 +118,10 @@ def channel_options(channel_id: str, spec: Mapping[str, Any], harness: Harness) 
             options[setting] = spec[setting]
     if "reasoning_timeout_ms" in spec:
         options["reasoning_timeout_s"] = spec["reasoning_timeout_ms"] / 1000
+    if "human_input" in spec:
+        options["human_input_handler"] = human_input_handler(spec["human_input"])
+    if "server_instructions" in spec:
+        options["server_instructions"] = dict(spec["server_instructions"])
     if spec.get("recording"):
         # A room that records records its sessions' audio (README, "Scripted
         # realtime sessions").

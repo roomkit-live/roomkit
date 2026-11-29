@@ -36,10 +36,17 @@ STRATEGY = {
     "discussion",
 }
 SWARM = {"agents", "entry"}
-PIPELINE = {"agents", "supervisor_id"}
+PIPELINE = {
+    "agents",
+    "supervisor_id",
+    "voice_channel_id",
+    "greet_on_handoff",
+    "greeting_prompt",
+    "farewell_prompt",
+}
 STRATEGY_STEP = {"gate", "do", "refuse"}
 STRATEGY_UNINSTALL = {"gate", "do", "fail"}
-LOOP = {"agent", "reviewer", "reviewers", "max_iterations", "strategy"}
+LOOP = {"agent", "reviewer", "reviewers", "max_iterations", "strategy", "async_delivery"}
 SUPERVISOR = {
     "supervisor",
     "workers",
@@ -90,9 +97,23 @@ async def _step(harness: Harness, step: Mapping[str, Any], room_id: str) -> None
 def _loop(spec: Mapping[str, Any]) -> Loop:
     """The implementation's Loop a strategy's ``loop`` builds, its agents
     named by their channel ids."""
-    named = ("reviewer", "reviewers", "max_iterations", "strategy")
+    named = ("reviewer", "reviewers", "max_iterations", "strategy", "async_delivery")
     options: dict[str, Any] = {key: spec[key] for key in named if key in spec}
     return Loop(spec["agent"], **options)
+
+
+def _pipeline(spec: Mapping[str, Any]) -> Pipeline:
+    """The implementation's Pipeline a strategy's ``pipeline`` builds, with
+    the voice channel its agents speak on and its handoff greetings."""
+    named = (
+        "supervisor_id",
+        "voice_channel_id",
+        "greet_on_handoff",
+        "greeting_prompt",
+        "farewell_prompt",
+    )
+    options: dict[str, Any] = {key: spec[key] for key in named if key in spec}
+    return Pipeline(spec["agents"], **options)
 
 
 def _supervisor(spec: Mapping[str, Any]) -> Supervisor:
@@ -125,8 +146,7 @@ def _strategy(spec: Mapping[str, Any], harness: Harness) -> Orchestration:
     if "swarm" in spec:
         return Swarm(spec["swarm"]["agents"], entry=spec["swarm"].get("entry"))
     if "pipeline" in spec:
-        pipeline = spec["pipeline"]
-        return Pipeline(pipeline["agents"], supervisor_id=pipeline.get("supervisor_id"))
+        return _pipeline(spec["pipeline"])
     if "discussion" in spec:
         return installed_discussion(spec["id"], spec["discussion"], harness)
     return ScriptedStrategy(spec, harness)

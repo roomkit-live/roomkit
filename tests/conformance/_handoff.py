@@ -122,7 +122,9 @@ async def _handle(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> An
 
 async def _set_language(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     handler = harness.handoff_handlers[spec["handler"]]
-    await handler.set_language(spec["room_id"], spec["language"])
+    await handler.set_language(
+        spec["room_id"], spec["language"], channel_id=spec.get("channel_id")
+    )
 
 
 async def _send_greeting(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
@@ -174,6 +176,6 @@ HANDOFF_ARGUMENTS: dict[str, set[str]] = {
     },
     "setup_handoff": {"agent_id", "handler", "targets", "room_id"},
     "handoff.handle": {"handler", "room_id", "calling_agent_id", "arguments"},
-    "handoff.set_language": {"handler", "room_id", "language"},
+    "handoff.set_language": {"handler", "room_id", "language", "channel_id"},
     "handoff.send_greeting": {"handler", "room_id", "channel_id"},
 }

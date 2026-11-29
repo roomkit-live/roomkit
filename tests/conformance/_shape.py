@@ -245,6 +245,7 @@ CHANNEL = {
     "mcp_servers",
     "server_instructions",
     "tools",
+    "tool_handler",
     "tool_policy",
     "max_tool_rounds",
     "max_empty_retries",
@@ -328,6 +329,7 @@ AGENT = {
     "identity_in_prompt",
     "greeting",
     "auto_greet",
+    "voice",
 }
 MODEL = {
     "rounds",
@@ -1192,9 +1194,17 @@ def _declarations(channel: Mapping[str, Any], path: str, found: list[str]) -> No
         found.append(f"{path}.serving: both or neither")
     if serving == "both" and "router" not in channel:
         found.append(f"{path}.serving: both needs a router")
-    for member in ("tool_call_intents_required", "tool_call_intents_only", "serving"):
+    agents_own = (
+        "tool_call_intents_required",
+        "tool_call_intents_only",
+        "serving",
+        "tool_handler",
+    )
+    for member in agents_own:
         if member in channel and "model" not in channel:
             found.append(f"{path}.{member}: a scripted agent's")
+    if channel.get("tool_handler", False) is not False:
+        found.append(f"{path}.tool_handler: false or absent")
 
 
 def _realtime(realtime: Mapping[str, Any], path: str, found: list[str]) -> None:
@@ -1217,6 +1227,8 @@ def _realtime(realtime: Mapping[str, Any], path: str, found: list[str]) -> None:
         _members(realtime["pipeline"], PIPELINE_MEMBERS, f"{path}.pipeline", found)
     if "tool_policy" in realtime:
         _tool_policy(realtime["tool_policy"], f"{path}.tool_policy", found)
+    if "human_input" in realtime:
+        _human_input(realtime["human_input"], f"{path}.human_input", found)
     reasoning = realtime.get("reasoning", {})
     _members(reasoning, REASONING, f"{path}.reasoning", found)
     for index, run in enumerate(reasoning.get("runs", [])):
@@ -1268,10 +1280,14 @@ def _channel_settings(channel: Mapping[str, Any], path: str, found: list[str]) -
             if isinstance(executor, Mapping) and key in executor:
                 _members(executor[key], allowed, f"{path}.script_executor.{key}", found)
     if "human_input" in channel:
-        human = channel["human_input"]
-        _members(human, HUMAN_INPUT, f"{path}.human_input", found)
-        for index, tool in enumerate(human.get("tools", [])):
-            _members(tool, HUMAN_TOOL, f"{path}.human_input.tools[{index}]", found)
+        _human_input(channel["human_input"], f"{path}.human_input", found)
+
+
+def _human_input(human: Mapping[str, Any], path: str, found: list[str]) -> None:
+    """The members of an agent's or a realtime channel's human input."""
+    _members(human, HUMAN_INPUT, path, found)
+    for index, tool in enumerate(human.get("tools", [])):
+        _members(tool, HUMAN_TOOL, f"{path}.tools[{index}]", found)
 
 
 def _sandbox(value: Any, path: str, found: list[str]) -> None:

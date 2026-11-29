@@ -279,6 +279,7 @@ async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict
         read["stt_streams"] = fixture.recognizer.read()
     return read | {
         "synthesized": [call["text"] for call in fixture.tts.calls] if fixture.tts else [],
+        "synthesized_voices": list(fixture.tts.voices) if fixture.tts else [],
         "audio": {
             name: [
                 base64.b64encode(audio).decode("ascii")

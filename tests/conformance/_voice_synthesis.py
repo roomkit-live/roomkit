@@ -55,6 +55,8 @@ class ScriptedTTS(MockTTSProvider):
         super().__init__(context_level=TTSContextLevel(spec.get("context_level", "none")))
         self._spec = spec
         self._gates = gates
+        # The voice the channel asked for each sentence, None for none.
+        self.voices: list[str | None] = []
 
     @property
     def supports_streaming_input(self) -> bool:
@@ -86,6 +88,7 @@ class ScriptedTTS(MockTTSProvider):
     async def _sentence(self, text: str, voice: str | None) -> AsyncIterator[AudioChunk]:
         """One sentence's audio: a chunk per word, after its gate, unless it fails."""
         self.calls.append({"text": text, "voice": voice or self.default_voice})
+        self.voices.append(voice)
         gates = self._spec.get("gates", [])
         index = len(self.calls) - 1
         if index < len(gates) and gates[index] is not None:

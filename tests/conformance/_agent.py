@@ -959,7 +959,7 @@ def scripted_agent(
             _told_footprint(footprints, spec["id"]),
         )
     if "human_input" in spec:
-        kwargs["human_input_handler"] = _human_input(spec["human_input"])
+        kwargs["human_input_handler"] = human_input_handler(spec["human_input"])
     for setting in TOOL_SEARCH_SETTINGS:
         if setting in spec:
             kwargs[setting] = spec[setting]
@@ -974,6 +974,8 @@ def scripted_agent(
         handler = compose_tool_handlers(*tool_handlers(mcp), handler)
     host_tools = declared_tools(mcp)
     kit_tools = _kit_tools(spec.get("kit_tools", []), kit)
+    # ``tool_handler: false``: its tools declared, served by nobody of its own.
+    host_handler = host_handler and spec.get("tool_handler", True) is not False
     tool_handler = _audited(handler, spec, auditors) if host_handler else None
     channel = _built(
         lambda: build(
@@ -1162,8 +1164,9 @@ def _kit_tools(names: list[str], kit: RoomKit) -> list[Any]:
     return [made[name](kit) for name in names]
 
 
-def _human_input(spec: Mapping[str, Any]) -> HumanInputToolHandler:
-    """A scripted agent's human-input tools (README, "Scripted agents")."""
+def human_input_handler(spec: Mapping[str, Any]) -> HumanInputToolHandler:
+    """A scripted agent's human-input tools (README, "Scripted agents"), or
+    a realtime channel's, written as an agent's."""
     return HumanInputToolHandler(
         set(spec["tool_names"]),
         timeout=spec.get("timeout_ms", 300_000) / 1000,
