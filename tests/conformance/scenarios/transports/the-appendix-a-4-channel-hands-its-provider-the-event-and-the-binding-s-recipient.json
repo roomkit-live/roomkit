@@ -1,0 +1,84 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/the-appendix-a-4-channel-hands-its-provider-the-event-and-the-binding-s-recipient",
+  "title": "The channel of Appendix A.4 delivers an event by handing its provider, which implements the provider interface of Appendix A.3, the event and the recipient its binding holds",
+  "rules": [
+    "§6.7",
+    "§10.2",
+    "Appendix A.4",
+    "Appendix A.3"
+  ],
+  "requirements": [
+    "RK-A.4-005"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The channel is the implementation's own, built by its type's factory; its provider is the implementation's public mock of the provider interface of Appendix A.3, which the channel's provider implements. One message from a scripted channel reaches it, and it hands its provider one send: the event and the recipient its binding holds under phone_number. Left unobserved: how the provider sends each content through the client of the connection its source holds, addressed by jid, its wire; send_template and send_reaction, which no channel calls.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "wap",
+        "type": "whatsapp_personal",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "wap",
+            "metadata": {
+              "phone_number": "+15550000006"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "wap": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000006"
+          }
+        ]
+      }
+    }
+  }
+}

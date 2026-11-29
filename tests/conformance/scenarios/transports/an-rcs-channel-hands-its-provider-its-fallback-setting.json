@@ -1,0 +1,112 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-rcs-channel-hands-its-provider-its-fallback-setting",
+  "title": "An rcs channel hands its provider its fallback setting with each send: on by default, off when it is built with it off",
+  "rules": [
+    "§6.3",
+    "§6.7",
+    "Appendix A.7"
+  ],
+  "requirements": [
+    "RK-6.3-003",
+    "RK-A.7-004",
+    "RK-A.7-006"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "Each provider is the implementation's public mock. The fallback to SMS itself, the result that says which channel carried the message, check_capability and what a send that names no setting allows are the provider's, left unobserved; so are the other rows of §6.3, which transports/a-platform-channel-declares-its-row-of-the-reference-capabilities reads.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "rcs",
+        "type": "rcs",
+        "platform": {}
+      },
+      {
+        "id": "rcs-only",
+        "type": "rcs",
+        "platform": {
+          "fallback": false
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "rcs",
+            "metadata": {
+              "phone_number": "+15550000004"
+            }
+          },
+          {
+            "channel_id": "rcs-only",
+            "metadata": {
+              "phone_number": "+15550000005"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "rcs": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000004",
+            "fallback": true
+          }
+        ],
+        "rcs-only": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000005",
+            "fallback": false
+          }
+        ]
+      }
+    }
+  }
+}
