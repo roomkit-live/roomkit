@@ -1,0 +1,137 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "hooks/a-handler-registered-while-its-event-s-handlers-run-runs-from-the-next-event",
+  "title": "The handlers that run for a framework event are those registered when it is emitted: one a handler registers as it runs runs from the next event on",
+  "rules": [
+    "§8.2"
+  ],
+  "requirements": [
+    "RK-8.2-066"
+  ],
+  "notes": "A handler of event_processed registers, the first time it runs, a second handler of the same type, which sends late into the event's room. The first inbound message's event runs the first handler alone, so late follows the second message; a handler run for the event it was registered during would send late before it. Python: core/mixins/helpers.py _emit_framework_event (iterates a copy of the handlers taken at emission); roomkit-rs: events.rs Handlers::emit_at (copies the handlers before its loop). Left uncovered of RK-8.2-066: a handler registered by other work than the event's handlers while they run (roomkit's tests/test_framework_events.py covers one registered after an emission scheduled from synchronous code).",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "event_processed",
+        "reactions": [
+          {
+            "registers": [
+              {
+                "event": "event_processed",
+                "reactions": [
+                  {
+                    "do": [
+                      {
+                        "call": "send_event",
+                        "room_id": "$room",
+                        "channel_id": "ws",
+                        "content": {
+                          "type": "text",
+                          "body": "late"
+                        }
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "one"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "two"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "one"
+          }
+        },
+        {
+          "content": {
+            "type": "text",
+            "body": "two"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "type": "text",
+            "body": "late"
+          }
+        }
+      ]
+    }
+  }
+}

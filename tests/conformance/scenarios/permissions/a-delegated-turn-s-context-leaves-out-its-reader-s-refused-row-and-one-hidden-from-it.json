@@ -10,7 +10,7 @@
     "RK-7.5-026",
     "RK-7.5-027"
   ],
-  "notes": "Python: turns/_executor_turn.py _reader_context, core/visibility.py visible_events; roomkit-rs: history.rs turn_context. An observer shared into the child room answers the task's first message with a row a hook refuses, and has the host write a row only the worker may see; the worker answers without a result and is asked again, and the observer's turn on that second message is handed the child room's conversation without either row.",
+  "notes": "Python: turns/_executor_turn.py _reader_context, core/visibility.py visible_events; roomkit-rs: turns/executor/work.rs reader_context. An observer shared into the child room answers the task's first message with a row a hook refuses, and has the host write a row only the worker may see; the worker answers without a result and is asked again, and the observer's turn on that second message is handed the child room's conversation without either row.",
   "setup": {
     "channels": [
       {

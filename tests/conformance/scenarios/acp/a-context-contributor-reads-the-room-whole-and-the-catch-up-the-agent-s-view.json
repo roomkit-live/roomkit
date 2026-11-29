@@ -1,0 +1,168 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "acp/a-context-contributor-reads-the-room-whole-and-the-catch-up-the-agent-s-view",
+  "title": "An ACP channel's context contributor, host code, reads the room whole, a refused row and one hidden from the agent included, while the catch-up the agent is sent leaves both out",
+  "rules": [
+    "§7.5",
+    "§6.4",
+    "§19.3.2"
+  ],
+  "requirements": [
+    "RK-7.5-026",
+    "RK-7.5-027",
+    "RK-7.5-034"
+  ],
+  "notes": "The room holds a message said to all (#0), one a before_broadcast hook refused (#1, stored blocked), one only the transports may see (#2), then a message addressed to the agent (#3). The contributor is handed the four, as host code reads the history (RK-7.5-034); the prompt's catch-up holds #0 alone. Python: channels/acp.py ACPChannel._filters_own_context (the executor hands its turn the room whole, turns/_executor_turn.py _reader_context) and channels/_acp_context.py room_context_block (visible_events); roomkit-rs: Channel::filters_own_context, turns/executor/work.rs reader_context. Cited in part: RK-7.5-034 for the contributor alone, scorers and the other framework machinery being other scenarios'; RK-7.5-026 and RK-7.5-027 for the ACP channel's catch-up alone.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "coder",
+        "type": "ai",
+        "acp": {
+          "cwd": "/srv/project",
+          "agent": {},
+          "context_contributor": {
+            "responses": [
+              {
+                "blocks": [
+                  "Policy"
+                ]
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "coder",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "refuse",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "refused"
+            },
+            "result": {
+              "action": "block",
+              "reason": "not here"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "said to all"
+      },
+      "addressed_to": []
+    },
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "refused"
+      },
+      "addressed_to": []
+    },
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "visibility": "transport",
+      "content": {
+        "type": "text",
+        "body": "for the transports"
+      },
+      "addressed_to": []
+    },
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "go"
+      },
+      "addressed_to": [
+        "coder"
+      ]
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "acp_context_requests": {
+      "coder": [
+        {
+          "recent_events": [
+            {
+              "id": "room-1#0",
+              "status": "delivered",
+              "visibility": "all",
+              "content": {
+                "body": "said to all"
+              }
+            },
+            {
+              "id": "room-1#1",
+              "status": "blocked",
+              "content": {
+                "body": "refused"
+              }
+            },
+            {
+              "id": "room-1#2",
+              "status": "delivered",
+              "visibility": "transport",
+              "content": {
+                "body": "for the transports"
+              }
+            },
+            {
+              "id": "room-1#3",
+              "status": "delivered",
+              "content": {
+                "body": "go"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "acp_prompts": {
+      "coder": [
+        {
+          "text": "Policy\n\n[Room context — 1 message you did not receive. Context only; the request follows.]\n[1] @ws: “said to all”\n[End of room context]\n\ngo"
+        }
+      ]
+    }
+  }
+}

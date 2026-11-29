@@ -1,0 +1,341 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "executors/a-hook-on-an-executor-fired-between-prompts-reads-a-refused-row-and-one-hidden-from-the-agent",
+  "title": "A hook on an executor that an ACP agent fires between two prompts reads the last turn's context whole: a row the room refused and one hidden from the agent are in it",
+  "rules": [
+    "§7.5",
+    "§10.6.6",
+    "§10.6.5"
+  ],
+  "requirements": [
+    "RK-7.5-028",
+    "RK-7.5-034"
+  ],
+  "notes": "As executors/a-hook-on-an-executor-fired-by-an-acp-agent-between-prompts-reads-the-last-turn-s-context-and-changes-nothing, with, before the second prompt, a message a before_broadcast hook refused (r1#5, stored blocked) and one only the transports may see (r1#6). The hook fired outside any turn reads the context the second turn had, the room whole as host code reads it (RK-7.5-034), the refused row in it (RK-7.5-028): r1#0, #1, #2, #5, #6 and #7: the first turn's tool rows (r1#3, #4) are not among them, nor the second turn's answer, stored after its context was read. Python: turns/_wiring_env.py WiringEnv (the last request's context kept per room, whole; the executor filters it for the channel alone, turns/_executor_turn.py _reader_context); roomkit-rs: turns/wiring/worker.rs WorkerWiringEnv, turns/executor/work.rs reader_context. Left uncovered of RK-7.5-028: the timeline reads, which other scenarios cite.",
+  "setup": {
+    "executors": [
+      {
+        "id": "first",
+        "hosts": [
+          "coder"
+        ],
+        "hooks": [
+          {
+            "name": "seen",
+            "trigger": "before_tool_use",
+            "execution": "sync",
+            "reactions": [
+              {
+                "do": [
+                  {
+                    "call": "current_turn_host",
+                    "expect": {
+                      "result": true
+                    }
+                  },
+                  {
+                    "call": "host.send_event",
+                    "room_id": "r1",
+                    "channel_id": "coder",
+                    "content": {
+                      "type": "text",
+                      "body": "Read during the turn."
+                    }
+                  }
+                ]
+              },
+              {
+                "do": [
+                  {
+                    "call": "current_turn_host",
+                    "expect": {
+                      "result": false
+                    }
+                  }
+                ],
+                "after_do_gate": "seen"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "coder",
+        "type": "ai",
+        "declared": true,
+        "acp": {
+          "cwd": "/srv/project",
+          "agent": {
+            "prompts": [
+              {
+                "permission_steps": [
+                  {
+                    "request": {
+                      "toolCall": {
+                        "toolCallId": "call-1",
+                        "title": "Read"
+                      },
+                      "options": [
+                        {
+                          "kind": "allow_once",
+                          "name": "allow_once",
+                          "optionId": "allow_once"
+                        },
+                        {
+                          "kind": "reject_once",
+                          "name": "reject_once",
+                          "optionId": "reject_once"
+                        }
+                      ]
+                    },
+                    "updates": [
+                      {
+                        "sessionUpdate": "agent_message_chunk",
+                        "content": {
+                          "type": "text",
+                          "text": "Read it."
+                        }
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "updates": [
+                  {
+                    "sessionUpdate": "agent_message_chunk",
+                    "content": {
+                      "type": "text",
+                      "text": "Again."
+                    }
+                  }
+                ],
+                "after_reply": {
+                  "gate": "later",
+                  "permission_steps": [
+                    {
+                      "request": {
+                        "toolCall": {
+                          "toolCallId": "call-2",
+                          "title": "Watch"
+                        },
+                        "options": [
+                          {
+                            "kind": "allow_once",
+                            "name": "allow_once",
+                            "optionId": "allow_once"
+                          },
+                          {
+                            "kind": "reject_once",
+                            "name": "reject_once",
+                            "optionId": "reject_once"
+                          }
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          "external_tool_handler": {}
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "metadata": {
+          "phase": "first"
+        },
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "coder",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "refuse",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "refused"
+            },
+            "result": {
+              "action": "block",
+              "reason": "not here"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Read the file."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "update_room_metadata",
+      "room_id": "r1",
+      "metadata": {
+        "phase": "second"
+      }
+    },
+    {
+      "call": "send_event",
+      "room_id": "r1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "refused"
+      },
+      "addressed_to": []
+    },
+    {
+      "call": "send_event",
+      "room_id": "r1",
+      "channel_id": "ws",
+      "visibility": "transport",
+      "content": {
+        "type": "text",
+        "body": "for the transports"
+      },
+      "addressed_to": []
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Read it again."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "update_room_metadata",
+      "room_id": "r1",
+      "metadata": {
+        "phase": "third"
+      }
+    },
+    {
+      "open": "later"
+    },
+    {
+      "wait_for": "seen"
+    },
+    {
+      "open": "seen"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "seen": [
+        {
+          "trigger": "before_tool_use",
+          "room_id": "r1"
+        },
+        {
+          "trigger": "before_tool_use",
+          "room_id": "r1",
+          "context_room": {
+            "metadata": {
+              "phase": "second"
+            }
+          },
+          "context_events": [
+            {
+              "id": "r1#0",
+              "status": "delivered",
+              "content": {
+                "body": "Read the file."
+              }
+            },
+            {
+              "id": "r1#1",
+              "status": "delivered",
+              "content": {
+                "body": "Read during the turn."
+              }
+            },
+            {
+              "id": "r1#2",
+              "status": "delivered",
+              "content": {
+                "body": "Read it."
+              }
+            },
+            {
+              "id": "r1#5",
+              "status": "blocked",
+              "content": {
+                "body": "refused"
+              }
+            },
+            {
+              "id": "r1#6",
+              "status": "delivered",
+              "content": {
+                "body": "for the transports"
+              }
+            },
+            {
+              "id": "r1#7",
+              "status": "delivered",
+              "content": {
+                "body": "Read it again."
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
