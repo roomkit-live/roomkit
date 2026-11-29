@@ -7,6 +7,7 @@ import contextlib
 import logging
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from roomkit import _clock
 from roomkit.core._closing import DoorRuns, event_cut_result
 from roomkit.core._reentrance import RoomWork, chain_floor
 from roomkit.core.exceptions import KitClosedError, RoomClosedError
@@ -297,7 +298,8 @@ class GreetingMixin(HelpersMixin):
         if gate is None:
             return
         try:
-            await asyncio.wait_for(gate.wait(), timeout=timeout)
+            # Its bound is a media duration, waited out on the media clock.
+            await _clock.wait_for(gate.wait(), timeout)
         except TimeoutError:
             logger.warning(
                 "Greeting gate timed out after %.1fs for room %s — force-clearing",

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import warnings
+from collections.abc import Awaitable
 
 import pytest
 
@@ -13,6 +14,7 @@ from roomkit import (
     HookTrigger,
     RoomKit,
     VoiceChannel,
+    _clock,
 )
 from roomkit.channels import SMSChannel
 from roomkit.channels._mark_copies import compile_mark_patterns
@@ -30,6 +32,7 @@ from roomkit.voice.base import VoiceSession
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.mock import MockTTSProvider
 from tests.conference.test_conference_realtime import until
+from tests.media_clock import SetClock
 
 
 def _started(kit: RoomKit) -> list[SessionStartedEvent]:
@@ -890,6 +893,16 @@ class TestTextSessionStarted:
         await kit.close()
 
 
+class _PastItsBoundClock(SetClock):
+    """A clock on which every bound waited for has already passed."""
+
+    async def wait_for[T](self, awaitable: Awaitable[T], timeout: float | None) -> T:
+        self.waited.append(timeout)
+        if asyncio.iscoroutine(awaitable):
+            awaitable.close()
+        raise TimeoutError
+
+
 class TestGreetingGate:
     """Greeting gate mechanism tests."""
 
@@ -907,6 +920,20 @@ class TestGreetingGate:
         assert room.id not in kit._greeting_gates
         assert room.id not in kit._greeting_gate_counts
 
+        await kit.close()
+
+    async def test_gate_bound_is_waited_out_on_the_media_clock(self) -> None:
+        """The gate's bound passes on the installed clock, not on real time."""
+        kit = RoomKit()
+        room = await kit.create_room()
+        kit._set_greeting_gate(room.id)
+        clock = _PastItsBoundClock()
+
+        with _clock.installed(clock):
+            await asyncio.wait_for(kit._wait_greeting_gate(room.id, timeout=30.0), timeout=1.0)
+
+        assert clock.waited == [30.0]
+        assert room.id not in kit._greeting_gates
         await kit.close()
 
     async def test_gate_holds_until_each_greeting_cleared_it(self) -> None:
