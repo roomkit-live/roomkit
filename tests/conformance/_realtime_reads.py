@@ -16,6 +16,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from roomkit.voice.realtime.mock import MockCall, MockRealtimeProvider, MockRealtimeTransport
+from tests.conformance._transport_trace import TraceEmitter, emit
 
 if TYPE_CHECKING:
     from roomkit import RoomKit
@@ -47,7 +48,13 @@ class ScriptedUsageCallbackError(RuntimeError):
 
 class RecordingTransport(MockRealtimeTransport):
     """The mock transport, which also records each ``interrupt`` it is asked:
-    the channel's flush of its playback (RFC §12.4.1)."""
+    the channel's flush of its playback (RFC §12.4.1), and keeps the trace
+    emitter its channel set last (RFC §15.6), none before it sets one."""
+
+    trace_emitter: TraceEmitter | None = None
+
+    def set_trace_emitter(self, emitter: TraceEmitter | None) -> None:
+        self.trace_emitter = emitter
 
     def interrupt(self, session: VoiceSession) -> None:
         self.calls.append(MockCall(method="interrupt", args={"session_id": session.id}))
@@ -141,6 +148,7 @@ READS_ARGUMENTS = {
         "gate",
     },
     "realtime.usage": {"channel_id", "input_tokens", "output_tokens", "details"},
+    "realtime.trace": {"channel_id", "session_id", "trace"},
 }
 
 
@@ -169,6 +177,19 @@ async def reads_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) ->
                 spec["output_tokens"],
                 details=spec.get("details"),
             )
+        case "realtime.trace":
+            name = spec.get("session_id")
+            session = fixture.session if name is None else fixture.named(name)
+            _trace(fixture.transport, session, spec)
         case _:
             raise ValueError(f"Unknown realtime call {spec['call']}")
     return None
+
+
+def _trace(
+    transport: MockRealtimeTransport, session: VoiceSession, spec: Mapping[str, Any]
+) -> None:
+    """The channel's transport emits a trace for *session* (README, ``realtime.trace``)."""
+    if not isinstance(transport, RecordingTransport):
+        raise ValueError("realtime.trace: the channel's transport is a capture source's")
+    emit(transport.trace_emitter, spec["trace"], session)

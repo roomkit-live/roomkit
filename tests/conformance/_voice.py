@@ -12,7 +12,7 @@ from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.voice.base import AudioChunk, TranscriptionResult, VoiceSession, VoiceSessionState
-from roomkit.voice.pipeline import AudioPipelineConfig
+from roomkit.voice.pipeline import AudioPipelineConfig, DTMFRedaction
 from roomkit.voice.pipeline.backchannel.mock import MockBackchannelDetector
 from roomkit.voice.pipeline.diarization.base import DiarizationResult
 from roomkit.voice.pipeline.dtmf.base import DTMFEvent
@@ -29,6 +29,7 @@ from tests.conformance._voice_bridge import (
 from tests.conformance._voice_interruption import (
     INTERRUPTION_OPEN_ARGUMENTS,
     interruption,
+    legacy_interruption,
     read_backchannels,
 )
 from tests.conformance._voice_outbound import (
@@ -155,8 +156,8 @@ def _vad(spec: Mapping[str, Any]) -> VADEvent:
     return event
 
 
-async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
-    trace: Trace = []
+def _pipeline(harness: Harness, spec: Mapping[str, Any], trace: Trace) -> AudioPipelineConfig:
+    """The channel's pipeline: the scripted stages ``voice.open`` names."""
     # A scripted recognizer without a VAD runs the channel in continuous mode.
     vad = None
     if "vad" in spec or "stt" not in spec:
@@ -170,6 +171,9 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
         )
     if "tones" in spec:
         pipeline.dtmf = TracedDTMF(trace, [DTMFEvent(**t) for t in spec["tones"]])
+    if "dtmf_redaction" in spec:
+        # Its defaults (RFC §12.3.1, §17.6).
+        pipeline.dtmf_redaction = DTMFRedaction()
     if "turns" in spec:
         pipeline.turn_detector = TracedTurnDetector(
             trace, [TurnDecision(is_complete=v) for v in spec["turns"]]
@@ -177,6 +181,12 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
     add_pipeline_stages(pipeline, spec, trace)
     if (scripted_turns := turn_detector(spec, harness.gates)) is not None:
         pipeline.turn_detector = scripted_turns
+    return pipeline
+
+
+async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
+    trace: Trace = []
+    pipeline = _pipeline(harness, spec, trace)
     config, detector = interruption(spec)
     backend = _Transport(harness.gates, spec.get("playback_gate"), spec)
     # ``tts: null`` builds the channel with no TTS provider (§12.7.3).
@@ -195,6 +205,7 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
         stt=stt,
         pipeline=pipeline,
         interruption=config,
+        **legacy_interruption(spec),
         max_sentences=spec.get("max_sentences"),
         tts_context=tts_context(spec),
         bridge=bridge_config(spec),
@@ -349,6 +360,7 @@ VOICE_ARGUMENTS = {
         "partials",
         "speakers",
         "tones",
+        "dtmf_redaction",
         "turns",
         "bridge",
         "backchannels",

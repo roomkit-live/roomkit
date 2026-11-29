@@ -2,7 +2,8 @@
 
 ``voice.open`` names the capabilities the transport declares, the ids it gives
 its sessions, their sample rates and where the AEC reference comes from;
-``voice.join``, ``voice.leave`` and ``voice.dtmf_received`` drive its sessions.
+``voice.join``, ``voice.leave`` and ``voice.dtmf_received`` drive its sessions,
+and ``voice.trace`` makes it emit a protocol trace.
 """
 
 from __future__ import annotations
@@ -16,6 +17,7 @@ from roomkit.core.task_utils import log_task_exception
 from roomkit.voice import AudioChunk, AudioFrame, VoiceCapability, VoiceSession, VoiceSessionState
 from roomkit.voice.backends import MockVoiceBackend, MockVoiceCall
 from roomkit.voice.pipeline import DTMFEvent
+from tests.conformance._transport_trace import TraceEmitter, emit
 
 if TYPE_CHECKING:
     from roomkit import RoomKit
@@ -58,6 +60,11 @@ class PipelineTransport(MockVoiceBackend):
         self.chunks: list[tuple[str, AudioChunk]] = []
         self._played_callbacks: list[Callable[[VoiceSession, AudioFrame], None]] = []
         self._dtmf_callbacks: list[Callable[[VoiceSession, DTMFEvent], Any]] = []
+        # The emitter the channel set last (RFC §15.6), none before it sets one.
+        self.trace_emitter: TraceEmitter | None = None
+
+    def set_trace_emitter(self, emitter: TraceEmitter | None) -> None:
+        self.trace_emitter = emitter
 
     @property
     def feeds_aec_reference(self) -> bool:
@@ -242,15 +249,25 @@ async def _dtmf_received(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
     )
 
 
+async def _trace(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
+    """The participant's transport emits a trace, through the emitter its channel set."""
+    fixture = harness.voice_fixtures[spec["channel_id"]]
+    participant = spec["participant_id"]
+    transport = transport_of(fixture, participant)
+    emit(transport.trace_emitter, spec["trace"], fixture.sessions[participant])
+
+
 TRANSPORT_CALLS = {
     "voice.join": _join,
     "voice.leave": _leave,
     "voice.dtmf_received": _dtmf_received,
+    "voice.trace": _trace,
 }
 TRANSPORT_ARGUMENTS = {
     "voice.join": {"channel_id", "participant_id", "session_id", "backend", "room_id", "push"},
     "voice.leave": {"channel_id", "participant_id"},
     "voice.dtmf_received": {"channel_id", "participant_id", "digit", "duration_ms"},
+    "voice.trace": {"channel_id", "participant_id", "trace"},
 }
 TRANSPORT_OPEN_ARGUMENTS = {
     "capabilities",

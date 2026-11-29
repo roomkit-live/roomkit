@@ -1,6 +1,7 @@
 """Scripted interruption for the voice scenarios (RFC §12.3.13, §12.6).
 
-``voice.open``'s ``interruption`` sets the channel's InterruptionConfig, and
+``voice.open``'s ``interruption`` sets the channel's InterruptionConfig, null
+none (its legacy parameters then decide, RFC Appendix A.10), and
 ``backchannels`` or ``backchannel_decisions`` script its backchannel detector,
 whose every context ``voice.read`` returns as ``backchannel_contexts``.
 """
@@ -61,15 +62,20 @@ def _detector(spec: Mapping[str, Any]) -> MockBackchannelDetector | None:
 
 def interruption(
     spec: Mapping[str, Any],
-) -> tuple[InterruptionConfig, MockBackchannelDetector | None]:
+) -> tuple[InterruptionConfig | None, MockBackchannelDetector | None]:
     """The channel's InterruptionConfig and its scripted backchannel detector.
 
     Without ``interruption.strategy`` the strategy is IMMEDIATE, or SEMANTIC
     with a scripted detector; every other member absent keeps
     InterruptionConfig's default, ``allow_during_first_ms`` 0 included.
+    ``interruption: null`` gives none, and no detector.
     """
     detector = _detector(spec)
     given = spec.get("interruption", {})
+    if given is None:
+        if detector is not None:
+            raise ValueError("voice.open: a backchannel detector needs an InterruptionConfig")
+        return None, None
     default = InterruptionStrategy.SEMANTIC if detector else InterruptionStrategy.IMMEDIATE
     config = InterruptionConfig(
         strategy=InterruptionStrategy(given.get("strategy", default.value)),
@@ -99,4 +105,14 @@ def read_backchannels(detector: MockBackchannelDetector | None) -> list[dict[str
     return read
 
 
-INTERRUPTION_OPEN_ARGUMENTS = {"interruption", "backchannel_decisions", "max_sentences"}
+def legacy_interruption(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """The channel's legacy keywords ``voice.open`` names (RFC Appendix A.10)."""
+    return {name: spec[name] for name in ("barge_in_threshold_ms",) if name in spec}
+
+
+INTERRUPTION_OPEN_ARGUMENTS = {
+    "interruption",
+    "backchannel_decisions",
+    "max_sentences",
+    "barge_in_threshold_ms",
+}

@@ -88,7 +88,12 @@ class ScriptedSTT(STTProvider):
         return bool(self._spec.get("supports_language_override", False))
 
     def _open(self, language: str | None) -> tuple[dict[str, Any], Mapping[str, Any]]:
-        record: dict[str, Any] = {"language": language, "sound_ms": 0.0, "silence_ms": 0.0}
+        record: dict[str, Any] = {
+            "language": language,
+            "sound_ms": 0.0,
+            "silence_ms": 0.0,
+            "sample_rate": None,
+        }
         scripts = self._spec.get("streams", [])
         script = scripts[len(self.streams)] if len(self.streams) < len(scripts) else {}
         self.streams.append(record)
@@ -106,9 +111,11 @@ class ScriptedSTT(STTProvider):
         """A batch call is a stream of one chunk: its first final answers it."""
         record, script = self._open(language)
         data = getattr(audio, "data", b"")
-        rate = getattr(audio, "sample_rate", 16000)
+        # Audio given with no rate (a content's file) reads none.
+        rate = getattr(audio, "sample_rate", None)
+        record["sample_rate"] = rate
         key = "sound_ms" if any(data) else "silence_ms"
-        record[key] += _milliseconds(data, rate, getattr(audio, "channels", 1))
+        record[key] += _milliseconds(data, rate or 16000, getattr(audio, "channels", 1))
         await self._finish(script)
         for spec in [*script.get("results", []), *script.get("at_end", [])]:
             if spec.get("final", True):
@@ -126,6 +133,8 @@ class ScriptedSTT(STTProvider):
             return
         async for chunk in audio_stream:
             sound = any(chunk.data)
+            if record["sample_rate"] is None:
+                record["sample_rate"] = chunk.sample_rate
             key = "sound_ms" if sound else "silence_ms"
             record[key] += _milliseconds(chunk.data, chunk.sample_rate, chunk.channels)
             if sound and results:
@@ -146,6 +155,7 @@ class ScriptedSTT(STTProvider):
                 "language": s["language"],
                 "sound_ms": round(s["sound_ms"]),
                 "silence_ms": round(s["silence_ms"]),
+                "sample_rate": s["sample_rate"],
             }
             for s in self.streams
         ]

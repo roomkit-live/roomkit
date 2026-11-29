@@ -60,7 +60,8 @@ class ScriptedTTS(MockTTSProvider):
 
     @property
     def supports_streaming_input(self) -> bool:
-        return True
+        # False: a TTS that takes no streaming input (RFC Appendix A.10).
+        return bool(self._spec.get("supports_streaming_input", True))
 
     @property
     def max_dialogue_speakers(self) -> int:
