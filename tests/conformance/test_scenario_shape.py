@@ -137,6 +137,11 @@ def test_a_channel_s_declarations_are_read_whole(channel: dict, valid: bool) -> 
             {"id": "sms", "type": "sms", "platform": {"from_number": 3}},
             ["setup.channels[0].platform.from_number: expected a string"],
         ),
+        ({"id": "rcs", "type": "rcs", "platform": {"fallback": False}}, []),
+        (
+            {"id": "rcs", "type": "rcs", "platform": {"fallback": "no"}},
+            ["setup.channels[0].platform.fallback: expected a boolean"],
+        ),
         (
             {"id": "sms", "type": "sms", "platform": {"from_address": "a@example.com"}},
             ["setup.channels[0].platform: from_address"],
@@ -154,6 +159,8 @@ def test_a_channel_s_declarations_are_read_whole(channel: dict, valid: bool) -> 
         "an-option",
         "no-option",
         "an-option-s-type",
+        "a-flag",
+        "a-flag-s-type",
         "another-type-s-option",
         "a-member",
         "a-type",

@@ -38,24 +38,27 @@ from roomkit.providers.whatsapp import MockWhatsAppProvider
 
 @dataclass(frozen=True)
 class _Type:
-    """A platform type: its factory, the options it takes, and the public
-    mock of its provider interface (``None``: the channel takes none)."""
+    """A platform type: its factory, the options it takes with the type of
+    each, and the public mock of its provider interface (``None``: the
+    channel takes none)."""
 
     factory: Callable[..., Channel]
-    options: frozenset[str] = frozenset()
+    options: Mapping[str, type] = field(default_factory=dict)
     mock: Callable[[], Any] | None = None
 
 
+# How a shape problem names the type an option takes.
+_KINDS = {str: "a string", bool: "a boolean"}
+
 _TYPES: dict[str, _Type] = {
-    "sms": _Type(SMSChannel, frozenset({"from_number"}), MockSMSProvider),
-    "email": _Type(EmailChannel, frozenset({"from_address"}), MockEmailProvider),
+    "sms": _Type(SMSChannel, {"from_number": str}, MockSMSProvider),
+    "email": _Type(EmailChannel, {"from_address": str}, MockEmailProvider),
     "whatsapp": _Type(WhatsAppChannel, mock=MockWhatsAppProvider),
-    # No mock implements the provider interface Appendix A.4 names for it
-    # (README, `platform`): built with none, it delivers to no provider.
-    "whatsapp_personal": _Type(WhatsAppPersonalChannel),
+    # Its provider implements the WhatsApp provider interface (Appendix A.4).
+    "whatsapp_personal": _Type(WhatsAppPersonalChannel, mock=MockWhatsAppProvider),
     "messenger": _Type(MessengerChannel, mock=MockMessengerProvider),
     "teams": _Type(TeamsChannel, mock=MockTeamsProvider),
-    "rcs": _Type(RCSChannel, mock=MockRCSProvider),
+    "rcs": _Type(RCSChannel, {"fallback": bool}, MockRCSProvider),
     "telegram": _Type(TelegramChannel, mock=MockTelegramProvider),
     "webhook": _Type(HTTPChannel, mock=MockHTTPProvider),
 }
@@ -71,12 +74,12 @@ def platform_problems(channel: Mapping[str, Any], path: str) -> list[str]:
     options = channel["platform"]
     if not isinstance(options, Mapping):
         return [*found, f"{path}.platform: expected an object"]
-    taken = _TYPES[kind].options if kind in _TYPES else frozenset()
+    taken = _TYPES[kind].options if kind in _TYPES else {}
     for name, value in options.items():
         if name not in taken:
             found.append(f"{path}.platform: {name}")
-        elif not isinstance(value, str):
-            found.append(f"{path}.platform.{name}: expected a string")
+        elif not isinstance(value, taken[name]):
+            found.append(f"{path}.platform.{name}: expected {_KINDS[taken[name]]}")
     return found
 
 
