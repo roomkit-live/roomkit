@@ -1,0 +1,168 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-realtime-channel-set-up-for-delegation-declares-the-tool-in-its-sessions-and-serves-it",
+  "title": "setup_realtime_delegation serves the delegate tool on a realtime voice channel: its session declares it, and its call delegates the task",
+  "rules": [
+    "§23.4",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-23.4-009"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The tool is built from a list of one agent (targets): a call naming it delegates its task from the room of the call, whose ON_TASK_DELEGATED and ON_TASK_COMPLETED fire; a call naming helper, an agent the kit holds outside the list, is answered with an error and starts nothing. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Order 42 shipped."
+            }
+          ]
+        }
+      },
+      {
+        "id": "helper",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Helped."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "delegated",
+        "trigger": "on_task_delegated",
+        "execution": "async"
+      },
+      {
+        "name": "completed",
+        "trigger": "on_task_completed",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate_handler",
+      "handler": "h"
+    },
+    {
+      "call": "setup_realtime_delegation",
+      "channel_id": "rt",
+      "handler": "h",
+      "targets": [
+        [
+          "worker",
+          "Finds orders."
+        ]
+      ]
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "delegate_task",
+      "arguments": {
+        "agent": "worker",
+        "task": "Find the order."
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c2",
+      "name": "delegate_task",
+      "arguments": {
+        "agent": "helper",
+        "task": "Find it."
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "declared": [
+            {
+              "delegate_task": {
+                "$present": true
+              }
+            }
+          ],
+          "results": [
+            {
+              "call_id": "c1",
+              "result": {
+                "$contains": "worker"
+              }
+            },
+            {
+              "call_id": "c2",
+              "result": {
+                "$contains": "error"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "delegated": [
+        {
+          "room_id": "r1"
+        }
+      ],
+      "completed": [
+        {
+          "room_id": "r1"
+        }
+      ]
+    }
+  }
+}

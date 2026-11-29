@@ -1,0 +1,200 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-realtime-handler-reads-the-tools-its-session-declares-and-admits-and-none-without-a-catalogue",
+  "title": "A realtime handler's allowed names are the tools its session declares that its policy admits, and none when the session declares no catalogue, its gate still judging each call",
+  "rules": [
+    "§21.4",
+    "§21.1",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-21.4-023"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "rt's session declares its catalogue (context, lookup and secret, its policy denying secret), what orchestration set up (delegate_task, setup_realtime_delegation) and the channel's own (its skills' tools). bare declares nothing: its handler serves context and blocked undeclared, and its policy denies blocked, which its gate refuses before any handler. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "context": {
+              "returns_context": true
+            },
+            "lookup": {
+              "result": "found"
+            },
+            "secret": {
+              "result": "hidden"
+            }
+          },
+          "tool_policy": {
+            "deny": [
+              "secret"
+            ]
+          },
+          "skills": [
+            {
+              "name": "billing",
+              "description": "Billing work",
+              "instructions": "Refund with care."
+            }
+          ]
+        }
+      },
+      {
+        "id": "bare",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "context": {
+              "returns_context": true,
+              "declared": false
+            },
+            "blocked": {
+              "result": "ran",
+              "declared": false
+            }
+          },
+          "tool_policy": {
+            "deny": [
+              "blocked"
+            ]
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "bare"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate_handler",
+      "handler": "h"
+    },
+    {
+      "call": "setup_realtime_delegation",
+      "channel_id": "rt",
+      "handler": "h"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "bare",
+      "room_id": "r2",
+      "participant_id": "bob"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "context",
+      "arguments": {}
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "bare",
+      "call_id": "c2",
+      "name": "context",
+      "arguments": {}
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "bare",
+      "call_id": "c3",
+      "name": "blocked",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "context",
+              "context": {
+                "allowed_names": [
+                  "activate_skill",
+                  "context",
+                  "delegate_task",
+                  "lookup",
+                  "read_skill_reference"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "bare",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "context",
+              "context": {
+                "allowed_names": null
+              }
+            }
+          ],
+          "results": {
+            "$unordered": [
+              {
+                "call_id": "c2",
+                "result": {
+                  "$present": true
+                }
+              },
+              {
+                "call_id": "c3",
+                "result": {
+                  "$lacks": "ran"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,95 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "conference/a-conference-s-model-is-sent-the-prompt-its-host-wrote-as-it-is",
+  "title": "A conference's realtime model connects with the prompt its host wrote, the channel adding nothing to it, not even the instructions its MCP server publishes",
+  "rules": [
+    "§21.2",
+    "§12.10.12"
+  ],
+  "requirements": [
+    "RK-21.2-044"
+  ],
+  "requires_features": [
+    "conference",
+    "realtime"
+  ],
+  "notes": "The conference's tools are served by a labelled MCP server that publishes instructions when it connects. roomkit-rs reports it skipped (conference, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "conference.open",
+      "channel_id": "conf",
+      "room_id": "r1",
+      "tools": {
+        "note": "noted"
+      },
+      "system_prompt": "You take the meeting's notes.",
+      "mcp_servers": [
+        {
+          "label": "docs",
+          "instructions": "Search the docs before answering.",
+          "tools": [
+            {
+              "name": "search_docs",
+              "description": "Search the docs.",
+              "returns": "a hit"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "alice"
+    },
+    {
+      "call": "send_event",
+      "room_id": "r1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "Connect the model."
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.read",
+      "channel_id": "conf",
+      "expect": {
+        "result": {
+          "model": {
+            "connects": [
+              {
+                "tools": [
+                  "note",
+                  "search_docs"
+                ],
+                "system_prompt": "You take the meeting's notes."
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

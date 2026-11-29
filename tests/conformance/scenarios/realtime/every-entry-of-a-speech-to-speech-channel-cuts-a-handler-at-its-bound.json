@@ -1,0 +1,170 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/every-entry-of-a-speech-to-speech-channel-cuts-a-handler-at-its-bound",
+  "title": "A realtime channel bounds a tool handler's run on every entry of its calls: the provider's function call, a call recovered from speech and a reasoning backend's call",
+  "rules": [
+    "§21.6",
+    "§12.4",
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-21.6-003"
+  ],
+  "requires_features": [
+    "realtime",
+    "call_recovery"
+  ],
+  "notes": "slow's handler never answers. The channel has no default bound (null) and bounds slow alone, at 50 ms: each entry's call is cut there, its handler interrupted, and the model reads a failure. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "slow": {
+              "gate": "never",
+              "result": "late"
+            }
+          },
+          "tool_timeout_ms": null,
+          "tool_timeouts_ms": {
+            "slow": 50
+          },
+          "reasoning": {
+            "runs": [
+              [
+                {
+                  "call": "slow"
+                }
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "reports",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "slow",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "Let me look. call:slow{}",
+      "role": "assistant"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "delegation_id": "d1",
+      "target": "integrator"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "slow",
+              "outcome": "interrupted"
+            },
+            {
+              "name": "slow",
+              "outcome": "interrupted"
+            },
+            {
+              "name": "slow",
+              "outcome": "interrupted"
+            }
+          ],
+          "results": [
+            {
+              "call_id": "c1",
+              "result": {
+                "$lacks": "late"
+              }
+            }
+          ],
+          "backend_calls": [
+            {
+              "name": "slow",
+              "is_error": true
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "reports": {
+        "$unordered": [
+          {
+            "tool_call": {
+              "tool_call_id": "c1",
+              "name": "slow",
+              "is_error": true
+            }
+          },
+          {
+            "tool_call": {
+              "name": "slow",
+              "is_error": true
+            }
+          },
+          {
+            "tool_call": {
+              "name": "slow",
+              "is_error": true
+            }
+          }
+        ]
+      }
+    }
+  }
+}

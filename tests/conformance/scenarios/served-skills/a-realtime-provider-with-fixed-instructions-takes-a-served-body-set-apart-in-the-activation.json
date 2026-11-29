@@ -1,0 +1,179 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "served-skills/a-realtime-provider-with-fixed-instructions-takes-a-served-body-set-apart-in-the-activation",
+  "title": "A served skill activated on a realtime session whose provider's instructions are fixed travels in the activation's result, set apart as the server's data",
+  "rules": [
+    "§24.7",
+    "§24.4",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-24.7-053"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The provider takes no reconfiguration in a session (supports_mid_session_reconfigure false) and keeps what a tool result delivered (supports_context_preservation true); the session loads a skill's body when it is activated (on_demand). The body sits in a <skill> block, beside the label and the URI it was read from and the note that the content is the server's data. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {
+        "remote": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": [
+                  {
+                    "uri": "skill://guide/SKILL.md",
+                    "frontmatter": {
+                      "name": "guide",
+                      "description": "Read the guide"
+                    },
+                    "resources": [
+                      {
+                        "uri": "skill://guide/SKILL.md",
+                        "digest": "sha256:a0f5cbce5cfdb05a47d0b6a147ed4215f0da111e5d132c63d7b6697af919fb6c",
+                        "size": 67
+                      }
+                    ]
+                  }
+                ]
+              }
+            },
+            {
+              "method": "resources/read",
+              "params": {
+                "uri": "skill://guide/SKILL.md"
+              },
+              "result": {
+                "contents": [
+                  {
+                    "uri": "skill://guide/SKILL.md",
+                    "text": "---\nname: guide\ndescription: Read the guide\n---\n\nFollow the steps.\n"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "method": "add_mcp_server",
+          "server": "remote",
+          "label": "docs"
+        },
+        {
+          "method": "install_channel",
+          "channel": {
+            "id": "rt",
+            "type": "realtime_voice",
+            "realtime": {
+              "supports_mid_session_reconfigure": false,
+              "supports_context_preservation": true,
+              "skill_delivery_mode": "on_demand"
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "attach_channel",
+            "room_id": "room-1",
+            "channel_id": "rt"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.start",
+            "channel_id": "rt",
+            "room_id": "room-1",
+            "participant_id": "ada"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.tool_call",
+            "channel_id": "rt",
+            "call_id": "c1",
+            "name": "activate_skill",
+            "arguments": {
+              "name": "docs:guide"
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.read",
+            "channel_id": "rt"
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "result": {
+                  "results": [
+                    {
+                      "call_id": "c1",
+                      "result": {
+                        "$contains": [
+                          "\"instructions\": \"<skill>\\nFollow the steps.\\n</skill>\"",
+                          "\"origin\": \"docs\"",
+                          "\"uri\": \"skill://guide/SKILL.md\"",
+                          "\"origin_note\": "
+                        ]
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

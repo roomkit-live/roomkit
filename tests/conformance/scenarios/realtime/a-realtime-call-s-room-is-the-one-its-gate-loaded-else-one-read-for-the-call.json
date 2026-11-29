@@ -1,0 +1,176 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-realtime-call-s-room-is-the-one-its-gate-loaded-else-one-read-for-the-call",
+  "title": "On a realtime tool call, which runs no turn, the handler's room is the one the pre-execution gate's context holds when a hook made the channel build one, else one read for the call",
+  "rules": [
+    "§21.4",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-21.4-038"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "Cited in part: the gated channel's BEFORE_TOOL_USE hook writes the room's metadata once its context holds the room, and the handler reads the room as that context loaded it; the plain channel's handler reads the room as it stands when its call runs. That the room is read once for the call, and shared with nothing else, is not observed. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "gated",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "context": {
+              "returns_context": true
+            }
+          }
+        }
+      },
+      {
+        "id": "plain",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "context": {
+              "returns_context": true
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "gated"
+          }
+        ],
+        "metadata": {
+          "stage": "one"
+        }
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "plain"
+          }
+        ],
+        "metadata": {
+          "stage": "one"
+        }
+      }
+    ],
+    "hooks": [
+      {
+        "name": "gate",
+        "trigger": "before_tool_use",
+        "execution": "sync",
+        "channel_ids": [
+          "gated"
+        ],
+        "reactions": [
+          {
+            "do": [
+              {
+                "call": "update_room_metadata",
+                "room_id": "r1",
+                "metadata": {
+                  "stage": "two"
+                }
+              }
+            ],
+            "result": {
+              "action": "allow"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "gated",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "plain",
+      "room_id": "r2",
+      "participant_id": "bob"
+    },
+    {
+      "call": "update_room_metadata",
+      "room_id": "r2",
+      "metadata": {
+        "stage": "two"
+      }
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "gated",
+      "call_id": "c1",
+      "name": "context",
+      "arguments": {}
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "plain",
+      "call_id": "c2",
+      "name": "context",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "gated",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "context",
+              "context": {
+                "room_metadata": {
+                  "stage": "one"
+                }
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "plain",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "context",
+              "context": {
+                "room_metadata": {
+                  "stage": "two"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

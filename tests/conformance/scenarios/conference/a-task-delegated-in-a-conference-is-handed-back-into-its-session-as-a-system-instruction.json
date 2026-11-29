@@ -1,0 +1,165 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "conference/a-task-delegated-in-a-conference-is-handed-back-into-its-session-as-a-system-instruction",
+  "title": "A delegation that notifies a conference with a realtime model hands its result back into the session whose tool call delegated, or its one session for a delegation made outside a call, with the system intent, and nothing is published to the room",
+  "rules": [
+    "§23.3 step 8",
+    "§12.10.12",
+    "§21.4"
+  ],
+  "requirements": [
+    "RK-23.3-046"
+  ],
+  "requires_features": [
+    "conference",
+    "realtime"
+  ],
+  "notes": "The handler of the model's call delegates the first task, notifying the conference; a delegation made outside a call notifies it of the second. A conference room holds one session of its model, so the session whose call delegated and its one session are the same here, and the scenario cannot tell one reading from the other. The room's timeline holds the message that connected the model alone. roomkit-rs reports it skipped (conference, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Order 42 shipped."
+            },
+            {
+              "text": "Stock is fine."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "conference.open",
+      "channel_id": "conf",
+      "room_id": "r1",
+      "tools": {
+        "find_order": {
+          "delegate": {
+            "agent_id": "worker",
+            "task": "Find the order.",
+            "notify": "conf"
+          },
+          "result": "asked"
+        }
+      }
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "alice"
+    },
+    {
+      "call": "send_event",
+      "room_id": "r1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "Connect the model."
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.tool_call",
+      "channel_id": "conf",
+      "call_id": "c1",
+      "name": "find_order",
+      "expect": {
+        "result": "asked"
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "delegate",
+      "room_id": "r1",
+      "agent_id": "worker",
+      "task": "Check the stock.",
+      "notify": "conf"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.read",
+      "channel_id": "conf",
+      "expect": {
+        "result": {
+          "model": {
+            "connects": [
+              {
+                "session": {
+                  "$as": "session"
+                }
+              }
+            ],
+            "injections": [
+              {
+                "text": {
+                  "$contains": "Connect the model."
+                }
+              },
+              {
+                "session": {
+                  "$as": "session"
+                },
+                "text": {
+                  "$contains": [
+                    "Find the order.",
+                    "Order 42 shipped."
+                  ]
+                },
+                "role": "system"
+              },
+              {
+                "session": {
+                  "$as": "session"
+                },
+                "text": {
+                  "$contains": [
+                    "Check the stock.",
+                    "Stock is fine."
+                  ]
+                },
+                "role": "system"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "body": "Connect the model."
+          }
+        }
+      ]
+    }
+  }
+}

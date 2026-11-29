@@ -1,0 +1,166 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-pipeline-agent-s-own-tool-is-cut-at-the-realtime-channel-s-bound",
+  "title": "A tool a pipeline installs for its agent to serve on a realtime channel is bounded by the channel's bound, as a host tool of the channel is",
+  "rules": [
+    "§21.6",
+    "§19.5",
+    "§19.7.1"
+  ],
+  "requirements": [
+    "RK-21.6-013"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The channel bounds each call at 50 ms. The pipeline agent sales serves book, which never answers; the channel's own slow never answers either. Both calls are cut at the bound and the model reads a failure for each. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "slow": {
+              "gate": "never",
+              "result": "late"
+            }
+          },
+          "tool_timeout_ms": 50
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "sales",
+        "type": "ai",
+        "agent": {
+          "role": "Sales"
+        },
+        "model": {
+          "rounds": []
+        },
+        "tools": [
+          {
+            "name": "book",
+            "description": "Books",
+            "hangs": true
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "reports",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "intake",
+          "agent_id": "sales"
+        }
+      ],
+      "agents": [
+        "sales"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "book",
+      "arguments": {}
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c2",
+      "name": "slow",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "results": {
+            "$unordered": [
+              {
+                "call_id": "c1",
+                "result": {
+                  "$present": true
+                }
+              },
+              {
+                "call_id": "c2",
+                "result": {
+                  "$lacks": "late"
+                }
+              }
+            ]
+          },
+          "handlers": [
+            {
+              "name": "slow",
+              "outcome": "interrupted"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "reports": {
+        "$unordered": [
+          {
+            "tool_call": {
+              "tool_call_id": "c1",
+              "name": "book",
+              "is_error": true
+            }
+          },
+          {
+            "tool_call": {
+              "tool_call_id": "c2",
+              "name": "slow",
+              "is_error": true
+            }
+          }
+        ]
+      }
+    }
+  }
+}

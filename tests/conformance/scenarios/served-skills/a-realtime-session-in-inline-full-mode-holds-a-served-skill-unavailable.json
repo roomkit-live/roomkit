@@ -1,0 +1,167 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "served-skills/a-realtime-session-in-inline-full-mode-holds-a-served-skill-unavailable",
+  "title": "A realtime session that hands every skill's body over when it starts holds a skill an MCP server serves unavailable, and never fetches it",
+  "rules": [
+    "§24.7",
+    "§24.3",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-24.7-068"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "Cited in part: the server is asked for nothing past its listing (an unexpected request fails the session), and the activation answers that the skill is unavailable, without its body; the words of the reason are the implementation's, not asserted. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {
+        "remote": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": [
+                  {
+                    "uri": "skill://guide/SKILL.md",
+                    "frontmatter": {
+                      "name": "guide",
+                      "description": "Read the guide"
+                    },
+                    "resources": [
+                      {
+                        "uri": "skill://guide/SKILL.md",
+                        "digest": "sha256:a0f5cbce5cfdb05a47d0b6a147ed4215f0da111e5d132c63d7b6697af919fb6c",
+                        "size": 67
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "method": "add_mcp_server",
+          "server": "remote",
+          "label": "docs"
+        },
+        {
+          "method": "install_channel",
+          "channel": {
+            "id": "rt",
+            "type": "realtime_voice",
+            "realtime": {
+              "skill_delivery_mode": "inline_full"
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "attach_channel",
+            "room_id": "room-1",
+            "channel_id": "rt"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.start",
+            "channel_id": "rt",
+            "room_id": "room-1",
+            "participant_id": "ada"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.tool_call",
+            "channel_id": "rt",
+            "call_id": "c1",
+            "name": "activate_skill",
+            "arguments": {
+              "name": "docs:guide"
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.read",
+            "channel_id": "rt"
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "result": {
+                  "connects": [
+                    {
+                      "system_prompt": {
+                        "$contains": "docs:guide",
+                        "$lacks": "Follow the steps."
+                      }
+                    }
+                  ],
+                  "results": [
+                    {
+                      "call_id": "c1",
+                      "result": {
+                        "$contains": "unavailable",
+                        "$lacks": "Follow the steps."
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

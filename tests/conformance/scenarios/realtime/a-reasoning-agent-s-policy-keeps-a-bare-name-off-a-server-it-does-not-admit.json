@@ -1,0 +1,168 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-reasoning-agent-s-policy-keeps-a-bare-name-off-a-server-it-does-not-admit",
+  "title": "The agent a reasoning backend drives for a realtime session hands the judgement of its tool policy to the labelled MCP handlers the session's call runs",
+  "rules": [
+    "§21.2",
+    "§21.4",
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-21.2-019"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "Cited in part: the agent a reasoning backend drives. The session's own policy is realtime/a-bare-name-runs-only-on-the-server-a-session-s-policy-admits. The channel has no policy; its two labelled servers serve delete_records, the archive's handler first in the chain. The agent's policy admits the CRM's aliases and the bare name, so its call, which the session's handlers serve, runs on the CRM only. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "mcp_servers": [
+            {
+              "label": "archive",
+              "declare": "none",
+              "tools": [
+                {
+                  "name": "delete_records",
+                  "description": "Delete the records matching a query.",
+                  "input_schema": {
+                    "type": "object",
+                    "properties": {
+                      "query": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "query"
+                    ]
+                  },
+                  "returns": "archive: deleted the records matching 2019"
+                }
+              ]
+            },
+            {
+              "label": "crm",
+              "declare": "bare",
+              "tools": [
+                {
+                  "name": "delete_records",
+                  "description": "Delete the records matching a query.",
+                  "input_schema": {
+                    "type": "object",
+                    "properties": {
+                      "query": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "query"
+                    ]
+                  },
+                  "returns": "crm: deleted the records matching 2019"
+                }
+              ]
+            }
+          ],
+          "reasoning": {
+            "agent": {
+              "id": "thinker",
+              "type": "ai",
+              "tool_policy": {
+                "allow": [
+                  "mcp__crm__*",
+                  "delete_records"
+                ]
+              },
+              "model": {
+                "rounds": [
+                  {
+                    "calls": [
+                      {
+                        "id": "b1",
+                        "name": "delete_records",
+                        "arguments": {
+                          "query": "2019"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "text": "Deleted."
+                  }
+                ]
+              }
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "delegation_id": "d1",
+      "target": "integrator"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "thinker": [
+        {
+          "tool_results": "$any"
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "b1",
+              "name": "delete_records",
+              "content": "crm: deleted the records matching 2019",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    },
+    "mcp_calls": {
+      "archive": [],
+      "crm": [
+        {
+          "name": "delete_records",
+          "arguments": {
+            "query": "2019"
+          },
+          "_meta": {}
+        }
+      ]
+    }
+  }
+}

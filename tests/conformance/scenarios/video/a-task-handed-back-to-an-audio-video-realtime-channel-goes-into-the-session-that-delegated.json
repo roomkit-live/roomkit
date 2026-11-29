@@ -1,0 +1,187 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/a-task-handed-back-to-an-audio-video-realtime-channel-goes-into-the-session-that-delegated",
+  "title": "A delegation that notifies an audio-video channel hosting a realtime model hands its result back as an instruction, injected with the system intent into the session whose tool call delegated, and nothing is published to the room",
+  "rules": [
+    "§23.3 step 8",
+    "§22.1",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-23.3-045"
+  ],
+  "requires_features": [
+    "realtime",
+    "video"
+  ],
+  "notes": "Two sessions of the audio-video channel in r1: the handler of the call made in the second delegates the task, notifying the channel, and the result goes into that session. r2 holds one session of the channel: a delegation made there outside a call notifies the channel, and the result goes into that session. roomkit-rs reports it skipped (realtime, video, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "av",
+        "type": "realtime_audio_video",
+        "realtime": {
+          "tools": {
+            "find_order": {
+              "delegate": {
+                "agent_id": "worker",
+                "task": "Find the order.",
+                "notify": "av"
+              },
+              "result": "asked"
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Order 42 shipped."
+            },
+            {
+              "text": "Stock is fine."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "av"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "av"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "before",
+        "trigger": "before_deliver",
+        "execution": "sync"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "av",
+      "room_id": "r1",
+      "participant_id": "alice",
+      "session_id": "s1"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "av",
+      "room_id": "r1",
+      "participant_id": "bob",
+      "session_id": "s2"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "av",
+      "room_id": "r2",
+      "participant_id": "carol",
+      "session_id": "s3"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "av",
+      "call_id": "c1",
+      "name": "find_order",
+      "arguments": {},
+      "session_id": "s2"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "delegate",
+      "room_id": "r2",
+      "agent_id": "worker",
+      "task": "Check the stock.",
+      "notify": "av"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "av",
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "call_id": "c1",
+              "result": "asked"
+            }
+          ],
+          "injections": [
+            {
+              "session_id": "s2",
+              "text": {
+                "$contains": [
+                  "Find the order.",
+                  "Order 42 shipped."
+                ]
+              },
+              "role": "system"
+            },
+            {
+              "session_id": "s3",
+              "text": {
+                "$contains": [
+                  "Check the stock.",
+                  "Stock is fine."
+                ]
+              },
+              "role": "system"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "before": [
+        {
+          "event": {
+            "type": "instruction"
+          }
+        },
+        {
+          "event": {
+            "type": "instruction"
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "r1": [],
+      "r2": []
+    }
+  }
+}

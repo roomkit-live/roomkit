@@ -1,0 +1,103 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-realtime-handler-reads-its-session-s-room-and-participant-and-no-response-record",
+  "title": "A realtime tool call installs the tool context around its handler: the session's room and participant as the turn's room and actor, the room as loaded for that call, and no response record",
+  "rules": [
+    "§21.4",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-21.4-015",
+    "RK-21.4-018",
+    "RK-21.4-027",
+    "RK-21.4-039"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The room's metadata changes after the session started and before the call: the handler's room is the one loaded for the call. No turn runs, so current_response_metadata() answers its empty value. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "context": {
+              "returns_context": true
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ],
+        "metadata": {
+          "stage": "one"
+        }
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "update_room_metadata",
+      "room_id": "r1",
+      "metadata": {
+        "stage": "two"
+      }
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "context",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "context",
+              "outcome": "returned",
+              "context": {
+                "room_id": "r1",
+                "room": "r1",
+                "actor_id": "alice",
+                "call": "c1",
+                "response_metadata": null,
+                "room_metadata": {
+                  "stage": "two"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

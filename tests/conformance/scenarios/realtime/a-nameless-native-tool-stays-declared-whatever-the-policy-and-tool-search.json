@@ -1,0 +1,116 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-nameless-native-tool-stays-declared-whatever-the-policy-and-tool-search",
+  "title": "A provider's native tool, which has no name, stays declared on a realtime session: the policy names the tools it governs, and Tool Search neither hides nor lists it",
+  "rules": [
+    "§21.1",
+    "§6.4",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-21.1-023"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The channel declares lookup_order, refund and a native tool written with no name. Its policy allows lookup_* only, and its Tool Search hides every named tool past a threshold of 1. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "lookup_order": {
+              "result": "order 42"
+            },
+            "refund": {
+              "result": "refunded"
+            }
+          },
+          "native_tools": [
+            {
+              "type": "builtin_search"
+            }
+          ],
+          "tool_policy": {
+            "allow": [
+              "lookup_*"
+            ]
+          },
+          "tool_search": true,
+          "tool_search_threshold": 1
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "list_tools",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "declared": [
+            {
+              "lookup_order": {
+                "$absent": true
+              },
+              "refund": {
+                "$absent": true
+              }
+            }
+          ],
+          "declared_nameless": [
+            [
+              {
+                "type": "builtin_search"
+              }
+            ]
+          ],
+          "results": [
+            {
+              "call_id": "c1",
+              "result": {
+                "$contains": "lookup_order",
+                "$lacks": "builtin_search"
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

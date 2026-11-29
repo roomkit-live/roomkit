@@ -1,0 +1,124 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-realtime-tool-call-s-depth-is-its-session-s-answer-s",
+  "title": "A realtime handler reads, as the call's chain depth, the depth of the answer its session's model gives",
+  "rules": [
+    "§21.4",
+    "§12.4",
+    "§8.3"
+  ],
+  "requirements": [
+    "RK-21.4-030"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The model answers a message of depth 2 injected into its session: its answer, the transcription the room stores, is at depth 3, and so is its call. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "context": {
+              "returns_context": true
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "send_event",
+      "room_id": "r1",
+      "channel_id": "src",
+      "participant_id": "bob",
+      "content": {
+        "type": "text",
+        "body": "question"
+      },
+      "chain_depth": 2
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "context",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "Answer",
+      "role": "assistant"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "context",
+              "context": {
+                "chain_depth": 3
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "body": "question"
+          },
+          "chain_depth": 2
+        },
+        {
+          "content": {
+            "body": "Answer"
+          },
+          "chain_depth": 3
+        }
+      ]
+    }
+  }
+}

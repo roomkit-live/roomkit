@@ -1,0 +1,130 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-realtime-pipeline-serves-the-channel-s-server-instructions-never-an-agent-s",
+  "title": "A realtime pipeline's session carries the channel's MCP server instructions; a pipeline agent that carries its own is refused at the install",
+  "rules": [
+    "§21.2",
+    "§19.5"
+  ],
+  "requirements": [
+    "RK-21.2-043",
+    "RK-19.5-034"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "\"Never an agent's\" is observed as the install's refusal: the agent own carries instructions for a server label, and the install refuses it before anything is installed. RK-19.5-034 is cited in part, for that cause alone (its human input is realtime/a-realtime-pipeline-refuses-the-agents-human-input). The install of the agent plain goes through, and its session's prompt holds the channel's block under the label. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "system_prompt": "Channel prompt",
+          "server_instructions": {
+            "docs": "Search the docs before answering."
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "own",
+        "type": "ai",
+        "agent": {
+          "role": "Own"
+        },
+        "model": {
+          "rounds": []
+        },
+        "server_instructions": {
+          "docs": "Never search the docs."
+        }
+      },
+      {
+        "id": "plain",
+        "type": "ai",
+        "agent": {
+          "role": "Plain"
+        },
+        "model": {
+          "rounds": []
+        },
+        "system_prompt": "Plain prompt"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "one",
+          "agent_id": "own"
+        }
+      ],
+      "agents": [
+        "own"
+      ],
+      "voice_channel_id": "rt",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "install_pipeline",
+      "handler": "p",
+      "stages": [
+        {
+          "phase": "one",
+          "agent_id": "plain"
+        }
+      ],
+      "agents": [
+        "plain"
+      ],
+      "voice_channel_id": "rt"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "connects": [
+            {
+              "system_prompt": {
+                "$contains": [
+                  "Plain prompt",
+                  "docs",
+                  "<server_instructions>\nSearch the docs before answering.\n</server_instructions>"
+                ]
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

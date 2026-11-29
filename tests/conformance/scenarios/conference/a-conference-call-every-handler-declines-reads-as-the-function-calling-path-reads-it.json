@@ -1,0 +1,215 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "conference/a-conference-call-every-handler-declines-reads-as-the-function-calling-path-reads-it",
+  "title": "A conference call that every handler of its chain declines was served by nothing, and its model reads what a realtime session's function call reads for the same call",
+  "rules": [
+    "§21.4",
+    "§9.3",
+    "§12.10.12"
+  ],
+  "requirements": [
+    "RK-21.4-010"
+  ],
+  "requires_features": [
+    "conference",
+    "realtime"
+  ],
+  "notes": "The conference chains a labelled MCP server, which does not hold lookup, before its scripted handler, which declines it by raising the implementation's unserved signal. A realtime session whose handler declines lookup the same way stands for the function-calling path: both models read the same result, and both calls are reported failed. roomkit-rs reports it skipped (conference, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "lookup": {
+              "declines": true
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      },
+      {
+        "id": "ws",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "reports",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "lookup",
+      "arguments": {}
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.open",
+      "channel_id": "conf",
+      "room_id": "r2",
+      "tools": {
+        "lookup": {
+          "declines": true
+        }
+      },
+      "mcp_servers": [
+        {
+          "label": "files",
+          "tools": [
+            {
+              "name": "read_file",
+              "description": "Read a file.",
+              "returns": "x"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "bob"
+    },
+    {
+      "call": "send_event",
+      "room_id": "r2",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "Connect the model."
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.tool_call",
+      "channel_id": "conf",
+      "call_id": "c2",
+      "name": "lookup",
+      "expect": {
+        "result": {
+          "error": {
+            "$present": true
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "call_id": "c1",
+              "result": {
+                "$as": "unserved"
+              }
+            }
+          ],
+          "handlers": [
+            {
+              "name": "lookup",
+              "outcome": "declined"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "conference.read",
+      "channel_id": "conf",
+      "expect": {
+        "result": {
+          "handlers": [
+            {
+              "name": "lookup",
+              "outcome": "declined"
+            }
+          ],
+          "model": {
+            "results": [
+              {
+                "call_id": "c2",
+                "result": {
+                  "$as": "unserved"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "reports": {
+        "$unordered": [
+          {
+            "room_id": "r1",
+            "tool_call": {
+              "tool_call_id": "c1",
+              "name": "lookup",
+              "is_error": true
+            }
+          },
+          {
+            "room_id": "r2",
+            "tool_call": {
+              "tool_call_id": "c2",
+              "name": "lookup",
+              "is_error": true
+            }
+          }
+        ]
+      }
+    },
+    "mcp_calls": {
+      "files": []
+    }
+  }
+}
