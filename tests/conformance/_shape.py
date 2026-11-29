@@ -144,7 +144,7 @@ SETUP = {
 }
 PROCESS = {"id", "verification_policy", "store"}
 EVENT_HANDLER = {"event", "reactions"}
-EVENT_HANDLER_REACTION = {"when", "repeat", "spawn", "gate", "do"}
+EVENT_HANDLER_REACTION = {"when", "repeat", "registers", "spawn", "gate", "do"}
 EXECUTOR = {
     "error_classes",
     "telemetry",
@@ -880,18 +880,25 @@ def _event_handlers(setup: Mapping[str, Any], found: list[str]) -> None:
     """The members of the setup's framework-event handlers, and of their
     reactions."""
     for position, handler in enumerate(setup.get("event_handlers", [])):
-        path = f"setup.event_handlers[{position}]"
-        _members(handler, EVENT_HANDLER, path, found)
-        for index, reaction in enumerate(handler.get("reactions", [])):
-            at = f"{path}.reactions[{index}]"
-            _members(reaction, EVENT_HANDLER_REACTION, at, found)
-            _members(reaction.get("when", {}), {"room_id"}, f"{at}.when", found)
-            for number, action in enumerate(reaction.get("do", [])):
-                _call(action, {"as", "expect"}, f"{at}.do[{number}]", found)
-            if "spawn" in reaction:
-                _members(reaction["spawn"], SPAWN, f"{at}.spawn", found)
-                for number, action in enumerate(reaction["spawn"].get("do", [])):
-                    _call(action, {"as", "expect"}, f"{at}.spawn.do[{number}]", found)
+        _event_handler(handler, f"setup.event_handlers[{position}]", found)
+
+
+def _event_handler(handler: Mapping[str, Any], path: str, found: list[str]) -> None:
+    """The members of one framework-event handler, of its reactions, and of
+    the handlers they register."""
+    _members(handler, EVENT_HANDLER, path, found)
+    for index, reaction in enumerate(handler.get("reactions", [])):
+        at = f"{path}.reactions[{index}]"
+        _members(reaction, EVENT_HANDLER_REACTION, at, found)
+        _members(reaction.get("when", {}), {"room_id"}, f"{at}.when", found)
+        for number, registered in enumerate(reaction.get("registers", [])):
+            _event_handler(registered, f"{at}.registers[{number}]", found)
+        for number, action in enumerate(reaction.get("do", [])):
+            _call(action, {"as", "expect"}, f"{at}.do[{number}]", found)
+        if "spawn" in reaction:
+            _members(reaction["spawn"], SPAWN, f"{at}.spawn", found)
+            for number, action in enumerate(reaction["spawn"].get("do", [])):
+                _call(action, {"as", "expect"}, f"{at}.spawn.do[{number}]", found)
 
 
 def _sources(setup: Mapping[str, Any], found: list[str]) -> None:

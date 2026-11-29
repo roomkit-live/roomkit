@@ -1311,7 +1311,11 @@ class HelpersMixin:
         runs at least that deep for as long as it runs, the turn over or not,
         as the body of an ASYNC hook does: a handler that tells the agent
         something at each turn ends at the depth limit, and a task it starts
-        calls at its own depth once it has returned (RFC §8.3)."""
+        calls at its own depth once it has returned (RFC §8.3).
+
+        The handlers that run are those registered when the event is emitted,
+        in the order registered (RFC §8.2): one a handler registers while
+        they run runs from the next event on."""
         fw_event = FrameworkEvent(
             type=event_type,
             room_id=room_id,
@@ -1319,7 +1323,7 @@ class HelpersMixin:
             event_id=event_id,
             data=data or {},
         )
-        for filter_type, handler in self._event_handlers:
+        for filter_type, handler in tuple(self._event_handlers):
             if filter_type == fw_event.type:
                 try:
                     if floor is None:

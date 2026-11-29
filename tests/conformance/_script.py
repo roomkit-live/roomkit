@@ -725,13 +725,16 @@ def event_handler(
 ) -> Callable[[FrameworkEvent], Awaitable[None]]:
     """The handler of a scripted framework-event handler (README,
     ``event_handlers``): it reacts to each event of its type, in the context
-    the kit runs it in."""
+    the kit runs it in, registering a reaction's ``registers`` on the kit
+    first."""
     reactions = Reactions(spec.get("reactions"))
 
     async def handler(event: FrameworkEvent) -> None:
         reaction = reactions.pick({"room_id": event.room_id})
         if reaction is None:
             return
+        for registered in reaction.get("registers", []):
+            harness.kit.on(registered["event"])(event_handler(registered, harness))
         scope = {"room": event.room_id} if event.room_id is not None else {}
         await perform(harness, reaction, scope)
 

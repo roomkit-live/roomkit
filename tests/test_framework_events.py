@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Awaitable, Callable
+
 from roomkit.core.framework import RoomKit
 from roomkit.core.hooks import HookRegistration
 from roomkit.models.channel import ChannelBinding, ChannelOutput
@@ -67,6 +69,34 @@ class TestOnDecoratorFiltering:
 
         await kit.create_room(room_id="r1")
         assert calls == ["a", "b"]
+
+    async def test_a_handler_registered_while_its_event_runs_runs_from_the_next(
+        self,
+    ) -> None:
+        """The handlers that run for an event are those registered when it is
+        emitted (RFC §8.2): one a handler registers runs from the next event
+        on, so a handler that registers another at each call adds one per
+        event, never an endless chain within one."""
+        kit = RoomKit()
+        seen: list[tuple[str, str | None]] = []
+
+        def chained(depth: int) -> Callable[[FrameworkEvent], Awaitable[None]]:
+            async def handler(fe: FrameworkEvent) -> None:
+                seen.append((f"handler {depth}", fe.room_id))
+                if depth < 50:
+                    kit.on("room_created")(chained(depth + 1))
+
+            return handler
+
+        kit.on("room_created")(chained(1))
+        await kit.create_room(room_id="r1")
+        await kit.create_room(room_id="r2")
+        await kit.close()
+        assert seen == [
+            ("handler 1", "r1"),
+            ("handler 1", "r2"),
+            ("handler 2", "r2"),
+        ]
 
 
 # ---- Tests: room lifecycle framework events ----

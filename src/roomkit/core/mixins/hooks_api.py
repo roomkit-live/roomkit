@@ -184,7 +184,11 @@ class HooksApiMixin(HelpersMixin):
         )
 
     def on(self, event_type: str) -> Callable[..., Any]:
-        """Decorator to register a framework event handler filtered by type."""
+        """Decorator to register a framework event handler filtered by type.
+
+        An event's handlers run one after another, in the order registered,
+        and are those registered when it is emitted (RFC §8.2): one
+        registered while they run runs from the next event on."""
 
         def decorator(fn: FrameworkEventHandler) -> FrameworkEventHandler:
             self._event_handlers.append((event_type, fn))
