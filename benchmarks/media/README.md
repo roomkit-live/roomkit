@@ -13,7 +13,7 @@ repository.
 | `close` | RK-12.10.4-056 | `kit.close()` of a kit holding one piece of work it has to cut: a synchronous `BEFORE_BROADCAST` hook, or a model turn's tool call, that honours its cancellation or ignores it | the grace, plus the turn backend's budget, plus the channels' closes, each on its own budget, plus at most two unwinds of 1 s, which only work that ignores its cut spends |
 | `turn` | RK-12.3.12-022 | from a transcript's `ON_TRANSCRIPTION` hook to its message's `BEFORE_BROADCAST` hook, with a turn detector that answers at once (`MockTurnDetector`) and without one | 200 ms at most added on the fast path |
 | `taps` | RK-12.3.15-020 | `AudioPipeline.process_inbound` per 20 ms frame, with `PipelineDebugTaps` writing every stage and without | none |
-| `resample` | RK-12.3.3-007 | the default resampler (`NumpyResamplerProvider`, and `LinearResamplerProvider` without NumPy), frame by frame: THD+N of a 1 kHz tone, the alias a downsampling leaves, the image an upsampling leaves, µs per frame | none, and no threshold is decided |
+| `resample` | RK-12.3.3-007 | the default resampler (`SincResamplerProvider`, and `LinearResamplerProvider` without NumPy), with the sinc's pure-Python path and `NumpyResamplerProvider`, the default before, frame by frame: THD+N of a 1 kHz tone, the alias a downsampling leaves, the image an upsampling leaves, µs per frame | none; the default's thresholds, decided 2026-11-27: THD+N at most -50 dB, alias at most -40 dB, 50 µs per frame at the median |
 
 roomkit-rs runs the same `close` cases (its `benchmarks/`).
 
@@ -28,10 +28,10 @@ taskset -c 2 uv run python -m benchmarks.media resample
 Each run writes `results.json` (the environment, every pass and every sample)
 and `summary.md` into a fresh `--output` directory, by default
 `benchmark-results/media-<kind>-<time>/`, which git ignores, and exits
-non-zero when a figure the RFC gives fails. A pass records the CPU time other
-processes spent on the measured cores meanwhile (`/proc/stat`, as
-`benchmarks/rtp` does), and runs again, twice at most, when it is above 10 %
-of a core. Quantiles are nearest rank over the passes' samples.
+non-zero when a figure the RFC gives, or a threshold decided for it, fails. A
+pass records the CPU time other processes spent on the measured cores
+meanwhile (`/proc/stat`, as `benchmarks/rtp` does), and runs again, twice at
+most, when it is above 10 % of a core. Quantiles are nearest rank over the passes' samples.
 
 - `close` gives the kit a 50 ms `close_grace`; the unwinds are the RFC's 1 s.
   The bound adds Python's budgets: the turn backend in the owner's process is
@@ -45,6 +45,14 @@ of a core. Quantiles are nearest rank over the passes' samples.
   which is what passes or fails the 200 ms.
 - `taps` writes the taps into a directory under the output, on the disk the
   results go to.
+- `resample` measures each signal's output after its first frame: a resampler
+  with a kernel delays its output by half the kernel's length (the sinc's,
+  1 to 2 ms), over which the tone's onset ramps in, and THD+N and alias are
+  figures of the steady state. A pair of the default passes with its THD+N, its
+  alias and its median cost per frame within the thresholds; the other
+  resamplers are reported, not judged. `tests/test_pipeline_resampler.py`
+  holds the default to the same THD+N and alias, through a pipeline's
+  contract, on every pair.
 
 ## Results
 

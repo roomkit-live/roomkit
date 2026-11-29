@@ -6,7 +6,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
-from benchmarks.media import close, turn
+from benchmarks.media import close, resample, turn
 from benchmarks.media.machine import Pass, summary
 
 
@@ -82,6 +82,16 @@ def _taps(passes: Sequence[Pass]) -> tuple[list[str], bool | None]:
     return lines, None
 
 
+def _within(figures: dict[str, float]) -> bool:
+    """Whether one pair of the default holds the decided thresholds."""
+    alias = figures.get("alias_db")
+    return (
+        figures["thdn_db"] <= resample.THDN_DB
+        and (alias is None or alias <= resample.ALIAS_DB)
+        and figures["us_per_frame"] <= resample.US_PER_FRAME
+    )
+
+
 def _resample(passes: Sequence[Pass]) -> tuple[list[str], bool | None]:
     pooled = _pooled(passes)
     rows: dict[tuple[str, str], dict[str, float]] = {}
@@ -89,20 +99,36 @@ def _resample(passes: Sequence[Pass]) -> tuple[list[str], bool | None]:
         provider, pair, figure = key.split(" ")
         s = summary(values)
         rows.setdefault((provider, pair), {})[figure] = s["p50"]
+        if figure == "us_per_frame":
+            rows[(provider, pair)]["p99"] = s["p99"]
     lines = [
-        "| Resampler | Pair (Hz) | THD+N (dB) | Alias (dB) | Image (dB) | p50 µs/frame |",
-        "|---|---|---:|---:|---:|---:|",
+        "| Resampler | Pair (Hz) | THD+N (dB) | Alias (dB) | Image (dB) "
+        "| p50 µs/frame | p99 µs/frame | Verdict |",
+        "|---|---|---:|---:|---:|---:|---:|---|",
     ]
+    ok = True
     for (provider, pair), figures in rows.items():
         alias = figures.get("alias_db")
         image = figures.get("image_db")
+        verdict = ""
+        if provider == resample.DEFAULT:
+            passed = _within(figures)
+            ok = ok and passed
+            verdict = "pass" if passed else "FAIL"
         lines.append(
             f"| {provider} | {pair} | {figures['thdn_db']:.1f} "
             f"| {'' if alias is None else f'{alias:.1f}'} "
-            f"| {'' if image is None else f'{image:.1f}'} | {figures['us_per_frame']:.1f} |"
+            f"| {'' if image is None else f'{image:.1f}'} | {figures['us_per_frame']:.1f} "
+            f"| {figures['p99']:.1f} | {verdict} |"
         )
-    lines += ["", "The RFC gives no figure, and no threshold is decided."]
-    return lines, None
+    lines += [
+        "",
+        f"The RFC gives no figure. The default ({resample.DEFAULT}) passes a pair with "
+        f"THD+N at most {resample.THDN_DB:.0f} dB, alias at most {resample.ALIAS_DB:.0f} dB "
+        f"and a median of {resample.US_PER_FRAME:.0f} µs per frame at most "
+        "(decided 2026-11-27).",
+    ]
+    return lines, ok
 
 
 REPORTS: dict[str, Callable[[Sequence[Pass]], tuple[list[str], bool | None]]] = {

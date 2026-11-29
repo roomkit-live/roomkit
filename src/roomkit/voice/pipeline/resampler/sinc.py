@@ -2,113 +2,174 @@
 
 from __future__ import annotations
 
-import math
+import logging
+import operator
 import struct
-from typing import TYPE_CHECKING
+import threading
+from collections.abc import Callable, Sequence
+from typing import Any, Protocol
 
+from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.pipeline.resampler._sinc_kernel import (
+    KernelTooLargeError,
+    SincKernel,
+    StreamPlan,
+    design,
+    phase_rows,
+)
 from roomkit.voice.pipeline.resampler.base import ResamplerProvider
+from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 
-if TYPE_CHECKING:
-    from roomkit.voice.audio_frame import AudioFrame
+logger = logging.getLogger("roomkit.voice.pipeline.resampler")
 
 _FMT_MAP = {1: "b", 2: "h", 4: "i"}
 
 
-def _sinc_resample_channel(
-    extended: list[int],
-    hist_len: int,
-    frames_per_channel: int,
-    target_rate: int,
-    src_rate: int,
-    taps: int,
-) -> list[int]:
-    """Resample a single channel using windowed sinc interpolation.
+class _Stream(Protocol):
+    """One stream's history, in either path: NumPy arrays or Python lists."""
 
-    Args:
-        extended: history + current_samples (+ optional look-ahead)
-        hist_len: number of history samples prepended
-        frames_per_channel: number of NEW input samples (excluding history/look-ahead)
-        target_rate: output sample rate
-        src_rate: input sample rate
-        taps: kernel half-width
+    def push(self, samples: Any) -> Any: ...
 
-    Returns:
-        List of resampled output samples.
-    """
-    new_frames = int(frames_per_channel * target_rate / src_rate)
-    ratio = src_rate / target_rate
-    cutoff = min(src_rate, target_rate) / (2.0 * src_rate)
-    ext_len = len(extended)
+    def drain(self) -> Any: ...
 
-    out: list[int] = []
-    for i in range(new_frames):
-        src_pos = i * ratio
-        center = int(src_pos) + hist_len
-        frac = src_pos - int(src_pos)
 
-        acc = 0.0
-        wsum = 0.0
-        for j in range(-taps + 1, taps + 1):
-            idx = center + j
-            if idx < 0 or idx >= ext_len:
-                continue
-            x = frac - j
-            sx = x * 2.0 * cutoff
-            if abs(sx) < 1e-9:
-                sinc_val = 1.0
-            else:
-                pi_sx = math.pi * sx
-                sinc_val = math.sin(pi_sx) / pi_sx
-            t = (j - frac) / taps
-            if abs(t) >= 1.0:
-                continue
-            window = 0.5 + 0.5 * math.cos(math.pi * t)
-            w = sinc_val * window * 2.0 * cutoff
-            acc += extended[idx] * w
-            wsum += w
+class _PythonSincStream:
+    """One stream's history and plan, filtered in pure Python."""
 
-        if wsum > 1e-9:
-            out.append(int(acc / wsum + 0.5))
-        else:
-            out.append(0)
+    def __init__(self, kernel: SincKernel, channels: int) -> None:
+        self._plan = StreamPlan(kernel)
+        self._rows = phase_rows(kernel)
+        self._history = [[0.0] * -self._plan.start for _ in range(channels)]
 
-    return out
+    def push(self, samples: Sequence[list[float]]) -> list[list[float]]:
+        """Take ``samples[channel][i]``; give the outputs they complete, alike."""
+        plan = self._plan
+        n = len(samples[0])
+        count = plan.outputs_after(n)
+        bufs = [history + line for history, line in zip(self._history, samples, strict=True)]
+        out = [self._filter(buf, count) for buf in bufs]
+        drop = plan.advance(n, count)
+        self._history = [buf[drop:] for buf in bufs]
+        return out
+
+    def drain(self) -> list[list[float]]:
+        """The outputs still owed at the stream's end, with silence as look-ahead."""
+        zeros, owed = self._plan.remaining()
+        return [line[:owed] for line in self.push([[0.0] * zeros for _ in self._history])]
+
+    def _filter(self, buf: list[float], count: int) -> list[float]:
+        plan = self._plan
+        kernel, rows, mul = plan.kernel, self._rows, operator.mul
+        # Output m's taps start at input ``base - half + 1``; buf[0] is input
+        # ``plan.start``.
+        back = kernel.half - 1 + plan.start
+        out = []
+        for m in range(plan.first_output(), plan.first_output() + count):
+            base, phase = divmod(m * kernel.down, kernel.up)
+            at = base - back
+            out.append(sum(map(mul, rows[phase], buf[at : at + kernel.taps])))
+        return out
+
+
+def _width_scale(width: int, target_width: int) -> float:
+    return ((1 << (target_width * 8 - 1)) - 1) / ((1 << (width * 8 - 1)) - 1)
+
+
+def _decode(
+    data: bytes, width: int, channels: int, target_channels: int, target_width: int
+) -> list[list[float]]:
+    """PCM bytes as ``samples[channel][i]``, at the target's channels and in its units."""
+    n = len(data) // width
+    pcm: Sequence[float] = struct.unpack(f"<{n}{_FMT_MAP[width]}", data[: n * width])
+    if channels == 2 and target_channels == 1:
+        pcm = [(left + right) / 2 for left, right in zip(pcm[0::2], pcm[1::2], strict=True)]
+        channels = 1
+    scale = _width_scale(width, target_width)
+    lines = [[s * scale for s in pcm[ch::channels]] for ch in range(channels)]
+    return lines * 2 if channels == 1 and target_channels == 2 else lines
+
+
+def _encode(samples: Sequence[Sequence[float]], target_width: int) -> bytes:
+    """``samples[channel][i]`` as interleaved PCM of *target_width*, rounded and clipped."""
+    lo, hi = -(1 << (target_width * 8 - 1)), (1 << (target_width * 8 - 1)) - 1
+    out = [max(lo, min(hi, round(s))) for frame in zip(*samples, strict=True) for s in frame]
+    return struct.pack(f"<{len(out)}{_FMT_MAP[target_width]}", *out)
+
+
+_Path = tuple[
+    Callable[[bytes, int, int, int, int], Any],
+    Callable[[Any, int], bytes],
+    Callable[[SincKernel, int], _Stream],
+    type[ResamplerProvider],
+]
+
+
+def _path() -> _Path:
+    """NumPy's decode, encode, stream and linear fallback where it is, else Python's."""
+    try:
+        import numpy  # noqa: F401 - only whether it is there
+    except ImportError:
+        return _decode, _encode, _PythonSincStream, LinearResamplerProvider
+    from roomkit.voice.pipeline.resampler import _sinc_numpy
+    from roomkit.voice.pipeline.resampler.numpy import NumpyResamplerProvider
+
+    return (
+        _sinc_numpy.decode,
+        _sinc_numpy.encode,
+        _sinc_numpy.NumpySincStream,
+        NumpyResamplerProvider,
+    )
 
 
 class SincResamplerProvider(ResamplerProvider):
-    """High-quality resampler using windowed sinc interpolation.
+    """High-quality resampler: a Kaiser-windowed sinc, streamed frame by frame.
 
-    Uses a Hann-windowed sinc kernel for band-limited interpolation.
-    This avoids the aliasing artifacts of naive linear interpolation
-    and is suitable for speech audio (8kHz/16kHz/24kHz/48kHz conversions).
+    The pipeline's default when a contract is set and NumPy is installed. The
+    kernel is a low-pass at the lower of the two rates, its -6 dB point at
+    88 % of that rate's Nyquist frequency: a downsampling removes what the
+    target rate cannot carry instead of folding it back into the band, and an
+    upsampling leaves no image above the source's band.
 
-    Maintains a one-frame delay so the kernel has full context on both
-    sides of every frame boundary (no crackling at 20ms edges).
+    Each stream keeps the inputs its kernel still reaches into, so a tone cut
+    into frames comes out as the tone converted whole: no click and no phase
+    jump at a frame's edge. The price is a delay of the kernel's reach, about
+    a millisecond at 16 kHz and two at 8 kHz: a frame gives as many samples
+    as its duration holds at the target rate, and ``flush`` gives the few the
+    end of a stream's last frame still owes.
 
-    Pure Python — only ``struct`` and ``math`` from the standard library.
+    With NumPy each frame is a matrix product; without it, the same kernel in
+    pure Python, some hundred times slower. Rates further apart than 32 to 1,
+    or too close to coprime for a table of phases, are converted by linear
+    interpolation, with a warning.
 
     Args:
-        taps: Number of sinc kernel taps (half-width). More taps = better
-              stopband rejection but more computation. Default 16 is good
-              for speech (>80 dB stopband attenuation with Hann window).
+        taps: The kernel's reach on each side of an output, in samples of the
+            lower of the two rates. More taps make a sharper cutoff and less
+            alias, for proportionally more work per frame; the default 16
+            leaves under -58 dB of alias at the Nyquist frequency.
     """
 
     def __init__(self, taps: int = 16) -> None:
+        if taps < 1:
+            raise ValueError(f"taps must be at least 1, got {taps}")
         self._taps = taps
+        self._decode, self._encode, self._stream, self._linear = _path()
         # Per-stream, per-direction state: keyed by
         # (stream, src_rate, target_rate, channels).
-        # Value: (tail, pending) where:
-        #   tail = last `taps` samples per channel from the frame before pending
-        #   pending = full per-channel samples from the previous frame
         #
-        # The stream leads the key because the delay line holds one speaker's
-        # audio: without it, the frame buffered for Alice is emitted as Bob's
+        # The stream leads the key because the history holds one speaker's
+        # audio: without it, the samples kept for Alice would open Bob's
         # output the moment Bob's first frame arrives at the same format, and
-        # a conference attributes her voice — and her transcript — to him.
-        self._state: dict[
-            tuple[str, int, int, int],
-            tuple[list[list[int]], list[list[int]]],
-        ] = {}
+        # a conference would hand her voice, and her transcript, to him.
+        #
+        # One instance serves the pipeline's inbound frames (on a DSP thread,
+        # or a backend's capture thread) and its outbound ones (on the event
+        # loop) at once, and a stream's release may come from yet another
+        # thread: the lock guards the map. A stream's own state is only
+        # touched by its frames, which come in order.
+        self._state: dict[tuple[str, int, int, int], _Stream] = {}
+        self._lock = threading.Lock()
+        self._too_far: set[tuple[int, int]] = set()
 
     @property
     def name(self) -> str:
@@ -128,119 +189,24 @@ class SincResamplerProvider(ResamplerProvider):
             and frame.sample_width == target_width
         ):
             return frame
-
-        from roomkit.voice.audio_frame import AudioFrame as AudioFrameClass
-
-        data = frame.data
-        src_width = frame.sample_width
-        src_channels = frame.channels
-        src_rate = frame.sample_rate
-
-        # --- Decode raw bytes into list of integer samples ---
-        src_fmt = _FMT_MAP.get(src_width)
-        if src_fmt is None:
+        if frame.sample_width not in _FMT_MAP or target_width not in _FMT_MAP:
             return frame  # unsupported width, pass-through
-        num_samples = len(data) // src_width
-        samples = list(struct.unpack(f"<{num_samples}{src_fmt}", data[: num_samples * src_width]))
 
-        # --- Channel conversion ---
-        if src_channels != target_channels:
-            if src_channels == 2 and target_channels == 1:
-                samples = [(samples[i] + samples[i + 1]) // 2 for i in range(0, len(samples), 2)]
-            elif src_channels == 1 and target_channels == 2:
-                stereo: list[int] = []
-                for s in samples:
-                    stereo.append(s)
-                    stereo.append(s)
-                samples = stereo
-            num_samples = len(samples)
-            src_channels = target_channels
-
-        # --- Sample rate conversion (windowed sinc interpolation) ---
-        if src_rate != target_rate:
-            frames_per_channel = num_samples // src_channels
-            taps = self._taps
-
-            state_key = (stream, src_rate, target_rate, src_channels)
-            prev_state = self._state.get(state_key)
-
-            # Extract per-channel samples for current frame
-            cur_per_ch: list[list[int]] = []
-            for ch in range(src_channels):
-                cur_per_ch.append(
-                    [samples[i * src_channels + ch] for i in range(frames_per_channel)]
+        sinc: _Stream | None = None
+        if frame.sample_rate != target_rate:
+            sinc = self._stream_for((stream, frame.sample_rate, target_rate, target_channels))
+            if sinc is None:
+                return self._linear().resample(
+                    frame, target_rate, target_channels, target_width, stream
                 )
 
-            resampled: list[int] = []
-
-            if prev_state is None:
-                # First frame: no look-ahead available yet.  Buffer it as
-                # pending so the next call can resample it with full kernel
-                # context.  Outputting it here *and* as pending on the next
-                # call would duplicate the first chunk (audible as a repeat
-                # of the first ~20 ms of speech).
-                new_tail: list[list[int]] = [[] for _ in range(src_channels)]
-                self._state[state_key] = (new_tail, cur_per_ch)
-                resampled = []
-            else:
-                # Subsequent frames: output for PENDING frame using
-                # current frame as look-ahead context.
-                tail_per_ch, pending_per_ch = prev_state
-                pending_fpc = len(pending_per_ch[0]) if pending_per_ch else 0
-
-                for ch in range(src_channels):
-                    # Build: tail + pending + current
-                    # Kernel has tail on the left, current on the right → full support
-                    prefix = tail_per_ch[ch] if ch < len(tail_per_ch) else []
-                    extended = prefix + pending_per_ch[ch] + cur_per_ch[ch]
-                    resampled.extend(
-                        _sinc_resample_channel(
-                            extended,
-                            len(prefix),
-                            pending_fpc,
-                            target_rate,
-                            src_rate,
-                            taps,
-                        )
-                    )
-
-                # Update state: tail = end of pending, pending = current
-                new_tail = []
-                for ch in range(src_channels):
-                    pch = pending_per_ch[ch]
-                    new_tail.append(pch[-taps:] if len(pch) >= taps else pch[:])
-                self._state[state_key] = (new_tail, cur_per_ch)
-
-            # Interleave channels
-            if src_channels > 1:
-                new_frames = len(resampled) // src_channels
-                interleaved: list[int] = []
-                for i in range(new_frames):
-                    for ch in range(src_channels):
-                        interleaved.append(resampled[ch * new_frames + i])
-                samples = interleaved
-            else:
-                samples = resampled
-            num_samples = len(samples)
-
-        # --- Sample width conversion ---
-        if src_width != target_width:
-            max_src = (1 << (src_width * 8 - 1)) - 1
-            max_tgt = (1 << (target_width * 8 - 1)) - 1
-            if max_src > 0:
-                samples = [int(s * max_tgt / max_src) for s in samples]
-
-        # --- Encode back to bytes ---
-        tgt_fmt = _FMT_MAP.get(target_width)
-        if tgt_fmt is None:
-            return frame
-        min_val = -(1 << (target_width * 8 - 1))
-        max_val = (1 << (target_width * 8 - 1)) - 1
-        samples = [max(min_val, min(max_val, s)) for s in samples]
-        out_data = struct.pack(f"<{num_samples}{tgt_fmt}", *samples)
-
-        return AudioFrameClass(
-            data=out_data,
+        samples = self._decode(
+            frame.data, frame.sample_width, frame.channels, target_channels, target_width
+        )
+        if sinc is not None:
+            samples = sinc.push(samples)
+        return AudioFrame(
+            data=self._encode(samples, target_width),
             sample_rate=target_rate,
             channels=target_channels,
             sample_width=target_width,
@@ -255,81 +221,32 @@ class SincResamplerProvider(ResamplerProvider):
         target_width: int,
         stream: str,
     ) -> AudioFrame | None:
-        """Flush one stream's pending frame using silence as look-ahead.
+        """Give what one stream's kernel still owes, with silence as look-ahead.
 
-        Returns ``None`` if that stream has no pending frame for the given
+        Returns ``None`` if that stream has nothing converted in this
         direction. After flushing, the state entry is deleted so the next
         response starts fresh.
 
-        Scoped to the stream for the same reason the delay line is: flushing
-        by format alone would emit whichever speaker's buffer matched first.
+        Scoped to the stream for the same reason the history is: flushing by
+        format alone would emit whichever speaker's samples matched first.
         """
-        from roomkit.voice.audio_frame import AudioFrame as AudioFrameClass
-
-        # Find the matching state entry for this stream
-        state_key: tuple[str, int, int, int] | None = None
-        for key in self._state:
-            key_stream, _, tgt_rate, channels = key
-            if key_stream == stream and tgt_rate == target_rate and channels == target_channels:
-                state_key = key
-                break
-
-        if state_key is None:
-            return None
-
-        prev_state = self._state.pop(state_key)
-        tail_per_ch, pending_per_ch = prev_state
-
-        if not pending_per_ch or not pending_per_ch[0]:
-            return None
-
-        _, src_rate, _, src_channels = state_key
-        pending_fpc = len(pending_per_ch[0])
-        taps = self._taps
-
-        # Use silence as look-ahead context
-        silence = [0] * pending_fpc
-
-        resampled: list[int] = []
-        for ch in range(src_channels):
-            prefix = tail_per_ch[ch] if ch < len(tail_per_ch) else []
-            extended = prefix + pending_per_ch[ch] + silence
-            resampled.extend(
-                _sinc_resample_channel(
-                    extended,
-                    len(prefix),
-                    pending_fpc,
-                    target_rate,
-                    src_rate,
-                    taps,
-                )
+        with self._lock:
+            state_key = next(
+                (
+                    key
+                    for key in self._state
+                    if key[0] == stream and key[2] == target_rate and key[3] == target_channels
+                ),
+                None,
             )
-
-        # Interleave channels
-        if src_channels > 1:
-            new_frames = len(resampled) // src_channels
-            interleaved: list[int] = []
-            for i in range(new_frames):
-                for ch in range(src_channels):
-                    interleaved.append(resampled[ch * new_frames + i])
-            samples = interleaved
-        else:
-            samples = resampled
-
-        num_samples = len(samples)
-        if num_samples == 0:
+            if state_key is None:
+                return None
+            sinc = self._state.pop(state_key)
+        data = self._encode(sinc.drain(), target_width)
+        if not data:
             return None
-
-        tgt_fmt = _FMT_MAP.get(target_width)
-        if tgt_fmt is None:
-            return None
-        min_val = -(1 << (target_width * 8 - 1))
-        max_val = (1 << (target_width * 8 - 1)) - 1
-        samples = [max(min_val, min(max_val, s)) for s in samples]
-        out_data = struct.pack(f"<{num_samples}{tgt_fmt}", *samples)
-
-        return AudioFrameClass(
-            data=out_data,
+        return AudioFrame(
+            data=data,
             sample_rate=target_rate,
             channels=target_channels,
             sample_width=target_width,
@@ -337,12 +254,36 @@ class SincResamplerProvider(ResamplerProvider):
 
     def reset(self, stream: str | None = None) -> None:
         """Drop the history buffers — one stream's, or every stream's."""
-        if stream is None:
-            self._state.clear()
-            return
-        for key in [k for k in self._state if k[0] == stream]:
-            del self._state[key]
+        with self._lock:
+            if stream is None:
+                self._state.clear()
+                return
+            for key in [k for k in self._state if k[0] == stream]:
+                del self._state[key]
 
     def close(self) -> None:
         """Release resources."""
-        self._state.clear()
+        with self._lock:
+            self._state.clear()
+
+    def _stream_for(self, key: tuple[str, int, int, int]) -> _Stream | None:
+        """The stream's state, opened on its first frame; ``None`` past any kernel."""
+        with self._lock:
+            sinc = self._state.get(key)
+        if sinc is not None:
+            return sinc
+        _, src, dst, channels = key
+        try:
+            kernel = design(src, dst, self._taps)
+        except KernelTooLargeError:
+            if (src, dst) not in self._too_far:
+                self._too_far.add((src, dst))
+                logger.warning(
+                    "No sinc kernel fits %d Hz to %d Hz: converting it by linear interpolation",
+                    src,
+                    dst,
+                )
+            return None
+        fresh = self._stream(kernel, channels)
+        with self._lock:
+            return self._state.setdefault(key, fresh)

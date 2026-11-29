@@ -84,6 +84,23 @@ def test_the_quality_figures_tell_a_clean_resampler_from_a_lossy_one() -> None:
     }
 
 
+@pytest.mark.parametrize(
+    ("figure", "value"),
+    [("thdn_db", -49.9), ("alias_db", -39.9), ("us_per_frame", 50.1)],
+)
+def test_the_default_fails_a_pair_past_a_decided_threshold(figure: str, value: float) -> None:
+    within = {"thdn_db": [-90.0], "alias_db": [-70.0], "us_per_frame": [20.0]}
+    lossy = {"thdn_db": [-18.0], "alias_db": [-3.0], "us_per_frame": [10.0]}
+
+    def run(default: dict[str, list[float]]) -> bool | None:
+        samples = {f"{resample.DEFAULT} 16000->8000 {k}": v for k, v in default.items()}
+        samples |= {f"numpy 16000->8000 {k}": v for k, v in lossy.items()}
+        return markdown("resample", _ENV, [Pass(samples, 0.1, 0.0, 1)])[1]
+
+    assert run(within) is True  # the resampler it replaced is reported, not judged
+    assert run(within | {figure: [value]}) is False
+
+
 @pytest.mark.parametrize(("src", "dst"), [p for p in resample.PAIRS if p[1] < p[0]])
 def test_the_alias_tone_folds_inside_the_band_never_onto_0_hz(src: int, dst: int) -> None:
     hz = resample.alias_tone_hz(src, dst)

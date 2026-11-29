@@ -4,9 +4,21 @@ from __future__ import annotations
 
 import struct
 
+import numpy as np
+import pytest
+from benchmarks.media import resample as figures
+
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.base import VoiceSession
+from roomkit.voice.pipeline import (
+    AudioFormat,
+    AudioPipeline,
+    AudioPipelineConfig,
+    AudioPipelineContract,
+)
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.pipeline.resampler.mock import MockResamplerProvider
+from roomkit.voice.pipeline.vad.mock import MockVADProvider
 
 # These exercise one stream's conversions; isolation between streams is the
 # subject of tests/voice/pipeline/test_stream_conformance.py.
@@ -191,3 +203,54 @@ class TestMockResamplerProvider:
         mock = MockResamplerProvider()
         mock.close()
         assert mock.closed
+
+
+# ---------------------------------------------------------------------------
+# The default a contract builds (RFC 12.3.3, RK-12.3.3-007)
+# ---------------------------------------------------------------------------
+
+# Decided by the maintainer on 2026-11-27 (RMK-2029). The cost, a figure of
+# the real clock, is the benchmark's: ``python -m benchmarks.media resample``.
+THDN_DB = -50.0
+ALIAS_DB = -40.0
+
+
+def _through_the_default(signal: np.ndarray, src: int, dst: int) -> np.ndarray:
+    """*signal*, sent in 20 ms frames to a pipeline whose stages work at *dst*.
+
+    What its VAD receives, settled as the benchmark measures it.
+    """
+    vad = MockVADProvider()
+    contract = AudioPipelineContract(internal_format=AudioFormat(sample_rate=dst))
+    pipeline = AudioPipeline(AudioPipelineConfig(contract=contract, vad=vad))
+    session = VoiceSession(id="s1", room_id="r1", participant_id="p1", channel_id="c1")
+    pcm = np.rint(signal).astype(np.int16)
+    step = src // figures.FRAMES_PER_SECOND
+    for start in range(0, len(pcm) - step + 1, step):
+        frame = AudioFrame(data=pcm[start : start + step].tobytes(), sample_rate=src)
+        pipeline.process_inbound(session, frame)
+    assert {f.sample_rate for f in vad.frames} == {dst}
+    return figures.settled(
+        [np.frombuffer(f.data, dtype=np.int16).astype(np.float64) for f in vad.frames]
+    )
+
+
+def _tone(rate: int, hz: float) -> np.ndarray:
+    t = np.arange(int(rate * figures.SECONDS)) / rate
+    return figures.AMPLITUDE * np.sin(2 * np.pi * hz * t)
+
+
+@pytest.mark.parametrize(("src", "dst"), figures.PAIRS)
+def test_the_default_resampler_leaves_a_tone_clean(src: int, dst: int) -> None:
+    out = _through_the_default(_tone(src, figures.TONE_HZ), src, dst)
+    thdn_db = figures.thdn_db(out, dst, figures.TONE_HZ)
+    assert thdn_db <= THDN_DB
+
+
+@pytest.mark.parametrize(("src", "dst"), [p for p in figures.PAIRS if p[1] < p[0]])
+def test_the_default_resampler_removes_what_the_target_rate_cannot_carry(
+    src: int, dst: int
+) -> None:
+    high = _tone(src, figures.alias_tone_hz(src, dst))
+    alias_db = figures.level_db(_through_the_default(high, src, dst), high)
+    assert alias_db <= ALIAS_DB

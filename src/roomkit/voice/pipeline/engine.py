@@ -1307,19 +1307,26 @@ class AudioPipeline:
 
 
 def _create_default_resampler() -> ResamplerProvider:
-    """Return the best available resampler: NumPy if installed, else pure Python."""
-    try:
-        from roomkit.voice.pipeline.resampler.numpy import NumpyResamplerProvider
+    """Return the windowed sinc with NumPy (RFC 12.3.3), linear interpolation without it.
 
-        return NumpyResamplerProvider()
+    Without NumPy the sinc's pure-Python path costs milliseconds per frame,
+    on every frame of every stream: linear interpolation is the one cheap
+    enough, at the cost of the alias and distortion the RFC warns of.
+    """
+    try:
+        import numpy  # noqa: F401 - only whether it is there
     except ImportError:
         from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 
         logger.warning(
             "NumPy is not installed: the audio pipeline falls back to the "
-            "pure-Python linear resampler, which is an order of magnitude "
-            "slower per frame (~200 us vs ~15 us measured for 20 ms @ 16 kHz) "
-            "and runs on every frame of every realtime session. Install numpy "
-            "(any roomkit voice extra ships it) for production voice."
+            "pure-Python linear resampler, which folds what the target rate "
+            "cannot carry back into the band (alias about -3 dB) and costs "
+            "~40-200 us per 20 ms frame on every frame of every realtime "
+            "session. Install numpy (any roomkit voice extra ships it) for "
+            "the windowed-sinc default."
         )
         return LinearResamplerProvider()
+    from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
+
+    return SincResamplerProvider()

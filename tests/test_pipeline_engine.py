@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import sys
+from unittest.mock import patch
 
 import pytest
 
@@ -849,16 +851,22 @@ class TestResamplerStage:
         assert frame.data == b"\x01\x00\x02\x00"
         assert "original_sample_rate" not in frame.metadata
 
-    def test_auto_default_resampler_when_contract_set(self):
-        """Pipeline auto-creates LinearResamplerProvider when contract is set."""
+    @pytest.mark.parametrize(("without_numpy", "default"), [(False, "sinc"), (True, "linear")])
+    def test_auto_default_resampler_when_contract_set(self, without_numpy, default):
+        """A contract builds the windowed sinc, or linear interpolation without NumPy.
+
+        Without NumPy the sinc's pure-Python path costs some hundred times
+        more per frame (RMK-2029): linear is the one cheap enough.
+        """
         contract = AudioPipelineContract(
             internal_format=AudioFormat(sample_rate=16000, channels=1, sample_width=2),
         )
         config = AudioPipelineConfig(contract=contract)
-        pipeline = AudioPipeline(config)
+        with patch.dict(sys.modules, {"numpy": None} if without_numpy else {}):
+            pipeline = AudioPipeline(config)
 
         assert pipeline._resampler is not None
-        assert pipeline._resampler.name in ("linear", "numpy")
+        assert pipeline._resampler.name == default
 
     def test_no_auto_default_without_contract(self):
         """No auto-default resampler without contract."""

@@ -1,11 +1,14 @@
 """The artifacts the core's default resampler leaves (RFC §12.3.3, RK-12.3.3-007).
 
 The RFC says implementations SHOULD resample with high quality, to avoid
-artifacts that degrade VAD and STT accuracy, and gives no figure: no threshold
-is decided before these numbers. The core's default is linear interpolation,
-``NumpyResamplerProvider`` (NumPy is in every voice extra), or
-the pure-Python ``LinearResamplerProvider``; both are measured, frame by frame as
-the pipeline calls them (20 ms frames, one stream), on fixed tones:
+artifacts that degrade VAD and STT accuracy, and gives no figure. The
+maintainer decided the core's thresholds on 2026-11-27 (RMK-2029). The core's
+default is the windowed sinc, ``SincResamplerProvider`` (NumPy is in every
+voice extra), and the pure-Python ``LinearResamplerProvider`` without NumPy.
+Both are measured, with the sinc's pure-Python path, whose cost decides the
+default without NumPy, and ``NumpyResamplerProvider``, the default before;
+frame by frame as the pipeline calls them (20 ms frames, one stream), on fixed
+tones:
 
 - ``thdn_db``: total harmonic distortion plus noise of a 1 kHz tone at -6 dBFS,
   the output's residual after a least-squares fit of the tone, against the tone;
@@ -16,13 +19,16 @@ the pipeline calls them (20 ms frames, one stream), on fixed tones:
   frequency against all of it, for the 1 kHz tone;
 - ``us_per_frame``: the time one frame's conversion takes.
 
-A vendor's resampler is its provider's to measure.
+The figures are of the settled output (``settled``). A vendor's resampler is
+its provider's to measure.
 """
 
 from __future__ import annotations
 
+import sys
 import time
 from collections.abc import Callable
+from unittest.mock import patch
 
 import numpy as np
 
@@ -31,6 +37,7 @@ from roomkit.voice.pipeline.resampler import (
     LinearResamplerProvider,
     NumpyResamplerProvider,
     ResamplerProvider,
+    SincResamplerProvider,
 )
 
 PAIRS = (
@@ -45,10 +52,30 @@ TONE_HZ = 1000.0
 AMPLITUDE = 16384.0  # -6 dBFS
 SECONDS = 1.0
 FRAMES_PER_SECOND = 50
+# The frames a resampler's kernel fills in before its output is a steady tone.
+SETTLE_FRAMES = 1
+# The default's thresholds, decided by the maintainer on 2026-11-27: every
+# pair's THD+N and alias at most these, and its median cost per frame, on one
+# core.
+DEFAULT = "sinc"
+THDN_DB = -50.0
+ALIAS_DB = -40.0
+US_PER_FRAME = 50.0
+
+
+def _pure_python_sinc() -> ResamplerProvider:
+    """The sinc as a process without NumPy builds it: its pure-Python path."""
+    with patch.dict(sys.modules, {"numpy": None}):
+        return SincResamplerProvider()
 
 
 def _providers() -> dict[str, ResamplerProvider]:
-    return {"numpy": NumpyResamplerProvider(), "linear": LinearResamplerProvider()}
+    return {
+        DEFAULT: SincResamplerProvider(),
+        "sinc-python": _pure_python_sinc(),
+        "numpy": NumpyResamplerProvider(),
+        "linear": LinearResamplerProvider(),
+    }
 
 
 def _tone(rate: int, hz: float) -> np.ndarray:
@@ -59,7 +86,7 @@ def _tone(rate: int, hz: float) -> np.ndarray:
 def _resample(
     provider: ResamplerProvider, signal: np.ndarray, src: int, dst: int
 ) -> tuple[np.ndarray, list[float]]:
-    """*signal* converted frame by frame, and the microseconds each frame took."""
+    """*signal* converted frame by frame, settled, and the microseconds each frame took."""
     pcm = np.rint(signal).astype(np.int16)
     step = src // FRAMES_PER_SECOND
     out: list[np.ndarray] = []
@@ -70,7 +97,18 @@ def _resample(
         converted = provider.resample(frame, dst, 1, 2, "s")
         costs.append((time.perf_counter_ns() - began) / 1000)
         out.append(np.frombuffer(converted.data, dtype=np.int16).astype(np.float64))
-    return np.concatenate(out), costs
+    return settled(out), costs
+
+
+def settled(frames: list[np.ndarray]) -> np.ndarray:
+    """The output after its first frames: what a figure measures.
+
+    A resampler with a kernel delays its output by half the kernel's length,
+    a millisecond or two: over that first stretch the tone's onset ramps in,
+    which no steady tone fits. THD+N and alias are figures of the steady
+    state, so the first frame is left out, for every resampler alike.
+    """
+    return np.concatenate(frames[SETTLE_FRAMES:])
 
 
 def _db(power: float, reference: float) -> float:

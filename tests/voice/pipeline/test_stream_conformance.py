@@ -507,7 +507,9 @@ def test_every_stage_implementation_is_covered() -> None:
     for stage in stage_dirs:
         pkg = importlib.import_module(f"roomkit.voice.pipeline.{stage}")
         for mod in pkgutil.iter_modules(pkg.__path__):
-            if mod.name != "base":
+            # A private module helps an implementation (the sinc's kernel and
+            # its NumPy path); it is not one.
+            if mod.name != "base" and not mod.name.startswith("_"):
                 found.add(f"{stage}/{mod.name}")
 
     covered = {name for name, _, _ in _STAGES}
