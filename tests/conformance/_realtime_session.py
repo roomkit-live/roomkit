@@ -187,6 +187,10 @@ class ScriptedRealtimeSession:
             self._harness.name_session(name, session.id)
             self._named[name] = session
 
+    async def end(self, name: str | None) -> None:
+        """Ends the session a start named *name*, the first when ``None``."""
+        await self.channel.end_session(self.session if name is None else self.named(name))
+
     def named(self, name: str) -> VoiceSession:
         """The session a ``realtime.start`` of this channel named *name*."""
         if name not in self._named:
@@ -302,10 +306,7 @@ async def realtime_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any])
         case "realtime.start":
             await fixture.start(spec)
         case "realtime.end":
-            name = spec.get("session_id")
-            await fixture.channel.end_session(
-                fixture.session if name is None else fixture.named(name)
-            )
+            await fixture.end(spec.get("session_id"))
         case "realtime.read":
             return fixture.read(spec)
         case "realtime.inject":

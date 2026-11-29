@@ -15,7 +15,7 @@ import asyncio
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from roomkit import RoomKit
+from roomkit import DeliveryItem, RoomKit
 from roomkit.delivery.memory import InMemoryDeliveryBackend
 from tests.conformance._calls import Call, UnreadableError, read
 
@@ -38,18 +38,26 @@ class _RedeliveringBackend(InMemoryDeliveryBackend):
 
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
+        # Each item a worker took, by its id, until it is acknowledged.
+        self._taken: dict[str, DeliveryItem] = {}
         self._redelivered: set[str] = set()
 
+    async def dequeue(
+        self, worker_id: str, batch_size: int = 1, timeout: float = 5.0
+    ) -> list[DeliveryItem]:
+        items = await super().dequeue(worker_id, batch_size=batch_size, timeout=timeout)
+        self._taken.update((item.id, item) for item in items)
+        return items
+
     async def ack(self, item_id: str) -> None:
-        item = self._in_flight.get(item_id)
         await super().ack(item_id)
+        item = self._taken.pop(item_id, None)
         if item is None or item_id in self._redelivered:
             return
         self._redelivered.add(item_id)
         # The item as the queue holds it: what its worker made of it is not kept.
-        await self.enqueue(
-            item.model_copy(deep=True, update={"outcome": None, "worker_id": None, "error": None})
-        )
+        update = {"outcome": None, "worker_id": None, "error": None}
+        await self.enqueue(item.model_copy(deep=True, update=update))
 
 
 def delivery_options(kit: Mapping[str, Any]) -> dict[str, Any]:

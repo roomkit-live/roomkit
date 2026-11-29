@@ -14,7 +14,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
-from roomkit import VoiceDeliveryRecord
+from roomkit import RoomNotFoundError, VoiceDeliveryRecord
 from tests.conformance._calls import read
 from tests.conformance._voice_synthesis import UnsupportedError
 
@@ -23,6 +23,8 @@ if TYPE_CHECKING:
     from tests.conformance._harness import Harness
 
 _IDENTITY = ("room_id", "channel_id", "session_id", "idempotency_key")
+# What roomkit's stores raise for a claim in a room they do not hold.
+_NO_ROOM = "Room does not exist"
 
 VOICE_DELIVERY_ARGUMENTS: dict[str, set[str]] = {
     "store.get_voice_delivery": set(_IDENTITY),
@@ -42,12 +44,19 @@ async def voice_delivery_call(
     store: ConversationStore, harness: Harness, spec: Mapping[str, Any]
 ) -> Any:
     """The voice delivery operation *spec* names, made on *store*; a store
-    without that capability refuses it as unsupported (README, Errors:
-    ``not_supported``)."""
+    without that capability refuses it as unsupported, and a claim for a
+    room the store lacks names no room (README, Errors: ``not_supported``,
+    ``room_not_found``). The store's other refusals, of a record its claim
+    or its completion does not take, are its ``ValueError``, the call's
+    ``invalid_argument``."""
     try:
         return await _operation(store, harness, spec)
     except NotImplementedError as error:
         raise UnsupportedError(str(error)) from error
+    except ValueError as error:
+        if str(error) == _NO_ROOM:
+            raise RoomNotFoundError(str(error)) from error
+        raise
 
 
 async def _operation(store: ConversationStore, harness: Harness, spec: Mapping[str, Any]) -> Any:

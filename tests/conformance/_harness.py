@@ -416,13 +416,8 @@ class Harness:
             kwargs["persistence_policy"] = PersistencePolicy(**kit_setup["persistence_policy"])
         if store is not None:
             kwargs["store"] = store
-        unsupported = kit_setup.get("store_voice_reservations") is False
-        if kit_setup.get("store_faults") or "store_owner" in kit_setup or unsupported:
-            self.store_faults.owner = kit_setup.get("store_owner")
-            # A store without voice delivery reservations lacks them alone
-            # (README, ``kit.store_voice_reservations``).
-            wrapper = WithoutVoiceReservations if unsupported else FaultingStore
-            kwargs["store"] = wrapper(kwargs.get("store") or InMemoryStore(), self.store_faults)
+        if (wrapped := self._wrapped_store(kit_setup, store)) is not None:
+            kwargs["store"] = wrapped
         if self._lock_manager is not None:
             kwargs["lock_manager"] = self._lock_manager
         if "router" in kit_setup:
@@ -444,6 +439,20 @@ class Harness:
             backend = kit_setup.get("realtime", {})
             kwargs["realtime"] = _ScriptedRealtime(recorded, backend, self)
         return kwargs
+
+    def _wrapped_store(
+        self, kit_setup: Mapping[str, Any], store: ConversationStore | None
+    ) -> ConversationStore | None:
+        """The run's store, wrapped as ``kit.store_faults``, ``store_owner``
+        or ``store_voice_reservations: false`` asks (README, "Setup"); None
+        when the setup asks none."""
+        unsupported = kit_setup.get("store_voice_reservations") is False
+        if not (kit_setup.get("store_faults") or "store_owner" in kit_setup or unsupported):
+            return None
+        self.store_faults.owner = kit_setup.get("store_owner")
+        # A store without voice delivery reservations lacks them alone.
+        wrapper = WithoutVoiceReservations if unsupported else FaultingStore
+        return wrapper(store or InMemoryStore(), self.store_faults)
 
     def kit_of(self, spec: Mapping[str, Any]) -> RoomKit:
         """The kit a call's ``kit`` names: a process of the setup, the run's
@@ -973,6 +982,8 @@ class Harness:
                 await kit.close()
                 self.closed(kit)
             self.executors.forget_process(name)
+            # Its realtime fixtures go with it (README, "Scripted realtime sessions").
+            self._process_realtime.pop(kit, None)
             self.processes[name] = await self._process(name)
         elif "await" in step:
             outcome = await self._background.pop(step["await"])
