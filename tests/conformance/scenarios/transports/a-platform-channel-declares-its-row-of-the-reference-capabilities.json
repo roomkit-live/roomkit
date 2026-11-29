@@ -1,0 +1,265 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-platform-channel-declares-its-row-of-the-reference-capabilities",
+  "title": "Each platform channel built by its type's factory declares the media types and the key features of its row of §6.3's reference capabilities",
+  "rules": [
+    "§6.3",
+    "§5.8",
+    "§6.1"
+  ],
+  "requirements": [
+    "RK-6.3-003",
+    "RK-6.3-005",
+    "RK-6.3-007"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "Each channel is the implementation's own, built by its type's factory with no option; its media types are a set, matched in any order. A key feature is read as the capability flag that names it: rich HTML and rich text as supports_rich_text, audio/video as supports_audio and supports_video, inline keyboards as buttons. Left unobserved: the websocket row, whose channel needs websocket_channel; the SMS fallback of the RCS row, its provider's; the webhook row's key feature, its provider's wire.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      },
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {}
+      },
+      {
+        "id": "wa",
+        "type": "whatsapp",
+        "platform": {}
+      },
+      {
+        "id": "wap",
+        "type": "whatsapp_personal",
+        "platform": {}
+      },
+      {
+        "id": "messenger",
+        "type": "messenger",
+        "platform": {}
+      },
+      {
+        "id": "teams",
+        "type": "teams",
+        "platform": {}
+      },
+      {
+        "id": "rcs",
+        "type": "rcs",
+        "platform": {}
+      },
+      {
+        "id": "tg",
+        "type": "telegram",
+        "platform": {}
+      },
+      {
+        "id": "hook",
+        "type": "webhook",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "sms",
+      "expect": {
+        "result": {
+          "channel_type": "sms",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "media"
+              ]
+            },
+            "supports_read_receipts": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "mail",
+      "expect": {
+        "result": {
+          "channel_type": "email",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media"
+              ]
+            },
+            "supports_threading": true,
+            "supports_rich_text": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "wa",
+      "expect": {
+        "result": {
+          "channel_type": "whatsapp",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "location",
+                "template"
+              ]
+            },
+            "supports_reactions": true,
+            "supports_templates": true,
+            "supports_buttons": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "wap",
+      "expect": {
+        "result": {
+          "channel_type": "whatsapp_personal",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "audio",
+                "video",
+                "location"
+              ]
+            },
+            "supports_typing": true,
+            "supports_reactions": true,
+            "supports_audio": true,
+            "supports_video": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "messenger",
+      "expect": {
+        "result": {
+          "channel_type": "messenger",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "template"
+              ]
+            },
+            "supports_buttons": true,
+            "supports_quick_replies": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "teams",
+      "expect": {
+        "result": {
+          "channel_type": "teams",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich"
+              ]
+            },
+            "supports_threading": true,
+            "supports_reactions": true,
+            "supports_rich_text": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "rcs",
+      "expect": {
+        "result": {
+          "channel_type": "rcs",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media"
+              ]
+            },
+            "supports_buttons": true,
+            "supports_cards": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "tg",
+      "expect": {
+        "result": {
+          "channel_type": "telegram",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "audio",
+                "video",
+                "location"
+              ]
+            },
+            "supports_buttons": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "hook",
+      "expect": {
+        "result": {
+          "channel_type": "webhook",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,126 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "identity/a-terminal-channel-names-its-sender-and-is-not-asked-about",
+  "title": "The terminal channel names its own sender, a participant of the room, which no resolver is asked about; a platform channel's sender is",
+  "rules": [
+    "§11.6",
+    "§10.1 step 5",
+    "Appendix A.14"
+  ],
+  "requirements": [
+    "RK-11.6-011"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The cli channel is the implementation's own terminal channel. The scenario hands it the message its terminal loop would, under the sender that loop names by default; the loop itself, reading the terminal, is left unobserved. An identity hook refuses every unknown sender, so a sender resolved, as the sms channel's is, is refused, and one not resolved is not.",
+  "setup": {
+    "kit": {
+      "identity_resolver": {
+        "answers": []
+      }
+    },
+    "channels": [
+      {
+        "id": "cli",
+        "type": "cli",
+        "platform": {}
+      },
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-cli",
+        "bindings": [
+          {
+            "channel_id": "cli"
+          }
+        ]
+      },
+      {
+        "id": "room-sms",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "identity_hooks": [
+      {
+        "name": "refuse",
+        "trigger": "on_identity_unknown",
+        "reactions": [
+          {
+            "repeat": true,
+            "result": {
+              "status": "rejected",
+              "reason": "unknown sender"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-cli",
+      "message": {
+        "channel_id": "cli",
+        "sender_id": "user",
+        "content": {
+          "type": "text",
+          "body": "typed"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "source": {
+              "channel_id": "cli",
+              "participant_id": "user"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-sms",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "texted"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": true,
+          "reason": "unknown sender",
+          "event": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "resolver": [
+      {
+        "room_id": "room-sms",
+        "channel_id": "sms",
+        "sender_id": "+15551234567"
+      }
+    ],
+    "participants": {
+      "room-cli": [],
+      "room-sms": []
+    }
+  }
+}

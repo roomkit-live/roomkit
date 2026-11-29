@@ -1,0 +1,313 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "identity/a-platform-channel-reading-its-senders-off-the-wire-has-them-resolved",
+  "title": "A platform channel, whose sender is what the remote network put there, does not name its own senders: each message's sender is resolved",
+  "rules": [
+    "§11.6",
+    "§10.1 step 5"
+  ],
+  "requirements": [
+    "RK-11.6-010"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "Each channel is the implementation's own, built by its type's factory, in a room of its own; the resolver knows no one, and nothing refuses an unknown sender. The webhook channel, whose sender the integrator supplies, is RK-11.6-012's, not this one's.",
+  "setup": {
+    "kit": {
+      "identity_resolver": {
+        "answers": []
+      }
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      },
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {}
+      },
+      {
+        "id": "wa",
+        "type": "whatsapp",
+        "platform": {}
+      },
+      {
+        "id": "wap",
+        "type": "whatsapp_personal",
+        "platform": {}
+      },
+      {
+        "id": "messenger",
+        "type": "messenger",
+        "platform": {}
+      },
+      {
+        "id": "teams",
+        "type": "teams",
+        "platform": {}
+      },
+      {
+        "id": "rcs",
+        "type": "rcs",
+        "platform": {}
+      },
+      {
+        "id": "tg",
+        "type": "telegram",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-sms",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      },
+      {
+        "id": "room-mail",
+        "bindings": [
+          {
+            "channel_id": "mail"
+          }
+        ]
+      },
+      {
+        "id": "room-wa",
+        "bindings": [
+          {
+            "channel_id": "wa"
+          }
+        ]
+      },
+      {
+        "id": "room-wap",
+        "bindings": [
+          {
+            "channel_id": "wap"
+          }
+        ]
+      },
+      {
+        "id": "room-messenger",
+        "bindings": [
+          {
+            "channel_id": "messenger"
+          }
+        ]
+      },
+      {
+        "id": "room-teams",
+        "bindings": [
+          {
+            "channel_id": "teams"
+          }
+        ]
+      },
+      {
+        "id": "room-rcs",
+        "bindings": [
+          {
+            "channel_id": "rcs"
+          }
+        ]
+      },
+      {
+        "id": "room-tg",
+        "bindings": [
+          {
+            "channel_id": "tg"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-sms",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-mail",
+      "message": {
+        "channel_id": "mail",
+        "sender_id": "alice@example.com",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-wa",
+      "message": {
+        "channel_id": "wa",
+        "sender_id": "+15551234568",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-wap",
+      "message": {
+        "channel_id": "wap",
+        "sender_id": "+15551234569",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-messenger",
+      "message": {
+        "channel_id": "messenger",
+        "sender_id": "user-1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-teams",
+      "message": {
+        "channel_id": "teams",
+        "sender_id": "teams-user-1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-rcs",
+      "message": {
+        "channel_id": "rcs",
+        "sender_id": "+15551234570",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-tg",
+      "message": {
+        "channel_id": "tg",
+        "sender_id": "4242",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "resolver": [
+      {
+        "room_id": "room-sms",
+        "channel_id": "sms",
+        "sender_id": "+15551234567"
+      },
+      {
+        "room_id": "room-mail",
+        "channel_id": "mail",
+        "sender_id": "alice@example.com"
+      },
+      {
+        "room_id": "room-wa",
+        "channel_id": "wa",
+        "sender_id": "+15551234568"
+      },
+      {
+        "room_id": "room-wap",
+        "channel_id": "wap",
+        "sender_id": "+15551234569"
+      },
+      {
+        "room_id": "room-messenger",
+        "channel_id": "messenger",
+        "sender_id": "user-1"
+      },
+      {
+        "room_id": "room-teams",
+        "channel_id": "teams",
+        "sender_id": "teams-user-1"
+      },
+      {
+        "room_id": "room-rcs",
+        "channel_id": "rcs",
+        "sender_id": "+15551234570"
+      },
+      {
+        "room_id": "room-tg",
+        "channel_id": "tg",
+        "sender_id": "4242"
+      }
+    ]
+  }
+}

@@ -1,0 +1,111 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-channel-with-no-sender-or-subject-hands-its-provider-none",
+  "title": "An sms channel built with no sender number, and an email channel with no sender address bound with no subject, hand their provider no sender and no subject",
+  "rules": [
+    "§6.7",
+    "Appendix A.1",
+    "Appendix A.2"
+  ],
+  "requirements": [
+    "RK-A.1-004",
+    "RK-A.2-004",
+    "RK-A.2-006"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "Each provider is the implementation's public mock, which records a member the channel passed none for as the empty string. The provider's own members are left unobserved, as in transports/a-platform-channel-hands-its-provider-the-event-and-the-binding-s-recipient.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      },
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms",
+            "metadata": {
+              "phone_number": "+15550000002"
+            }
+          },
+          {
+            "channel_id": "mail",
+            "metadata": {
+              "email_address": "alice@example.com"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "sms": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000002",
+            "from": ""
+          }
+        ],
+        "mail": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "alice@example.com",
+            "from": "",
+            "subject": ""
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,242 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-platform-channel-hands-its-provider-the-event-and-the-binding-s-recipient",
+  "title": "A platform channel delivers an event by handing its provider the event, the recipient its binding holds, and the sender and subject its type's send takes",
+  "rules": [
+    "§6.7",
+    "§10.2",
+    "Appendix A.1",
+    "Appendix A.2",
+    "Appendix A.3",
+    "Appendix A.5",
+    "Appendix A.6",
+    "Appendix A.7",
+    "Appendix A.13"
+  ],
+  "requirements": [
+    "RK-A.1-004",
+    "RK-A.2-004",
+    "RK-A.2-006",
+    "RK-A.3-004",
+    "RK-A.5-004",
+    "RK-A.6-004",
+    "RK-A.7-004",
+    "RK-A.13-004"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "One message from a scripted channel reaches each platform channel bound to the room, and each hands its provider one send: the event, the recipient its binding holds under its type's key, the sms channel's sender number and the email channel's sender address and the subject its binding holds. Each provider is the implementation's public mock of the type's provider interface. Left unobserved, what no channel calls: the provider's own members, its webhook parsing (A.1), its signature checks (A.1, A.13), parse_inbound (A.2), send_template and send_reaction (A.3), process_inbound (A.6), check_capability and the RCSDeliveryResult's members (A.7), its config and its secrets (A.13); and the webhook parsing beside the provider's interface (A.5, A.6, A.13).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {
+          "from_number": "+15550000001"
+        }
+      },
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {
+          "from_address": "agent@example.com"
+        }
+      },
+      {
+        "id": "wa",
+        "type": "whatsapp",
+        "platform": {}
+      },
+      {
+        "id": "messenger",
+        "type": "messenger",
+        "platform": {}
+      },
+      {
+        "id": "teams",
+        "type": "teams",
+        "platform": {}
+      },
+      {
+        "id": "rcs",
+        "type": "rcs",
+        "platform": {}
+      },
+      {
+        "id": "tg",
+        "type": "telegram",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms",
+            "metadata": {
+              "phone_number": "+15550000002"
+            }
+          },
+          {
+            "channel_id": "mail",
+            "metadata": {
+              "email_address": "alice@example.com",
+              "subject": "Your order"
+            }
+          },
+          {
+            "channel_id": "wa",
+            "metadata": {
+              "phone_number": "+15550000003"
+            }
+          },
+          {
+            "channel_id": "messenger",
+            "metadata": {
+              "facebook_user_id": "user-1"
+            }
+          },
+          {
+            "channel_id": "teams",
+            "metadata": {
+              "teams_conversation_id": "conv-1"
+            }
+          },
+          {
+            "channel_id": "rcs",
+            "metadata": {
+              "phone_number": "+15550000004"
+            }
+          },
+          {
+            "channel_id": "tg",
+            "metadata": {
+              "telegram_chat_id": "4242"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "sms": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000002",
+            "from": "+15550000001"
+          }
+        ],
+        "mail": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "alice@example.com",
+            "from": "agent@example.com",
+            "subject": "Your order"
+          }
+        ],
+        "wa": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000003"
+          }
+        ],
+        "messenger": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "user-1"
+          }
+        ],
+        "teams": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "conv-1"
+          }
+        ],
+        "rcs": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000004"
+          }
+        ],
+        "tg": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "4242"
+          }
+        ]
+      }
+    }
+  }
+}

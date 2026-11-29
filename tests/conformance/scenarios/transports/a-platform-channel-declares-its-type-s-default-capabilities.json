@@ -1,0 +1,233 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-platform-channel-declares-its-type-s-default-capabilities",
+  "title": "Each platform channel built by its type's factory declares its type's default capabilities, an unbounded length where its type has no limit",
+  "rules": [
+    "§5.8",
+    "§6.1",
+    "§6.3",
+    "Appendix A.1",
+    "Appendix A.2",
+    "Appendix A.3",
+    "Appendix A.4",
+    "Appendix A.5",
+    "Appendix A.6",
+    "Appendix A.7",
+    "Appendix A.14"
+  ],
+  "requirements": [
+    "RK-A.1-003",
+    "RK-A.2-003",
+    "RK-A.3-003",
+    "RK-A.4-003",
+    "RK-A.5-003",
+    "RK-A.6-003",
+    "RK-A.7-003",
+    "RK-A.14-003"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "Each channel is the implementation's own, built by its type's factory with no option. Where the appendix gives max_length the platform's limit, the scenario reads that the channel declares one; the figure and the documentation that states it are left unobserved, and so is the terminal's purpose. The members the appendix does not list are not compared. The channel of Appendix A.13 has a scenario of its own.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      },
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {}
+      },
+      {
+        "id": "wa",
+        "type": "whatsapp",
+        "platform": {}
+      },
+      {
+        "id": "wap",
+        "type": "whatsapp_personal",
+        "platform": {}
+      },
+      {
+        "id": "messenger",
+        "type": "messenger",
+        "platform": {}
+      },
+      {
+        "id": "teams",
+        "type": "teams",
+        "platform": {}
+      },
+      {
+        "id": "rcs",
+        "type": "rcs",
+        "platform": {}
+      },
+      {
+        "id": "cli",
+        "type": "cli",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "sms",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": {
+              "$present": true
+            },
+            "supports_read_receipts": true,
+            "supports_media": true,
+            "supported_media_types": {
+              "$unordered": [
+                "image/jpeg",
+                "image/png",
+                "image/gif"
+              ]
+            },
+            "supports_edit": false,
+            "supports_delete": false
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "mail",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": null,
+            "supports_threading": true,
+            "supports_rich_text": true,
+            "supports_media": true,
+            "supports_edit": false,
+            "supports_delete": false
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "wa",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": {
+              "$present": true
+            },
+            "supports_reactions": true,
+            "supports_templates": true,
+            "supports_buttons": true,
+            "max_buttons": 3,
+            "supports_quick_replies": true,
+            "supports_read_receipts": true,
+            "supports_media": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "wap",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": {
+              "$present": true
+            },
+            "supports_reactions": true,
+            "supports_typing": true,
+            "supports_read_receipts": true,
+            "supports_audio": true,
+            "supports_video": true,
+            "supports_media": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "messenger",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": {
+              "$present": true
+            },
+            "supports_buttons": true,
+            "max_buttons": 3,
+            "supports_quick_replies": true,
+            "supports_read_receipts": true,
+            "supports_media": true,
+            "supports_edit": false,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "teams",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": {
+              "$present": true
+            },
+            "supports_threading": true,
+            "supports_reactions": true,
+            "supports_read_receipts": true,
+            "supports_rich_text": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "rcs",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": {
+              "$present": true
+            },
+            "supports_buttons": true,
+            "supports_cards": true,
+            "supports_quick_replies": true,
+            "supports_read_receipts": true,
+            "supports_typing": true,
+            "supports_media": true,
+            "supports_edit": false,
+            "supports_delete": false
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "cli",
+      "expect": {
+        "result": {
+          "capabilities": {
+            "max_length": null,
+            "supports_rich_text": false
+          }
+        }
+      }
+    }
+  ]
+}

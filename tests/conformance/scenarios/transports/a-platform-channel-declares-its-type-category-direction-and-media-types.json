@@ -1,0 +1,269 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-platform-channel-declares-its-type-category-direction-and-media-types",
+  "title": "Each platform channel built by its type's factory declares its type, the category transport, the direction bidirectional and its type's media types",
+  "rules": [
+    "§6.1",
+    "§5.8",
+    "Appendix A.1",
+    "Appendix A.2",
+    "Appendix A.3",
+    "Appendix A.4",
+    "Appendix A.5",
+    "Appendix A.6",
+    "Appendix A.7",
+    "Appendix A.13",
+    "Appendix A.14"
+  ],
+  "requirements": [
+    "RK-A.1-002",
+    "RK-A.2-002",
+    "RK-A.3-002",
+    "RK-A.4-002",
+    "RK-A.5-002",
+    "RK-A.6-002",
+    "RK-A.7-002",
+    "RK-A.13-002",
+    "RK-A.14-002"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "Each channel is the implementation's own, built by its type's factory with no option. Its media types are a set, matched in any order.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      },
+      {
+        "id": "mail",
+        "type": "email",
+        "platform": {}
+      },
+      {
+        "id": "wa",
+        "type": "whatsapp",
+        "platform": {}
+      },
+      {
+        "id": "wap",
+        "type": "whatsapp_personal",
+        "platform": {}
+      },
+      {
+        "id": "messenger",
+        "type": "messenger",
+        "platform": {}
+      },
+      {
+        "id": "teams",
+        "type": "teams",
+        "platform": {}
+      },
+      {
+        "id": "rcs",
+        "type": "rcs",
+        "platform": {}
+      },
+      {
+        "id": "tg",
+        "type": "telegram",
+        "platform": {}
+      },
+      {
+        "id": "cli",
+        "type": "cli",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "sms",
+      "expect": {
+        "result": {
+          "channel_type": "sms",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "media"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "mail",
+      "expect": {
+        "result": {
+          "channel_type": "email",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "wa",
+      "expect": {
+        "result": {
+          "channel_type": "whatsapp",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "location",
+                "template"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "wap",
+      "expect": {
+        "result": {
+          "channel_type": "whatsapp_personal",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "audio",
+                "video",
+                "location"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "messenger",
+      "expect": {
+        "result": {
+          "channel_type": "messenger",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "template"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "teams",
+      "expect": {
+        "result": {
+          "channel_type": "teams",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "rcs",
+      "expect": {
+        "result": {
+          "channel_type": "rcs",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "tg",
+      "expect": {
+        "result": {
+          "channel_type": "telegram",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "audio",
+                "video",
+                "location"
+              ]
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel.read",
+      "channel_id": "cli",
+      "expect": {
+        "result": {
+          "channel_type": "cli",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text"
+              ]
+            }
+          }
+        }
+      }
+    }
+  ]
+}
