@@ -5,7 +5,9 @@ keyed on ``(room_id, agent_id, task_hash)``, the hash reading the task and
 what the call passed with it: another context is other work (RFC §23.4). An
 entry also keeps the agent whose call ran it, whose repeat alone it answers.
 Entries expire after a configurable TTL, counted from when an entry is kept,
-on the clock of ``roomkit._clock``.
+on the clock of ``roomkit._clock``. The latest kept is told by the order the
+entries were kept in, never by their time: two kept at the same instant (a
+frozen clock, a coarse one) are still one before the other.
 """
 
 from __future__ import annotations
@@ -36,6 +38,8 @@ class _CacheEntry:
     result: dict[str, Any]
     created_at: float
     task_text: str
+    order: int
+    """When it was kept, among the cache's entries: two may share an instant."""
 
 
 class CompletedTaskCache:
@@ -48,6 +52,7 @@ class CompletedTaskCache:
     def __init__(self, ttl_seconds: float = 300.0) -> None:
         self._ttl = ttl_seconds
         self._entries: dict[_CacheKey, _CacheEntry] = {}
+        self._kept = 0
 
     @staticmethod
     def _hash_task(task: str, context: Mapping[str, Any] | None = None) -> str:
@@ -86,10 +91,12 @@ class CompletedTaskCache:
         key = _CacheKey(
             room_id, agent_id, self._hash_task(task, context), answers=answers, caller=caller
         )
+        self._kept += 1
         self._entries[key] = _CacheEntry(
             result=result,
             created_at=_clock.monotonic(),
             task_text=task,
+            order=self._kept,
         )
 
     def get(
@@ -111,7 +118,7 @@ class CompletedTaskCache:
             and (key.room_id, key.agent_id, key.task_hash) == (room_id, agent_id, task_hash)
         ]
         fresh = [entry for key in kept if (entry := self._fresh(key)) is not None]
-        return max(fresh, key=lambda entry: entry.created_at).result if fresh else None
+        return max(fresh, key=lambda entry: entry.order).result if fresh else None
 
     def _answer_for(
         self,
@@ -127,7 +134,7 @@ class CompletedTaskCache:
         task_hash = self._hash_task(task, context)
         keys = (_CacheKey(room_id, agent_id, task_hash, caller=who) for who in (caller, None))
         fresh = [entry for key in keys if (entry := self._fresh(key)) is not None]
-        return max(fresh, key=lambda entry: entry.created_at).result if fresh else None
+        return max(fresh, key=lambda entry: entry.order).result if fresh else None
 
     def _fresh(self, key: _CacheKey) -> _CacheEntry | None:
         """The entry of *key*, dropped once expired."""
@@ -161,7 +168,7 @@ class CompletedTaskCache:
         read: Callable[[_CacheKey], bool] = lambda _: True,
     ) -> list[str]:
         now = _clock.monotonic()
-        relevant: list[tuple[float, str]] = []
+        relevant: list[tuple[int, str]] = []
         expired_keys: list[_CacheKey] = []
 
         for key, entry in self._entries.items():
@@ -171,7 +178,7 @@ class CompletedTaskCache:
                 expired_keys.append(key)
                 continue
             if read(key):
-                relevant.append((entry.created_at, entry.task_text))
+                relevant.append((entry.order, entry.task_text))
 
         for k in expired_keys:
             del self._entries[k]

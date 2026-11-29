@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable
+from collections.abc import Awaitable, Iterator
 from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock
 
@@ -18,6 +18,14 @@ from roomkit.tasks.models import DelegatedTask, DelegatedTaskResult, TaskStatus
 from tests.conference.test_conference_realtime import until
 from tests.media_clock import SetClock
 from tests.test_framework import SimpleChannel
+
+
+@pytest.fixture
+def frozen_clock() -> Iterator[None]:
+    """A clock that never moves, so that every entry is kept at the same
+    instant: the order they were kept in is what tells them apart."""
+    with _clock.installed(SetClock(now=100.0)):
+        yield
 
 
 class TestCompletedTaskCache:
@@ -97,7 +105,10 @@ class TestCompletedTaskCache:
         assert cache._answer_for("room-1", "agent-a", "task", None, "boss") is None
         assert cache.recent_context("room-1") == ["task"]
 
+    @pytest.mark.usefixtures("frozen_clock")
     def test_the_latest_of_what_is_kept_answers(self) -> None:
+        """RK-23.4-033: the latest kept wins, all of them kept at the same
+        instant here (a frozen clock, a coarse one): the one kept last."""
         cache = CompletedTaskCache()
         cache._keep("room-1", "agent-a", "task", {"n": "first"}, None, "boss", answers=True)
         cache._keep("room-1", "agent-a", "task", {"n": "second"}, None, "other", answers=True)
@@ -109,6 +120,7 @@ class TestCompletedTaskCache:
         cache._keep("room-1", "agent-a", "task", {"n": "third"}, None, "boss", answers=True)
         assert cache._answer_for("room-1", "agent-a", "task", None, "boss") == {"n": "third"}
 
+    @pytest.mark.usefixtures("frozen_clock")
     def test_recent_context_lists_a_task_once(self) -> None:
         cache = CompletedTaskCache()
         cache.put("room-1", "agent-a", "Other.", {})
