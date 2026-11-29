@@ -31,6 +31,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING — an intelligence channel's turn is handed the room as that channel may know it** (RFC §7.5 rule 8, RMK-2261), where it was the context shared by the whole broadcast: a row the room refused (a hook's block, a source that could not write, a depth cap) and a row its visibility hides from the channel are left out, as `visible_events()` reads them and as roomkit-rs hands it. The built-in AI and ACP channels, which filter for themselves, are handed the room whole as before: an ACP channel's `context_contributor` still reads it whole. A channel that needs the whole room reads it from a hook: hooks still receive it whole.
+
 - **BREAKING — `roomkit[mcp]` runs on the MCP Python SDK 2 (`mcp>=2.3,<3`)** (RFC §21.2, RMK-663), where it was capped below 2: a host on `mcp` 1.x upgrades it. `call_tool_result` returns the SDK 2's `CallToolResult` (`is_error`, `structured_content`), and the SDK's errors are `MCPError` and httpx2's. What RoomKit keeps of the server's words (its `server_info`, its extensions, a tool listing, a raw result) it now reads off the wire, as roomkit-rs does: the SDK 2 checks a known method's result against the protocol revision and drops what it does not model. A listing is checked as the SDK 2 models a tool, as in roomkit-rs: a tool icon whose `theme` is neither `light` nor `dark` fails it.
 
 - **BREAKING — `MCPToolProvider.read_resource(uri)` returns the result as the server sent it, a mapping** (RFC §21.2, RMK-663), where it returned the SDK's `ReadResourceResult`: its `contents` in order, extension fields and explicit nulls included, each URI normalized. `result["contents"][0]["text"]` reads what `result.contents[0].text` did.

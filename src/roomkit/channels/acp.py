@@ -218,6 +218,9 @@ class ACPChannel(ACPConnectionMixin, ACPSessionsMixin, ACPTurnMixin, ACPEventsMi
     channel_type = ChannelType.AI
     category = ChannelCategory.INTELLIGENCE
     direction = ChannelDirection.BIDIRECTIONAL
+    # Its catch-up reads the room through visible_events() itself (RFC §7.5
+    # rule 8); its context contributor, the host's, reads the room whole.
+    _filters_own_context = True
 
     def __init__(
         self,

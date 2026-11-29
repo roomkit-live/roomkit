@@ -24,6 +24,7 @@ from roomkit.channels._tool_registry import set_turn_owner_tools
 from roomkit.core._turn_scope import enter_turn, mark_turn_call, set_turn_stream_cut
 from roomkit.core.exceptions import TurnLinkError
 from roomkit.core.hooks import set_turn_room_hooks
+from roomkit.core.visibility import visible_events
 from roomkit.models.streaming import UsageMarker
 from roomkit.telemetry.context import get_current_span, set_current_span
 from roomkit.tools._turn_inputs import set_turn_inputs
@@ -60,6 +61,7 @@ from roomkit.turns.wire import (
 if TYPE_CHECKING:
     from roomkit.channels.base import Channel
     from roomkit.models.channel import ChannelOutput
+    from roomkit.models.context import RoomContext
     from roomkit.models.event import RoomEvent
     from roomkit.telemetry.base import TelemetryProvider
     from roomkit.turns._error_codec import ErrorClasses
@@ -75,9 +77,23 @@ class _UncarriedError(Exception):
 
 async def _reaction(channel: Channel, event: RoomEvent, request: TurnRequest) -> ChannelOutput:
     """The channel's ``on_event``, told whether the turn is a strategy's
-    generation (RFC §10.6.1)."""
+    generation (RFC §10.6.1), on the room as the channel may know it."""
     with strategy_turn(request.strategy_turn):
-        return await channel.on_event(event, request.binding, request.context)
+        return await channel.on_event(event, request.binding, _reader_context(channel, request))
+
+
+def _reader_context(channel: Channel, request: TurnRequest) -> RoomContext:
+    """The context *channel*'s turn is handed: the room as the channel may
+    know it, a refused row and one its visibility hides left out (RFC §7.5
+    rule 8). The request keeps it whole, which the turn's hooks read. A
+    channel that filters for itself, the AI or the ACP channel, is handed it
+    whole too (``Channel._filters_own_context``)."""
+    context = request.context
+    if channel._filters_own_context:
+        return context
+    return context.model_copy(
+        update={"recent_events": visible_events(context, request.channel_id)}
+    )
 
 
 async def _close_stream(stream: AsyncIterator[Any]) -> None:

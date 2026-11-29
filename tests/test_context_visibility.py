@@ -13,10 +13,11 @@ import pytest
 
 from roomkit import received_events
 from roomkit.channels.ai import AIChannel
+from roomkit.channels.base import Channel
 from roomkit.channels.websocket import WebSocketChannel
 from roomkit.core.framework import RoomKit
 from roomkit.core.visibility import committed_visibility, visible_events
-from roomkit.models.channel import ChannelBinding
+from roomkit.models.channel import ChannelBinding, ChannelOutput
 from roomkit.models.context import RoomContext
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import (
@@ -304,6 +305,74 @@ class TestRefusedEventsStayRefused:
 
         assert (MARKER, EventStatus.BLOCKED) in seen
         await kit.close()
+
+
+class _ContextReader(Channel):
+    """An intelligence channel an integrator writes: each turn it is asked,
+    what its context holds."""
+
+    channel_type = ChannelType.AI
+    category = ChannelCategory.INTELLIGENCE
+
+    def __init__(self, channel_id: str) -> None:
+        super().__init__(channel_id)
+        self.turns: list[list[str]] = []
+
+    async def handle_inbound(self, message: InboundMessage, context: RoomContext) -> RoomEvent:
+        raise NotImplementedError
+
+    async def on_event(
+        self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+    ) -> ChannelOutput:
+        self.turns.append(
+            [f"{e.type}:{getattr(e.content, 'body', '')}" for e in context.recent_events]
+        )
+        return ChannelOutput.empty()
+
+    async def deliver(
+        self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+    ) -> ChannelOutput:
+        return ChannelOutput.empty()
+
+
+async def test_a_channel_s_turn_is_handed_the_room_as_it_may_know_it() -> None:
+    """RFC §7.5 rule 8, RK-7.5-027, RK-7.5-029 and RK-7.5-030: the context the
+    kit hands a channel's turn is filtered for that channel, as the built-in
+    AI channel filters its own: no refused row, no row hidden from it, a
+    deleted message's text withheld. A hook on the same event still reads the
+    room whole."""
+    kit = RoomKit()
+    kit.register_channel(WebSocketChannel("ws1"))
+    kit.register_channel(WebSocketChannel("ws2"))
+    reader = _ContextReader("reader")
+    kit.register_channel(reader)
+    await kit.create_room(room_id="r1")
+    for channel_id in ("ws1", "ws2"):
+        await kit.attach_channel("r1", channel_id)
+    await kit.attach_channel("r1", "reader", category=ChannelCategory.INTELLIGENCE)
+    hooked: list[list[str]] = []
+
+    @kit.hook(HookTrigger.BEFORE_BROADCAST)
+    async def refuse(event: RoomEvent, ctx: RoomContext) -> HookResult:
+        hooked.append([str(getattr(e.content, "body", "")) for e in ctx.recent_events])
+        refused = getattr(event.content, "body", "") == "refused"
+        return HookResult.block("spam") if refused else HookResult.allow()
+
+    for body, visibility in (("refused", "all"), ("for ws2", "ws2")):
+        message = InboundMessage(
+            channel_id="ws1", sender_id="u1", content=TextContent(body=body), visibility=visibility
+        )
+        await kit.process_inbound(message)
+    said = await _say(kit, "ws1", "u1", "said")
+    await _change(kit, DeleteContent(target_event_id=said.id))
+    reader.turns.clear()
+    await _say(kit, "ws1", "u1", "next")
+
+    # Asked on "next": the deleted message keeps its place, its text withheld;
+    # the hook reads every row, the deleted text included.
+    assert reader.turns == [["message:", "message:next"]]
+    assert hooked[-1] == ["refused", "for ws2", "said"]
+    await kit.close()
 
 
 def _binding(channel_id: str, **kwargs: object) -> ChannelBinding:

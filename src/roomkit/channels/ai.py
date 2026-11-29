@@ -159,6 +159,8 @@ class AIChannel(
     channel_type = ChannelType.AI
     category = ChannelCategory.INTELLIGENCE
     direction = ChannelDirection.BIDIRECTIONAL
+    # Its turn reads the room through visible_events() itself (RFC §7.5 rule 8).
+    _filters_own_context = True
 
     def __init__(
         self,

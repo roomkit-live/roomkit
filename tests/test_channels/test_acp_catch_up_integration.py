@@ -16,8 +16,9 @@ from roomkit import RoomKit
 from roomkit.channels._acp_context import room_context_block
 from roomkit.models.context import RoomContext
 from roomkit.models.delivery import InboundMessage
-from roomkit.models.enums import ChannelCategory, EventType
+from roomkit.models.enums import ChannelCategory, EventType, HookTrigger
 from roomkit.models.event import RoomEvent, TextContent
+from roomkit.models.hook import HookResult
 from tests.conftest import make_event
 from tests.test_channels.test_acp import _channel, _context, _sent
 from tests.test_framework import SimpleChannel
@@ -37,10 +38,14 @@ async def _room(channel: Any) -> RoomKit:
     return kit
 
 
-async def _say(kit: RoomKit, body: str, *, to: list[str]) -> None:
+async def _say(kit: RoomKit, body: str, *, to: list[str], visibility: str = "all") -> None:
     await kit.process_inbound(
         InboundMessage(
-            channel_id="sms", sender_id="marie", content=TextContent(body=body), addressed_to=to
+            channel_id="sms",
+            sender_id="marie",
+            content=TextContent(body=body),
+            addressed_to=to,
+            visibility=visibility,
         ),
         room_id=ROOM,
     )
@@ -83,6 +88,39 @@ async def test_a_contributor_sees_the_frameworks_tail_not_a_floor(tmp_path: Any)
 
     assert [[event.content.body for event in tail] for tail in seen] == [["go"]]
     assert _sent(connection) == "Policy: be brief\n\ngo"
+    await kit.close()
+
+
+async def test_a_contributor_reads_the_room_whole_and_the_catch_up_the_agent_s_view(
+    tmp_path: Any,
+) -> None:
+    """The ACP channel filters the room for itself (RFC §7.5 rule 8): its
+    turn is handed the room whole, so the host's contributor reads a refused
+    row and one hidden from the agent, as it always has, while the catch-up
+    the agent is sent leaves both out."""
+    seen: list[list[str]] = []
+
+    async def contribute(context: RoomContext, trigger: RoomEvent) -> list[str]:
+        seen.append([str(getattr(event.content, "body", "")) for event in context.recent_events])
+        return []
+
+    channel, connection, _ = _channel(tmp_path, emit_updates=False, context_contributor=contribute)
+    kit = await _room(channel)
+
+    @kit.hook(HookTrigger.BEFORE_BROADCAST)
+    async def refuse(event: RoomEvent, context: RoomContext) -> HookResult:
+        refused = getattr(event.content, "body", "") == "refused"
+        return HookResult.block("spam") if refused else HookResult.allow()
+
+    await _say(kit, "said to all", to=[])
+    await _say(kit, "refused", to=[])
+    await _say(kit, "for the transports", to=[], visibility="transport")
+    await _say(kit, "what now?", to=[channel.channel_id])
+
+    assert seen == [["said to all", "refused", "for the transports", "what now?"]]
+    sent = _sent(connection)
+    assert "said to all" in sent
+    assert "refused" not in sent and "for the transports" not in sent
     await kit.close()
 
 

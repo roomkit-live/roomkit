@@ -179,6 +179,14 @@ class Channel(ABC):
     unidentified.
     """
 
+    _filters_own_context: bool = False
+    """Whether the channel's turns filter the room for themselves (RFC §7.5
+    rule 8), as the built-in AI and ACP channels do: the kit then hands their
+    ``on_event`` the context whole, from which they also read what the filter
+    leaves out (the AI channel a voice channel's cut records, RFC §6.4; the
+    ACP channel's context contributor, the host's, the room). Any other
+    channel's turn is handed the room as it may know it."""
+
     def __init__(self, channel_id: str) -> None:
         self.channel_id = channel_id
         self._provider: Any = None
@@ -385,6 +393,13 @@ class Channel(ABC):
         self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
     ) -> ChannelOutput:
         """React to an event. Default: no-op for transport channels.
+
+        An intelligence channel's turn is handed the room as the channel may
+        know it (RFC §7.5 rule 8): a row the room refused and a row its
+        visibility hides from the channel are not in ``context``, and a
+        deleted message's text is withheld, as ``visible_events()`` reads
+        them. The AI and ACP channels and their subclasses, which filter for
+        themselves, are handed it whole. A hook reads the room whole.
 
         *event* and its context's history are records others share (RFC
         §10.6.1, §14.4), and so are the context's room, bindings and
