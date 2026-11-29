@@ -3,12 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
-
-pytest.importorskip("aiortp")
 
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.rtp import RTPVoiceBackend
@@ -239,10 +238,19 @@ class TestRTPVoiceBackend:
 
     # -- outbound DTMF ---------------------------------------------------------
 
-    async def test_send_dtmf(self, backend: RTPVoiceBackend, mock_rtp_session: MagicMock) -> None:
+    async def test_send_dtmf(
+        self,
+        backend: RTPVoiceBackend,
+        mock_rtp_session: MagicMock,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The digit is sent, and no log line carries it: it may be a PIN (RFC §17.6)."""
         session = await backend.connect("room-1", "user-1", "voice-1")
-        backend.send_dtmf(session, "5", 200)
-        mock_rtp_session.send_dtmf.assert_called_once_with("5", 200)
+        caplog.set_level(logging.DEBUG, logger="roomkit")
+        backend.send_dtmf(session, "#", 200)
+        mock_rtp_session.send_dtmf.assert_called_once_with("#", 200)
+        assert caplog.records
+        assert not [r.getMessage() for r in caplog.records if "#" in r.getMessage()]
 
     async def test_send_dtmf_default_duration(
         self, backend: RTPVoiceBackend, mock_rtp_session: MagicMock

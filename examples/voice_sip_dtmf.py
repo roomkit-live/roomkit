@@ -183,7 +183,8 @@ async def main() -> None:
                 return json.dumps({"error": "No active voice session"})
             # send_dtmf is synchronous (RFC 4733 packets are queued)
             voice.send_dtmf(session, digit, duration_ms)
-            logger.info("DTMF sent: digit=%s duration=%sms", digit, duration_ms)
+            # Never the digit: it may be a PIN or a card number.
+            logger.info("DTMF sent: duration=%sms", duration_ms)
             return json.dumps(
                 {
                     "status": "sent",

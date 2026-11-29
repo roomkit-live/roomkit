@@ -535,9 +535,8 @@ class SIPAudioMixin:
             logger.warning("send_dtmf: no call session for %s", session.id)
             return
         state.call_session.send_dtmf(digit, duration_ms)
-        logger.info(
-            "DTMF sent: digit=%s, duration=%dms, session=%s", digit, duration_ms, session.id
-        )
+        # Never the digit: it may be a PIN or a card number (RFC §17.6).
+        logger.info("DTMF sent: duration=%dms, session=%s", duration_ms, session.id)
 
     # -------------------------------------------------------------------------
     # Outbound audio

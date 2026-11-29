@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -474,13 +475,21 @@ class TestHandleInvite:
         assert event.duration_ms == 160.0
 
     async def test_send_dtmf(
-        self, backend: Any, mock_call_session: MagicMock, mock_rtp_bridge: MagicMock
+        self,
+        backend: Any,
+        mock_call_session: MagicMock,
+        mock_rtp_bridge: MagicMock,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
+        """The digit is sent, and no log line carries it: it may be a PIN (RFC §17.6)."""
         call = _make_mock_incoming_call()
         await backend._handle_invite(call)
         session = list(backend._session_states.values())[0].session
-        backend.send_dtmf(session, "9", 200)
-        mock_call_session.send_dtmf.assert_called_once_with("9", 200)
+        caplog.set_level(logging.DEBUG, logger="roomkit")
+        backend.send_dtmf(session, "#", 200)
+        mock_call_session.send_dtmf.assert_called_once_with("#", 200)
+        assert caplog.records
+        assert not [r.getMessage() for r in caplog.records if "#" in r.getMessage()]
 
     async def test_send_dtmf_no_session(self, backend: Any) -> None:
         """send_dtmf with unknown session should warn, not raise."""
