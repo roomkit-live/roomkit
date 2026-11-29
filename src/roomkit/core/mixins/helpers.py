@@ -1294,7 +1294,7 @@ class HelpersMixin:
         task.add_done_callback(self._pending_hook_tasks.discard)
         self._pending_hook_tasks.add(task)
 
-    async def _emit_framework_event(
+    def _emit_framework_event(
         self,
         event_type: str,
         room_id: str | None = None,
@@ -1303,19 +1303,21 @@ class HelpersMixin:
         data: dict[str, Any] | None = None,
         *,
         floor: int | None = None,
-    ) -> None:
-        """Emit a framework event to handlers registered for *event_type*.
+    ) -> Coroutine[Any, Any, None]:
+        """Emit a framework event to handlers registered for *event_type*:
+        the coroutine that runs them, awaited or scheduled.
+
+        The handlers that run are those registered when the event is emitted,
+        in the order registered (RFC §8.2): they are read here, at the call,
+        so that one registered while they run, or before a scheduled
+        emission runs, runs from the next event on.
 
         With *floor*, the depth of the work that emitted the event (a turn's
         response, for an event the turn emitted while it ran), each handler
         runs at least that deep for as long as it runs, the turn over or not,
         as the body of an ASYNC hook does: a handler that tells the agent
         something at each turn ends at the depth limit, and a task it starts
-        calls at its own depth once it has returned (RFC §8.3).
-
-        The handlers that run are those registered when the event is emitted,
-        in the order registered (RFC §8.2): one a handler registers while
-        they run runs from the next event on."""
+        calls at its own depth once it has returned (RFC §8.3)."""
         fw_event = FrameworkEvent(
             type=event_type,
             room_id=room_id,
@@ -1323,19 +1325,29 @@ class HelpersMixin:
             event_id=event_id,
             data=data or {},
         )
-        for filter_type, handler in tuple(self._event_handlers):
-            if filter_type == fw_event.type:
-                try:
-                    if floor is None:
+        handlers = [handler for kind, handler in self._event_handlers if kind == fw_event.type]
+        return self._run_framework_handlers(fw_event, handlers, floor)
+
+    async def _run_framework_handlers(
+        self,
+        fw_event: FrameworkEvent,
+        handlers: list[FrameworkEventHandler],
+        floor: int | None,
+    ) -> None:
+        """Run *handlers* for *fw_event*, one after another, each failure
+        logged before the next (RFC §8.2)."""
+        for handler in handlers:
+            try:
+                if floor is None:
+                    await handler(fw_event)
+                else:
+                    with floors_lent_while_it_runs(floor):
                         await handler(fw_event)
-                    else:
-                        with floors_lent_while_it_runs(floor):
-                            await handler(fw_event)
-                except Exception:
-                    logger.exception(
-                        "Framework event handler failed",
-                        extra={"event_type": fw_event.type, "room_id": fw_event.room_id},
-                    )
+            except Exception:
+                logger.exception(
+                    "Framework event handler failed",
+                    extra={"event_type": fw_event.type, "room_id": fw_event.room_id},
+                )
 
     async def submit_feedback(
         self,

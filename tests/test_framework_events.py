@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Awaitable, Callable
 
 from roomkit.core.framework import RoomKit
@@ -97,6 +98,32 @@ class TestOnDecoratorFiltering:
             ("handler 1", "r2"),
             ("handler 2", "r2"),
         ]
+
+    async def test_a_handler_registered_after_a_deferred_event_was_emitted_misses_it(
+        self,
+    ) -> None:
+        """``register_channel`` emits ``channel_registered`` from synchronous
+        code, its handlers run once the loop runs again: those are the
+        handlers registered when it was emitted (RFC §8.2), as roomkit-rs's
+        ``register_channel`` copies them, not one registered meanwhile."""
+        kit = RoomKit()
+        seen: list[str] = []
+        ran = asyncio.Event()
+
+        @kit.on("channel_registered")
+        async def early(fe: FrameworkEvent) -> None:
+            seen.append("early")
+            ran.set()
+
+        kit.register_channel(SimpleChannel("sms1"))
+
+        @kit.on("channel_registered")
+        async def late(fe: FrameworkEvent) -> None:
+            seen.append("late")
+
+        await asyncio.wait_for(ran.wait(), timeout=1)
+        await kit.close()
+        assert seen == ["early"]
 
 
 # ---- Tests: room lifecycle framework events ----

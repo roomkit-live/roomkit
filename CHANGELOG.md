@@ -83,7 +83,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- The handlers that run for a framework event are those registered when it is emitted (RFC §8.2, RMK-2271), as roomkit-rs's are: a handler that `kit.on()` registers while they run, from one of them or from other work, runs from the next event of its type on. It ran for that event too, so a handler that registered another at each call ran an endless chain of them for one event.
+- The handlers that run for a framework event are those registered when it is emitted (RFC §8.2, RMK-2271), as roomkit-rs's are: a handler that `kit.on()` registers while they run, from one of them or from other work, runs from the next event of its type on. It ran for that event too, so a handler that registered another at each call ran an endless chain of them for one event; and an event emitted from synchronous code (`register_channel()`, a circuit breaker's transition) ran the handlers registered by the time the loop ran it.
 
 - `TelegramChannel` declares its rich text and typing, `capabilities().supports_rich_text` and `supports_typing` (RFC Appendix A.13, RMK-2263), where it declared neither: its provider renders a message's formatting in the platform's own and shows the platform's typing status, but code that reads the channel's capabilities, an agent's target channels among them, read that it had neither. A binding stored before keeps the capabilities it was stored with until the channel is attached to its room again.
 

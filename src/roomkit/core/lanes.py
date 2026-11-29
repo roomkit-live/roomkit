@@ -734,14 +734,14 @@ class LaneHost(Protocol):
 
     def _store_dropped_side_effects(self, plan: DeliveryPlan) -> asyncio.Task[None] | None: ...
 
-    async def _emit_framework_event(
+    def _emit_framework_event(
         self,
         event_type: str,
         room_id: str | None = None,
         channel_id: str | None = None,
         event_id: str | None = None,
         data: dict[str, Any] | None = None,
-    ) -> None: ...
+    ) -> Coroutine[Any, Any, None]: ...
 
 
 class RoomDeliveryLane:
