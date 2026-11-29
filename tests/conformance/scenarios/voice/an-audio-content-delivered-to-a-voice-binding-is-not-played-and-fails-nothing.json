@@ -1,0 +1,137 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/an-audio-content-delivered-to-a-voice-binding-is-not-played-and-fails-nothing",
+  "title": "An audio message delivered to a voice binding is not played, and its delivery fails nothing",
+  "rules": [
+    "Appendix A.10",
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-A.10-012"
+  ],
+  "notes": "The message's audio is a WAV file of 16 kHz mono 16-bit PCM in a data URL, as a file the channel's play() takes (§12.2). The voice channel declares AUDIO, so the message reaches it as sent (§6.6): nothing reaches its outbound stages or its transport, and its delivery to the voice binding succeeds, with no failure recorded against it.",
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "s-alice"
+      },
+      "aec": {},
+      "recorder": {},
+      "postprocessors": [
+        {
+          "name": "post",
+          "output": "AQIDBA=="
+        }
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "send_event",
+      "room_id": "r1",
+      "channel_id": "src",
+      "participant_id": "bob",
+      "content": {
+        "type": "audio",
+        "url": "data:audio/wav;base64,UklGRiwAAABXQVZFZm10IBAAAAABAAEAgD4AAAB9AAACABAAZGF0YQgAAAABAAIAAwAEAA==",
+        "mime_type": "audio/wav"
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "post",
+        "recorder",
+        "aec"
+      ],
+      "calls": [
+        "process",
+        "tap_outbound",
+        "feed_reference"
+      ],
+      "expect": {
+        "result": {
+          "stages": [],
+          "synthesized": [],
+          "audio": {
+            "alice": []
+          },
+          "chunks": {
+            "alice": []
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "type": "audio",
+            "mime_type": "audio/wav"
+          },
+          "delivery_results": {
+            "phone": {
+              "$absent": true
+            }
+          }
+        }
+      ]
+    },
+    "framework_events": {
+      "r1": [
+        {
+          "event": "room_channel_attached",
+          "channel_id": "phone"
+        },
+        {
+          "event": "session_started",
+          "session_id": "s-alice"
+        },
+        {
+          "event": "delivery_succeeded",
+          "channel_id": "phone"
+        },
+        "event_processed"
+      ]
+    }
+  }
+}
