@@ -126,3 +126,40 @@ def test_a_channel_s_declarations_are_read_whole(channel: dict, valid: bool) -> 
     channel_declarations::tests reads the same cases."""
     scenario = {"setup": {"channels": [{"id": "c", "type": "ai", **channel}]}}
     assert (unknown_members(scenario) == []) is valid
+
+
+@pytest.mark.parametrize(
+    ("channel", "problems"),
+    [
+        ({"id": "sms", "type": "sms", "platform": {"from_number": "+15550000001"}}, []),
+        ({"id": "cli", "type": "cli", "platform": {}}, []),
+        (
+            {"id": "sms", "type": "sms", "platform": {"from_number": 3}},
+            ["setup.channels[0].platform.from_number: expected a string"],
+        ),
+        (
+            {"id": "sms", "type": "sms", "platform": {"from_address": "a@example.com"}},
+            ["setup.channels[0].platform: from_address"],
+        ),
+        (
+            {"id": "sms", "type": "sms", "platform": {}, "capabilities": {}},
+            ["setup.channels[0]: capabilities"],
+        ),
+        (
+            {"id": "ws", "type": "websocket", "platform": {}},
+            ["setup.channels[0].type: no platform type 'websocket'"],
+        ),
+    ],
+    ids=[
+        "an-option",
+        "no-option",
+        "an-option-s-type",
+        "another-type-s-option",
+        "a-member",
+        "a-type",
+    ],
+)
+def test_a_platform_channel_takes_its_type_s_factory_options_alone(
+    channel: dict[str, object], problems: list[str]
+) -> None:
+    assert unknown_members({"setup": {"channels": [channel]}}) == problems

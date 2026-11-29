@@ -41,6 +41,7 @@ PROVIDED_FEATURES = {
     "recording",
     "scoring",
     "serving_arguments",
+    "transport_provider",
     "video",
     "voice",
 }

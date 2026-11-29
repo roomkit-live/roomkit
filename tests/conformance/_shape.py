@@ -56,6 +56,7 @@ from tests.conformance._mcp_shape import MCP_HOST_ARGUMENTS
 from tests.conformance._mcp_shape import mcp_problems as host_mcp_problems
 from tests.conformance._media import ATTACHED_MEDIA, MEDIA_RESOLVER
 from tests.conformance._members import MEMBER_ARGUMENTS
+from tests.conformance._platform import platform_problems
 from tests.conformance._realtime_io import (
     INJECT_RESULT_MEMBERS,
     PIPELINE_MEMBERS,
@@ -295,6 +296,7 @@ CHANNEL = {
     "tool_search_threshold_tokens",
     "addresses",
     "addressing",
+    "platform",
     "streams_in",
     "recent_events_window",
     "sender_is_participant",
@@ -577,6 +579,7 @@ EXPECT = {
     "channel_closes",
     "sources",
     "deliveries",
+    "provider_sends",
     "contexts",
     "turns",
     "ingested",
@@ -743,6 +746,7 @@ CALLS: dict[str, set[str]] = {
     "agent.direct_prompt": {"room_id", "channel_id", "event"},
     "agent.extra_tools": {"channel_id"},
     "channel.provider": {"channel_id"},
+    "channel.read": {"channel_id"},
     "agent.replace_extra_tool": {"channel_id", "index", "definition"},
     "close": set(),
     "enter": set(),
@@ -1061,6 +1065,8 @@ def _acp(spec: Mapping[str, Any], path: str, found: list[str]) -> None:
 
 def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
     _members(channel, CHANNEL, path, found)
+    if "platform" in channel:
+        found.extend(platform_problems(channel, path))
     if "enable_planning" in channel and not isinstance(channel["enable_planning"], bool):
         found.append(f"{path}.enable_planning: expected a boolean")
     if "update_binding" in channel:

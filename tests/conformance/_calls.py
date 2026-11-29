@@ -69,6 +69,7 @@ from tests.conformance._conference_faults import ScriptedBackendError
 from tests.conformance._delivery_strategy import call_strategy
 from tests.conformance._extra_tools import read as read_extra_tools
 from tests.conformance._extra_tools import replace as replace_extra_tool
+from tests.conformance._platform import channel_declaration
 from tests.conformance._realtime_io import ScriptedProviderError
 from tests.conformance._realtime_session import ScriptedRealtimeSession
 from tests.conformance._realtime_tools import channel_options
@@ -571,6 +572,14 @@ async def _channel_provider(kit: RoomKit, harness: Harness, spec: Mapping[str, A
     }
 
 
+async def _channel_read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
+    """What the registered channel declares (README, ``channel.read``)."""
+    channel = kit.get_channel(spec["channel_id"])
+    if channel is None:
+        raise UnreadableError(f"no registered channel {spec['channel_id']!r}")
+    return channel_declaration(channel)
+
+
 async def _register_channel(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
     register_channel(kit, harness, spec["channel"])
 
@@ -609,6 +618,9 @@ def scripted_channel(
     of its id has."""
     if channel["type"] == ChannelType.HOST:
         return HostChannel(channel["id"])
+    if "platform" in channel:
+        # The implementation's own channel of its type (README, `platform`).
+        return harness.platform.build(channel)
     if "acp" in channel:
         if process and "process" in channel["acp"]:
             # One fixture agent per channel the run's kit holds (README,
@@ -858,6 +870,7 @@ CALLS: dict[str, Call] = {
     "acp.close": _acp_close,
     "agent.direct_prompt": _direct_prompt,
     "channel.provider": _channel_provider,
+    "channel.read": _channel_read,
     "agent.extra_tools": read_extra_tools,
     "agent.replace_extra_tool": replace_extra_tool,
 }

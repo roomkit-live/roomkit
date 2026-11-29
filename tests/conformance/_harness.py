@@ -113,6 +113,7 @@ from tests.conformance._mcp_host import MCP_HOST_CALLS
 from tests.conformance._media import media_options
 from tests.conformance._members import MEMBER_CALLS, store_identities
 from tests.conformance._normalize import Observed, is_lifecycle_record
+from tests.conformance._platform import PlatformProviders
 from tests.conformance._process import ProcessReports
 from tests.conformance._publications import Publications
 from tests.conformance._realtime_io import parked_send_workers
@@ -354,6 +355,8 @@ class Harness:
         self.acp_context: dict[str, ScriptedContextContributor] = {}
         self.acp_transports: dict[str, ScriptedACPTransport] = {}
         self.auditors = Auditors()
+        # The mock providers of the setup's platform channels (README, `platform`).
+        self.platform = PlatformProviders()
         # The callbacks a step registered with a channel's on_trace (README,
         # ``channel.on_trace``).
         self.trace_callbacks = TraceCallbacks(self.gates.hold)
@@ -759,6 +762,7 @@ class Harness:
                 clock.enter_context(installed(self.clock))
             await self._setup()
             self._recording = True
+            self.platform.start()
             for position, step in enumerate(self.scenario["steps"]):
                 await self._step(step, f"steps[{position}]")
             await self.idle()
@@ -1348,6 +1352,7 @@ class Harness:
                 p.model_dump(mode="json") for p in await store.list_participants(room.id)
             ]
         self.observed.steps = self._step_outcomes
+        self.observed.provider_sends = self.platform.observe()
         self.observed.models = {
             channel_id: list(model.requests) for channel_id, model in self.models.items()
         }

@@ -134,7 +134,15 @@ class _Comparison:
             self._check(self.expect["channel_closes"], closes, "channel_closes")
 
     def channel_calls(self) -> None:
-        kinds = ("deliveries", "contexts", "streamed", "turns", "ingested", "compacted")
+        kinds = (
+            "deliveries",
+            "provider_sends",
+            "contexts",
+            "streamed",
+            "turns",
+            "ingested",
+            "compacted",
+        )
         for kind in (*kinds, "room_callbacks"):
             recorded = getattr(self.observed, kind)
             for alias, channels in self.expect.get(kind, {}).items():
@@ -347,4 +355,9 @@ def _lifecycle_never_delivered(observed: Observed) -> list[str]:
             for channel_id, events in channels.items():
                 if any(event.get("id") in records for event in events):
                     found.append(f"{kind}.{room_id}.{channel_id}: lifecycle record delivered")
+    # A platform channel's send hands its provider the event it delivers.
+    for room_id, channels in observed.provider_sends.items():
+        for channel_id, sends in channels.items():
+            if any(send["event"].get("id") in records for send in sends):
+                found.append(f"provider_sends.{room_id}.{channel_id}: lifecycle record delivered")
     return found
