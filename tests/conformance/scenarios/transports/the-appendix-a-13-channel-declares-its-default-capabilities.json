@@ -1,19 +1,20 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "transports/the-appendix-a-13-channel-declares-its-default-capabilities",
-  "title": "The channel of Appendix A.13 built by its factory declares a length limit, rich text, buttons, edits, deletes and typing",
+  "title": "The channel of Appendix A.13 built by its factory declares the type telegram, the category transport, the direction bidirectional, the media types text, rich, media, audio, video and location, a length limit, rich text, buttons, edits, deletes and typing",
   "rules": [
     "§5.8",
     "§6.1",
     "Appendix A.13"
   ],
   "requirements": [
+    "RK-A.13-002",
     "RK-A.13-003"
   ],
   "requires_features": [
     "transport_provider"
   ],
-  "notes": "The channel is the implementation's own, built by its factory with no option. That it declares a limit is read, not its figure or the documentation that states it; that its rich text is the platform's own formatting and its buttons inline keyboards are its provider's, left unobserved.",
+  "notes": "The channel is the implementation's own, built by its factory with no option; its media types are a set, matched in any order. That it declares a limit is read, not its figure or the documentation that states it; that its rich text is the platform's own formatting and its buttons inline keyboards are its provider's, left unobserved. The members the appendix does not list are not compared.",
   "setup": {
     "channels": [
       {
@@ -29,7 +30,20 @@
       "channel_id": "tg",
       "expect": {
         "result": {
+          "channel_type": "telegram",
+          "category": "transport",
+          "direction": "bidirectional",
           "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media",
+                "audio",
+                "video",
+                "location"
+              ]
+            },
             "max_length": {
               "$present": true
             },
