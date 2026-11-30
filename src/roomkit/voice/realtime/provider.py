@@ -10,6 +10,7 @@ from collections.abc import Callable, Coroutine, Iterable
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import log_task_exception
+from roomkit.providers.ai.base import ProviderError
 from roomkit.telemetry.base import Attr
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime.injection import VoiceInjectionResult
@@ -42,6 +43,21 @@ RealtimeDelegationCallback = Callable[[VoiceSession, str, str], Any]
 """(session, delegation_id, target) — ``target`` is ``"hosted"`` or ``"integrator"``"""
 RealtimeUsageCallback = Callable[[VoiceSession, dict[str, Any]], Any]
 """(session, usage) — what the provider has just recorded for the session"""
+
+
+class _RealtimeSessionRejectedError(ProviderError, RuntimeError):
+    """An explicit setup refusal from the service, with its original wire event."""
+
+    def __init__(
+        self,
+        message: str,
+        *,
+        provider: str = "",
+        retryable: bool = False,
+        event: dict[str, Any] | None = None,
+    ) -> None:
+        super().__init__(message, provider=provider, retryable=retryable)
+        self.event = event
 
 
 class RealtimeVoiceProvider(ABC):

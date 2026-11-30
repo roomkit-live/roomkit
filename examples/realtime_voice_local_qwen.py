@@ -20,6 +20,7 @@ from typing import Any
 from shared import build_aec, require_env, run_until_stopped, setup_logging
 
 from roomkit import RealtimeVoiceChannel, RoomKit
+from roomkit.providers.ai import ProviderError
 from roomkit.voice.backends import LocalAudioBackend
 from roomkit.voice.realtime import QwenLiveConfig, QwenLiveProvider
 
@@ -93,4 +94,7 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    try:
+        asyncio.run(main())
+    except ProviderError as exc:
+        raise SystemExit(str(exc)) from None

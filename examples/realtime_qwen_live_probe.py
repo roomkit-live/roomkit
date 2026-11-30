@@ -30,6 +30,7 @@ from pathlib import Path
 from typing import Any
 
 from roomkit import RealtimeVoiceChannel, RoomKit
+from roomkit.providers.ai import ProviderError
 from roomkit.voice import VoiceSession
 from roomkit.voice.realtime import (
     MockRealtimeTransport,
@@ -261,7 +262,10 @@ if __name__ == "__main__":
     parser.add_argument("--wav", type=Path)
     args = parser.parse_args()
     logging.basicConfig(level=logging.INFO, format="%(message)s")
-    evidence, pcm = asyncio.run(probe(args.case, clips_for(args.case)))
+    try:
+        evidence, pcm = asyncio.run(probe(args.case, clips_for(args.case)))
+    except ProviderError as exc:
+        raise SystemExit(str(exc)) from None
     if args.wav:
         with wave.open(str(args.wav), "wb") as wav:
             wav.setparams((1, 2, 24000, 0, "NONE", "PCM"))

@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Qwen Live examples report a refused session with the cloud error code and request ID when available. A GPU memory failure during speech synthesis setup identifies QwenCloud as the source.
+
 - The local Qwen Live example buffers short gaps between audio packets, cancels speaker echo and ends its voice session on Ctrl+C before closing the kit. Realtime sessions drain pending transcriptions before disconnecting the transport and report their end once. A transcript received after the kit stops accepting events no longer logs an error.
 
 - **An MCP tool listed for its app alone no longer reaches the model** (RFC §21.2, RMK-2298): a tool whose `_meta.ui.visibility` is a list naming no `"model"` is left out of `get_tools()` and `tool_names`, and no tool handler runs it, `gate_discovery=False` included, as MCP Apps requires; the model was offered it, and its calls ran. `tool_meta()` still holds it, so the host can check the app may call it, and `call_tool_result` relays the app's calls. It counts toward the 512 tools a listing keeps.

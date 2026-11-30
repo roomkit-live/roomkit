@@ -122,6 +122,7 @@ from roomkit.tools.timeout import ToolTimeouts
 from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
+from roomkit.voice.realtime.provider import _RealtimeSessionRejectedError
 
 try:
     from websockets.exceptions import ConnectionClosed as _ConnectionClosed
@@ -1674,22 +1675,20 @@ class RealtimeVoiceChannel(
                     session.id,
                     (timing["provider_ready_at"] - timing["provider_connect_started_at"]) * 1000,
                 )
-            except (Exception, asyncio.CancelledError) as exc:
-                # CancelledError here is the orchestrator deliberately aborting
-                # a still-handshaking session (e.g. carrier hung up before the
-                # provider WS connected). It's expected control flow, not a
-                # bug — log it as info without a traceback so dashboards stay
-                # quiet. Real failures keep their full stack trace.
-                if isinstance(exc, asyncio.CancelledError):
-                    logger.info(
-                        "provider.connect cancelled for session %s — transport cleaned up",
-                        session.id,
-                    )
-                else:
-                    logger.exception(
-                        "provider.connect failed for session %s; cleaned up transport",
-                        session.id,
-                    )
+            except _RealtimeSessionRejectedError:
+                # The caller reports the service's actionable message. Keep the
+                # handshake trace available for debugging without reporting it twice.
+                logger.debug("Provider refused realtime session %s", session.id, exc_info=True)
+                raise
+            except asyncio.CancelledError:
+                logger.info(
+                    "provider.connect cancelled for session %s — transport cleaned up", session.id
+                )
+                raise
+            except Exception:
+                logger.exception(
+                    "provider.connect failed for session %s; cleaned up transport", session.id
+                )
                 raise
 
         if inspect.isawaitable(connection):

@@ -8,15 +8,47 @@ import json
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from roomkit._text import bounded_text, one_line
 from roomkit.providers.ai.tool_calls import realtime_call_arguments
 from roomkit.providers.openai.live_events import TurnGrouper
 from roomkit.voice.base import VoiceSession, VoiceSessionState
+from roomkit.voice.realtime.provider import _RealtimeSessionRejectedError
 from roomkit.voice.utils import pcm16_has_activity
 
 if TYPE_CHECKING:
     from websockets.asyncio.client import ClientConnection
 
     from roomkit.voice.realtime.qwen import QwenLiveProvider
+
+
+def _display_field(value: object, limit: int) -> str:
+    """Render a remote diagnostic field on one terminal line."""
+    if not isinstance(value, str | int):
+        return ""
+    return bounded_text("".join(c for c in one_line(value) if c.isprintable()), limit)
+
+
+def _setup_refusal(event: dict[str, Any]) -> _RealtimeSessionRejectedError:
+    payload = event.get("error")
+    error = payload if isinstance(payload, dict) else {}
+    details = error.get("details")
+    details = details if isinstance(details, dict) else {}
+    reason = error.get("message") or event.get("reason") or payload
+    diagnostic = reason.casefold() if isinstance(reason, str) else ""
+    if diagnostic.startswith("tts session.config failed") and "cuda out of memory" in diagnostic:
+        summary = "QwenCloud could not start speech synthesis. Its server ran out of GPU memory."
+    else:
+        summary = "QwenCloud could not start the live session."
+        if message := _display_field(reason, 200):
+            summary += f" {message}"
+
+    if code := _display_field(error.get("code"), 64):
+        summary += f" Code: {code}."
+    if request_id := _display_field(details.get("request_id"), 128):
+        summary += f" Request ID: {request_id}"
+    return _RealtimeSessionRejectedError(
+        summary, provider="QwenCloud", retryable=details.get("retryable") is True, event=event
+    )
 
 
 class QwenSession:
@@ -50,7 +82,7 @@ class QwenSession:
                 event = json.loads(await self.ws.recv())
                 kind = event["type"]
                 if kind in ("error", "session.closed"):
-                    raise RuntimeError(f"Qwen Live setup failed: {event.get('error', kind)}")
+                    raise _setup_refusal(event)
                 if kind in ("session.created", "session.updated"):
                     details = event["session"]
                     if details.get("id"):

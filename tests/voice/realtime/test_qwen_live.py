@@ -5,14 +5,18 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
+import runpy
 import signal
 import sys
+from copy import deepcopy
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
 import pytest
 
+from roomkit.providers.ai import ProviderError
 from roomkit.voice import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime import QwenLiveConfig, QwenLiveProvider
 
@@ -22,7 +26,7 @@ class Socket:
         self.incoming: asyncio.Queue[Any] = asyncio.Queue()
         self.sent: list[dict[str, Any]] = []
         self.closed = False
-        self.reject = False
+        self.rejection: dict[str, Any] | None = None
 
     def push(self, kind: str, **fields: Any) -> None:
         self.incoming.put_nowait(json.dumps({"type": kind, **fields}))
@@ -44,8 +48,8 @@ class Socket:
         self.sent.append(event)
         if event["type"] == "session.update":
             self.push("session.created", session={"id": "socket"})
-            if self.reject:
-                self.push("error", error={"code": "invalid_session_configuration"})
+            if self.rejection is not None:
+                self.incoming.put_nowait(json.dumps(self.rejection))
             else:
                 self.push("session.updated", session=event["session"])
         if event["type"] == "session.close":
@@ -189,13 +193,98 @@ async def test_hosted_results_report_backend_usage_without_running_its_tools(
     assert not calls
 
 
-async def test_refused_setup_releases_the_socket(socket: Socket, session: VoiceSession) -> None:
-    socket.reject = True
+_TTS_REFUSAL = {
+    "type": "error",
+    "error": {
+        "type": "server_error",
+        "code": "PROTOCOL_ERROR",
+        "message": "TTS session.config failed: {'error': {'message': 'CUDA out of memory. "
+        "Tried to allocate 48.00 MiB. GPU 0 has a total capacity of 71.12 GiB'}}",
+        "details": {"upstream_code": "409", "request_id": "sess_example", "retryable": False},
+    },
+}
+
+
+@pytest.mark.parametrize(
+    ("event", "expected", "retryable"),
+    [
+        (
+            _TTS_REFUSAL,
+            ("QwenCloud", "GPU memory", "speech synthesis", "PROTOCOL_ERROR", "sess_example"),
+            False,
+        ),
+        (
+            {"type": "error", "error": {"code": "invalid_session_configuration"}},
+            ("invalid_session_configuration",),
+            False,
+        ),
+        (
+            {
+                "type": "error",
+                "error": {
+                    "message": "Endpoint busy.\nPlease wait.\x07" + "test " * 200,
+                    "details": {"retryable": True},
+                },
+            },
+            ("Endpoint busy.",),
+            True,
+        ),
+        ({"type": "session.closed", "reason": "Maintenance"}, ("Maintenance",), False),
+    ],
+)
+async def test_refused_setup_releases_the_socket(
+    socket: Socket,
+    session: VoiceSession,
+    event: dict[str, Any],
+    expected: tuple[str, ...],
+    retryable: bool,
+) -> None:
+    socket.rejection = event
     provider = QwenLiveProvider(QwenLiveConfig("test"))
-    with pytest.raises(RuntimeError, match="invalid_session_configuration"):
+    with pytest.raises(ProviderError) as caught:
         await provider.connect(session)
+    # Worker processes may reconstruct the exception from its message and state.
+    error = deepcopy(caught.value)
+    assert str(error) == str(caught.value)
+    assert error.provider == "QwenCloud"
+    assert isinstance(error, RuntimeError)  # Existing callers can still handle it.
+    assert error.retryable is retryable
+    assert getattr(error, "event", None) == event
+    message = str(error)
+    assert all(word in message for word in expected)
+    assert len(message) < 350 and len(message.splitlines()) == 1
+    assert message.isprintable()
+    assert "Tried to allocate" not in message
     assert socket.closed
     assert session.state != VoiceSessionState.ACTIVE
+
+
+def test_microphone_cli_reports_cloud_refusal_once(
+    socket: Socket, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    from roomkit.voice import backends
+    from roomkit.voice.realtime import MockRealtimeTransport
+
+    examples = Path(__file__).resolve().parents[3] / "examples"
+    monkeypatch.syspath_prepend(str(examples))
+    transport = MockRealtimeTransport()
+    monkeypatch.setitem(vars(backends), "LocalAudioBackend", lambda **kw: transport)
+    monkeypatch.setattr(
+        "shared.run_until_stopped",
+        AsyncMock(side_effect=AssertionError("Refused session started")),
+    )
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test")
+    monkeypatch.setenv("AEC", "0")
+    socket.rejection = _TTS_REFUSAL
+    caplog.set_level(logging.INFO)
+    with pytest.raises(SystemExit) as stopped:
+        runpy.run_path(str(examples / "realtime_voice_local_qwen.py"), run_name="__main__")
+    # A SystemExit message is printed once on stderr and exits with status 1.
+    assert str(stopped.value.code).count("sess_example") == 1
+    assert "sess_example" not in caplog.text
+    assert not [r for r in caplog.records if r.levelno >= logging.ERROR or r.exc_info]
+    assert [c.method for c in transport.calls].count("disconnect") == 1
+    assert [p["type"] for p in socket.sent] == ["session.update"]
 
 
 @pytest.mark.parametrize(
