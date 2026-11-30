@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.117.1] — 2026-11-30
+
 ### Changed
 
 - **The audio bridge, a conference's mix for its speech-to-speech provider and a realtime session's own conversions resample with the windowed sinc, the pipeline's default, where they interpolated linearly** (RMK-2283): a 1 kHz tone's THD+N is -82 to -100 dB, where it was -14 to -28, a downsampling's alias 69 to 83 dB down, where it was 1 to 4, for 13 to 22 µs a 20 ms frame. Each bridge has its own resampler, a stream per speaker and listener, released when either leaves, and a mixing bridge converts each frame once per listener, which makes a ten-party mix three times cheaper. Without NumPy the bridge and the mix stay linear; no setting keeps linear interpolation with NumPy.
@@ -20666,7 +20668,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.117.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.117.1...HEAD
+[0.117.1]: https://github.com/roomkit-live/roomkit/compare/v0.117.0...v0.117.1
 [0.117.0]: https://github.com/roomkit-live/roomkit/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/roomkit-live/roomkit/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/roomkit-live/roomkit/compare/v0.114.0...v0.115.0
