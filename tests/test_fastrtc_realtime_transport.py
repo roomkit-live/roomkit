@@ -416,7 +416,7 @@ class TestNegotiatedAudioRates:
             session = await channel.start_session("r", "user", "rtc")
             assert session.metadata["transport_sample_rate"] == capture_rate
             assert session.metadata["transport_output_sample_rate"] == playback_rate
-            # Two 20 ms chunks cover the streaming sinc fallback's lookahead.
+            # Two 20 ms chunks cover the sinc's lookahead.
             for _ in range(2):
                 await transport._fire_audio_callbacks(session, b"\x01\x00" * (capture_rate // 50))
             await asyncio.gather(*list(channel._scheduled_tasks))
@@ -428,7 +428,10 @@ class TestNegotiatedAudioRates:
                 await provider.simulate_audio(session, b"\x01\x00" * 480)
             await provider.simulate_response_end(session)
             await channel.wait_idle("r", timeout=2)
-            assert sum(map(len, sent)) == playback_rate * 2 * 40 // 1000
+            # 40 ms at the playback rate. A converted response also ends with
+            # the sinc's flushed tail, the kernel's reach: under 2 ms.
+            sent_ms = sum(map(len, sent)) * 1000 / (playback_rate * 2)
+            assert 40 <= sent_ms < 42
             await channel.end_session(session)
             assert not channel._session_transport_output_rates
         finally:
