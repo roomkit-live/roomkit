@@ -58,6 +58,40 @@ most, when it is above 10 % of a core. Quantiles are nearest rank over the passe
 
 Compare runs from one machine only.
 
+### 2026-11-30, i7-13700KF, Python 3.13.3: `resample`, the rates of the bridge, the mix and a realtime session
+
+Commit afa9e018d with the seven pairs added (RMK-2283), one performance core
+(`taskset -c 2`), Linux 7.0, three passes; other load on the core under 2 % of
+it in every pass, a load average of 5 on the host. A first run, at a load
+average of 23, measured the sinc 1.3 to 1.5 times slower; within the thresholds
+too. The bridge, a conference's mix for its speech-to-speech provider and a
+realtime session's own conversions build the same default as the pipeline
+since RMK-2283; the seven pairs below the first six are the rates they meet.
+
+**`resample`**: pass, every pair of the default within the three thresholds.
+
+| Pair (Hz) | THD+N (dB) | Alias (dB) | Image (dB) | sinc p50 (µs/frame) | sinc p99 | sinc, pure Python, p50 | numpy p50 | linear p50 |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| 8000 → 16000 | -97.6 | | -97.9 | 14.1 | 83.0 | 285.9 | 10.8 | 67.0 |
+| 16000 → 8000 | -99.8 | -77.0 | | 12.7 | 54.7 | 236.5 | 10.6 | 42.5 |
+| 24000 → 16000 | -97.6 | -69.1 | | 14.9 | 28.9 | 389.5 | 11.2 | 86.1 |
+| 48000 → 16000 | -97.6 | -83.0 | | 15.6 | 47.3 | 652.9 | 12.2 | 105.5 |
+| 16000 → 48000 | -93.5 | | -99.9 | 17.2 | 32.4 | 861.6 | 13.3 | 208.1 |
+| 44100 → 16000 | -95.8 | -78.2 | | 30.8 | 87.7 | 615.1 | 12.6 | 100.4 |
+| 48000 → 8000 | -99.8 | below -300 | | 14.7 | 34.2 | 595.4 | 11.0 | 71.0 |
+| 8000 → 48000 | -89.9 | | -90.5 | 14.9 | 29.3 | 843.7 | 13.2 | 196.0 |
+| 16000 → 24000 | -93.4 | | -108.2 | 14.9 | 43.5 | 438.6 | 11.4 | 108.0 |
+| 8000 → 24000 | -88.9 | | -89.6 | 14.1 | 35.8 | 429.7 | 11.2 | 101.4 |
+| 48000 → 24000 | -92.2 | -77.0 | | 16.6 | 44.3 | 711.7 | 13.7 | 142.5 |
+| 24000 → 8000 | -99.8 | -83.0 | | 13.4 | 28.6 | 326.3 | 10.6 | 50.7 |
+| 24000 → 48000 | -82.4 | | -82.9 | 18.8 | 35.3 | 875.7 | 13.4 | 219.4 |
+
+- 48000 → 8000's alias tone, at 10667 Hz, comes out as exact zeros: the
+  kernel is -96.5 dB there, a quarter of a step of a -6 dBFS tone, which
+  rounds away.
+- `numpy` and `linear` leave THD+N at -14.3 to -28.4 dB, alias at -1.4 to
+  -3.8 dB and image at -29.7 to -49.2 dB on these pairs.
+
 ### 2026-11-29, i7-13700KF, Python 3.13.3: `resample`, the sinc default
 
 Commit 823b066b5 (RMK-2029), one performance core (`taskset -c 2`), Linux 7.0,

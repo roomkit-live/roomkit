@@ -40,6 +40,9 @@ from roomkit.voice.pipeline.resampler import (
     SincResamplerProvider,
 )
 
+# The pipeline's usual pairs, then those the bridge, a conference's mix and a
+# realtime session meet as well (RMK-2283): telephony and WebRTC both ways,
+# and a speech-to-speech provider's 24 kHz.
 PAIRS = (
     (8000, 16000),
     (16000, 8000),
@@ -47,6 +50,13 @@ PAIRS = (
     (48000, 16000),
     (16000, 48000),
     (44100, 16000),
+    (48000, 8000),
+    (8000, 48000),
+    (16000, 24000),
+    (8000, 24000),
+    (48000, 24000),
+    (24000, 8000),
+    (24000, 48000),
 )
 TONE_HZ = 1000.0
 AMPLITUDE = 16384.0  # -6 dBFS
