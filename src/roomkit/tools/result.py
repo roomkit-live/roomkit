@@ -349,7 +349,10 @@ def _json_default(value: Any) -> Any:
 
 def _has_no_text(value: Any) -> bool:
     """Whether ``str(value)`` would be Python's printing of *value*: code's
-    (a function, method, class or module), or ``object``'s ``<... at 0x...>``."""
+    (a function, method, class or module), or ``object``'s ``<... at 0x...>``.
+
+    A function or method is what ``inspect.isroutine`` counts: compiled
+    functions too, method descriptors, and any non-data descriptor."""
     if inspect.isroutine(value) or inspect.isclass(value) or inspect.ismodule(value):
         return True
     cls = type(value)

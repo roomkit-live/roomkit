@@ -214,18 +214,28 @@ async def _answer_namespace(arguments: dict[str, Any]) -> Any:
 @pytest.mark.parametrize(
     ("serve", "read"),
     [
-        (_raise, (True, "ValueError: no such row")),
+        (
+            _raise,
+            (True, '{"error": "Tool \'probe\' failed (ValueError)"}', "ValueError: no such row"),
+        ),
         # The answer the model cannot read fails the call on the owner, as
         # on the executor, where the call waited for an answer (RMK-2192).
-        (_answer_plain, (True, "TypeError: Object of type _Plain is not JSON serializable")),
+        (
+            _answer_plain,
+            (
+                True,
+                '{"error": "Tool \'probe\' failed (TypeError)"}',
+                "TypeError: Object of type _Plain is not JSON serializable",
+            ),
+        ),
         # A text of its own, the __repr__ its class writes, is the answer
         # the model reads, as on any channel (RMK-2296).
-        (_answer_namespace, (False, '"namespace(a=1)"')),
+        (_answer_namespace, (False, '"namespace(a=1)"', None)),
     ],
     ids=["raises", "no-value-text", "own-repr"],
 )
 async def test_a_handlers_answer_reads_as_its_text_or_fails_the_call_with_its_class(
-    serve: Any, read: tuple[bool, str]
+    serve: Any, read: tuple[bool, str, str | None]
 ) -> None:
     agent = _agent("agent", _call("probe", {}), "sorry")
     kit = await _kit(agent, attach=("agent",))
@@ -237,7 +247,7 @@ async def test_a_handlers_answer_reads_as_its_text_or_fails_the_call_with_its_cl
     await asyncio.wait_for(_say(kit, "go"), 5)
 
     [report] = reports
-    assert (report.is_error, report.error_detail if report.is_error else report.result) == read
+    assert (report.is_error, report.result, report.error_detail) == read
     assert len(agent.provider.calls) == 2  # the turn goes on
     await kit.close()
 

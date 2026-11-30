@@ -4,8 +4,8 @@ A handler's return value outside the contract (a mapping, a list of values, a
 number, ``None``) reaches the model as JSON, on both tool loops and in realtime,
 without failing the turn; so does a hook's replacement. A value with no JSON
 form reads as its own text, its class's ``__str__`` or ``__repr__``; one with
-none (a plain object, a function, a class, a module) fails its call, never
-the turn (RMK-2192, RMK-2296).
+none (a plain object, a function, a method, a class, a module) fails its call,
+never the turn (RMK-2192, RMK-2296).
 An unknown, unavailable or repeated call is a refusal carrying the failure
 marker; a declared tool no handler serves goes to ON_TOOL_CALL's hooks with no
 result, and fails once if none serves it.
@@ -84,6 +84,10 @@ class _Tag:
 
     def __repr__(self) -> str:
         return f"Tag({self.name!r})"
+
+
+class _Row(SimpleNamespace):
+    """A text of its own its class inherits: ``SimpleNamespace``'s ``__repr__``."""
 
 
 T = AITool(name="t", description="a tool", parameters=SCHEMA)
@@ -233,11 +237,12 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
         (_Plain(), "_Plain"),
         (lambda: 1, "function"),
         (_Money().__str__, "method"),
+        ([].append, "builtin_function_or_method"),
         (int, "type"),
         (json, "module"),
         ({"rows": [1], "cursor": _Plain()}, "_Plain"),
     ],
-    ids=["plain-object", "function", "method", "class", "module", "nested"],
+    ids=["plain-object", "function", "method", "builtin-method", "class", "module", "nested"],
 )
 async def test_a_value_with_no_value_text_fails_its_call_not_the_turn(
     value: Any, type_name: str, streaming: bool
@@ -433,6 +438,7 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
         (1 + 2j, '"(1+2j)"'),
         (range(3), '"range(0, 3)"'),
         (re.compile("a"), "\"re.compile('a')\""),
+        (_Row(a=1), '"_Row(a=1)"'),
     ],
     ids=[
         "unicode",
@@ -451,6 +457,7 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
         "complex",
         "range",
         "pattern",
+        "inherited-repr",
     ],
 )
 def test_a_value_json_does_not_know_is_serialized_not_printed(value: Any, expected: str) -> None:
