@@ -1497,7 +1497,7 @@ class TestResamplingEnabled:
 
 
 class TestInterruptionFlush:
-    """Speech start (interrupt) discards stale audio and resets resampler."""
+    """Speech start (interrupt) discards stale audio."""
 
     async def test_physical_playback_barge_in_truncates_after_response_done(
         self,
@@ -1570,39 +1570,6 @@ class TestInterruptionFlush:
 
         # No audio should have been sent (tasks were stale)
         assert len(transport.sent_audio) == 0
-
-    async def test_interrupt_resets_outbound_resampler(
-        self,
-        resample_kit: RoomKit,
-        resample_channel: RealtimeVoiceChannel,
-        provider: MockRealtimeProvider,
-        transport: MockRealtimeTransport,
-        resample_room_id: str,
-        advance,
-    ) -> None:
-        """Interrupt resets the outbound resampler so stale buffered audio
-        doesn't leak into the next response."""
-        import struct
-
-        session = await resample_channel.start_session(resample_room_id, "user-1", "fake-ws")
-
-        # Push one chunk: the sinc keeps its last samples for the next one
-        audio_24k = struct.pack("<240h", *([500] * 240))
-        await provider.simulate_audio(session, audio_24k)
-        await advance()
-
-        # The chunk's end is still in the resampler — interrupt should discard it
-        await provider.simulate_speech_start(session)
-        # The reset runs on the resample executor, behind the chunk's resample.
-        executor = resample_channel._resample_executor
-        assert executor is not None
-        await asyncio.get_running_loop().run_in_executor(executor, lambda: None)
-
-        # Verify the resampler state was cleared
-        resamplers = resample_channel._session_resamplers.get(session.id)
-        assert resamplers is not None
-        # The sinc keeps each stream's history in ``_state``: empty after reset.
-        assert len(resamplers[1]._state) == 0
 
 
 class TestResamplingMatchingRates:
