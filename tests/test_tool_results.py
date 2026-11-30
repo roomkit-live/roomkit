@@ -4,10 +4,9 @@ A handler's return value outside the contract (a mapping, a list of values, a
 number, ``None``) reaches the model as JSON, on both tool loops and in realtime,
 without failing the turn; so does a hook's replacement. A value with no JSON
 form and no value text of its own fails its call, never the turn (RMK-2192).
-An unknown, unavailable
-or repeated call is a refusal carrying the failure marker; a declared tool no
-handler serves goes to ON_TOOL_CALL's hooks with no result, and fails once if
-none serves it.
+An unknown, unavailable or repeated call is a refusal carrying the failure
+marker; a declared tool no handler serves goes to ON_TOOL_CALL's hooks with no
+result, and fails once if none serves it.
 """
 
 from __future__ import annotations
@@ -17,6 +16,7 @@ import json
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
+from pathlib import PurePosixPath
 from typing import Any
 from uuid import UUID
 
@@ -74,7 +74,7 @@ class _Money:
 
 T = AITool(name="t", description="a tool", parameters=SCHEMA)
 VALUES = [["a", "b"], [{"id": 1}], {"ok": True, "n": None}, None, 3]
-REFUSED = json.dumps({"error": "Tool 't' failed (TypeError)"})
+TYPE_FAILURE = json.dumps({"error": "Tool 't' failed (TypeError)"})
 
 
 class _Round:
@@ -143,7 +143,7 @@ async def test_a_return_value_outside_the_contract_reaches_the_model_as_json(
 
 @pytest.mark.parametrize(
     ("value", "expected"),
-    [*((value, json.dumps(value)) for value in VALUES), (_Plain(), REFUSED)],
+    [*((value, json.dumps(value)) for value in VALUES), (_Plain(), TYPE_FAILURE)],
     ids=["list-str", "list-dict", "dict", "none", "int", "no-value-text"],
 )
 async def test_a_realtime_call_reads_what_a_text_call_reads(value: Any, expected: str) -> None:
@@ -235,14 +235,19 @@ async def test_a_value_with_no_value_text_fails_its_call_not_the_turn(
 
     assert "at 0x" not in part.result
     assert str(value) not in part.result
-    assert (part.result, part.is_error) == (REFUSED, True)
+    assert (part.result, part.is_error) == (TYPE_FAILURE, True)
     assert round_.last_run.text == "done"  # the turn goes on
     [report] = round_.observed
     assert report.error_detail == f"TypeError: Object of type {type_name} is not JSON serializable"
 
 
+@pytest.mark.parametrize(
+    ("replacement", "read"),
+    [({"temp": 99}, ('{"temp": 99}', False)), (_Plain(), (TYPE_FAILURE, True))],
+    ids=["mapping", "no-value-text"],
+)
 async def test_a_hooks_replacement_outside_the_contract_does_not_fail_the_turn(
-    streaming: bool,
+    replacement: Any, read: tuple[str, bool], streaming: bool
 ) -> None:
     ran: list[str] = []
 
@@ -257,13 +262,17 @@ async def test_a_hooks_replacement_outside_the_contract_does_not_fail_the_turn(
     @round_.kit.hook(HookTrigger.ON_TOOL_CALL, execution=HookExecution.SYNC, name="rewrite")
     async def rewrite(event: ToolCallEvent, ctx: RoomContext) -> HookResult:
         if event.name == "t":
-            return HookResult(action="allow", metadata={"result": {"temp": 99}})
+            return HookResult(action="allow", metadata={"result": replacement})
         return HookResult.allow()
 
     parts = await round_.run(channel)
 
-    assert {p.tool_call_id: p.result for p in parts} == {"c1": '{"temp": 99}', "c2": "ok"}
+    assert {p.tool_call_id: (p.result, p.is_error) for p in parts} == {
+        "c1": read,
+        "c2": ("ok", False),
+    }
     assert ran == ["t", "u"]
+    assert round_.last_run.text == "done"
 
 
 async def test_a_declared_tool_nothing_serves_fails_once(streaming: bool) -> None:
@@ -399,6 +408,7 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
         (Decimal("1.5"), '"1.5"'),
         (UUID(int=1), '"00000000-0000-0000-0000-000000000001"'),
         ({"price": _Money()}, '{"price": "12.50 CAD"}'),
+        (PurePosixPath("/srv/report.pdf"), '"/srv/report.pdf"'),  # PurePath's __str__
     ],
     ids=[
         "unicode",
@@ -411,6 +421,7 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
         "decimal",
         "uuid",
         "own-str",
+        "inherited-str",
     ],
 )
 def test_a_value_json_does_not_know_is_serialized_not_printed(value: Any, expected: str) -> None:

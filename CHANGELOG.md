@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A tool handler's value with no JSON form and no text of its own fails its call** (RFC §21.4, RMK-2192): the model reads `{"error": "Tool 't' failed (TypeError)"}` and the turn goes on, where it read Python's printing of the value, such as `<Report object at 0x7f…>`. A value whose class has a `__str__` of its own, a datetime or a `Decimal`, still reads as that text.
+- **A tool handler's value with no JSON form and no text of its own fails its call** (RFC §21.4, RMK-2192), as does a hook's replacement: the model reads `{"error": "Tool 'get_report' failed (TypeError)"}` and the turn goes on, where it read Python's printing of the value, such as `<app.Report object at 0x7f…>`. A value whose class or an ancestor other than `object` defines `__str__`, a datetime, a `Decimal` or a path, still reads as that text; one with only a `__repr__`, such as an attrs class or a `SimpleNamespace`, has none and fails too.
 
 ## [0.117.0] — 2026-11-30
 
