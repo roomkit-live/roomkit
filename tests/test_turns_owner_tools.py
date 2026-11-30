@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -195,7 +196,7 @@ async def test_what_a_handler_writes_on_the_turns_record_reaches_the_turns_end(
 
 
 class _Plain:
-    """No JSON form, and no value text of its own (RFC §21.4)."""
+    """No JSON form, and no text of its own (RFC §21.4)."""
 
 
 async def _raise(arguments: dict[str, Any]) -> Any:
@@ -206,18 +207,25 @@ async def _answer_plain(arguments: dict[str, Any]) -> Any:
     return _Plain()
 
 
+async def _answer_namespace(arguments: dict[str, Any]) -> Any:
+    return SimpleNamespace(a=1)
+
+
 @pytest.mark.parametrize(
-    ("serve", "detail"),
+    ("serve", "read"),
     [
-        (_raise, "ValueError: no such row"),
+        (_raise, (True, "ValueError: no such row")),
         # The answer the model cannot read fails the call on the owner, as
         # on the executor, where the call waited for an answer (RMK-2192).
-        (_answer_plain, "TypeError: Object of type _Plain is not JSON serializable"),
+        (_answer_plain, (True, "TypeError: Object of type _Plain is not JSON serializable")),
+        # A text of its own, the __repr__ its class writes, is the answer
+        # the model reads, as on any channel (RMK-2296).
+        (_answer_namespace, (False, '"namespace(a=1)"')),
     ],
-    ids=["raises", "no-value-text"],
+    ids=["raises", "no-value-text", "own-repr"],
 )
-async def test_a_handler_that_raises_or_answers_no_value_text_fails_the_call_with_its_class(
-    serve: Any, detail: str
+async def test_a_handlers_answer_reads_as_its_text_or_fails_the_call_with_its_class(
+    serve: Any, read: tuple[bool, str]
 ) -> None:
     agent = _agent("agent", _call("probe", {}), "sorry")
     kit = await _kit(agent, attach=("agent",))
@@ -229,8 +237,7 @@ async def test_a_handler_that_raises_or_answers_no_value_text_fails_the_call_wit
     await asyncio.wait_for(_say(kit, "go"), 5)
 
     [report] = reports
-    assert report.is_error
-    assert report.error_detail == detail
+    assert (report.is_error, report.error_detail if report.is_error else report.result) == read
     assert len(agent.provider.calls) == 2  # the turn goes on
     await kit.close()
 

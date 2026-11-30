@@ -4,14 +4,15 @@ A handler answers with text or with a list of content parts, which it may give
 as mappings naming their type; anything else it returns is serialized as JSON,
 the same on every channel, and so is a result a SYNC ON_TOOL_CALL hook supplies
 in its place. A value outside the contract must neither fail the turn nor reach
-the model as Python's printing of it: one with no JSON form and no value text
-of its own is refused as ``json`` refuses a value it cannot serialize, and the
-model reads the call's failure.
+the model as Python's printing of it: one with no JSON form and no text of its
+own is refused as ``json`` refuses a value it cannot serialize, and the model
+reads the call's failure.
 """
 
 from __future__ import annotations
 
 import dataclasses
+import inspect
 import json
 import logging
 from typing import Any
@@ -44,8 +45,8 @@ def as_tool_result(value: Any) -> ToolResult:
     """*value* as the model reads it: text and content parts as they are,
     anything else as JSON (a mapping, a list of values, a number, ``None``).
 
-    Raises ``TypeError`` for a value with no JSON form and no value text of
-    its own (:func:`_json_default`), as ``json`` does: the channel reports the
+    Raises ``TypeError`` for a value with no JSON form and no text of its
+    own (:func:`_json_default`), as ``json`` does: the channel reports the
     call as failed (:func:`tool_failure`) and the turn goes on.
     """
     if isinstance(value, str):
@@ -325,14 +326,13 @@ def _part_shaped(item: Any) -> bool:
 
 
 def _json_default(value: Any) -> Any:
-    """JSON for the values ``json`` does not know, never their Python repr.
+    """JSON for the values ``json`` does not know, never Python's printing.
 
-    Any other value reads as its value text, ``str(value)`` (a datetime, a
-    ``Decimal``, a ``UUID``), unless it has none of its own: its class takes
-    ``__str__`` from ``object``, so ``str()`` would give its repr, Python's
-    printing of it (a plain object's ``<... at 0x...>``, a function's, a
-    class's, a module's). That value is refused with the ``TypeError`` that
-    ``json`` raises for a value it cannot serialize (RFC §21.4).
+    The rule (RFC §21.4): a function, method, class or module, or a value
+    whose class takes both ``__str__`` and ``__repr__`` from ``object``, is
+    refused with the ``TypeError`` ``json`` raises for a value it cannot
+    serialize; any other value reads as ``str(value)``, the text its class
+    writes (a datetime, a ``Decimal``, a ``SimpleNamespace``).
     """
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
@@ -342,6 +342,15 @@ def _json_default(value: Any) -> Any:
         return list(value)
     if isinstance(value, bytes | bytearray):
         return value.decode("utf-8", errors="replace")
-    if type(value).__str__ is object.__str__:
+    if _has_no_text(value):
         raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
     return str(value)
+
+
+def _has_no_text(value: Any) -> bool:
+    """Whether ``str(value)`` would be Python's printing of *value*: code's
+    (a function, method, class or module), or ``object``'s ``<... at 0x...>``."""
+    if inspect.isroutine(value) or inspect.isclass(value) or inspect.ismodule(value):
+        return True
+    cls = type(value)
+    return cls.__str__ is object.__str__ and cls.__repr__ is object.__repr__

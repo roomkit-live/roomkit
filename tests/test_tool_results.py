@@ -3,7 +3,9 @@
 A handler's return value outside the contract (a mapping, a list of values, a
 number, ``None``) reaches the model as JSON, on both tool loops and in realtime,
 without failing the turn; so does a hook's replacement. A value with no JSON
-form and no value text of its own fails its call, never the turn (RMK-2192).
+form reads as its own text, its class's ``__str__`` or ``__repr__``; one with
+none (a plain object, a function, a class, a module) fails its call, never
+the turn (RMK-2192, RMK-2296).
 An unknown, unavailable or repeated call is a refusal carrying the failure
 marker; a declared tool no handler serves goes to ON_TOOL_CALL's hooks with no
 result, and fails once if none serves it.
@@ -13,10 +15,12 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
 from pathlib import PurePosixPath
+from types import SimpleNamespace
 from typing import Any
 from uuid import UUID
 
@@ -62,14 +66,24 @@ class _Pair:
 
 
 class _Plain:
-    """No JSON form, and no value text of its own: Python would print it."""
+    """No JSON form, and no text of its own: Python would print it."""
 
 
 class _Money:
-    """No JSON form, but a value text of its own."""
+    """No JSON form, but a text of its own: the ``__str__`` its class writes."""
 
     def __str__(self) -> str:
         return "12.50 CAD"
+
+
+class _Tag:
+    """No JSON form, but a text of its own: the ``__repr__`` its class writes."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def __repr__(self) -> str:
+        return f"Tag({self.name!r})"
 
 
 T = AITool(name="t", description="a tool", parameters=SCHEMA)
@@ -128,9 +142,13 @@ def _call(call_id: str = "c1", name: str = "t", **arguments: Any) -> AIToolCall:
 
 
 @pytest.mark.parametrize("vision", [True, False], ids=["vision", "text-only"])
-@pytest.mark.parametrize("value", VALUES, ids=["list-str", "list-dict", "dict", "none", "int"])
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [*((value, json.dumps(value)) for value in VALUES), (_Tag("urgent"), "\"Tag('urgent')\"")],
+    ids=["list-str", "list-dict", "dict", "none", "int", "own-repr"],
+)
 async def test_a_return_value_outside_the_contract_reaches_the_model_as_json(
-    value: Any, vision: bool, streaming: bool
+    value: Any, expected: str, vision: bool, streaming: bool
 ) -> None:
     async def handler(name: str, arguments: dict[str, Any]) -> Any:
         return value
@@ -138,7 +156,7 @@ async def test_a_return_value_outside_the_contract_reaches_the_model_as_json(
     round_ = _Round(_call(), streaming=streaming, vision=vision)
     parts = await round_.run(round_.channel(tools=[T], tool_handler=handler))
 
-    assert [(p.result, p.is_error) for p in parts] == [(json.dumps(value), False)]
+    assert [(p.result, p.is_error) for p in parts] == [(expected, False)]
 
 
 @pytest.mark.parametrize(
@@ -214,11 +232,12 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
     [
         (_Plain(), "_Plain"),
         (lambda: 1, "function"),
+        (_Money().__str__, "method"),
         (int, "type"),
         (json, "module"),
         ({"rows": [1], "cursor": _Plain()}, "_Plain"),
     ],
-    ids=["plain-object", "function", "class", "module", "nested"],
+    ids=["plain-object", "function", "method", "class", "module", "nested"],
 )
 async def test_a_value_with_no_value_text_fails_its_call_not_the_turn(
     value: Any, type_name: str, streaming: bool
@@ -403,12 +422,17 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
         (b"abc", '"abc"'),
         (_Point(x=1, y=2), '{"x": 1, "y": 2}'),
         (_Pair(1, "b"), '{"a": 1, "b": "b"}'),
-        # A value text of its own: the class's (not object's) __str__.
+        # A text of its own: a __str__ or a __repr__ not taken from object.
         (datetime(2026, 11, 27, 8, 0), '"2026-11-27 08:00:00"'),
         (Decimal("1.5"), '"1.5"'),
         (UUID(int=1), '"00000000-0000-0000-0000-000000000001"'),
         ({"price": _Money()}, '{"price": "12.50 CAD"}'),
         (PurePosixPath("/srv/report.pdf"), '"/srv/report.pdf"'),  # PurePath's __str__
+        (SimpleNamespace(a=1), '"namespace(a=1)"'),
+        ({"tag": _Tag("urgent")}, '{"tag": "Tag(\'urgent\')"}'),
+        (1 + 2j, '"(1+2j)"'),
+        (range(3), '"range(0, 3)"'),
+        (re.compile("a"), "\"re.compile('a')\""),
     ],
     ids=[
         "unicode",
@@ -422,6 +446,11 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
         "uuid",
         "own-str",
         "inherited-str",
+        "namespace",
+        "own-repr",
+        "complex",
+        "range",
+        "pattern",
     ],
 )
 def test_a_value_json_does_not_know_is_serialized_not_printed(value: Any, expected: str) -> None:

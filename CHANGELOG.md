@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **A tool handler's value with no JSON form and no text of its own fails its call** (RFC §21.4, RMK-2192), as does a hook's replacement: the model reads `{"error": "Tool 'get_report' failed (TypeError)"}` and the turn goes on, where it read Python's printing of the value, such as `<app.Report object at 0x7f…>`. A value whose class or an ancestor other than `object` defines `__str__`, a datetime, a `Decimal` or a path, still reads as that text; one with only a `__repr__`, such as an attrs class or a `SimpleNamespace`, has none and fails too. A tool the room owner serves (`OwnerTools`) fails such a call, or one with a value `json` refuses, such as a mapping with tuple keys, where the turn waited for its answer without end.
+- **A tool handler's value with no JSON form and no text of its own fails its call** (RFC §21.4, RMK-2192, RMK-2296), as does a hook's replacement: the model reads `{"error": "Tool 'get_report' failed (TypeError)"}` and the turn goes on, where it read Python's printing of the value, such as `<app.Report object at 0x7f…>`. A function, a method, a class or a module has none, nor has an object whose class takes both `__str__` and `__repr__` from `object`; any other value still reads as the text its class writes, such as a datetime, a `Decimal`, a `SimpleNamespace` or an attrs class's `Point(x=1, y=2)`. A tool the room owner serves (`OwnerTools`) fails such a call, or one with a value `json` refuses, such as a mapping with tuple keys, where the turn waited for its answer without end.
 
 ## [0.117.0] — 2026-11-30
 
