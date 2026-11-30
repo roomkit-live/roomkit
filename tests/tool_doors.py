@@ -235,6 +235,7 @@ async def _agent_backend_door(
     )
     seen = Seen()
     _install(kit, seen, hooks)
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await _until(lambda: _reported(seen))
     # A call the provider served may end the loop without a round after it.

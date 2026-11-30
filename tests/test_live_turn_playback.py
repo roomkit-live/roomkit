@@ -96,6 +96,7 @@ async def test_silent_delegation_does_not_require_a_spoken_response():
     backend = _ScriptedBackend([ReasoningOutput("Internal fact.", spoken=False, is_final=True)])
     _, channel, provider, session = await _channel(backend)
     try:
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await channel.wait_idle("r1", timeout=1)
         assert provider.delegation_outputs

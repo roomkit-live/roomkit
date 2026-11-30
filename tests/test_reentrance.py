@@ -2611,6 +2611,10 @@ class TestACallFromAnAsyncHook:
 
         try:
             session = await channel.start_session("r1", "u", object())
+            if report == "the backend's provider":
+                await provider.simulate_transcription(
+                    session, "What is my balance?", "user", False
+                )
             channel._session_answer_depth(session.id).injected(2)  # noqa: SLF001
             if report == "the session's end":
                 await provider.simulate_tool_call(session, "c1", "lookup", {})

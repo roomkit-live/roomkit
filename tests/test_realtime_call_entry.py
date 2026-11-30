@@ -366,6 +366,7 @@ async def test_a_backends_call_that_named_no_tool_is_refused_as_the_providers() 
         seen.append((json.loads(str(event.result))["error"], event.refused))
 
     session = await channel.start_session("r1", "u", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     for _ in range(100):
         if seen:

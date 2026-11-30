@@ -166,11 +166,15 @@ class TestConfiguration:
                 reasoning_timeout_s=0,
             )
 
-    async def test_half_duplex_provider_feeds_no_ledger(self) -> None:
+    async def test_integrator_capability_keeps_the_caller_request_on_a_turn_based_provider(
+        self,
+    ) -> None:
         backend = _ScriptedBackend()
         _, channel, provider, session = await _channel(backend, full_duplex=False)
         await _partials(provider, session, ("user", "hello"))
-        assert channel._transcript_ledger == {}  # noqa: SLF001
+        await provider.simulate_delegation(session, "d1", "integrator")
+        await _settle(channel)
+        assert backend.requests[0].transcript == [TranscriptLine("user", "hello")]
 
 
 class TestLedger:
@@ -211,6 +215,7 @@ class TestLedger:
     async def test_request_carries_the_declared_catalogue(self) -> None:
         backend = _ScriptedBackend([ReasoningOutput("ok", is_final=True)])
         _, channel, provider, session = await _channel(backend, tools=[LOOKUP])
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         assert [t["name"] for t in backend.requests[0].tools] == ["lookup"]
@@ -227,6 +232,7 @@ class TestRelay:
         )
         _, channel, provider, session = await _channel(backend)
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
 
@@ -252,6 +258,7 @@ class TestRelay:
         async def on_delegation(event, ctx) -> None:  # noqa: ANN001
             seen.append((event.delegation_id, event.target))
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         await kit.hook_engine.drain_observers()
@@ -268,12 +275,14 @@ class TestFallbacks:
 
     async def test_silent_backend_gets_a_spoken_fallback(self) -> None:
         _, channel, provider, session = await _channel(_ScriptedBackend([]))
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         assert provider.delegation_outputs == [(session.id, "d1", FALLBACK_NO_OUTPUT, True)]
 
     async def test_blank_outputs_count_as_silence(self) -> None:
         _, channel, provider, session = await _channel(_ScriptedBackend([ReasoningOutput("   ")]))
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         assert provider.delegation_outputs == [(session.id, "d1", FALLBACK_NO_OUTPUT, True)]
@@ -282,6 +291,7 @@ class TestFallbacks:
         _, channel, provider, session = await _channel(
             _ScriptedBackend(error=RuntimeError("boom"))
         )
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         assert provider.delegation_outputs == [(session.id, "d1", FALLBACK_FAILED, True)]
@@ -295,6 +305,7 @@ class TestFallbacks:
         exc = ProviderError("upstream down", provider="mock", status_code=status)
         _, channel, provider, session = await _channel(_ScriptedBackend(error=exc))
         with caplog.at_level(logging.DEBUG):
+            await provider.simulate_transcription(session, "What is my balance?", "user", False)
             await provider.simulate_delegation(session, "d1", "integrator")
             await _settle(channel)
 
@@ -310,6 +321,7 @@ class TestFallbacks:
     async def test_slow_backend_is_abandoned(self) -> None:
         backend = _ScriptedBackend([ReasoningOutput("late", is_final=True)], delay=0.5)
         _, channel, provider, session = await _channel(backend, timeout=0.05)
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         assert provider.delegation_outputs == [(session.id, "d1", FALLBACK_TIMEOUT, True)]
@@ -320,6 +332,7 @@ class TestIdleAndTeardown:
         backend = _ScriptedBackend([ReasoningOutput("ok", is_final=True)], delay=0.02)
         _, channel, provider, session = await _channel(backend)
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await asyncio.sleep(0)
         assert not channel._idle_events[session.id].is_set()  # noqa: SLF001
@@ -337,6 +350,7 @@ class TestIdleAndTeardown:
         backend = _ScriptedBackend([ReasoningOutput("late", is_final=True)], delay=5.0)
         _, channel, provider, session = await _channel(backend)
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await asyncio.sleep(0)
         await channel.end_session(session)
@@ -379,6 +393,7 @@ class TestBackendToolGate:
             observed.append(event)
             return HookResult.allow()
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
 
@@ -409,6 +424,7 @@ class TestBackendToolGate:
         async def deny(event: ToolCallEvent, ctx: Any) -> HookResult:
             return HookResult.block("outside business hours")
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
 
@@ -425,6 +441,7 @@ class TestBackendToolGate:
         _, channel, provider, session = await _channel(
             backend, tools=[LOOKUP], tool_handler=handler
         )
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         assert json.loads(backend.tool_results[0]) == {
@@ -1014,6 +1031,7 @@ class TestAgentBackendOnTheChannel:
                 return HookResult.block("outside business hours")
 
         session = await channel.start_session("r1", "user-1", "fake-ws")
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _spoken(provider)
         await _settle(channel)
@@ -1139,6 +1157,7 @@ class TestAgentBackendCutOnTheChannel:
             [self._call(), AIResponse(content="done")], timeout=0.2
         )
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)  # its bound cuts the call it runs
         await self.kit.hook_engine.drain_observers()
@@ -1153,6 +1172,7 @@ class TestAgentBackendCutOnTheChannel:
             [self._call(), AIResponse(content="done")]
         )
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await asyncio.wait_for(self.calling.wait(), 5)  # its call runs
         await channel.end_session(session)
@@ -1168,6 +1188,7 @@ class TestAgentBackendCutOnTheChannel:
             [self._call(), AIResponse(content="second answer")], timeout=0.2
         )
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         await provider.simulate_delegation(session, "d2", "integrator")
@@ -1201,6 +1222,7 @@ class TestAgentBackendCutOnTheChannel:
             session.state = VoiceSessionState.ENDED
 
         provider.submit_delegation_output = end_while_speaking  # type: ignore[method-assign]
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         for _ in range(5):
             await _settle(channel)
@@ -1213,6 +1235,7 @@ class TestAgentBackendCutOnTheChannel:
             [AIResponse(content="ok")]
         )
 
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
 
@@ -1270,6 +1293,7 @@ class TestBackendCallBound:
             observed.append(event)
 
         session = await channel.start_session("r1", "user-1", "fake-ws")
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await _settle(channel)
         [result] = next(m for m in model.calls[-1].messages if m.role == "tool").content

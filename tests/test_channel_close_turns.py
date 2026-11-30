@@ -196,6 +196,7 @@ async def _backend_door(how: str) -> tuple[_Hangs, list[ToolCallEvent], Any]:
     await kit.attach_channel("r", "rt")
     reports = _observe(kit)
     session = await channel.start_session("r", "u", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await asyncio.wait_for(handler.started.wait(), 3)
     await _close(kit, channel, how)

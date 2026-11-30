@@ -52,6 +52,7 @@ async def test_the_channel_tells_a_backend_a_refusal_from_a_failure() -> None:
         _handler, reasoning_backend=backend, tools=[LOOKUP, REFUSED, FAILING]
     )
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: len(backend.results) == 4)
     await kit.close()
@@ -86,6 +87,7 @@ async def test_the_channel_tells_a_backend_how_the_gate_and_the_hooks_ended_a_ca
     async def withhold(event: Any, ctx: Any) -> HookResult:
         return HookResult.block("held") if event.name == "withheld" else HookResult.allow()
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: len(backend.results) == 3)
     await kit.close()

@@ -151,6 +151,7 @@ async def test_a_backend_that_hangs_up_ends_its_delegation_and_its_next_call() -
         return HookResult.allow()
 
     seen = _observe(kit)
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await _until(lambda: bool(seen))
     await asyncio.sleep(0.1)

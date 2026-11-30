@@ -115,16 +115,37 @@
       "participant_id": "alice"
     },
     {
+      "call": "realtime.transcribe",
+      "channel_id": "empty",
+      "text": "What is my account balance?",
+      "role": "user",
+      "is_final": false
+    },
+    {
       "call": "realtime.delegate",
       "channel_id": "empty",
       "delegation_id": "d1",
       "target": "integrator"
     },
     {
+      "call": "realtime.transcribe",
+      "channel_id": "failing",
+      "text": "What is my account balance?",
+      "role": "user",
+      "is_final": false
+    },
+    {
       "call": "realtime.delegate",
       "channel_id": "failing",
       "delegation_id": "d1",
       "target": "integrator"
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "slow",
+      "text": "What is my account balance?",
+      "role": "user",
+      "is_final": false
     },
     {
       "call": "realtime.delegate",

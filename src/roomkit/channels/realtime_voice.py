@@ -29,7 +29,7 @@ from roomkit.channels._realtime_context import (
 from roomkit.channels._realtime_context import (
     get_current_voice_session as get_current_voice_session,
 )
-from roomkit.channels._realtime_delegation import RealtimeDelegationMixin
+from roomkit.channels._realtime_delegation import BackendHandoverState, RealtimeDelegationMixin
 from roomkit.channels._realtime_endings import (
     SparedCalls,
     cut_tasks,
@@ -422,8 +422,8 @@ class RealtimeVoiceChannel(
                 transcript recorded since the previous delegation and its
                 outputs return to the model as spoken or silent context.
                 Its tool calls pass the same pre-execution gate as any
-                realtime tool call. Only a full-duplex provider delegates;
-                on any other provider the backend never runs.
+                realtime tool call. The configured provider must support
+                integrator delegation for the backend to receive requests.
             reasoning_timeout_s: Bound on one delegation's run. A backend
                 that exceeds it is abandoned and the model is told so.
                 Defaults to 120 seconds.
@@ -473,18 +473,20 @@ class RealtimeVoiceChannel(
         self._emit_transcription_events = emit_transcription_events
         self._tool_recovery_enabled = tool_recovery
 
-        # Reasoning delegation (RFC §12.4.1): the integrator-side backend a
-        # full-duplex model's delegations are served through, the transcript
-        # ledger it reads, and the delegations still running per session.
-        self._reasoning_backend = reasoning_backend
+        # The channel owns the supplied backend even when the provider's mode
+        # cannot use it. Only an active backend needs a delegation transcript.
+        self._owned_reasoning_backend = reasoning_backend
+        self._reasoning_backend = (
+            reasoning_backend if provider.supports_integrator_delegation else None
+        )
         self._reasoning_timeout_s = float(reasoning_timeout_s)
         self._transcript_ledger: dict[str, list[list[str]]] = {}
-        self._delegated_before: set[str] = set()
+        self._handovers: dict[str, BackendHandoverState] = {}
         self._pending_delegations: dict[str, set[str]] = {}
-        if reasoning_backend is not None and not provider.full_duplex:
+        if reasoning_backend is not None and self._reasoning_backend is None:
             logger.warning(
-                "reasoning_backend configured on channel %s but provider %s is not "
-                "full-duplex: it delegates nothing, so the backend will never run",
+                "reasoning_backend configured on channel %s but provider %s cannot delegate "
+                "to the integrator in its configured mode",
                 channel_id,
                 provider.name,
             )
@@ -616,7 +618,8 @@ class RealtimeVoiceChannel(
         # Wire internal callbacks
         provider.on_audio(self._gate_provider_callback(self._on_provider_audio))
         provider.on_transcription(self._gate_provider_callback(self._on_provider_transcription))
-        provider.on_transcription(self._gate_provider_callback(self._on_transcript_fragment))
+        if self._reasoning_backend is not None:
+            provider.on_transcription(self._gate_provider_callback(self._on_transcript_fragment))
         provider.on_speech_start(self._gate_provider_callback(self._on_provider_speech_start))
         provider.on_speech_end(self._gate_provider_callback(self._on_provider_speech_end))
         provider.on_tool_call(
@@ -1471,7 +1474,7 @@ class RealtimeVoiceChannel(
             self._provider_idle.pop(session_id, None)
             self._tool_calls.take(session_id)
             self._transcript_ledger.pop(session_id, None)
-            self._delegated_before.discard(session_id)
+            self._handovers.pop(session_id, None)
             self._pending_delegations.pop(session_id, None)
             self._audio_send_workers.pop(session_id, None)
             self._audio_dropped.pop(session_id, None)
@@ -2326,9 +2329,9 @@ class RealtimeVoiceChannel(
             self._resample_executor.shutdown(wait=False)
             self._resample_executor = None
 
-        if self._reasoning_backend is not None:
+        if self._owned_reasoning_backend is not None:
             try:
-                await self._reasoning_backend.close()
+                await self._owned_reasoning_backend.close()
             except Exception:
                 logger.exception("Error closing reasoning backend during channel close")
         try:

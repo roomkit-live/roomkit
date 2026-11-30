@@ -215,6 +215,7 @@ async def _backend(ending: str) -> _Run:
     reports = _audit(kit)
     session = await channel.start_session("r", "u", "ws")
     calls.ending = _REALTIME_ENDINGS[ending](kit, channel, session)
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     return _Run(calls, reports, kit, channel, session, model)
 

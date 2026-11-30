@@ -77,6 +77,7 @@ async def test_every_door_runs_its_call_in_the_tool_call_context() -> None:
     handler, backend = _Handler(), _Backend("lookup")
     kit, provider, session = await _channel(handler, reasoning_backend=backend)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_tool_call(session, "c1", "lookup", {})
     await provider.simulate_transcription(session, "call:lookup{}", "assistant")
     await provider.simulate_delegation(session, "d1", "integrator")
@@ -94,6 +95,7 @@ async def test_a_backend_reads_whether_a_call_failed() -> None:
     backend = _Backend("lookup", "refused", "missing")
     kit, provider, session = await _channel(_Handler(), reasoning_backend=backend)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: len(backend.results) == 3)
 
@@ -153,6 +155,7 @@ async def test_a_backend_call_named_like_a_skill_tool_reaches_the_host() -> None
         kit, provider, session = await _channel(
             handler, tools=None, skills=registry, reasoning_backend=backend
         )
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
         await until(lambda: bool(backend.results))
 

@@ -244,6 +244,7 @@ class TestIdentity:
         assert provider.model_name == "gpt-live-1.1"
         assert provider.full_duplex is True
         assert provider.supports_mid_session_reconfigure is False
+        assert provider.supports_integrator_delegation
         assert isinstance(provider.delegation, IntegratorReasoning)
         models = {m.id for m in OpenAILiveProvider.available_models()}
         assert {"gpt-live-1", "gpt-live-1.1"} <= models
@@ -444,6 +445,21 @@ class TestSynthesizedBoundaries:
         assert provider.is_responding(session.id) is False
         assert gap.delays[-1] == 0.05  # turn_gap_ms, the quiet that closed it
 
+    async def test_audio_only_response_has_both_boundaries(
+        self, session: VoiceSession, gap: _Gap
+    ) -> None:
+        provider = _provider()
+        rec = _Recorder(provider)
+        ws, _ = await _connect(provider, session)
+        try:
+            ws.push({"type": "session.output_audio.delta", "delta": "ABAAEAAQABA="})
+            await until(lambda: rec.responses == ["start"])
+            gap.passed.set()
+            await until(lambda: rec.responses == ["start", "end"])
+            assert rec.transcripts == []
+        finally:
+            await provider.disconnect(session)
+
     async def test_user_turn_opens_and_closes_speech(
         self, session: VoiceSession, gap: _Gap
     ) -> None:
@@ -526,6 +542,7 @@ class TestDelegation:
         rec = _Recorder(provider)
         billed: list[dict[str, Any]] = []
         provider.on_usage(lambda _s, usage: billed.append(usage))
+        assert not provider.supports_integrator_delegation
         ws, _ = await _connect(provider, session, tools=[TOOL])
 
         ws.push(_response_event({"type": "response.created"}))

@@ -1,0 +1,197 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-new-delegation-needs-the-caller-question-and-a-continuation-can-follow-in-silence",
+  "title": "A first handoff needs the caller's words; the next handoff may continue that request in silence, and a new question reaches the backend in the caller's own words",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-052"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "full_duplex": true,
+          "reasoning": {
+            "runs": [
+              [
+                {
+                  "say": "OK",
+                  "final": true
+                }
+              ]
+            ]
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "target": "integrator",
+      "delegation_id": "empty"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "role": "assistant",
+      "text": "Let me check.",
+      "is_final": false
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "role": "user",
+      "text": " ",
+      "is_final": false
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "target": "integrator",
+      "delegation_id": "assistant-only"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "backend_requests": [],
+          "delegation_outputs": [
+            {
+              "delegation_id": "empty",
+              "spoken": true,
+              "text": {
+                "$present": true
+              }
+            },
+            {
+              "delegation_id": "assistant-only",
+              "spoken": true,
+              "text": {
+                "$present": true
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "role": "user",
+      "text": "When does my flight leave?",
+      "is_final": false
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "target": "integrator",
+      "delegation_id": "question"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "target": "integrator",
+      "delegation_id": "continue"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "role": "user",
+      "text": "What is my gate?",
+      "is_final": false
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "target": "integrator",
+      "delegation_id": "next"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "backend_requests": [
+            {
+              "delegation_id": "question",
+              "first": true,
+              "transcript": [
+                {
+                  "role": "assistant",
+                  "text": "Let me check."
+                },
+                {
+                  "role": "user",
+                  "text": "When does my flight leave?"
+                }
+              ]
+            },
+            {
+              "delegation_id": "continue",
+              "first": false,
+              "transcript": []
+            },
+            {
+              "delegation_id": "next",
+              "first": false,
+              "transcript": [
+                {
+                  "role": "user",
+                  "text": "What is my gate?"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

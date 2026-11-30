@@ -220,6 +220,7 @@ async def test_a_reasoning_backend_call_its_handler_declined_failed() -> None:
     backend = _Backend()
     kit, provider, session = await _realtime(_declines, reasoning_backend=backend)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results))
 

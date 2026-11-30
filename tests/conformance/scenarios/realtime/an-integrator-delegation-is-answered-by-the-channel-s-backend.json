@@ -62,6 +62,13 @@
       "target": "hosted"
     },
     {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "What is my account balance?",
+      "role": "user",
+      "is_final": false
+    },
+    {
       "call": "realtime.delegate",
       "channel_id": "rt",
       "delegation_id": "d2",

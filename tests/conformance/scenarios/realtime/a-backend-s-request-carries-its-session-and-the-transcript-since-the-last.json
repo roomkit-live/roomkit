@@ -1,7 +1,7 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "realtime/a-backend-s-request-carries-its-session-and-the-transcript-since-the-last",
-  "title": "Each request a backend is handed carries its session, its delegation, whether it is the session's first, the catalogue and what it is not offered, and both roles' transcript since the previous request on a full-duplex provider, none on a provider that takes turns",
+  "title": "Each backend request carries its session, delegation, first flag, catalogue, unavailable tools and the transcript since the previous handoff on both providers",
   "rules": [
     "§12.4.1"
   ],
@@ -338,12 +338,26 @@
                 "room_id": "r2",
                 "participant_id": "bob"
               },
-              "transcript": []
+              "transcript": [
+                {
+                  "role": "user",
+                  "text": "What is the weather?"
+                },
+                {
+                  "role": "assistant",
+                  "text": "Let me check."
+                }
+              ]
             },
             {
               "delegation_id": "d2",
               "first": false,
-              "transcript": []
+              "transcript": [
+                {
+                  "role": "user",
+                  "text": "And tomorrow?"
+                }
+              ]
             }
           ]
         }

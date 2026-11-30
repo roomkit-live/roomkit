@@ -92,6 +92,11 @@ class MockRealtimeProvider(RealtimeVoiceProvider):
     def full_duplex(self) -> bool:
         return self._full_duplex
 
+    @property
+    def supports_integrator_delegation(self) -> bool:
+        """The scripted provider can emit caller transcripts and integrator handoffs."""
+        return True
+
     async def connect(
         self,
         session: VoiceSession,

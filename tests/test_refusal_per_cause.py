@@ -186,6 +186,7 @@ async def test_a_reasoning_backend_refuses_with_the_session_s_cause(tmp_path: Pa
     backend = AgentReasoningBackend(Agent("reasoner", provider=model))
     kit, _, provider, session = await _realtime(tmp_path, backend)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     for _ in range(200):
         if len(model.calls) >= 2:

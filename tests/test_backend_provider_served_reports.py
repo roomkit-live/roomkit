@@ -85,6 +85,7 @@ async def test_a_provider_served_call_cut_while_judged_is_reported_once_served()
     async def audit(event: Any, ctx: Any) -> None:
         reports.append(event)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await asyncio.wait_for(judging.wait(), 3)
     await channel.end_session(session)

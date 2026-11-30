@@ -331,6 +331,7 @@ async def _backend_turn(kit: RoomKit) -> None:
     kit.register_channel(channel)
     await kit.attach_channel("r", "rt")
     session = await channel.start_session("r", "u", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
 
 
@@ -390,6 +391,7 @@ async def test_a_backend_turn_its_cap_cut_is_answered_but_not_reported_as_an_err
         errors.append(event)
 
     session = await channel.start_session("r", "u", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     for _ in range(100):
         if provider.delegation_outputs:

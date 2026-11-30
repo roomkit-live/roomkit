@@ -116,6 +116,13 @@
       "fail": "the store is down"
     },
     {
+      "call": "realtime.transcribe",
+      "channel_id": "fails",
+      "text": "What is my account balance?",
+      "role": "user",
+      "is_final": false
+    },
+    {
       "call": "realtime.delegate",
       "channel_id": "fails",
       "delegation_id": "d1",
@@ -129,6 +136,13 @@
       "room_id": "r2",
       "gate": "reading",
       "in_place": true
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "slow",
+      "text": "What is my account balance?",
+      "role": "user",
+      "is_final": false
     },
     {
       "call": "realtime.delegate",

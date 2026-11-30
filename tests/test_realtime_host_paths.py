@@ -270,6 +270,7 @@ async def test_a_channel_door_names_the_issuing_session(door: str) -> None:
     elif door == "recovered":
         assert channel._try_recover_tool_call_from_text(session, "call:lookup{q:x}")[0]
     else:
+        await provider.simulate_transcription(session, "What is my balance?", "user", False)
         await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(seen))
     await kit.close()

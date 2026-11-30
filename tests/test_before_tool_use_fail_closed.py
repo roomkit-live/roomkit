@@ -122,6 +122,7 @@ async def test_a_reasoning_backend_call_is_refused(failure: str) -> None:
     kit, _, provider, session = await _channel(calls, policy=ToolPolicy(), backend=backend)
     _gate(kit, failure)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results) and bool(calls.observed))
 
@@ -254,6 +255,7 @@ async def test_a_reasoning_backend_reads_a_blocks_reason() -> None:
     kit, _, provider, session = await _channel(calls, policy=ToolPolicy(), backend=backend)
     _block(kit)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results))
 

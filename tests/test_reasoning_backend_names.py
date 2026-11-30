@@ -168,6 +168,7 @@ async def test_the_agents_own_policy_composes_with_the_channels(
         seen.append(event)
 
     session = await channel.start_session("r1", "u1", "ws")
+    await channel._provider.simulate_transcription(session, "What is my balance?", "user", False)
     await channel._provider.simulate_delegation(session, "d1", "integrator")
     for _ in range(300):
         if seen:

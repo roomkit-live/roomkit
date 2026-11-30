@@ -1,0 +1,116 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-full-duplex-call-can-use-audio-alone",
+  "title": "A full-duplex call carries the caller's and model's audio and ends without a transcript, tools or a reasoning delegation",
+  "rules": [
+    "§12.4.1"
+  ],
+  "requirements": [
+    "RK-12.4.1-011"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "full_duplex": true,
+          "supports_tools": false
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "delegations",
+        "trigger": "on_realtime_delegation",
+        "execution": "async"
+      },
+      {
+        "name": "transcripts",
+        "trigger": "on_transcription",
+        "execution": "sync"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "rt",
+      "edge": "start"
+    },
+    {
+      "call": "realtime.audio",
+      "channel_id": "rt",
+      "source": "provider",
+      "frames": [
+        "ACAAIAAgACA="
+      ]
+    },
+    {
+      "call": "realtime.audio",
+      "channel_id": "rt",
+      "source": "transport",
+      "frames": [
+        "ABAAEAAQABA="
+      ]
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "rt",
+      "edge": "end"
+    },
+    {
+      "call": "realtime.end",
+      "channel_id": "rt"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "provider_audio": [
+            "ABAAEAAQABA="
+          ],
+          "transport_audio": [
+            "ACAAIAAgACA="
+          ],
+          "delegation_outputs": [],
+          "backend_requests": [],
+          "results": []
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "delegations": [],
+      "transcripts": []
+    }
+  }
+}

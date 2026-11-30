@@ -1,7 +1,6 @@
 """Reasoning delegation for RealtimeVoiceChannel (RFC §12.4.1).
 
-A full-duplex provider's model holds the conversation and hands reasoning and
-tool use to a backend; the provider announces each hand-over through
+When a model hands reasoning or tool use to a backend, the provider announces it through
 ``on_delegation``. This mixin turns every announcement into
 ``ON_REALTIME_DELEGATION`` and serves the integrator-side ones through the
 channel's :class:`~roomkit.voice.realtime.reasoning.ReasoningBackend`: it keeps
@@ -17,7 +16,7 @@ import asyncio
 import logging
 import threading
 import weakref
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol, cast
 from uuid import uuid4
@@ -77,7 +76,7 @@ class RealtimeDelegationHost(Protocol):
         _reasoning_timeout_s: Bound on one delegation's run.
         _transcript_ledger: Per-session ``[role, text]`` fragments since the
             previous delegation.
-        _delegated_before: Sessions that already served a delegation.
+        _handovers: Per-session state for handing caller requests to the backend.
         _pending_delegations: Delegation ids still running, per session.
         channel_id: The channel identifier.
 
@@ -97,7 +96,7 @@ class RealtimeDelegationHost(Protocol):
     _reasoning_backend: ReasoningBackend | None
     _reasoning_timeout_s: float
     _transcript_ledger: dict[str, list[list[str]]]
-    _delegated_before: set[str]
+    _handovers: dict[str, BackendHandoverState]
     _pending_delegations: dict[str, set[str]]
     channel_id: str
 
@@ -127,7 +126,7 @@ class RealtimeDelegationMixin:
     _reasoning_backend: ReasoningBackend | None
     _reasoning_timeout_s: float
     _transcript_ledger: dict[str, list[list[str]]]
-    _delegated_before: set[str]
+    _handovers: dict[str, BackendHandoverState]
     _pending_delegations: dict[str, set[str]]
     channel_id: str
 
@@ -155,14 +154,12 @@ class RealtimeDelegationMixin:
     ) -> None:
         """Second transcription callback: keep the ledger a backend will read.
 
-        Partials of a full-duplex provider carry deltas for both roles, and
-        a delegation lands before the turn that caused it is declared final
+        The provider makes the caller's words available as partial deltas.
+        A delegation can land before the turn that caused it is declared final
         — so the ledger is fed from partials, merging consecutive fragments
         of one speaker, and finals are left out (they repeat the deltas).
         """
-        if is_final or not text or self._reasoning_backend is None:
-            return
-        if not self._provider.full_duplex or role not in ("user", "assistant"):
+        if is_final or not text or role not in ("user", "assistant"):
             return
         with self._state_lock:
             ledger = self._transcript_ledger.setdefault(session.id, [])
@@ -218,10 +215,11 @@ class RealtimeDelegationMixin:
                 name=f"rt_delegation:{session.id}:{delegation_id}",
             )
             return
+        handover = self._take_handover(session)
         self._begin_delegation(session.id, delegation_id)
         task = self._track_task(
             loop,
-            self._serve_delegation_under_session(session, delegation_id),
+            self._serve_delegation_under_session(session, delegation_id, handover),
             name=f"rt_delegation:{session.id}:{delegation_id}",
         )
         task.add_done_callback(lambda _: self._finish_delegation(session.id, delegation_id))
@@ -261,7 +259,7 @@ class RealtimeDelegationMixin:
     async def _decline_delegation(self, session: VoiceSession, delegation_id: str) -> None:
         """No backend configured: say so, or the model waits for nothing."""
         logger.warning(
-            "Delegation %s declined: no reasoning_backend on channel %s (session %s)",
+            "Delegation %s declined: no available integrator backend on channel %s (session %s)",
             delegation_id,
             self.channel_id,
             session.id,
@@ -269,7 +267,7 @@ class RealtimeDelegationMixin:
         await self._fallback(session, delegation_id, FALLBACK_NO_BACKEND)
 
     async def _serve_delegation_under_session(
-        self, session: VoiceSession, delegation_id: str
+        self, session: VoiceSession, delegation_id: str, handover: _Handover
     ) -> None:
         """Serve a delegation under its session's span: the backend's own turn
         is traced as part of the session, and this task holds the calls its
@@ -277,21 +275,22 @@ class RealtimeDelegationMixin:
         carry_calls()
         _, token = self._rt_span_ctx(session.id)
         try:
-            await self._serve_delegation(session, delegation_id)
+            await self._serve_delegation(session, delegation_id, handover)
         finally:
             if token is not None:
                 reset_span(token)
 
-    async def _serve_delegation(self, session: VoiceSession, delegation_id: str) -> None:
+    async def _serve_delegation(
+        self, session: VoiceSession, delegation_id: str, handover: _Handover
+    ) -> None:
         backend = self._reasoning_backend
         if backend is None:
             return
-        handover = self._take_handover(session)
         answered = False
 
         async def _relay() -> None:
             nonlocal answered
-            request = await self._reasoning_request(session, delegation_id, handover)
+            request = await self._prepare_handover(session, delegation_id, handover)
             async for output in backend.run(request):
                 if session.state == VoiceSessionState.ENDED:
                     return
@@ -310,6 +309,8 @@ class RealtimeDelegationMixin:
 
         try:
             await asyncio.wait_for(_relay(), timeout=self._reasoning_timeout_s)
+        except _MissingCallerQuestionError:
+            await self._fallback(session, delegation_id, "Please repeat your question.")
         except TimeoutError:
             # The channel's bound, an expected end as a turn's deadline is:
             # spoken, logged, no ON_ERROR (RFC §12.4.1).
@@ -356,17 +357,41 @@ class RealtimeDelegationMixin:
         await self._fallback(session, delegation_id, FALLBACK_FAILED)
 
     def _take_handover(self, session: VoiceSession) -> _Handover:
-        """What a delegation takes as it is handed over, in the order the
-        delegations were announced: whether it is the session's first, and
-        the transcript recorded since the previous one (RFC §12.4.1)."""
+        """Capture the transcript before another callback can deliver new words."""
         with self._state_lock:
-            first = session.id not in self._delegated_before
-            self._delegated_before.add(session.id)
             room_id = self._session_rooms.get(session.id) or session.room_id
-        return _Handover(first, self._take_transcript(session.id), room_id)
+            state = self._handovers.setdefault(session.id, BackendHandoverState())
+        state.pending.extend(self._take_transcript(session.id))
+        return _Handover(state, state.consumed + len(state.pending), room_id)
+
+    async def _prepare_handover(
+        self, session: VoiceSession, delegation_id: str, handover: _Handover
+    ) -> ReasoningRequest:
+        # A continuation may arrive while the first request is still reading
+        # the caller's role. Only a request delivered to the backend counts.
+        state = handover.state
+        async with state.lock:
+            count = handover.through - state.consumed
+            lines = state.pending[:count]
+            if not state.consumed and not any(line.role == "user" for line in lines):
+                raise _MissingCallerQuestionError
+            request = await self._reasoning_request(
+                session, delegation_id, handover.room_id, lines, first=not state.consumed
+            )
+            if session.state == VoiceSessionState.ENDED:
+                raise asyncio.CancelledError
+            del state.pending[:count]
+            state.consumed = handover.through
+            return request
 
     async def _reasoning_request(
-        self, session: VoiceSession, delegation_id: str, handover: _Handover
+        self,
+        session: VoiceSession,
+        delegation_id: str,
+        room_id: str | None,
+        lines: list[TranscriptLine],
+        *,
+        first: bool,
     ) -> ReasoningRequest:
         """What the backend receives for one delegation: what it took when
         handed over, the session's catalogue, and the door to its tools.
@@ -377,14 +402,14 @@ class RealtimeDelegationMixin:
         bound, so one that fails is answered by its spoken fallback
         (RFC §12.4.1).
         """
-        await self._refresh_session_policies(session, handover.room_id)
-        role = await self._read_participant_role(handover.room_id, session.participant_id)
-        transcript = await _without_mark_copies(handover.transcript)
+        await self._refresh_session_policies(session, room_id)
+        role = await self._read_participant_role(room_id, session.participant_id)
+        transcript = await _without_mark_copies(lines)
         return ReasoningRequest(
             session=session,
             delegation_id=delegation_id,
             transcript=transcript,
-            first=handover.first,
+            first=first,
             participant_role=role,
             tools=self._backend_catalogue(session.id),
             unavailable=self._backend_unavailable(session.id),
@@ -595,12 +620,25 @@ def _backend_call_id(delegation_id: str, tool_call_id: str | None) -> str:
     return f"{delegation_id}:{tool_call_id or uuid4().hex[:8]}"
 
 
+class _MissingCallerQuestionError(Exception):
+    """The backend has never received the caller's request in this session."""
+
+
+@dataclass
+class BackendHandoverState:
+    """Keep undelivered words across a refused handoff or a failed role lookup."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    pending: list[TranscriptLine] = field(default_factory=list)
+    consumed: int = 0  # Number of transcript lines already handed to the backend.
+
+
 @dataclass(frozen=True)
 class _Handover:
     """What a delegation took when it was handed over."""
 
-    first: bool
-    transcript: list[TranscriptLine]
+    state: BackendHandoverState
+    through: int  # Include only lines received by the time this delegation arrived.
     room_id: str | None
 
 

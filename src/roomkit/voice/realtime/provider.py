@@ -167,6 +167,16 @@ class RealtimeVoiceProvider(ABC):
         return asyncio.create_task(coro, name=name, context=contextvars.Context())
 
     @property
+    def supports_integrator_delegation(self) -> bool:
+        """Whether this mode can hand the caller's request to an integrator backend.
+
+        The handoff has no task text. A provider must deliver the caller's
+        words through transcript deltas before delegating a new request.
+        A continuation can use a request already handed to this session's backend.
+        """
+        return False
+
+    @property
     def supports_tools(self) -> bool:
         """Whether the model can call tools (RFC §12.4).
 

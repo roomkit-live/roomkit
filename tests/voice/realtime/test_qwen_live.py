@@ -16,9 +16,13 @@ from unittest.mock import AsyncMock
 
 import pytest
 
+from roomkit import RoomKit
+from roomkit.channels.realtime_voice import RealtimeVoiceChannel
 from roomkit.providers.ai import ProviderError
 from roomkit.voice import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime import QwenLiveConfig, QwenLiveProvider
+from roomkit.voice.realtime.mock import MockRealtimeTransport
+from roomkit.voice.realtime.reasoning import ReasoningBackend
 
 
 class Socket:
@@ -140,6 +144,32 @@ async def test_frontend_replays_one_completed_call_once(
         {"type": "function_call_output", "call_id": "f0:call_1", "output": "37"},
     ] * 3
     assert all(e["type"] != "response.create" for e in socket.sent)
+
+
+@pytest.mark.parametrize("frontend_tools", [False, True])
+async def test_hosted_reasoning_warns_and_keeps_no_integrator_transcript(
+    socket: Socket, caplog: pytest.LogCaptureFixture, frontend_tools: bool
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test", frontend_tools=frontend_tools))
+    async with RoomKit() as kit:
+        channel = RealtimeVoiceChannel(
+            "qwen",
+            provider=provider,
+            transport=MockRealtimeTransport(),
+            reasoning_backend=AsyncMock(spec=ReasoningBackend),
+        )
+        kit.register_channel(channel)
+        await kit.create_room(room_id="room")
+        await kit.attach_channel("room", "qwen")
+        await channel.start_session("room", "caller", object())
+        heard = asyncio.Event()
+        provider.on_transcription(lambda *_: heard.set())
+        socket.push("session.input_transcript.delta", delta="When is my flight?")
+        await asyncio.wait_for(heard.wait(), 2)
+        assert not channel._transcript_ledger
+        warnings = [r for r in caplog.records if "reasoning_backend" in r.getMessage()]
+        assert len(warnings) == 1
+        assert warnings[0].levelno == logging.WARNING and "QwenLive" in warnings[0].getMessage()
 
 
 async def test_hosted_delegation_is_announced_once(socket: Socket, session: VoiceSession) -> None:

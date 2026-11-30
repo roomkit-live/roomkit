@@ -183,6 +183,10 @@ class OpenAILiveProvider(
         return False
 
     @property
+    def supports_integrator_delegation(self) -> bool:
+        return isinstance(self._delegation, IntegratorReasoning)
+
+    @property
     def delegation(self) -> HostedReasoning | IntegratorReasoning:
         """The delegation mode this provider opens its sessions with."""
         return self._delegation

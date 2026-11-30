@@ -160,6 +160,7 @@ async def test_a_reasoning_backend_gets_the_admitted_tools_and_is_refused_the_re
     calls, backend = _Calls(), _Backend()
     kit, _, provider, session = await _channel(calls, backend=backend)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results) and bool(calls.observed))
 
@@ -247,6 +248,7 @@ async def test_a_reasoning_backend_is_not_offered_a_gated_tool(tmp_path: Path) -
         calls, backend=backend, skills=_accounts_skill(tmp_path)
     )
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results))
 
@@ -401,6 +403,7 @@ async def test_a_delegation_offers_the_tools_the_participant_s_current_role_admi
     kit, _, provider, session = await _channel(
         calls, policy=observer_cannot_delete, role="observer", backend=backend
     )
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: len(backend.catalogues) == 1)
 

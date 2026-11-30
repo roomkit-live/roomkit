@@ -17,6 +17,8 @@ from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
 
+import pytest
+
 from roomkit import RoomKit
 from roomkit.channels._instruction import INSTRUCTION_MARKER
 from roomkit.channels._mark_copies import COPIED_MARK
@@ -59,6 +61,7 @@ async def test_a_role_read_that_fails_is_answered_by_the_fallback() -> None:
         raise ConnectionError("store down")
 
     kit.store.get_participant = store_down  # type: ignore[method-assign]
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(provider.delegation_outputs))
     await kit.close()
@@ -66,6 +69,35 @@ async def test_a_role_read_that_fails_is_answered_by_the_fallback() -> None:
     [(_, delegation_id, text, spoken)] = provider.delegation_outputs
     assert (delegation_id, spoken) == ("d1", True)
     assert text == "The delegated work could not be completed."
+
+
+async def test_a_failed_first_handoff_keeps_the_question_for_the_next_one(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _Recorder()
+    kit, _, provider, session = await _channel(
+        _Calls(), policy=OBSERVER_CANNOT_DELETE, role="member", backend=backend
+    )
+    try:
+
+        async def unavailable(*args: Any) -> None:
+            raise ConnectionError("store down")
+
+        with monkeypatch.context() as patch:
+            patch.setattr(kit.store, "get_participant", unavailable)
+            await provider.simulate_transcription(session, "When is my flight?", "user", False)
+            await provider.simulate_delegation(session, "failed", "integrator")
+            await until(lambda: bool(provider.delegation_outputs))
+        assert backend.requests == []
+        await provider.simulate_delegation(session, "retry", "integrator")
+        await until(lambda: bool(backend.requests))
+        [request] = backend.requests
+        assert request.first and request.delegation_id == "retry"
+        assert [(line.role, line.text) for line in request.transcript] == [
+            ("user", "When is my flight?")
+        ]
+    finally:
+        await kit.close()
 
 
 async def test_delegations_take_the_transcript_in_the_order_they_were_announced() -> None:
@@ -84,11 +116,17 @@ async def test_delegations_take_the_transcript_in_the_order_they_were_announced(
     await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await provider.simulate_delegation(session, "d2", "integrator")
-    await until(lambda: len(backend.requests) == 2)
+    await provider.simulate_transcription(session, "When is my next payment?", "user", False)
+    await provider.simulate_delegation(session, "d3", "integrator")
+    await until(lambda: len(backend.requests) == 3)
     await kit.close()
 
-    taken = {r.delegation_id: (r.first, [t.text for t in r.transcript]) for r in backend.requests}
-    assert taken == {"d1": (True, ["What is my balance?"]), "d2": (False, [])}
+    taken = [(r.delegation_id, r.first, [t.text for t in r.transcript]) for r in backend.requests]
+    assert taken == [
+        ("d1", True, ["What is my balance?"]),
+        ("d2", False, []),
+        ("d3", False, ["When is my next payment?"]),
+    ]
 
 
 async def test_a_delegation_follows_the_agent_the_room_talks_to_now() -> None:
@@ -106,6 +144,7 @@ async def test_a_delegation_follows_the_agent_the_room_talks_to_now() -> None:
     await kit.create_room(room_id="r1")
     await kit.attach_channel("r1", "rtv")
     session = await channel.start_session("r1", "u", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: len(backend.requests) == 1)
 
@@ -150,6 +189,7 @@ async def test_the_backend_door_exempts_none_of_the_channel_s_names_from_gating(
     await kit.create_room(room_id="r1")
     await kit.attach_channel("r1", "rt")
     session = await channel.start_session("r1", "u1", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results))
     await kit.close()
@@ -166,6 +206,7 @@ async def test_a_backend_reads_one_skill_refusal_at_the_gate_and_in_unavailable(
     kit, _, provider, session = await _channel(
         _Calls(), backend=backend, skills=_accounts_skill(tmp_path)
     )
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results))
     await kit.close()

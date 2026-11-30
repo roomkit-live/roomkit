@@ -357,6 +357,7 @@ async def test_a_hung_tool_a_reasoning_backend_calls_fails_its_call() -> None:
     hung, backend = _Hung(), _Backend()
     kit, provider, session = await _realtime(hung, reasoning_backend=backend)
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(backend.results))
 

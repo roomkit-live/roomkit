@@ -173,6 +173,7 @@ async def test_a_reasoning_backend_s_call_is_reported_under_its_model_s_id(case:
     if before is not None:
         kit.hook(HookTrigger.BEFORE_TOOL_USE, name="gate")(before)
     session = await channel.start_session("r", "u", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     async with asyncio.timeout(5):  # the backend's answer comes after any report of its turn
         while not (provider.delegation_outputs and reports):

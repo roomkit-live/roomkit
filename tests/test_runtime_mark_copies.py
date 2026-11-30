@@ -1149,6 +1149,7 @@ async def test_a_reasoning_backend_s_answer_holds_no_copy() -> None:
     await kit.attach_channel("r1", "rt")
     session = await channel.start_session("r1", "u1", "ws")
 
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await until(lambda: bool(provider.delegation_outputs))
     await kit.close()

@@ -139,7 +139,8 @@ class ReasoningRequest:
         delegation_id: Opaque provider identifier; returned unchanged with
             every output.
         transcript: User and assistant lines recorded since the previous
-            request — the backend's only account of what was asked.
+            handoff. A new request includes the caller's words; a continuation
+            of a request already delivered in this session may have no new lines.
         first: Whether this is the session's first request, in which case
             the transcript is the whole conversation so far.
         tools: The channel's declared tool catalogue, as tool dicts. The

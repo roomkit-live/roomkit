@@ -340,6 +340,7 @@ async def _backend_turn(rounds: list[list[AIToolCall]]) -> tuple[list[ToolCallEv
         reports.append(event)
 
     session = await channel.start_session("r", "u", "ws")
+    await provider.simulate_transcription(session, "What is my balance?", "user", False)
     await provider.simulate_delegation(session, "d1", "integrator")
     await _until(lambda: len(model.calls) > len(rounds) and len(reports) == 2)
     await kit.close()  # drains the ASYNC audit: a third report would be in
