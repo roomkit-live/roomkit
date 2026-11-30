@@ -1408,8 +1408,11 @@ def _outbound_stream(session_id: str, producer: str) -> str:
     """The outbound resampler's key for one producer's audio to a session.
 
     Length-prefixed, as the bridge's pair keys are: a session id is whatever
-    a backend made it, and the key must differ from the session id itself
-    (inbound's key) and from every other session's keys.
+    a backend made it, and the prefix keeps two sessions' outbound keys
+    apart. A key also differs from its own session's id, inbound's key.
+    Inbound keys are raw session ids, though: with a resampler configured
+    for both directions, a session whose id has this shape (``"3:abc>out"``)
+    shares a key with session ``abc``'s outbound stream.
     """
     return f"{len(session_id)}:{session_id}>{producer}"
 
