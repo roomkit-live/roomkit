@@ -1,0 +1,84 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-messenger-channel-hands-its-provider-the-event-and-the-recipient",
+  "title": "A Messenger channel delivers an event by handing its provider the event and the recipient its binding holds under facebook_user_id",
+  "rules": [
+    "§6.7",
+    "§10.2",
+    "Appendix A.5"
+  ],
+  "requirements": [
+    "RK-A.5-004",
+    "RK-A.5-005"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Messenger channel alone, as transports/a-platform-channel-hands-its-provider-the-event-and-the-binding-s-recipient hands one to each platform type. The provider is the implementation's public mock of the Messenger provider interface; its send is observed, its other members (verify_signature) and the webhook's parsing, a function beside the interface, are left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "messenger",
+        "type": "messenger",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "messenger",
+            "metadata": {
+              "facebook_user_id": "psid-1"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "messenger": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "psid-1"
+          }
+        ]
+      }
+    }
+  }
+}
