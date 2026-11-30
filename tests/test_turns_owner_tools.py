@@ -216,7 +216,7 @@ async def _answer_plain(arguments: dict[str, Any]) -> Any:
     ],
     ids=["raises", "no-value-text"],
 )
-async def test_a_handler_that_raises_or_answers_no_value_fails_the_call_with_its_class(
+async def test_a_handler_that_raises_or_answers_no_value_text_fails_the_call_with_its_class(
     serve: Any, detail: str
 ) -> None:
     agent = _agent("agent", _call("probe", {}), "sorry")
