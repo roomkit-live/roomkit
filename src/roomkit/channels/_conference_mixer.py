@@ -36,6 +36,8 @@ from typing import TYPE_CHECKING
 
 from roomkit.core.task_utils import log_task_exception
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
+from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 
 try:  # NumPy accelerates the mix; the pure-Python path mixes without it.
     import numpy as _np
@@ -72,19 +74,18 @@ MixedSender = Callable[[str, bytes], Awaitable[None]]
 
 
 def _best_resampler() -> ResamplerProvider:
-    """The best available resampler, NumPy where installed.
+    """The pipeline's default: the windowed sinc with NumPy, linear interpolation without.
 
     Mirrors the pipeline's own default rather than importing its private
-    factory across the subsystem boundary.
+    factory across the subsystem boundary. The sinc keeps each room's mix
+    continuous from one window to the next, a window no track filled
+    included: the provider hears the windows sent end to end too.
     """
     try:
-        from roomkit.voice.pipeline.resampler.numpy import NumpyResamplerProvider
-
-        return NumpyResamplerProvider()
+        import numpy  # noqa: F401 - only whether it is there
     except ImportError:  # pragma: no cover - exercised where numpy is absent
-        from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
-
         return LinearResamplerProvider()
+    return SincResamplerProvider()
 
 
 def mix_window(windows: list[bytes]) -> bytes:

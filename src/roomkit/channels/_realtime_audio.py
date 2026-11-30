@@ -14,6 +14,7 @@ from roomkit.channels._realtime_tool_calls import audio_starts_answer
 from roomkit.models.enums import Access, HookTrigger
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import VoiceSessionState
+from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 from roomkit.voice.utils import rms_db
 
 if TYPE_CHECKING:
@@ -27,18 +28,16 @@ logger = logging.getLogger("roomkit.channels.realtime_voice")
 
 
 def resampler_class(session_id: str) -> type[Any]:
-    """The resampler a realtime session uses: NumPy first, sinc without it.
+    """The resampler a realtime session uses: the windowed sinc, the pipeline's default.
 
-    NumPy's vectorised interpolation releases the GIL; the pure-Python sinc
-    fallback keeps the audio correct but can starve realtime pacing.
+    With NumPy each frame is a matrix product that releases the GIL; without
+    it, its pure-Python path keeps the audio correct but can starve realtime
+    pacing. A session's two instances are flushed at a response's end and
+    reset by a barge-in, so a response never opens with the end of another.
     """
     try:
-        from roomkit.voice.pipeline.resampler.numpy import NumpyResamplerProvider
-
-        return NumpyResamplerProvider
+        import numpy  # noqa: F401 - only whether it is there
     except ImportError:
-        from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
-
         logger.warning(
             "numpy unavailable — falling back to the pure-Python "
             "sinc resampler for session %s. Realtime pacing may "
@@ -46,7 +45,7 @@ def resampler_class(session_id: str) -> type[Any]:
             "resampling.",
             session_id,
         )
-        return SincResamplerProvider
+    return SincResamplerProvider
 
 
 # Outbound audio chunks a session may have queued before the bound bites.

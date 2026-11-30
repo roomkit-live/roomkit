@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **The audio bridge, a conference's mix for its speech-to-speech provider and a realtime session's own conversions resample with the windowed sinc, the pipeline's default, where they interpolated linearly** (RMK-2283): a 1 kHz tone's THD+N is -82 to -100 dB, where it was -14 to -28, a downsampling's alias 69 to 83 dB down, where it was 1 to 4, for 13 to 22 µs a 20 ms frame. Each bridge has its own resampler, a stream per speaker and listener, released when either leaves, and a mixing bridge converts each frame once per listener, which makes a ten-party mix three times cheaper. Without NumPy the bridge and the mix stay linear; no setting keeps linear interpolation with NumPy.
+
 ### Fixed
 
 - **A tool handler's value with no JSON form and no text of its own fails its call** (RFC §21.4, RMK-2192, RMK-2296), as does a hook's replacement: the model reads `{"error": "Tool 'get_report' failed (TypeError)"}` and the turn goes on, where it read Python's printing of the value, such as `<app.Report object at 0x7f…>`. A function, a method, a class or a module has none, nor has an object whose class takes both `__str__` and `__repr__` from `object`; any other value still reads as the text its class writes, such as a datetime, a `Decimal`, a `SimpleNamespace` or an attrs class's `Point(x=1, y=2)`. A tool the room owner serves (`OwnerTools`) fails such a call, or one with a value `json` refuses, such as a mapping with tuple keys, where the turn waited for its answer without end.

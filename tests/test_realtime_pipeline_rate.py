@@ -12,7 +12,9 @@ import asyncio
 import math
 from collections.abc import Callable
 
+import numpy as np
 import pytest
+from benchmarks.media import resample as figures
 
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
 from roomkit.voice.pipeline.config import AudioFormat, AudioPipelineConfig, AudioPipelineContract
@@ -108,19 +110,22 @@ def _loud_24k(frames: int) -> bytes:
     )
 
 
-async def _quiet_reply_after(cut: bool) -> bytes:
+async def _quiet_reply_after(cut: bool, converter: str) -> bytes:
     """A loud reply, ended or cut by the caller, then a silent one: what the
-    transport receives of the silent one, the pipeline taking 24 kHz to 8 kHz."""
+    transport receives of the silent one, taken from 24 kHz to 8 kHz by the
+    pipeline, or by the session's own conversion when there is none."""
     provider = MockRealtimeProvider()
     transport = MockRealtimeTransport()
     contract = AudioPipelineContract(transport_outbound_format=AudioFormat(sample_rate=8000))
+    by_pipeline = converter == "pipeline"
     channel = RealtimeVoiceChannel(
         "rt-tail",
         provider=provider,
         transport=transport,
         input_sample_rate=24000,
         output_sample_rate=24000,
-        pipeline=AudioPipelineConfig(contract=contract),
+        transport_sample_rate=None if by_pipeline else 8000,
+        pipeline=AudioPipelineConfig(contract=contract) if by_pipeline else None,
     )
     session = await channel.start_session("room-1", "user-1", "conn")
 
@@ -134,9 +139,10 @@ async def _quiet_reply_after(cut: bool) -> bytes:
         await provider.simulate_response_end(session)
     await provider.simulate_response_start(session)
     await provider.simulate_audio(session, b"\x00\x00" * 480)
-    await _until(lambda: len(transport.sent_audio) == 2)
+    # 20 ms at 8 kHz: the silent reply, after the loud one's flushed end, if any.
+    await _until(lambda: any(len(audio) == 320 for _, audio in transport.sent_audio))
     await channel.end_session(session)
-    return transport.sent_audio[1][1]
+    return next(audio for _, audio in transport.sent_audio if len(audio) == 320)
 
 
 async def _until(predicate: Callable[[], bool]) -> None:
@@ -147,11 +153,104 @@ async def _until(predicate: Callable[[], bool]) -> None:
     raise AssertionError("never reached")
 
 
+@pytest.mark.parametrize("converter", ["pipeline", "session"])
 @pytest.mark.parametrize("cut", [False, True], ids=["ended", "cut"])
-async def test_a_response_does_not_open_with_the_end_of_the_one_before(cut: bool) -> None:
-    quiet = await _quiet_reply_after(cut)
+async def test_a_response_does_not_open_with_the_end_of_the_one_before(
+    cut: bool, converter: str
+) -> None:
+    quiet = await _quiet_reply_after(cut, converter)
     opening = max(
         abs(int.from_bytes(quiet[i : i + 2], "little", signed=True))
         for i in range(0, len(quiet), 2)
     )
     assert opening == 0
+
+
+# The rates a realtime session converts between on its own, no pipeline: a
+# caller's transport (telephony, WebRTC) to the provider's 16 or 24 kHz, and
+# the provider's 24 kHz back to the transport. The thresholds are the pipeline
+# default's (RMK-2029), which the session's conversion meets too (RMK-2283).
+_INBOUND_PAIRS = [(8000, 16000), (8000, 24000), (48000, 24000), (48000, 16000)]
+_OUTBOUND_PAIRS = [(24000, 8000), (24000, 16000), (24000, 48000)]
+
+
+def _tone_chunks(rate: int, hz: float) -> list[bytes]:
+    pcm = np.rint(figures.AMPLITUDE * np.sin(2 * np.pi * hz * np.arange(rate) / rate))
+    data = pcm.astype(np.int16).tobytes()
+    step = 2 * rate // figures.FRAMES_PER_SECOND
+    return [data[i : i + step] for i in range(0, len(data) - step + 1, step)]
+
+
+def _settled(chunks: list[bytes]) -> np.ndarray:
+    return figures.settled([np.frombuffer(c, dtype=np.int16).astype(np.float64) for c in chunks])
+
+
+async def _heard_by_the_provider(
+    chunks: list[bytes], transport_rate: int, rate: int
+) -> np.ndarray:
+    """What a provider taking *rate* hears of a caller's *chunks* at *transport_rate*."""
+    provider, transport = MockRealtimeProvider(), MockRealtimeTransport()
+    channel = RealtimeVoiceChannel(
+        "rt-in",
+        provider=provider,
+        transport=transport,
+        input_sample_rate=rate,
+        output_sample_rate=24000,
+        transport_sample_rate=transport_rate,
+    )
+    session = await channel.start_session("room-1", "user-1", "conn")
+    for chunk in chunks:
+        await transport.simulate_client_audio(session, chunk)
+    expected = len(chunks) * 2 * rate // figures.FRAMES_PER_SECOND
+    await _until(lambda: sum(len(a) for _, a in provider.sent_audio) >= expected)
+    await channel.end_session(session)
+    return _settled([audio for _, audio in provider.sent_audio])
+
+
+async def _heard_by_the_caller(chunks: list[bytes], rate: int, transport_rate: int) -> np.ndarray:
+    """What a caller at *transport_rate* hears of a provider's *chunks* at *rate*."""
+    provider, transport = MockRealtimeProvider(), MockRealtimeTransport()
+    channel = RealtimeVoiceChannel(
+        "rt-out",
+        provider=provider,
+        transport=transport,
+        input_sample_rate=16000,
+        output_sample_rate=rate,
+        transport_sample_rate=transport_rate,
+    )
+    session = await channel.start_session("room-1", "user-1", "conn")
+    await provider.simulate_response_start(session)
+    for chunk in chunks:
+        await provider.simulate_audio(session, chunk)
+    await _until(lambda: len(transport.sent_audio) >= len(chunks))
+    await channel.end_session(session)
+    return _settled([audio for _, audio in transport.sent_audio[: len(chunks)]])
+
+
+@pytest.mark.parametrize(("transport_rate", "rate"), _INBOUND_PAIRS)
+async def test_the_provider_hears_a_caller_s_tone_clean(transport_rate: int, rate: int) -> None:
+    heard = await _heard_by_the_provider(
+        _tone_chunks(transport_rate, figures.TONE_HZ), transport_rate, rate
+    )
+    assert figures.thdn_db(heard, rate, figures.TONE_HZ) <= figures.THDN_DB
+
+
+@pytest.mark.parametrize(("rate", "transport_rate"), _OUTBOUND_PAIRS)
+async def test_the_caller_hears_the_provider_s_tone_clean(rate: int, transport_rate: int) -> None:
+    heard = await _heard_by_the_caller(_tone_chunks(rate, figures.TONE_HZ), rate, transport_rate)
+    assert figures.thdn_db(heard, transport_rate, figures.TONE_HZ) <= figures.THDN_DB
+
+
+@pytest.mark.parametrize(
+    ("src", "dst", "inbound"),
+    [(48000, 16000, True), (48000, 24000, True), (24000, 8000, False), (24000, 16000, False)],
+)
+async def test_a_session_leaves_out_what_the_other_side_s_rate_cannot_carry(
+    src: int, dst: int, inbound: bool
+) -> None:
+    high = _tone_chunks(src, figures.alias_tone_hz(src, dst))
+    heard = await (
+        _heard_by_the_provider(high, src, dst) if inbound else _heard_by_the_caller(high, src, dst)
+    )
+    sent = np.frombuffer(b"".join(high), dtype=np.int16).astype(np.float64)
+    assert figures.level_db(heard, sent) <= figures.ALIAS_DB

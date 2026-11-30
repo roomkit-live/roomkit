@@ -8,6 +8,9 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Literal
 
+from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
+from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
+
 if TYPE_CHECKING:
     from roomkit.voice.audio_frame import AudioFrame
     from roomkit.voice.backends.base import VoiceBackend
@@ -65,8 +68,9 @@ class _BridgedSession:
 class _MixingBuffer:
     """Per-room buffer holding the latest frame from each session."""
 
-    frames: dict[str, AudioFrame] = field(default_factory=dict)
-    """session_id -> latest AudioFrame."""
+    frames: dict[str, dict[str, AudioFrame]] = field(default_factory=dict)
+    """source session_id -> listener session_id -> its latest frame, at that
+    listener's rate."""
 
 
 class AudioBridge:
@@ -93,6 +97,9 @@ class AudioBridge:
         self._mix_buffers: dict[str, _MixingBuffer] = {}
         # Mixer: explicit > auto-detect (numpy > python)
         self._mixer = self._config.mixer or _get_default_mixer()
+        # This bridge's own: the default keeps each leg's last samples for
+        # its next frame, and a leg is one bridge's, released with it.
+        self._resampler = _default_resampler()
 
     @property
     def config(self) -> AudioBridgeConfig:
@@ -167,12 +174,14 @@ class AudioBridge:
         Args:
             session_id: The session to remove.
         """
+        peers: list[str] = []
         with self._lock:
             found_room_id: str | None = None
             for room_id, room in self._rooms.items():
                 if session_id in room:
                     del room[session_id]
                     found_room_id = room_id
+                    peers = list(room)
                     break
             if found_room_id is not None:
                 # Clean up mixing buffer entry
@@ -187,6 +196,7 @@ class AudioBridge:
                     session_id,
                     found_room_id,
                 )
+        self._release_legs(session_id, peers)
 
     def forward(self, session: VoiceSession, frame: AudioFrame) -> None:
         """Forward audio from this session to other sessions in the room.
@@ -243,6 +253,7 @@ class AudioBridge:
         with self._lock:
             self._rooms.clear()
             self._mix_buffers.clear()
+        self._resampler.reset()
 
     # ------------------------------------------------------------------
     # Forward strategy: send source frame directly to each target
@@ -265,39 +276,32 @@ class AudioBridge:
     def _forward_mix(self, session: VoiceSession, frame: AudioFrame) -> None:
         with self._lock:
             room_id = self._find_room_id(session.id)
-            if room_id is None:
+            buf = self._mix_buffers.get(room_id) if room_id is not None else None
+            if room_id is None or buf is None:
                 return
-            buf = self._mix_buffers.get(room_id)
-            if buf is None:
-                return
-            # Store latest frame from this source
-            buf.frames[session.id] = frame
-            # Collect targets and their mix frames
-            room = self._rooms.get(room_id, {})
-            # Each frame keeps the session it came from: the resampler keys its
-            # state on the (source, target) pair, not on the target alone.
-            mix_jobs: list[tuple[_BridgedSession, list[tuple[str, AudioFrame]]]] = []
-            for sid, bs in room.items():
+            listeners = [bs for sid, bs in self._rooms[room_id].items() if sid != session.id]
+        # This frame at each listener's rate, converted once, here: a leg is
+        # one continuous signal, fed by its own source's frames alone, though
+        # its latest frame is mixed again whenever another session sends.
+        # Converted before mixing, so that the samples are aligned in time.
+        legs = {bs.session.id: self._for_listener(session.id, bs, frame) for bs in listeners}
+        with self._lock:
+            buf.frames[session.id] = legs
+            mix_jobs: list[tuple[_BridgedSession, list[AudioFrame]]] = []
+            for sid, bs in self._rooms.get(room_id, {}).items():
                 if sid == session.id:
                     continue
-                # Collect frames from all sessions except this target, each
-                # still carrying the session it came from — the resampler keys
-                # its state on the pair, and one target mixes several sources.
-                others = [(s, f) for s, f in buf.frames.items() if s != sid]
+                # Every session's latest frame for this listener but its own.
+                others = [
+                    latest[sid]
+                    for source, latest in buf.frames.items()
+                    if source != sid and sid in latest
+                ]
                 if others:
                     mix_jobs.append((bs, others))
 
         for target, frames_to_mix in mix_jobs:
-            # Resample all source frames to the target's output rate before
-            # mixing so that samples are temporally aligned.
-            target_rate = target.output_sample_rate
-            resampled = [
-                self._resample(f, target_rate, _mix_stream(source_id, target.session.id))
-                if f.sample_rate != target_rate
-                else f
-                for source_id, f in frames_to_mix
-            ]
-            mixed = resampled[0] if len(resampled) == 1 else self._mixer.mix(resampled)
+            mixed = frames_to_mix[0] if len(frames_to_mix) == 1 else self._mixer.mix(frames_to_mix)
             self._send_to_target(session, target, mixed)
 
     # ------------------------------------------------------------------
@@ -312,11 +316,7 @@ class AudioBridge:
     ) -> None:
         try:
             # Always resample to the target's output rate before processing
-            target_rate = target.output_sample_rate
-            if frame.sample_rate != target_rate:
-                frame = self._resample(
-                    frame, target_rate, _mix_stream(source.id, target.session.id)
-                )
+            frame = self._for_listener(source.id, target, frame)
             if self._frame_processor is not None:
                 chunk = self._frame_processor(target.session, frame)
             else:
@@ -347,23 +347,32 @@ class AudioBridge:
                 return [bs for sid, bs in room.items() if sid != source_id]
         return []
 
-    @staticmethod
-    def _resample(frame: AudioFrame, target_rate: int, stream: str) -> AudioFrame:
-        """Resample a frame to the target sample rate using the linear resampler.
+    def _for_listener(
+        self, source_id: str, listener: _BridgedSession, frame: AudioFrame
+    ) -> AudioFrame:
+        """*frame* from *source_id*, at *listener*'s output rate.
 
-        The resampler instance is shared process-wide, so ``stream`` has to
-        separate every conversion whose state must not meet. On the mixing path
-        that is a *pair*, not a session: one target takes a frame from each of
-        the other participants, and keying on the destination alone would hand
-        them all the same buffer — the conference defect one layer down.
+        Each (source, listener) leg is a stream of its own in the resampler:
+        on the mixing path a listener takes a frame from each of the other
+        participants, and keying on the listener alone would hand them all
+        the same history, the conference defect one layer down.
         """
-        return _get_resampler().resample(
+        rate = listener.output_sample_rate
+        if frame.sample_rate == rate:
+            return frame
+        return self._resampler.resample(
             frame,
-            target_rate=target_rate,
+            target_rate=rate,
             target_channels=frame.channels,
             target_width=frame.sample_width,
-            stream=stream,
+            stream=_mix_stream(source_id, listener.session.id),
         )
+
+    def _release_legs(self, session_id: str, peers: list[str]) -> None:
+        """Drop what the resampler kept of the legs to and from a departed session."""
+        for peer in peers:
+            self._resampler.reset(_mix_stream(session_id, peer))
+            self._resampler.reset(_mix_stream(peer, session_id))
 
     @staticmethod
     def _frame_to_chunk(frame: AudioFrame) -> AudioChunk:
@@ -398,31 +407,19 @@ def _mix_stream(source_id: str, target_id: str) -> str:
     return f"{len(source_id)}:{source_id}:{target_id}"
 
 
-_resampler_lock = threading.Lock()
-_resampler_instance: ResamplerProvider | None = None
+def _default_resampler() -> ResamplerProvider:
+    """The pipeline's default: the windowed sinc with NumPy, linear interpolation without.
 
-
-def _get_resampler() -> ResamplerProvider:
-    """Return the best available resampler: NumPy if installed, else pure Python.
-
-    Uses double-checked locking so the fast path (already initialized) is
-    lock-free, while concurrent first calls are serialized.
+    Mirrors the pipeline's own choice rather than importing its private
+    factory. Without NumPy the sinc's pure-Python path costs 0.2 to 0.8 ms
+    per 20 ms frame, for every leg: linear interpolation is the one cheap
+    enough, at the cost of its alias and distortion.
     """
-    global _resampler_instance
-    if _resampler_instance is not None:
-        return _resampler_instance
-    with _resampler_lock:
-        if _resampler_instance is not None:
-            return _resampler_instance
-        try:
-            from roomkit.voice.pipeline.resampler.numpy import NumpyResamplerProvider
-
-            _resampler_instance = NumpyResamplerProvider()
-        except ImportError:
-            from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
-
-            _resampler_instance = LinearResamplerProvider()
-        return _resampler_instance
+    try:
+        import numpy  # noqa: F401 - only whether it is there
+    except ImportError:
+        return LinearResamplerProvider()
+    return SincResamplerProvider()
 
 
 def _get_default_mixer() -> MixerProvider:

@@ -1586,25 +1586,23 @@ class TestInterruptionFlush:
 
         session = await resample_channel.start_session(resample_room_id, "user-1", "fake-ws")
 
-        # Push one chunk (sinc resampler buffers first frame)
+        # Push one chunk: the sinc keeps its last samples for the next one
         audio_24k = struct.pack("<240h", *([500] * 240))
         await provider.simulate_audio(session, audio_24k)
         await advance()
 
-        # The first frame is still in the resampler buffer — interrupt should discard it
+        # The chunk's end is still in the resampler — interrupt should discard it
         await provider.simulate_speech_start(session)
-        await advance()
+        # The reset runs on the resample executor, behind the chunk's resample.
+        executor = resample_channel._resample_executor
+        assert executor is not None
+        await asyncio.get_running_loop().run_in_executor(executor, lambda: None)
 
         # Verify the resampler state was cleared
         resamplers = resample_channel._session_resamplers.get(session.id)
         assert resamplers is not None
-        # Outbound resampler should have no pending state. The Sinc provider
-        # keeps a look-ahead buffer in ``_state`` (must be empty after
-        # reset); the Numpy provider is stateless so the invariant is
-        # vacuously true — skip the attribute check in that case.
-        state = getattr(resamplers[1], "_state", None)
-        if state is not None:
-            assert len(state) == 0
+        # The sinc keeps each stream's history in ``_state``: empty after reset.
+        assert len(resamplers[1]._state) == 0
 
 
 class TestResamplingMatchingRates:

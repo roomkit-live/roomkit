@@ -10,7 +10,9 @@ import asyncio
 import math
 from dataclasses import dataclass
 
+import numpy as np
 import pytest
+from benchmarks.media import resample as figures
 
 from roomkit.channels._conference_mixer import (
     _RING_WINDOWS,
@@ -53,9 +55,9 @@ def make_mixer(capture: _Capture, *, input_sample_rate: int = RATE) -> Conferenc
     return mixer
 
 
-def feed_quietly(mixer: ConferenceMixer, lane: _Lane, data: bytes) -> None:
+def feed_quietly(mixer: ConferenceMixer, lane: _Lane, data: bytes, rate: int = RATE) -> None:
     """Feed a frame and stop the room's clock, so only _mix_once consumes."""
-    mixer.feed(lane, AudioFrame(data=data, sample_rate=RATE))
+    mixer.feed(lane, AudioFrame(data=data, sample_rate=rate))
     room = mixer._rooms[lane.room_id]
     if room.ticker is not None:
         room.ticker.cancel()
@@ -185,3 +187,65 @@ class TestLifecycle:
         await asyncio.sleep(0.1)
         assert capture.sent
         mixer.forget_room(ROOM)
+
+
+# The rates a mix meets on its way to a provider: the lanes' contract rate
+# (wideband, telephony, WebRTC) to a provider's 24 or 16 kHz input. The
+# thresholds are the pipeline default's (RMK-2029), which the mix's
+# conversion meets too (RMK-2283).
+_MIXER_PAIRS = [(16000, 24000), (8000, 24000), (48000, 24000), (48000, 16000), (8000, 16000)]
+
+
+def _tone_windows(rate: int, hz: float) -> list[bytes]:
+    pcm = np.rint(figures.AMPLITUDE * np.sin(2 * np.pi * hz * np.arange(rate) / rate))
+    data = pcm.astype(np.int16).tobytes()
+    step = 2 * rate // figures.FRAMES_PER_SECOND
+    return [data[i : i + step] for i in range(0, len(data) - step + 1, step)]
+
+
+async def _through_the_mixer(windows: list[bytes], rate: int, provider_rate: int) -> np.ndarray:
+    """What the provider hears of one track's *windows*, settled."""
+    capture = _Capture()
+    mixer = make_mixer(capture, input_sample_rate=provider_rate)
+    for window in windows:
+        feed_quietly(mixer, _Lane(ROOM, "t-1"), window, rate)
+        await mixer._mix_once(ROOM)
+    mixer.forget_room(ROOM)
+    return figures.settled(
+        [np.frombuffer(data, dtype=np.int16).astype(np.float64) for _, data in capture.sent]
+    )
+
+
+class TestResampling:
+    @pytest.mark.parametrize(("rate", "provider_rate"), _MIXER_PAIRS)
+    async def test_the_mix_reaches_the_provider_as_a_clean_tone(
+        self, rate: int, provider_rate: int
+    ) -> None:
+        heard = await _through_the_mixer(_tone_windows(rate, figures.TONE_HZ), rate, provider_rate)
+        assert figures.thdn_db(heard, provider_rate, figures.TONE_HZ) <= figures.THDN_DB
+
+    @pytest.mark.parametrize(("rate", "provider_rate"), [p for p in _MIXER_PAIRS if p[1] < p[0]])
+    async def test_the_mix_leaves_out_what_the_provider_s_rate_cannot_carry(
+        self, rate: int, provider_rate: int
+    ) -> None:
+        high = _tone_windows(rate, figures.alias_tone_hz(rate, provider_rate))
+        heard = await _through_the_mixer(high, rate, provider_rate)
+        sent = np.frombuffer(b"".join(high), dtype=np.int16).astype(np.float64)
+        assert figures.level_db(heard, sent) <= figures.ALIAS_DB
+
+    async def test_a_room_mixed_again_does_not_open_with_its_last_mix(self) -> None:
+        """The conversion keeps the mix's last samples for its next window:
+        a room forgotten takes them with it (RMK-2283)."""
+        capture = _Capture()
+        mixer = make_mixer(capture, input_sample_rate=24000)
+        for window in _tone_windows(RATE, figures.TONE_HZ)[:5]:
+            feed_quietly(mixer, _Lane(ROOM, "t-1"), window)
+            await mixer._mix_once(ROOM)
+        mixer.drop_track(ROOM, "t-1")  # the last track: the room is forgotten
+        capture.sent.clear()
+
+        feed_quietly(mixer, _Lane(ROOM, "t-2"), pcm(0))
+        await mixer._mix_once(ROOM)
+
+        [(_, opening)] = capture.sent
+        assert np.abs(np.frombuffer(opening, dtype=np.int16)).max() == 0

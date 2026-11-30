@@ -5,7 +5,9 @@ from __future__ import annotations
 import asyncio
 import struct
 
+import numpy as np
 import pytest
+from benchmarks.media import resample as figures
 
 from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
 from roomkit.voice import MockVADProvider, VADEvent, VADEventType
@@ -1086,6 +1088,108 @@ class TestCrossRateResampling:
 
         bridge.forward(s1, _make_frame([1000] * 160))
         assert len(backend.sent_audio) == 0
+
+
+# The rates a bridge meets: WebRTC (48 kHz), telephony (8 kHz), wideband
+# (16 kHz) and 24 kHz transports, each way. The thresholds are the pipeline
+# default's (RMK-2029), which the bridge's conversion meets too (RMK-2283).
+_BRIDGE_PAIRS = [
+    (48000, 8000),
+    (8000, 48000),
+    (48000, 16000),
+    (16000, 48000),
+    (16000, 8000),
+    (8000, 16000),
+    (24000, 16000),
+    (16000, 24000),
+]
+
+
+async def _bridged_pair(
+    bridge: AudioBridge, backend: MockVoiceBackend, src: int, dst: int
+) -> tuple[object, object]:
+    speaker = await backend.connect("room-1", "speaker", "voice")
+    speaker.metadata["input_sample_rate"] = src
+    listener = await backend.connect("room-1", "listener", "voice")
+    listener.metadata["input_sample_rate"] = dst
+    bridge.add_session(speaker, "room-1", backend)
+    bridge.add_session(listener, "room-1", backend)
+    return speaker, listener
+
+
+def _tone_frames(rate: int, hz: float) -> list[AudioFrame]:
+    pcm = np.rint(figures.AMPLITUDE * np.sin(2 * np.pi * hz * np.arange(rate) / rate))
+    step = rate // figures.FRAMES_PER_SECOND
+    data = pcm.astype(np.int16)
+    return [
+        AudioFrame(data=data[i : i + step].tobytes(), sample_rate=rate)
+        for i in range(0, rate - step + 1, step)
+    ]
+
+
+async def _through_the_bridge(frames: list[AudioFrame], src: int, dst: int) -> np.ndarray:
+    """What a listener at *dst* hears of *frames* sent at *src*, settled."""
+    backend = MockVoiceBackend()
+    bridge = AudioBridge()
+    speaker, _ = await _bridged_pair(bridge, backend, src, dst)
+    for frame in frames:
+        bridge.forward(speaker, frame)
+    return figures.settled(
+        [np.frombuffer(data, dtype=np.int16).astype(np.float64) for _, data in backend.sent_audio]
+    )
+
+
+@pytest.mark.parametrize(("src", "dst"), _BRIDGE_PAIRS)
+async def test_the_bridge_leaves_a_tone_clean(src: int, dst: int) -> None:
+    heard = await _through_the_bridge(_tone_frames(src, figures.TONE_HZ), src, dst)
+    assert figures.thdn_db(heard, dst, figures.TONE_HZ) <= figures.THDN_DB
+
+
+@pytest.mark.parametrize(("src", "dst"), [p for p in _BRIDGE_PAIRS if p[1] < p[0]])
+async def test_the_bridge_removes_what_the_listener_s_rate_cannot_carry(
+    src: int, dst: int
+) -> None:
+    high = _tone_frames(src, figures.alias_tone_hz(src, dst))
+    heard = await _through_the_bridge(high, src, dst)
+    sent = np.concatenate([np.frombuffer(f.data, dtype=np.int16) for f in high])
+    assert figures.level_db(heard, sent.astype(np.float64)) <= figures.ALIAS_DB
+
+
+async def test_a_session_back_in_the_bridge_does_not_open_with_what_it_said_before() -> None:
+    """The bridge's conversion keeps a leg's last samples for its next frame:
+    a session that leaves takes its legs with it (RMK-2283)."""
+    backend = MockVoiceBackend()
+    bridge = AudioBridge()
+    speaker, listener = await _bridged_pair(bridge, backend, 48000, 8000)
+    for frame in _tone_frames(48000, figures.TONE_HZ)[:5]:
+        bridge.forward(speaker, frame)
+    bridge.remove_session(speaker.id)
+    bridge.add_session(speaker, "room-1", backend)
+    backend.sent_audio.clear()
+
+    bridge.forward(speaker, AudioFrame(data=bytes(1920), sample_rate=48000))
+
+    [(_, opening)] = backend.sent_audio
+    assert np.abs(np.frombuffer(opening, dtype=np.int16)).max() == 0
+
+
+async def test_two_bridges_keep_their_legs_apart() -> None:
+    """Two channels' bridges may carry sessions of the same ids: neither
+    hears the other's audio (RMK-2283)."""
+    loud_backend, quiet_backend = MockVoiceBackend(), MockVoiceBackend()
+    loud, quiet = AudioBridge(), AudioBridge()
+    speaker, _ = await _bridged_pair(loud, loud_backend, 48000, 8000)
+    quiet.add_session(speaker, "room-1", quiet_backend)
+    for session, _ in loud.get_bridged_sessions("room-1"):
+        if session.id != speaker.id:
+            quiet.add_session(session, "room-1", quiet_backend)
+    for frame in _tone_frames(48000, figures.TONE_HZ)[:5]:
+        loud.forward(speaker, frame)
+
+    quiet.forward(speaker, AudioFrame(data=bytes(1920), sample_rate=48000))
+
+    [(_, opening)] = quiet_backend.sent_audio
+    assert np.abs(np.frombuffer(opening, dtype=np.int16)).max() == 0
 
 
 class TestBridgeSessionQueries:
