@@ -5,8 +5,8 @@ number, ``None``) reaches the model as JSON, on both tool loops and in realtime,
 without failing the turn; so does a hook's replacement. A value with no JSON
 form reads as its own text, its class's ``__str__`` or ``__repr__``; one with
 none (a plain object, a function, a method, a class, a module) fails its call,
-never the turn (RMK-2192, RMK-2296), and so does a handler's slip whose
-printing names an address or a path, such as a coroutine it forgot to await
+never the turn (RMK-2192, RMK-2296), and so does a handler's slip, such as a
+coroutine it forgot to await, whose printing often names an address or a path
 (RMK-2299).
 An unknown, unavailable or repeated call is a refusal carrying the failure
 marker; a declared tool no handler serves goes to ON_TOOL_CALL's hooks with no
@@ -275,8 +275,8 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
         (lambda: int, _refused("type")),
         (lambda: json, _refused("module")),
         (lambda: {"rows": [1], "cursor": _Plain()}, _refused("_Plain")),
-        # A handler's slip: Python's printing of it names an address or a
-        # path, and no answer comes of it (RMK-2299).
+        # A handler's slip: Python's printing of it often names an address or
+        # a path, and no answer comes of it (RMK-2299).
         (_fetch, _refused("coroutine", FORGOT_AWAIT)),
         (lambda: asyncio.ensure_future(_fetch()), _refused("Task", FORGOT_AWAIT)),
         (lambda: asyncio.get_running_loop().create_future(), _refused("Future", FORGOT_AWAIT)),
