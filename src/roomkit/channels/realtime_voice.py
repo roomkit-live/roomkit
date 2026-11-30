@@ -98,6 +98,8 @@ from roomkit.core.task_utils import (
     acting_tasks,
     check_open,
     close_unstarted,
+    spared_by_close,
+    start_named,
     wait_for_unspared,
 )
 from roomkit.models.channel import ChannelBinding, ChannelCapabilities, ChannelOutput
@@ -154,6 +156,30 @@ class _SessionTeardown:
 
     owner: asyncio.Task[Any] | None
     done: asyncio.Future[None]
+    transcript_caller: asyncio.Future[None]
+
+    def note_caller(self, session_id: str) -> None:
+        # A transcript hook can own or join this teardown. Waiting for the
+        # FIFO behind that hook would make it wait for itself.
+        name = f"rt_transcription:{session_id}"
+        if not self.transcript_caller.done() and any(
+            task.get_name() == name and not task.done() for task in spared_by_close()
+        ):
+            self.transcript_caller.set_result(None)
+
+    async def drain_transcripts(self, session_id: str, scheduled: set[asyncio.Task[Any]]) -> None:
+        name = f"rt_transcription:{session_id}"
+        pending = [task for task in scheduled if task.get_name() == name and not task.done()]
+        if not pending or self.transcript_caller.done():
+            return
+        settled = asyncio.gather(*pending, return_exceptions=True)
+        done, _ = await asyncio.wait(
+            (settled, self.transcript_caller),
+            timeout=CLOSE_WAIT_S,
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+        if not done:
+            logger.warning("Timed out draining transcriptions for session %s", session_id)
 
 
 @dataclass(frozen=True)
@@ -1730,10 +1756,19 @@ class RealtimeVoiceChannel(
             teardown = self._session_teardowns.get(session.id)
             owned = teardown is None
             if teardown is None:
+                if (
+                    session.state == VoiceSessionState.ENDED
+                    and session.id not in self._session_rooms
+                ):
+                    return
+                loop = asyncio.get_running_loop()
                 teardown = _SessionTeardown(
-                    owner=current, done=asyncio.get_running_loop().create_future()
+                    owner=current,
+                    done=loop.create_future(),
+                    transcript_caller=loop.create_future(),
                 )
                 self._session_teardowns[session.id] = teardown
+        teardown.note_caller(session.id)
         if not owned:
             # Not when this code runs as its owner (a handler of the session's
             # end closing the kit), which would wait for itself, the close's
@@ -1744,7 +1779,7 @@ class RealtimeVoiceChannel(
             return
         try:
             await self._before_session_teardown(session)
-            await self._end_session_owned(session)
+            await self._end_session_owned(session, teardown)
         finally:
             with self._state_lock:
                 self._session_teardowns.pop(session.id, None)
@@ -1797,7 +1832,7 @@ class RealtimeVoiceChannel(
                 )
         await report_interrupted_calls(self, interrupted, SESSION_ENDED)
 
-    async def _end_session_owned(self, session: VoiceSession) -> None:
+    async def _end_session_owned(self, session: VoiceSession, teardown: _SessionTeardown) -> None:
         """The teardown itself, run once per session by ``end_session``."""
         # Stop admitting calls and audio before this teardown's asynchronous
         # steps. A session hangup must also stop its in-flight tools without
@@ -1828,6 +1863,14 @@ class RealtimeVoiceChannel(
         except Exception:
             logger.exception("Error disconnecting provider for session %s", session.id)
 
+        # The provider may have delivered its last words in its closing frame.
+        # Publish them while their transport and room binding are still here.
+        try:
+            await teardown.drain_transcripts(session.id, self._scheduled_tasks)
+        finally:
+            await self._release_disconnected_session(session, room_id)
+
+    async def _release_disconnected_session(self, session: VoiceSession, room_id: str) -> None:
         try:
             await self._transport.disconnect(session)
         except Exception:
@@ -2327,9 +2370,10 @@ class RealtimeVoiceChannel(
         coro: Any,
         *,
         name: str,
+        held: bool = False,
     ) -> asyncio.Task[Any]:
-        """Create a tracked asyncio task with automatic cleanup and error logging."""
-        task = loop.create_task(coro, name=name)
+        """Track a task and optionally identify it to teardown from inside its hooks."""
+        task = start_named(coro, name=name) if held else loop.create_task(coro, name=name)
         task.add_done_callback(self._task_done)
         self._scheduled_tasks.add(task)
         return task

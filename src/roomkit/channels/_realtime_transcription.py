@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from roomkit.channels._realtime_tool_calls import transcript_starts_answer
 from roomkit.channels._room_hooks import RoomHooks
 from roomkit.core._reentrance import within_turn
-from roomkit.core.exceptions import ChannelNotFoundError
+from roomkit.core.exceptions import ChannelNotFoundError, KitClosedError
 from roomkit.models.enums import HookTrigger
 from roomkit.models.event import TextContent
 from roomkit.voice.base import VoiceSessionState
@@ -59,7 +59,7 @@ class RealtimeTranscriptionHost(Protocol):
     channel_id: str
     provider_name: str | None
 
-    def _track_task(self, loop: Any, coro: Any, *, name: str) -> Any: ...
+    def _track_task(self, loop: Any, coro: Any, *, name: str, held: bool = False) -> Any: ...
 
     async def _send_client_message(self, session: Any, message: dict[str, Any]) -> None: ...
 
@@ -128,14 +128,29 @@ class RealtimeTranscriptionMixin:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
+        # A hook may end the session while a final already received waits
+        # behind it. Keep that final's destination and place in the FIFO.
+        with self._state_lock:
+            room_id = self._session_rooms.get(session.id)
+            if not room_id or self._framework is None:
+                return
+            lock = self._transcription_order_locks.setdefault(session.id, asyncio.Lock())
         self._track_task(
             loop,
-            self._process_transcription(session, text, role, is_final, chain_depth),
+            self._process_transcription(session, text, role, is_final, chain_depth, room_id, lock),
             name=f"rt_transcription:{session.id}",
+            held=True,
         )
 
     async def _process_transcription(
-        self, session: VoiceSession, text: str, role: str, is_final: bool, chain_depth: int
+        self,
+        session: VoiceSession,
+        text: str,
+        role: str,
+        is_final: bool,
+        chain_depth: int,
+        room_id: str,
+        lock: asyncio.Lock,
     ) -> None:
         """Process a transcription: fire hooks, emit event, send to client.
 
@@ -149,12 +164,6 @@ class RealtimeTranscriptionMixin:
         an already-finalised utterance downstream (duplicate chat bubbles).
         The per-session lock is FIFO, so processing keeps arrival order.
         """
-        if not self._framework or self._session_let_go(session):
-            # A session its room let go of while the task waited keeps no lock.
-            return
-
-        with self._state_lock:
-            lock = self._transcription_order_locks.setdefault(session.id, asyncio.Lock())
         # What the model says is its answer: the hooks it fires call into a
         # room at least that deep, as a turn's (RFC §8.3, RMK-983), so a
         # hook that tells the model something at each answer ends at the
@@ -162,22 +171,25 @@ class RealtimeTranscriptionMixin:
         async with lock:
             with within_turn(chain_depth):
                 await self._process_transcription_locked(
-                    session, text, role, is_final, chain_depth
+                    session, text, role, is_final, chain_depth, room_id
                 )
 
     async def _process_transcription_locked(
-        self, session: VoiceSession, text: str, role: str, is_final: bool, chain_depth: int
+        self,
+        session: VoiceSession,
+        text: str,
+        role: str,
+        is_final: bool,
+        chain_depth: int,
+        room_id: str,
     ) -> None:
         if not self._framework:
             return
 
-        with self._state_lock:
-            room_id = self._session_rooms.get(session.id)
-        if not room_id:
-            return
-
         # Partial transcriptions: send to client UI and fire async hooks
         if not is_final:
+            if self._session_let_go(session):
+                return
             try:
                 await self._send_client_message(
                     session,
@@ -212,7 +224,11 @@ class RealtimeTranscriptionMixin:
 
         # Tool-call-as-text recovery: detect when the model speaks a tool
         # call (e.g. "call:send_to_agent{task:...}") instead of invoking it.
-        if role == "assistant" and getattr(self, "_tool_recovery_enabled", False):
+        if (
+            role == "assistant"
+            and getattr(self, "_tool_recovery_enabled", False)
+            and not self._session_let_go(session)
+        ):
             recovered, remaining = self._try_recover_tool_call_from_text(session, text)  # ty: ignore[unresolved-attribute]
             if recovered:
                 if not remaining or not remaining.strip():
@@ -253,15 +269,16 @@ class RealtimeTranscriptionMixin:
             ):
                 final_text = hook_result.event.text
 
-            await self._send_client_message(
-                session,
-                {
-                    "type": "transcription",
-                    "text": final_text,
-                    "role": role,
-                    "is_final": is_final,
-                },
-            )
+            if not self._session_let_go(session):
+                await self._send_client_message(
+                    session,
+                    {
+                        "type": "transcription",
+                        "text": final_text,
+                        "role": role,
+                        "is_final": is_final,
+                    },
+                )
 
             if role == "assistant":
                 self._note_last_assistant_text(session, final_text)
@@ -322,20 +339,24 @@ class RealtimeTranscriptionMixin:
             with self._state_lock:
                 turn_start = self._user_turn_start_at.pop(session.id, None)
             created_at = turn_start or (datetime.now(UTC) - timedelta(seconds=2))
-        await self._framework.send_event(
-            room_id,
-            self.channel_id,
-            TextContent(body=final_text),
-            chain_depth=chain_depth,
-            participant_id=participant_id,
-            metadata={
-                "voice_session_id": session.id,
-                "source": "realtime_voice",
-                "role": role,
-            },
-            provider=self.provider_name,
-            created_at=created_at,
-        )
+        try:
+            await self._framework.send_event(
+                room_id,
+                self.channel_id,
+                TextContent(body=final_text),
+                chain_depth=chain_depth,
+                participant_id=participant_id,
+                metadata={
+                    "voice_session_id": session.id,
+                    "source": "realtime_voice",
+                    "role": role,
+                },
+                provider=self.provider_name,
+                created_at=created_at,
+            )
+        except KitClosedError:
+            # A provider may flush its last words while the kit is closing its channels.
+            logger.debug("Kit closed during transcript delivery for session %s", session.id)
 
     def _session_answer_depth(self, session_id: str) -> AnswerDepth:
         """What the session's model heard last (RFC §12.4)."""

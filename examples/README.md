@@ -73,7 +73,7 @@ CONSOLE=1 uv run python examples/<example>.py
 | `realtime_voice_fastrtc.py` | Gemini + WebRTC | Gemini Live speech-to-speech over FastRTC WebRTC |
 | `realtime_voice_local_gemini.py` | Gemini + local | Gemini Live with local mic and speakers |
 | `realtime_voice_local_openai.py` | OpenAI Realtime | OpenAI Realtime with local mic and speakers |
-| [realtime_voice_local_qwen.py](realtime_voice_local_qwen.py) | Qwen Audio Live | Speak over the assistant, call an inventory tool, or delegate arithmetic using a microphone and headphones |
+| [realtime_voice_local_qwen.py](realtime_voice_local_qwen.py) | Qwen Audio Live | Speak over the assistant, call an inventory tool, or delegate arithmetic with a microphone and echo cancellation |
 | [realtime_qwen_live_probe.py](realtime_qwen_live_probe.py) | Qwen Audio Live | Exercise duplex, frontend tools and hosted reasoning with synthetic speech and optional WAV capture |
 | `realtime_voice_local_elevenlabs.py` | ElevenLabs | ElevenLabs speech-to-speech with local mic |
 | `realtime_voice_local_xai.py` | xAI Realtime | xAI Grok Realtime with local mic and speakers |

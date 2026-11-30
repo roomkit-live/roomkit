@@ -5,6 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import signal
+import sys
+from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock
 
@@ -382,3 +385,91 @@ async def test_replaced_reader_leaves_new_connection_calls_answerable(
     await provider.submit_tool_result(session, "call2", "37")
     assert replacement.sent[-1]["item"]["output"] == "37"
     await provider.disconnect(session)
+
+
+async def test_microphone_example_stores_the_final_transcript_on_stop(
+    socket: Socket, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from roomkit import RoomKit, TextContent
+    from roomkit.store import InMemoryStore
+    from roomkit.voice.realtime import MockRealtimeTransport
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "examples"))
+    from examples import realtime_voice_local_qwen as demo
+
+    store = InMemoryStore()
+    kit = RoomKit(store=store)
+    monkeypatch.setattr(demo, "RoomKit", lambda: kit)
+    monkeypatch.setattr(demo, "LocalAudioBackend", lambda **kwargs: MockRealtimeTransport())
+    monkeypatch.setenv("DASHSCOPE_API_KEY", "test")
+    monkeypatch.setenv("AEC", "0")
+    # Stop through the demo's normal signal handler without sending SIGINT to pytest.
+    monkeypatch.setattr(
+        asyncio.get_running_loop(),
+        "add_signal_handler",
+        lambda sig, cb: cb() if sig == signal.SIGINT else None,
+    )
+    send = socket.send
+
+    async def send_with_final_words(data: str) -> None:
+        if json.loads(data)["type"] == "session.close":
+            socket.push("session.input_transcript.delta", delta="Goodbye.")
+        await send(data)
+
+    monkeypatch.setattr(socket, "send", send_with_final_words)
+    await demo.main()
+    events = await store.list_events("qwen-demo")
+    assert [e.content.body for e in events if isinstance(e.content, TextContent)] == ["Goodbye."]
+
+
+@pytest.mark.parametrize("with_aec", [True, False])
+async def test_microphone_example_plays_across_a_late_qwen_packet(
+    monkeypatch: pytest.MonkeyPatch,
+    with_aec: bool,
+) -> None:
+    from roomkit.voice.pipeline.aec.mock import MockAECProvider
+    from tests.test_voice_local import _drain_block, _mock_sounddevice
+
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "examples"))
+    from examples import realtime_voice_local_qwen as demo
+
+    aec = MockAECProvider()
+    if with_aec:
+        monkeypatch.delenv("AEC", raising=False)
+        monkeypatch.setattr(demo, "build_aec", lambda *args: aec)
+    else:
+        monkeypatch.setenv("AEC", "0")
+    monkeypatch.setitem(sys.modules, "sounddevice", _mock_sounddevice())
+    transport = demo.build_transport()
+    session = await transport.connect("room", "user", "qwen")
+    try:
+        await transport.accept(session, None)
+        # 160 ms of PCM per packet. The second packet is 60 ms late.
+        packet = b"\x01\x01" * 3840
+        rendered = []
+        for tick in range(28):
+            if tick in (0, 11):
+                await transport.send_audio(session, packet)
+            if tick == 11:
+                transport.end_of_response(session)
+            rendered.append(_drain_block(transport))
+        played = b"".join(rendered).strip(b"\x00")
+        assert played == packet * 2
+        assert transport.rt_underruns == 0
+        if with_aec:
+            assert {f.sample_rate for f in aec.reference_frames} == {16000}
+            assert any(any(f.data) for f in aec.reference_frames)
+    finally:
+        await transport.close()
+
+
+def test_microphone_example_requires_headphones_when_aec_is_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.syspath_prepend(str(Path(__file__).resolve().parents[3] / "examples"))
+    from examples import realtime_voice_local_qwen as demo
+
+    monkeypatch.delenv("AEC", raising=False)
+    monkeypatch.setattr(demo, "build_aec", lambda *args: None)
+    with pytest.raises(SystemExit, match="headphones with AEC=0"):
+        demo.build_transport()

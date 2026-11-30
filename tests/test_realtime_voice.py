@@ -609,6 +609,123 @@ class TestTranscriptions:
         assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
         assert any("Channel detached during teardown" in r.getMessage() for r in caplog.records)
 
+    async def test_ending_a_finished_session_emits_its_end_once(
+        self, kit: RoomKit, channel: RealtimeVoiceChannel, room_id: str
+    ) -> None:
+        ended = []
+
+        @kit.on("voice_session_ended")
+        async def on_end(event):
+            ended.append(event)
+
+        session = await channel.start_session(room_id, "user-1", "fake-ws")
+        await channel.end_session(session)
+        await channel.end_session(session)
+        assert len(ended) == 1
+
+    @pytest.mark.parametrize("end_from_outside", [True, False])
+    async def test_transcription_hook_can_end_its_own_session(
+        self,
+        kit: RoomKit,
+        channel: RealtimeVoiceChannel,
+        provider: MockRealtimeProvider,
+        room_id: str,
+        end_from_outside: bool,
+    ) -> None:
+        session = await channel.start_session(room_id, "user-1", "fake-ws")
+        entered, release, finished = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        @kit.hook(HookTrigger.ON_TRANSCRIPTION)
+        async def hang_up(event, context):
+            entered.set()
+            await release.wait()
+            await channel.end_session(session)
+            finished.set()
+            return HookResult.allow()
+
+        await provider.simulate_transcription(session, "Goodbye.", "user", True)
+        async with asyncio.timeout(2):
+            await entered.wait()
+            await provider.simulate_transcription(session, "Take care.", "assistant", True)
+            if end_from_outside:
+                outer = asyncio.create_task(channel.end_session(session))
+                await asyncio.sleep(0)
+            release.set()
+            await finished.wait()
+            if end_from_outside:
+                await outer
+        await _settled(channel)
+        events = await kit.get_timeline(room_id)
+        assert [e.content.body for e in events if isinstance(e.content, TextContent)] == [
+            "Goodbye.",
+            "Take care.",
+        ]
+        assert session.state == VoiceSessionState.ENDED
+
+    async def test_cancelling_transcript_drain_still_disconnects_transport(
+        self,
+        kit: RoomKit,
+        channel: RealtimeVoiceChannel,
+        provider: MockRealtimeProvider,
+        transport: MockRealtimeTransport,
+        room_id: str,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        session = await channel.start_session(room_id, "user-1", "fake-ws")
+        entered, release, disconnected = asyncio.Event(), asyncio.Event(), asyncio.Event()
+
+        @kit.hook(HookTrigger.ON_TRANSCRIPTION)
+        async def slow_hook(event, context):
+            entered.set()
+            await release.wait()
+            return HookResult.allow()
+
+        disconnect = provider.disconnect
+
+        async def finish_provider(ending: VoiceSession) -> None:
+            await disconnect(ending)
+            disconnected.set()
+
+        monkeypatch.setattr(provider, "disconnect", finish_provider)
+        await provider.simulate_transcription(session, "Goodbye.", "user", True)
+        await entered.wait()
+        stop = asyncio.create_task(channel.end_session(session))
+        try:
+            await disconnected.wait()
+            stop.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stop
+            assert not channel.get_room_sessions(room_id)
+            assert any(c.method == "disconnect" for c in transport.calls)
+        finally:
+            release.set()
+            await kit.close()
+
+    async def test_final_transcription_during_kit_shutdown(
+        self,
+        kit: RoomKit,
+        channel: RealtimeVoiceChannel,
+        provider: MockRealtimeProvider,
+        transport: MockRealtimeTransport,
+        room_id: str,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        session = await channel.start_session(room_id, "user-1", "fake-ws")
+        disconnect = provider.disconnect
+
+        async def flush_then_disconnect(ending: VoiceSession) -> None:
+            await provider.simulate_transcription(ending, "Goodbye.", "user", True)
+            await _settled(channel)
+            await disconnect(ending)
+
+        monkeypatch.setattr(provider, "disconnect", flush_then_disconnect)
+        await kit.close()
+
+        assert any(m.get("text") == "Goodbye." for _, m in transport.sent_messages)
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+        assert session.state == VoiceSessionState.ENDED
+
 
 class TestTextInjection:
     async def test_text_from_another_channel_enters_as_its_author_s_quoted_words(
