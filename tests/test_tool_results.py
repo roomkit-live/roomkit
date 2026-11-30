@@ -2,7 +2,9 @@
 
 A handler's return value outside the contract (a mapping, a list of values, a
 number, ``None``) reaches the model as JSON, on both tool loops and in realtime,
-without failing the turn; so does a hook's replacement. An unknown, unavailable
+without failing the turn; so does a hook's replacement. A value with no JSON
+form and no value text of its own fails its call, never the turn (RMK-2192).
+An unknown, unavailable
 or repeated call is a refusal carrying the failure marker; a declared tool no
 handler serves goes to ON_TOOL_CALL's hooks with no result, and fails once if
 none serves it.
@@ -13,7 +15,10 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass
+from datetime import datetime
+from decimal import Decimal
 from typing import Any
+from uuid import UUID
 
 import pytest
 from pydantic import BaseModel
@@ -56,8 +61,20 @@ class _Pair:
     b: str
 
 
+class _Plain:
+    """No JSON form, and no value text of its own: Python would print it."""
+
+
+class _Money:
+    """No JSON form, but a value text of its own."""
+
+    def __str__(self) -> str:
+        return "12.50 CAD"
+
+
 T = AITool(name="t", description="a tool", parameters=SCHEMA)
 VALUES = [["a", "b"], [{"id": 1}], {"ok": True, "n": None}, None, 3]
+REFUSED = json.dumps({"error": "Tool 't' failed (TypeError)"})
 
 
 class _Round:
@@ -124,8 +141,12 @@ async def test_a_return_value_outside_the_contract_reaches_the_model_as_json(
     assert [(p.result, p.is_error) for p in parts] == [(json.dumps(value), False)]
 
 
-@pytest.mark.parametrize("value", VALUES, ids=["list-str", "list-dict", "dict", "none", "int"])
-async def test_a_realtime_call_reads_the_same_json(value: Any) -> None:
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [*((value, json.dumps(value)) for value in VALUES), (_Plain(), REFUSED)],
+    ids=["list-str", "list-dict", "dict", "none", "int", "no-value-text"],
+)
+async def test_a_realtime_call_reads_what_a_text_call_reads(value: Any, expected: str) -> None:
     async def handler(name: str, arguments: dict[str, Any]) -> Any:
         return value
 
@@ -146,7 +167,7 @@ async def test_a_realtime_call_reads_the_same_json(value: Any) -> None:
     await provider.simulate_tool_call(session, "c1", "t", {})
     await asyncio.sleep(0.05)
 
-    assert provider.tool_results[0][2] == json.dumps(value)
+    assert provider.tool_results[0][2] == expected
     await kit.close()
 
 
@@ -186,6 +207,38 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
     assert [(e.result, e.is_error) for e in observed] == [('{"temp": 22}', False)]
     assert len(framework_events) == 1
     await kit.close()
+
+
+@pytest.mark.parametrize(
+    ("value", "type_name"),
+    [
+        (_Plain(), "_Plain"),
+        (lambda: 1, "function"),
+        (int, "type"),
+        (json, "module"),
+        ({"rows": [1], "cursor": _Plain()}, "_Plain"),
+    ],
+    ids=["plain-object", "function", "class", "module", "nested"],
+)
+async def test_a_value_with_no_value_text_fails_its_call_not_the_turn(
+    value: Any, type_name: str, streaming: bool
+) -> None:
+    """Python's printing of such a value is no answer: a plain object's names
+    its address (RFC §21.4). The value is refused as ``json`` refuses one it
+    cannot serialize, and the model reads the call's failure."""
+
+    async def handler(name: str, arguments: dict[str, Any]) -> Any:
+        return value
+
+    round_ = _Round(_call(), streaming=streaming)
+    [part] = await round_.run(round_.channel(tools=[T], tool_handler=handler))
+
+    assert "at 0x" not in part.result
+    assert str(value) not in part.result
+    assert (part.result, part.is_error) == (REFUSED, True)
+    assert round_.last_run.text == "done"  # the turn goes on
+    [report] = round_.observed
+    assert report.error_detail == f"TypeError: Object of type {type_name} is not JSON serializable"
 
 
 async def test_a_hooks_replacement_outside_the_contract_does_not_fail_the_turn(
@@ -341,8 +394,24 @@ async def test_composed_vision_tools_reach_each_their_own_call(first_screen: boo
         (b"abc", '"abc"'),
         (_Point(x=1, y=2), '{"x": 1, "y": 2}'),
         (_Pair(1, "b"), '{"a": 1, "b": "b"}'),
+        # A value text of its own: the class's (not object's) __str__.
+        (datetime(2026, 11, 27, 8, 0), '"2026-11-27 08:00:00"'),
+        (Decimal("1.5"), '"1.5"'),
+        (UUID(int=1), '"00000000-0000-0000-0000-000000000001"'),
+        ({"price": _Money()}, '{"price": "12.50 CAD"}'),
     ],
-    ids=["unicode", "empty-list", "set", "bytes", "pydantic", "dataclass"],
+    ids=[
+        "unicode",
+        "empty-list",
+        "set",
+        "bytes",
+        "pydantic",
+        "dataclass",
+        "datetime",
+        "decimal",
+        "uuid",
+        "own-str",
+    ],
 )
 def test_a_value_json_does_not_know_is_serialized_not_printed(value: Any, expected: str) -> None:
     assert as_tool_result(value) == expected
