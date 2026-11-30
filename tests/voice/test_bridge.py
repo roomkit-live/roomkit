@@ -1192,6 +1192,57 @@ async def test_two_bridges_keep_their_legs_apart() -> None:
     assert np.abs(np.frombuffer(opening, dtype=np.int16)).max() == 0
 
 
+async def test_a_closed_bridge_keeps_nothing_of_the_audio_it_carried() -> None:
+    """close() releases every leg: sessions bridged again do not open with
+    what the bridge kept before (RMK-2283)."""
+    backend = MockVoiceBackend()
+    bridge = AudioBridge()
+    speaker, listener = await _bridged_pair(bridge, backend, 48000, 8000)
+    for frame in _tone_frames(48000, figures.TONE_HZ)[:5]:
+        bridge.forward(speaker, frame)
+    bridge.close()
+    bridge.add_session(speaker, "room-1", backend)
+    bridge.add_session(listener, "room-1", backend)
+    backend.sent_audio.clear()
+
+    bridge.forward(speaker, AudioFrame(data=bytes(1920), sample_rate=48000))
+
+    [(_, opening)] = backend.sent_audio
+    assert np.abs(np.frombuffer(opening, dtype=np.int16)).max() == 0
+
+
+async def test_a_mix_hears_a_speaker_s_latest_frame_again_as_it_first_did() -> None:
+    """A mixing bridge sends each listener a mix whenever a session sends,
+    each speaker's latest frame in it (RMK-2051): the frame mixed again is
+    the one converted once, not a second conversion of it through the
+    speaker's stream, which would glue its own end before its start."""
+    backend = MockVoiceBackend()
+    bridge = AudioBridge(AudioBridgeConfig(mixing_strategy="mix"))
+    rates = {"talker": 48000, "quiet": 16000, "listener": 8000}
+    sessions = {}
+    for name, rate in rates.items():
+        session = await backend.connect("room-1", name, "voice")
+        session.metadata["input_sample_rate"] = rate
+        bridge.add_session(session, "room-1", backend)
+        sessions[name] = session
+    silence = AudioFrame(data=bytes(640), sample_rate=16000)
+
+    heard: list[list[bytes]] = []
+    # 440 Hz: a frame does not end as the one before it did.
+    for frame in _tone_frames(48000, 440.0)[:6]:
+        backend.sent_audio.clear()
+        bridge.forward(sessions["talker"], frame)
+        bridge.forward(sessions["quiet"], silence)
+        heard.append([data for sid, data in backend.sent_audio if sid == sessions["listener"].id])
+
+    # From the second tick on, both mixes hold the talker's frame and the
+    # quiet one's silence: the listener hears the same audio twice.
+    for after_talker, after_quiet in heard[1:]:
+        a = np.frombuffer(after_talker, dtype=np.int16).astype(np.int64)
+        b = np.frombuffer(after_quiet, dtype=np.int16).astype(np.int64)
+        assert int(np.abs(a - b).max()) <= 1
+
+
 class TestBridgeSessionQueries:
     """Tests for get_bridged_sessions and get_session_backend."""
 
