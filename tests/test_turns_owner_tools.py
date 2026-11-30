@@ -194,10 +194,31 @@ async def test_what_a_handler_writes_on_the_turns_record_reaches_the_turns_end(
     await kit.close()
 
 
-async def test_a_handler_that_raises_fails_the_call_with_its_class() -> None:
-    async def serve(arguments: dict[str, Any]) -> str:
-        raise ValueError("no such row")
+class _Plain:
+    """No JSON form, and no value text of its own (RFC §21.4)."""
 
+
+async def _raise(arguments: dict[str, Any]) -> Any:
+    raise ValueError("no such row")
+
+
+async def _answer_plain(arguments: dict[str, Any]) -> Any:
+    return _Plain()
+
+
+@pytest.mark.parametrize(
+    ("serve", "detail"),
+    [
+        (_raise, "ValueError: no such row"),
+        # The answer the model cannot read fails the call on the owner, as
+        # on the executor, where the call waited for an answer (RMK-2192).
+        (_answer_plain, "TypeError: Object of type _Plain is not JSON serializable"),
+    ],
+    ids=["raises", "no-value-text"],
+)
+async def test_a_handler_that_raises_or_answers_no_value_fails_the_call_with_its_class(
+    serve: Any, detail: str
+) -> None:
     agent = _agent("agent", _call("probe", {}), "sorry")
     kit = await _kit(agent, attach=("agent",))
     kit._owner_tools.of("agent").register(
@@ -205,11 +226,12 @@ async def test_a_handler_that_raises_fails_the_call_with_its_class() -> None:
     )
     reports = _reports(kit)
 
-    await _say(kit, "go")
+    await asyncio.wait_for(_say(kit, "go"), 5)
 
     [report] = reports
     assert report.is_error
-    assert report.error_detail == "ValueError: no such row"
+    assert report.error_detail == detail
+    assert len(agent.provider.calls) == 2  # the turn goes on
     await kit.close()
 
 

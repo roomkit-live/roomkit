@@ -157,6 +157,9 @@ class OwnerCalls:
                         f"No tool {call.name!r} is served by the room owner"
                     )
                 answer = await self._tools.serve(self._request, call)
+            # Read inside the guard: an answer the model cannot read fails
+            # the call, never leaves it unanswered (RFC §21.4).
+            result = encode_result(as_tool_result(answer))
         except UnservedToolCallError as exc:
             return ToolResult(
                 call_id=call.call_id,
@@ -177,7 +180,7 @@ class OwnerCalls:
         return ToolResult(
             call_id=call.call_id,
             outcome="served",
-            result=encode_result(as_tool_result(answer)),
+            result=result,
             structured_content=record.structured_content,
             record_changes=served.changes(),
         )
