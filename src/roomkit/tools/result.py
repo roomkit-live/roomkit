@@ -338,11 +338,12 @@ def _json_default(value: Any) -> Any:
     The rule (RFC §21.4): a function, method, class or module, a value
     whose class takes both ``__str__`` and ``__repr__`` from ``object``, or
     a handler's slip (an awaitable, a generator, a lock, a ``partial``, a
-    weak reference, a code object: :data:`_SLIPS`) is refused with the
-    ``TypeError`` ``json`` raises for a value it cannot serialize; any other
-    value reads as ``str(value)``, the text its class writes (a datetime, a
-    ``Decimal``, a ``SimpleNamespace``). A handler that wants the model to
-    read a slip's text returns ``str(value)``.
+    weak reference, a code object, a ``memoryview``: :data:`_SLIPS`) is
+    refused with the ``TypeError`` ``json`` raises for a value it cannot
+    serialize; any other value reads as ``str(value)``, the text its class
+    writes (a datetime, a ``Decimal``, a ``SimpleNamespace``). A handler
+    that wants the model to read a slip's text returns ``str(value)``, or
+    ``bytes(view)`` for a view, read as bytes are.
     """
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
@@ -359,9 +360,9 @@ def _json_default(value: Any) -> Any:
 
 # What a handler returns only by a slip, never as its answer: a generator
 # where a list was meant, a stray lock or event, a partial, a weak reference,
-# a code object. Python's printing of most names an address or a path. An
-# awaitable, a forgotten ``await``, is whatever ``inspect.isawaitable``
-# counts (RFC §21.4).
+# a code object, a buffer's view. Python's printing of most names an address
+# or a path. An awaitable, a forgotten ``await``, is whatever
+# ``inspect.isawaitable`` counts (RFC §21.4).
 _SLIPS: tuple[type, ...] = (
     types.GeneratorType,
     types.AsyncGeneratorType,
@@ -378,6 +379,7 @@ _SLIPS: tuple[type, ...] = (
     weakref.ReferenceType,
     *weakref.ProxyTypes,
     types.CodeType,
+    memoryview,
 )
 
 

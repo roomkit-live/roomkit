@@ -296,6 +296,7 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
         (lambda: weakref.ref(_Plain), _refused("ReferenceType")),
         (lambda: weakref.proxy(_KEPT), _refused("ProxyType")),
         (lambda: _fetch.__code__, _refused("code")),
+        (lambda: memoryview(b"abc"), _refused("memoryview")),  # bytes(view) reads
     ],
     ids=[
         "plain-object",
@@ -323,6 +324,7 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
         "weakref",
         "weak-proxy",
         "code",
+        "memoryview",
     ],
 )
 async def test_a_value_with_no_value_text_fails_its_call_not_the_turn(
