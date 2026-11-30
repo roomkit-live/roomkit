@@ -2779,15 +2779,32 @@ transport writes itself (`Accept`, `Content-Type`, `Host`, `mcp-*`...), more
 than 32 headers, and a value over 8192 bytes or holding a line break.
 
 Beside the model's tools, a host reads what an MCP App needs from the same
-connection: `mcp.tool_meta()` (each discovered tool's `_meta`, `ui.resourceUri`
-and `ui.csp` among it, from the listing made at connection),
+connection: `mcp.tool_meta()` (each discovered tool's `_meta`, `ui.resourceUri`,
+`ui.csp` and `ui.visibility` among it, from the listing made at connection),
 `await mcp.read_resource(uri)` (the server's `resources/read` result as it
 sent it, a mapping: `result["contents"][0]["text"]` is the app's HTML) and
 `await mcp.call_tool_result(name, arguments)` (the SDK's `CallToolResult` of
 the call, `is_error` included, for a frame's own calls). Like
 `call_tool`, `call_tool_result` calls any tool the server has: `tool_filter`
 shapes what discovery offers the model, not what the host may call, so the
-host authorizes a frame's call itself.
+host authorizes a frame's call itself. A tool whose `ui.visibility` is a list
+naming no `"model"` is the app's alone: it is not in `get_tools()` or
+`tool_names`, no tool handler runs it (`gate_discovery=False` included), and
+`tool_meta()` still holds it. Before relaying a frame's call, the host checks
+the app may call the tool: its visibility list names `"app"`, or it has no
+visibility list and the provider kept it (in `tool_meta()` or `tool_names`). A
+name the provider did not keep, never listed or left out by `tool_filter`, has
+no known visibility: refuse it.
+
+A host that renders MCP Apps declares it, which a server reads before it
+offers its tools with a view: `client_extensions={"io.modelcontextprotocol/ui": {"mimeTypes":
+["text/html;profile=mcp-app"]}}` (on the constructor, `from_url` and
+`from_command`) declares each extension, by identifier, with its settings, in
+the client's capabilities. Declare only what the host handles: the provider
+sends the declaration and does nothing else for it. An identifier that is not
+`<prefix>/<name>` (SEP-2133: dot-separated labels, a `/`, a name), or settings
+that are no JSON object with text keys, raise `ValueError`.
+See `examples/mcp_apps_host.py`.
 
 #### Several servers: `label=`
 

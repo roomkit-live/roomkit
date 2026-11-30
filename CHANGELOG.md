@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`MCPToolProvider(client_extensions=...)` declares MCP extensions to the server** (RFC §21.2, RMK-2298), on `from_url` and `from_command` too: a host that renders MCP Apps passes `{"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}`, which a server reads before it offers its tools with a view (`examples/mcp_apps_host.py`). An identifier that is not `<prefix>/<name>` (SEP-2133), or settings that are no JSON object with text keys, are refused at construction.
+
+### Fixed
+
+- **An MCP tool listed for its app alone no longer reaches the model** (RFC §21.2, RMK-2298): a tool whose `_meta.ui.visibility` is a list naming no `"model"` is left out of `get_tools()` and `tool_names`, and no tool handler runs it, `gate_discovery=False` included, as MCP Apps requires; the model was offered it, and its calls ran. `tool_meta()` still holds it, so the host can check the app may call it, and `call_tool_result` relays the app's calls. It counts toward the 512 tools a listing keeps.
+
 ## [0.117.1] — 2026-11-30
 
 ### Changed

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import functools
 import json
 import logging
 import os
@@ -29,6 +30,7 @@ from roomkit.tools._mcp_result import (
 )
 from roomkit.tools._mcp_wire import (
     RAW_RESULT,
+    checked_client_extensions,
     compatible_handshake,
     host_params,
     host_result,
@@ -36,6 +38,7 @@ from roomkit.tools._mcp_wire import (
     resource_uri,
     server_extensions,
     server_info,
+    surfaced_to_model,
 )
 from roomkit.tools.compose import ToolHandler, ToolResult
 from roomkit.tools.context import turn_admits_alias
@@ -381,6 +384,15 @@ def _check_headers(headers: Mapping[str, str]) -> None:
         raise ValueError(f"more than {_MAX_HEADERS} MCP headers")
 
 
+def _apps_alone(listed: Sequence[Any]) -> frozenset[str]:
+    """The names a definition in *listed* gives an MCP App alone (a
+    ``ui.visibility`` list naming no ``"model"``): no handler serves one of
+    them unless the catalogue offers the model a definition of that name."""
+    return frozenset(
+        tool.name for tool in listed if not surfaced_to_model(getattr(tool, "meta", None))
+    )
+
+
 class MCPToolProvider:
     """Discover and invoke tools from an MCP server.
 
@@ -427,6 +439,7 @@ class MCPToolProvider:
         connect_timeout: float | None = None,
         protocol: str = "auto",
         propagate_trace_context: bool = False,
+        client_extensions: dict[str, dict[str, Any]] | None = None,
     ) -> None:
         _check_label(label)
         if transport not in ("streamable_http", "sse", "stdio"):
@@ -468,6 +481,7 @@ class MCPToolProvider:
         self._label = label
         self._protocol = protocol
         self._propagate_trace_context = propagate_trace_context
+        self._client_extensions = checked_client_extensions(client_extensions)
         self._session: Any = None
         self._capture: WireCapture | None = None
         # Whether the connection speaks MCP 2026-07-28 (a discovery agreed).
@@ -476,6 +490,9 @@ class MCPToolProvider:
         self._stack: AsyncExitStack | None = None
         self._tools: list[AITool] = []
         self._tool_set: set[str] = set()
+        # The listed names an MCP App alone calls, whatever the filter says:
+        # no tool handler serves them unless the model is offered the name.
+        self._apps_alone: frozenset[str] = frozenset()
         self._tool_meta: dict[str, dict[str, Any]] = {}
         self._output_schemas: dict[str, dict[str, Any]] = {}
         self._server_extensions: dict[str, dict[str, Any]] = {}
@@ -496,6 +513,7 @@ class MCPToolProvider:
         connect_timeout: float = _CONNECT_TIMEOUT,
         protocol: str = "auto",
         propagate_trace_context: bool = False,
+        client_extensions: dict[str, dict[str, Any]] | None = None,
     ) -> MCPToolProvider:
         """Create an MCPToolProvider for the given URL.
 
@@ -543,14 +561,24 @@ class MCPToolProvider:
                 goes with the kit's span, as its propagator writes it.
                 ``False`` (the default) sends only the trace keys a caller
                 writes itself.
+            client_extensions: The MCP extensions the host has its client
+                declare to the server, by identifier, with their settings
+                (``capabilities.extensions``): a host that renders MCP Apps
+                declares ``{"io.modelcontextprotocol/ui": {"mimeTypes":
+                ["text/html;profile=mcp-app"]}}``, so a server offers its
+                tools with a UI. Declare only what the host handles: the
+                provider sends the declaration and does nothing else for it.
+                ``None`` (the default) declares none.
 
         Returns:
             An MCPToolProvider instance (not yet connected).
 
         Raises:
             ValueError: *label* cannot name the server in an alias, *url*
-                or *headers* cannot be sent as given, or *protocol* is
-                neither ``"auto"`` nor ``"legacy"``.
+                or *headers* cannot be sent as given, *protocol* is
+                neither ``"auto"`` nor ``"legacy"``, or an extension's
+                identifier is not ``<reverse-DNS prefix>/<name>`` or its
+                settings not a JSON object.
         """
         return cls(
             url,
@@ -562,6 +590,7 @@ class MCPToolProvider:
             connect_timeout=connect_timeout,
             protocol=protocol,
             propagate_trace_context=propagate_trace_context,
+            client_extensions=client_extensions,
         )
 
     @classmethod
@@ -578,6 +607,7 @@ class MCPToolProvider:
         connect_timeout: float = _CONNECT_TIMEOUT,
         protocol: str = "auto",
         propagate_trace_context: bool = False,
+        client_extensions: dict[str, dict[str, Any]] | None = None,
     ) -> MCPToolProvider:
         """Create an MCPToolProvider for a server started as a subprocess (stdio).
 
@@ -604,13 +634,16 @@ class MCPToolProvider:
                 :meth:`from_url`.
             propagate_trace_context: Carry the trace context of the kit's
                 current span on each request; see :meth:`from_url`.
+            client_extensions: The MCP extensions the client declares; see
+                :meth:`from_url`.
 
         Returns:
             An MCPToolProvider instance (not yet connected).
 
         Raises:
-            ValueError: *label* cannot name the server in an alias, or
-                *protocol* is neither ``"auto"`` nor ``"legacy"``.
+            ValueError: *label* cannot name the server in an alias,
+                *protocol* is neither ``"auto"`` nor ``"legacy"``, or
+                *client_extensions* cannot be declared as given.
         """
         return cls(
             transport="stdio",
@@ -624,6 +657,7 @@ class MCPToolProvider:
             connect_timeout=connect_timeout,
             protocol=protocol,
             propagate_trace_context=propagate_trace_context,
+            client_extensions=client_extensions,
         )
 
     @property
@@ -636,6 +670,7 @@ class MCPToolProvider:
     async def __aenter__(self) -> MCPToolProvider:
         try:
             from mcp import Client
+            from mcp.client.extension import advertise
         except ImportError:
             raise ImportError(
                 "MCPToolProvider requires the 'mcp' package. "
@@ -657,7 +692,12 @@ class MCPToolProvider:
                     message_limit=_MESSAGE_LIMIT if self._transport == "stdio" else None,
                 )
                 streams = capture.streams(*await self._open_transport(stack))
-                session, init = await self._negotiate(Client, streams, stack, capture)
+                declared = [
+                    advertise(identifier, copy.deepcopy(settings))
+                    for identifier, settings in self._client_extensions.items()
+                ]
+                client = functools.partial(Client, extensions=declared or None)
+                session, init = await self._negotiate(client, streams, stack, capture)
                 self._modern = session.discover_result is not None
                 # Inside the try: a listing the catalogue cannot read releases
                 # what was opened, the stdio server included (RFC §21.2).
@@ -759,6 +799,7 @@ class MCPToolProvider:
         protocol requires of a client."""
         if self._modern:
             listed = [tool for tool in listed if self._well_headed(tool)]
+        self._apps_alone = _apps_alone(listed)
         self._catalogue(listed)
         self._output_schemas = {}
         for tool in listed:
@@ -780,15 +821,17 @@ class MCPToolProvider:
     def _catalogue(self, listed: Sequence[Any]) -> None:
         """Keep the listed tools the filter admits and a provider accepts,
         :data:`_TOOL_LIMIT` at most, a name listed twice keeping its first
-        definition: their definitions, their names and the ``_meta`` they were
-        listed with."""
+        definition: the ``_meta`` they were listed with and, for those a model
+        may be offered (MCP Apps' ``ui.visibility``), their definitions and
+        names. A tool its app alone calls is the host's to relay, never the
+        model's."""
         tools: list[AITool] = []
         kept: set[str] = set()
         meta_by_name: dict[str, dict[str, Any]] = {}
         for tool in listed:
             if self._tool_filter and not self._tool_filter(tool.name):
                 continue
-            if len(tools) == _TOOL_LIMIT:
+            if len(kept) == _TOOL_LIMIT:
                 logger.warning(
                     "MCP server %s lists more tools than the %d kept", self._target, _TOOL_LIMIT
                 )
@@ -804,9 +847,11 @@ class MCPToolProvider:
             ai_tool = _definition(tool, self._target)
             if ai_tool is None:
                 continue
-            tools.append(ai_tool)
             kept.add(ai_tool.name)
-            if isinstance(meta := getattr(tool, "meta", None), dict):
+            meta = getattr(tool, "meta", None)
+            if surfaced_to_model(meta):
+                tools.append(ai_tool)
+            if isinstance(meta, dict):
                 meta_by_name[tool.name] = meta
         self._tools = tools
         self._tool_set = {tool.name for tool in tools}
@@ -904,7 +949,9 @@ class MCPToolProvider:
         return self._capture
 
     def get_tools(self) -> list[AITool]:
-        """Return discovered tools as RoomKit AITool instances."""
+        """Return discovered tools as RoomKit AITool instances: those a model
+        may be offered, not a tool an MCP App alone calls (a
+        ``_meta.ui.visibility`` naming no ``"model"``)."""
         self._ensure_connected()
         return list(self._tools)
 
@@ -915,7 +962,8 @@ class MCPToolProvider:
 
     @property
     def tool_names(self) -> list[str]:
-        """Return the names of all discovered tools."""
+        """Return the names of the discovered tools a model may be offered,
+        those of :meth:`get_tools`."""
         self._ensure_connected()
         return [t.name for t in self._tools]
 
@@ -923,9 +971,12 @@ class MCPToolProvider:
         """The ``_meta`` each discovered tool was listed with, by tool name.
 
         Read from the listing made at connection, so no second ``tools/list``:
-        an MCP App's ``ui`` (``resourceUri``, ``csp``) among the rest. A tool
-        listed without one, or not discovered (``tool_filter``, a name no
-        provider accepts, ``discover=False``), is absent.
+        an MCP App's ``ui`` (``resourceUri``, ``csp``, ``visibility``) among
+        the rest. A tool the app alone calls (a ``ui.visibility`` naming no
+        ``"model"``) is here although no model is offered it, so the host can
+        tell which tools the app's frame may call. A tool listed without
+        ``_meta``, or not discovered (``tool_filter``, a name no provider
+        accepts, ``discover=False``), is absent.
         """
         self._ensure_connected()
         return copy.deepcopy(self._tool_meta)
@@ -1138,12 +1189,18 @@ class MCPToolProvider:
         ``tools/list`` answers only behind the caller's own credential, say —
         and a host with its own allow-list in front has already decided what
         the model may call. Such a handler raises ``UnservedToolCallError``
-        only for an alias naming another server than its label, so it sits
-        last in a ``compose_tool_handlers`` chain: nothing after it would be
-        reached for any other name.
+        only for an alias naming another server than its label, and for a
+        tool listed for its MCP App alone, so it sits last in a
+        ``compose_tool_handlers`` chain: nothing after it would be reached for
+        any other name.
         A provider connected with ``discover=False`` discovered nothing, so
         its gated handler serves no name: every call raises
         ``UnservedToolCallError``.
+
+        Neither handler serves a tool the listing gave its MCP App alone (a
+        ``_meta.ui.visibility`` naming no ``"model"``), whatever
+        ``tool_filter`` says: it raises ``UnservedToolCallError``. The host
+        relays the app's calls with :meth:`call_tool_result`.
 
         A tool whose result says ``isError`` raises
         :class:`~roomkit.core.exceptions.ToolFailedError` either way: the tool
@@ -1172,6 +1229,8 @@ class MCPToolProvider:
             if server is not None and self._label is not None and server != self._label:
                 raise UnservedToolCallError(f"tool {name!r} names another server")
             lookup = served_tool_name(name)
+            if lookup in self._apps_alone and lookup not in self._tool_set:
+                raise UnservedToolCallError(f"tool {name!r} is its MCP App's alone")
             if gate_discovery and lookup not in self._tool_set:
                 raise UnservedToolCallError(f"tool {name!r} is not served here")
             if server is None and self._label is not None and not self._admitted_here(lookup):

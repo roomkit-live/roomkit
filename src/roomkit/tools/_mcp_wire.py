@@ -12,6 +12,8 @@ cancellations.
 from __future__ import annotations
 
 import copy
+import math
+import re
 from collections.abc import Mapping
 from typing import Any
 
@@ -21,6 +23,13 @@ RAW_RESULT: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 """A result read whole, as the server sent it."""
 
 _URI: TypeAdapter[AnyUrl] = TypeAdapter(AnyUrl)
+
+# An extension's identifier (SEP-2133), the grammar of a ``_meta`` key with its
+# prefix required: dot-separated labels, each starting with a letter and ending
+# with a letter or digit, then ``/`` and a name that starts and ends alphanumeric.
+_LABEL = r"[A-Za-z](?:[A-Za-z0-9-]*[A-Za-z0-9])?"
+_NAME = r"[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?"
+_EXTENSION_ID = re.compile(rf"{_LABEL}(?:\.{_LABEL})*/{_NAME}")
 
 
 class _WithMeta(BaseModel):
@@ -181,3 +190,60 @@ def server_extensions(handshake: Mapping[str, Any]) -> dict[str, dict[str, Any]]
         for name, settings in declared.items()
         if isinstance(settings, dict)
     }
+
+
+def surfaced_to_model(meta: Any) -> bool:
+    """Whether a tool listed with *meta* may be offered to a model (MCP Apps):
+    not when its ``ui.visibility`` is a list naming no ``"model"``, a tool its
+    app alone calls. A tool without one, or with one that is no list, has the
+    default, ``["model", "app"]``."""
+    ui = meta.get("ui") if isinstance(meta, Mapping) else None
+    visibility = ui.get("visibility") if isinstance(ui, Mapping) else None
+    return not isinstance(visibility, list) or "model" in visibility
+
+
+def checked_client_extensions(declared: Mapping[str, Any] | None) -> dict[str, dict[str, Any]]:
+    """The extensions a host has its client declare, by identifier, with their
+    settings, as the client's capabilities carry them: a copy, so a later
+    change to *declared* sends nothing else.
+
+    Raises:
+        ValueError: an identifier is not ``<reverse-DNS prefix>/<name>``
+            (``io.modelcontextprotocol/ui``), or settings are not a JSON object.
+    """
+    if declared is None:
+        return {}
+    if not isinstance(declared, Mapping):
+        raise ValueError("client_extensions maps extension identifiers to their settings")
+    kept: dict[str, dict[str, Any]] = {}
+    for identifier, settings in declared.items():
+        if not isinstance(identifier, str) or not _EXTENSION_ID.fullmatch(identifier):
+            raise ValueError(
+                f"MCP extension identifier {identifier!r} is not '<reverse-DNS prefix>/<name>'"
+            )
+        if not isinstance(settings, Mapping):
+            raise ValueError(f"settings of MCP extension {identifier!r} are not an object")
+        try:
+            kept[identifier] = _json(settings)
+        except (ValueError, RecursionError):  # A value that holds itself.
+            raise ValueError(f"settings of MCP extension {identifier!r} are not JSON") from None
+    return kept
+
+
+def _json(value: Any) -> Any:
+    """A copy of *value* as JSON carries it: objects with text keys, arrays,
+    texts, finite numbers, booleans and nulls; ``ValueError`` for anything
+    else, so that nothing is sent other than what was given."""
+    if value is None or isinstance(value, str | bool | int):
+        return value
+    if isinstance(value, float):
+        if math.isfinite(value):
+            return value
+        raise ValueError("not a finite number")
+    if isinstance(value, Mapping):
+        if not all(isinstance(key, str) for key in value):
+            raise ValueError("a key that is no text")
+        return {key: _json(item) for key, item in value.items()}
+    if isinstance(value, list | tuple):
+        return [_json(item) for item in value]
+    raise ValueError(f"no JSON form for {type(value).__name__}")

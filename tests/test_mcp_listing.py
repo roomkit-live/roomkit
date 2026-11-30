@@ -404,26 +404,91 @@ def test_a_listed_tool_is_bounded(
         assert (definition.name, definition.description) == kept
 
 
+_APP_ALONE = {"ui": {"visibility": ["app"]}}
+
+
 @pytest.mark.parametrize(
-    ("listed", "kept"),
+    ("listed", "kept", "with_meta"),
     [
-        ([(f"t{n}", "") for n in range(513)], [(f"t{n}", "") for n in range(512)]),
-        ([("find", "First."), ("find", "Second.")], [("find", "First.")]),
+        ([(f"t{n}", "", None) for n in range(513)], [(f"t{n}", "") for n in range(512)], 0),
+        ([("find", "First.", None), ("find", "Second.", None)], [("find", "First.")], 0),
+        ([(f"a{n}", "", _APP_ALONE) for n in range(512)] + [("t", "", None)], [], 512),
+        ([("board/move", "", _APP_ALONE)], [], 0),
     ],
-    ids=["512-tools", "a-name-listed-twice"],
+    ids=[
+        "512-tools",
+        "a-name-listed-twice",
+        "a-tool-of-the-app-alone-counts",
+        "a-tool-of-the-app-alone-is-bounded-too",
+    ],
 )
 def test_a_listing_keeps_512_tools_each_name_once(
-    listed: list[tuple[str, str]], kept: list[tuple[str, str]]
+    listed: list[tuple[str, str, Any]], kept: list[tuple[str, str]], with_meta: int
 ) -> None:
-    """A listing keeps 512 tools at most, and a name listed twice keeps its
-    first definition (RFC §21.1, §21.2), as roomkit-rs reads a listing."""
+    """A listing keeps 512 tools at most, a tool its MCP App alone calls
+    among them and bounded as any other (a name no vendor accepts is left
+    out), and a name listed twice keeps its first definition (RFC §21.1,
+    §21.2), as roomkit-rs reads a listing."""
     provider = MCPToolProvider("http://tools.invalid/mcp")
 
     provider._catalogue(
         [
-            SimpleNamespace(name=name, description=text, input_schema=_OBJECT, meta=None)
-            for name, text in listed
+            SimpleNamespace(name=name, description=text, input_schema=_OBJECT, meta=meta)
+            for name, text, meta in listed
         ]
     )
 
     assert [(tool.name, tool.description) for tool in provider._tools] == kept
+    assert len(provider._tool_meta) == with_meta
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "served"),
+    [(["model"], ["app"], False), (["app"], ["model"], True)],
+    ids=["the-kept-definition-is-the-app-s", "the-kept-definition-is-the-model-s"],
+)
+async def test_a_name_listed_twice_is_served_as_its_kept_definition_says(
+    monkeypatch: pytest.MonkeyPatch, first: list[str], second: list[str], served: bool
+) -> None:
+    """A name listed twice whose first definition is left out (a schema past
+    32 KiB) keeps its second: no handler, forwarding or not, serves it when
+    that one is its MCP App's alone, and the handler serves it when the model
+    is offered it (RFC §21.2)."""
+    provider = MCPToolProvider("http://tools.invalid/mcp")
+    provider._keep_listing(
+        [
+            SimpleNamespace(
+                name="move",
+                description="",
+                input_schema=_BIG_SCHEMA,
+                output_schema=None,
+                meta={"ui": {"visibility": first}},
+            ),
+            SimpleNamespace(
+                name="move",
+                description="",
+                input_schema=_OBJECT,
+                output_schema=None,
+                meta={"ui": {"visibility": second}},
+            ),
+        ]
+    )
+    provider._connected = True
+    ran = SimpleNamespace(
+        is_error=False,
+        content=[mt.TextContent(type="text", text="moved")],
+        structured_content=None,
+    )
+    monkeypatch.setattr(provider, "call_tool_result", lambda *_, **__: _returning(ran))
+
+    for gate_discovery in (True, False):
+        handler = provider.as_tool_handler(gate_discovery=gate_discovery)
+        if served:
+            assert await handler("move", {}) == "moved"
+        else:
+            with pytest.raises(UnservedToolCallError):
+                await handler("move", {})
+
+
+async def _returning(value: Any) -> Any:
+    return value
