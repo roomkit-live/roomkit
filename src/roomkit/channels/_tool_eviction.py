@@ -114,7 +114,13 @@ def _fit_lines(lines: list[str], budget: int) -> list[str]:
     return kept
 
 
-def _preview(result: str, budget: int) -> str:
+def _preview(
+    result: str,
+    budget: int,
+    *,
+    head_lines: int | None = _PREVIEW_HEAD_LINES,
+    tail_lines: int | None = _PREVIEW_TAIL_LINES,
+) -> str:
     """Head/tail preview of *result* within *budget* chars.
 
     A bound on lines alone would let one giant line (minified HTML, a JSON
@@ -123,7 +129,9 @@ def _preview(result: str, budget: int) -> str:
     last line. The head takes at most half the budget, or what the whole
     tail leaves; the tail takes the rest, filled from the last line. A line
     that does not fit is clipped with a marker, and every line not shown is
-    counted in the omission marker.
+    counted in the omission marker. ``None`` for *head_lines* or
+    *tail_lines* takes as many lines as the budget holds: a reader with no
+    way to page the rest back, a tool-end row, gets the most of it.
     """
     lines = result.splitlines()
     # Reserved at its widest, which also covers the newline joining head and
@@ -131,9 +139,12 @@ def _preview(result: str, budget: int) -> str:
     reserve = len(_omission_marker(len(lines))) + 4
     if budget < reserve:
         return ""
-    head_n = min(_PREVIEW_HEAD_LINES, (len(lines) + 1) // 2)
+    head_n = (len(lines) + 1) // 2
+    if head_lines is not None:
+        head_n = min(head_lines, head_n)
+    tail_start = head_n if tail_lines is None else max(head_n, len(lines) - tail_lines)
     head_src = lines[:head_n]
-    tail_src = lines[max(head_n, len(lines) - _PREVIEW_TAIL_LINES) :]
+    tail_src = lines[tail_start:]
     lines_budget = budget - reserve
     whole_tail = len("\n".join(tail_src))
     head = _fit_lines(head_src, max(lines_budget // 2, lines_budget - whole_tail))

@@ -31,6 +31,7 @@ from roomkit.channels._acp_usage import (
     _transport_usage,
 )
 from roomkit.channels._tool_event_result import tool_event_result
+from roomkit.channels._tool_event_text import tool_event_text
 from roomkit.core.task_utils import shielded
 from roomkit.models.streaming import (
     ThinkingDeltaMarker,
@@ -59,6 +60,8 @@ class _ToolEnd:
     """How an ACP tool call ended, as each report of its end states it."""
 
     result: Any
+    """What the call's reports read as its result: the agent's raw output,
+    else its display. The stored row keeps the raw output alone."""
     status: Literal["completed", "failed"]
     error: str | None
     duration_ms: int
@@ -66,6 +69,9 @@ class _ToolEnd:
     """The agent's display payload for the call (ACP tool content), dumped."""
     outcome: ToolCallOutcome
     """How the call ended, as every channel names it (RFC §6.4)."""
+    error_from_output: bool = False
+    """Whether ``error`` is the call's output as text (:func:`_output_error`),
+    the explanation a failed call that gave none is read by."""
 
 
 def _tool_progress_payload(update: Any, publish_text: bool) -> dict[str, Any]:
@@ -173,29 +179,45 @@ def _tool_end(
     # A tool cut short has no result to explain itself with, so the caller
     # says why instead: "never returned" and "returned an error" read the
     # same in the timeline otherwise.
-    if error is None and end_status == "failed" and result is not None:
-        # Bounded first: the text of a raw output carrying a screenshot
-        # would put its base64 in the event's error field whole.
-        error = _result_text(tool_event_result(result))
+    from_output = error is None and end_status == "failed" and result is not None
+    if from_output:
+        error = _output_error(result)
     duration_ms = max(0, int((time.monotonic() - tool.started_at) * 1000))
     outcome = _end_outcome(tool, status, interrupted=interrupted)
-    return _ToolEnd(result, end_status, error, duration_ms, display, outcome)
+    return _ToolEnd(result, end_status, error, duration_ms, display, outcome, from_output)
+
+
+def _output_error(output: Any) -> str:
+    """The error of a failed call that gave none: its output as text, its
+    binary payloads bounded first, as the text of a raw output carrying a
+    screenshot would put its base64 in the event's error field whole."""
+    return _result_text(tool_event_result(output))
 
 
 def _end_marker(tool: _ToolState, end: _ToolEnd) -> ToolCallEndMarker:
-    """The stream's END marker for a tool call, which the segment writer stores."""
+    """The stream's END marker for a tool call, which the segment writer
+    stores: the agent's raw output as its result, its display content as the
+    structured copy, each once, within the event's text bound with its error
+    (RFC §21.5)."""
     # ACP's tool content is the display-intended payload (diffs, formatted
-    # text); carry it beside the raw result so UI surfaces can render it —
-    # structured_content is the field they read.
+    # text) UI surfaces render, from structured_content. The result is the
+    # raw output alone: a call that sent none keeps its display once, in the
+    # copy, while its reports still read the display as its result and the
+    # error whole. An error that is the output as text is written again from
+    # the share of the output the row keeps, so it stays the text of a value.
     structured = {"acp_content": end.display} if end.display is not None else None
+    error = _model_dump(end.result) if end.error_from_output else end.error
+    result, structured, error = tool_event_text(_model_dump(tool.raw_output), structured, error)
+    if end.error_from_output:
+        error = _output_error(error)
     return ToolCallEndMarker(
         tool_name=tool.name,
         tool_id=tool.tool_id,
         arguments=tool.arguments,
-        result=_model_dump(end.result),
+        result=result,
         status=end.status,
         duration_ms=end.duration_ms,
-        error=end.error,
+        error=error,
         structured_content=structured,
         outcome=end.outcome,
         refused_but_ran=_ran_despite_refusal(tool, end),

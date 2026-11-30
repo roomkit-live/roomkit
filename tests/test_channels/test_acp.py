@@ -1096,6 +1096,143 @@ class TestACPChannel:
         assert stored.count("not kept in the event") == 3
         await channel.close()
 
+    async def test_a_tool_end_without_raw_output_keeps_its_display_once(
+        self, tmp_path: Any
+    ) -> None:
+        """An agent that sends no raw output: the row keeps the display once,
+        as its structured copy, and no result; the call's report still reads
+        the display as its result."""
+        kit = RoomKit()
+        channel, connection, _ = _channel(tmp_path, emit_updates=False)
+        display = [{"type": "content", "content": {"type": "text", "text": "Visible result"}}]
+
+        async def prompt(session_id: str, *args: Any, **kwargs: Any) -> PromptResponse:
+            start = acp.start_tool_call("call-1", "Read", status="in_progress")
+            await connection.client.session_update(session_id, start)
+            done = acp.update_tool_call("call-1", status="completed", content=display)
+            await connection.client.session_update(session_id, done)
+            return PromptResponse(stop_reason="end_turn")
+
+        connection.prompt = prompt  # type: ignore[method-assign]
+        reports: list[Any] = []
+
+        @kit.hook(HookTrigger.ON_TOOL_CALL, execution=HookExecution.ASYNC, name="seen")
+        async def seen(event: Any, ctx: Any) -> None:
+            reports.append(event)
+
+        kit.register_channel(SimpleChannel("sms"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="room-1")
+        await kit.attach_channel("room-1", "sms")
+        await kit.attach_channel("room-1", "acp-agent", category=ChannelCategory.INTELLIGENCE)
+
+        await kit.process_inbound(
+            InboundMessage(channel_id="sms", sender_id="user", content=TextContent(body="Look"))
+        )
+        async with asyncio.timeout(5):
+            while not reports:
+                await asyncio.sleep(0.01)
+
+        timeline = await kit.get_timeline("room-1", limit=20)
+        tool_end = next(e for e in timeline if e.type == EventType.TOOL_CALL_END)
+        assert isinstance(tool_end.content, ToolCallContent)
+        assert tool_end.content.result is None
+        assert tool_end.content.structured_content == {"acp_content": display}
+        assert "Visible result" in reports[0].result
+        await kit.close()
+
+    async def test_a_tool_end_keeps_a_bounded_share_of_acp_text(self, tmp_path: Any) -> None:
+        """An ACP tool's output text, raw and displayed, shares the event's
+        10,000 characters, the display first; a text past its share keeps its
+        head and tail and states what it left out, while an image is left to
+        the image bound and the form of the display (block types) is kept."""
+        kit = RoomKit()
+        channel, connection, _ = _channel(tmp_path)
+        lines = [f"line {n:05d}" for n in range(5000)]
+        shot = "A" * (300 * 1024)
+        connection.tool_raw_output = {"stdout": "\n".join(lines), "exit_code": 0}
+        connection.tool_content = [
+            {"type": "content", "content": {"type": "text", "text": "\n".join(lines)}},
+            {
+                "type": "content",
+                "content": {"type": "image", "data": shot, "mimeType": "image/png"},
+            },
+        ]
+        kit.register_channel(SimpleChannel("sms"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="room-1")
+        await kit.attach_channel("room-1", "sms")
+        await kit.attach_channel("room-1", "acp-agent", category=ChannelCategory.INTELLIGENCE)
+
+        await kit.process_inbound(
+            InboundMessage(channel_id="sms", sender_id="user", content=TextContent(body="Run"))
+        )
+
+        timeline = await kit.get_timeline("room-1", limit=20)
+        tool_end = next(e for e in timeline if e.type == EventType.TOOL_CALL_END)
+        assert isinstance(tool_end.content, ToolCallContent)
+        blocks = (tool_end.content.structured_content or {})["acp_content"]
+        assert [block["content"]["type"] for block in blocks] == ["text", "image"]
+        shown = blocks[0]["content"]["text"]
+        assert 9_000 < len(shown) <= 10_000
+        assert shown.startswith("line 00000\n") and shown.endswith("line 04999")
+        assert "lines omitted" in shown
+        assert blocks[1]["content"]["data"] == shot
+        raw = tool_end.content.result
+        assert raw["exit_code"] == 0
+        assert len(raw["stdout"]) <= 256 and "lines omitted" in raw["stdout"]
+        await kit.close()
+
+    async def test_a_failed_tool_end_keeps_a_bounded_share_of_its_error(
+        self, tmp_path: Any
+    ) -> None:
+        """A failed call's error, its output as text, shares the row's text
+        bound after its result; the call's report still reads it whole."""
+        kit = RoomKit()
+        channel, connection, _ = _channel(tmp_path, emit_updates=False)
+        stderr = "\n".join(f"error {n:05d}" for n in range(5000))
+
+        async def prompt(session_id: str, *args: Any, **kwargs: Any) -> PromptResponse:
+            start = acp.start_tool_call("call-1", "Run", status="in_progress")
+            await connection.client.session_update(session_id, start)
+            done = acp.update_tool_call("call-1", status="failed", raw_output={"stderr": stderr})
+            await connection.client.session_update(session_id, done)
+            return PromptResponse(stop_reason="end_turn")
+
+        connection.prompt = prompt  # type: ignore[method-assign]
+        reports: list[Any] = []
+
+        @kit.hook(HookTrigger.ON_TOOL_CALL, execution=HookExecution.ASYNC, name="seen")
+        async def seen(event: Any, ctx: Any) -> None:
+            reports.append(event)
+
+        kit.register_channel(SimpleChannel("sms"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="room-1")
+        await kit.attach_channel("room-1", "sms")
+        await kit.attach_channel("room-1", "acp-agent", category=ChannelCategory.INTELLIGENCE)
+
+        await kit.process_inbound(
+            InboundMessage(channel_id="sms", sender_id="user", content=TextContent(body="Run"))
+        )
+        async with asyncio.timeout(5):
+            while not reports:
+                await asyncio.sleep(0.01)
+
+        timeline = await kit.get_timeline("room-1", limit=20)
+        tool_end = next(e for e in timeline if e.type == EventType.TOOL_CALL_END)
+        assert isinstance(tool_end.content, ToolCallContent)
+        assert tool_end.content.status == "failed"
+        kept = tool_end.content.result["stderr"]
+        assert 9_000 < len(kept) <= 10_000 and kept.endswith("error 04999")
+        # The error is the output as text, written from what is left of it:
+        # still JSON its readers decode.
+        shown = json.loads(tool_end.content.error or "")["stderr"]
+        assert len(shown) <= 256 and "lines omitted" in shown
+        assert shown.startswith("error 00000\n") and shown.endswith("error 04999")
+        assert json.loads(reports[0].result) == {"stderr": stderr}
+        await kit.close()
+
     async def test_a_failed_acp_tool_error_is_bounded_too(self, tmp_path: Any) -> None:
         """A failed call's error is its output as text: bounded before it is."""
         kit = RoomKit()
