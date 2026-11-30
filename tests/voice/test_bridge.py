@@ -1211,24 +1211,25 @@ async def test_a_closed_bridge_keeps_nothing_of_the_audio_it_carried() -> None:
     assert np.abs(np.frombuffer(opening, dtype=np.int16)).max() == 0
 
 
+@pytest.mark.parametrize("leaving", ["speaker", "listener"])
 @pytest.mark.parametrize("strategy", ["forward", "mix"])
 async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing(
-    strategy: str, monkeypatch: pytest.MonkeyPatch
+    strategy: str, leaving: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """remove_session() may come from another thread while forward() converts
-    the leaving session's frame, outside the bridge's lock: its frame is not
-    mixed for good, and back in the bridge it does not open with that frame's
-    end (RMK-2283)."""
+    a frame, outside the bridge's lock, whether the session leaving sent the
+    frame or listens to it: the frame is not mixed for good, and back in the
+    bridge the session does not hear that frame's end (RMK-2283)."""
     backend = MockVoiceBackend()
     bridge = AudioBridge(AudioBridgeConfig(mixing_strategy=strategy))
-    rates = {"leaver": 48000, "talker": 16000, "listener": 16000}
+    rates = {"speaker": 48000, "talker": 16000, "listener": 16000}
     sessions = {}
     for name, rate in rates.items():
         session = await backend.connect("room-1", name, "voice")
         session.metadata["input_sample_rate"] = rate
         bridge.add_session(session, "room-1", backend)
         sessions[name] = session
-    leaver = sessions["leaver"]
+    speaker, listener, leaver = sessions["speaker"], sessions["listener"], sessions[leaving]
     resampler = bridge._resampler
     convert = resampler.resample
 
@@ -1237,24 +1238,25 @@ async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing
         bridge.remove_session(leaver.id)  # as if from another thread, here
         return converted
 
+    # The speaker's frame is converted for the talker, then for the listener.
     monkeypatch.setattr(resampler, "resample", leave_during_conversion)
-    bridge.forward(leaver, _make_frame([8000] * 960, sample_rate=48000))
+    bridge.forward(speaker, _make_frame([8000] * 960, sample_rate=48000))
     monkeypatch.undo()
-    backend.sent_audio.clear()
 
-    bridge.forward(sessions["talker"], _make_frame([1000] * 320))
+    if leaving == "speaker":
+        backend.sent_audio.clear()
+        bridge.forward(sessions["talker"], _make_frame([1000] * 320))
+        heard = [data for sid, data in backend.sent_audio if sid == listener.id]
+        assert [struct.unpack("<320h", data)[100] for data in heard] == [1000]
 
-    heard = [data for sid, data in backend.sent_audio if sid == sessions["listener"].id]
-    assert [struct.unpack("<320h", data)[100] for data in heard] == [1000]
-
-    # The talker goes, so that the listener hears the leaver alone either way.
+    # The talker goes, so that the listener hears the speaker alone in either strategy.
     bridge.remove_session(sessions["talker"].id)
     bridge.add_session(leaver, "room-1", backend)
     backend.sent_audio.clear()
-    bridge.forward(leaver, _make_frame([0] * 960, sample_rate=48000))
+    bridge.forward(speaker, _make_frame([0] * 960, sample_rate=48000))
 
     [(listener_id, opening)] = backend.sent_audio
-    assert listener_id == sessions["listener"].id
+    assert listener_id == listener.id
     assert max(map(abs, struct.unpack("<320h", opening))) == 0
 
 
