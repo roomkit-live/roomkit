@@ -59,8 +59,15 @@ from roomkit.voice import VoiceCapability
 
 Converts audio between sample rates (e.g., 8kHz SIP to 16kHz STT). A contract
 with no resampler gets `SincResamplerProvider`, a windowed sinc (alias 69 to
-83 dB down, THD+N under -90 dB, 13 to 31 µs per 20 ms frame, a delay of 1 to
-2 ms), or `LinearResamplerProvider` when NumPy is not installed.
+83 dB down, THD+N under -80 dB, 13 to 31 µs per 20 ms frame, a delay of 1 to
+2 ms), or `LinearResamplerProvider` when NumPy is not installed. The audio
+bridge, a conference's mix for its speech-to-speech provider and a realtime
+session's conversions build the same default.
+
+Outbound, each reply and the bridge's audio to a session are streams of their
+own: two playing to one session at once each sound as they would alone, and a
+reply's stream is dropped when it ends or is cut, so the next one never opens
+with its end. `process_outbound()` converts one stream per session.
 
 ```python
 from roomkit.voice.pipeline.resampler import NumpyResamplerProvider, SincResamplerProvider

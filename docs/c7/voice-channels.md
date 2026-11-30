@@ -393,7 +393,9 @@ voice = VoiceChannel("voice", backend=backend, bridge=True)
 voice = VoiceChannel("voice", stt=stt, backend=backend, bridge=True)
 ```
 
-Audio bridge supports N-party calls with mixing and cross-rate resampling.
+Audio bridge supports N-party calls with mixing and cross-rate resampling, with
+the pipeline's default windowed sinc: a stream per speaker and listener, released
+when either leaves.
 
 Several transports in one room: build the channel on one backend and add the
 others with `voice.add_backend(sip_backend)`. The added backend's audio goes
