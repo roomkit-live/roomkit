@@ -5,7 +5,9 @@ number, ``None``) reaches the model as JSON, on both tool loops and in realtime,
 without failing the turn; so does a hook's replacement. A value with no JSON
 form reads as its own text, its class's ``__str__`` or ``__repr__``; one with
 none (a plain object, a function, a method, a class, a module) fails its call,
-never the turn (RMK-2192, RMK-2296).
+never the turn (RMK-2192, RMK-2296), and so does a handler's slip whose
+printing names an address or a path, such as a coroutine it forgot to await
+(RMK-2299).
 An unknown, unavailable or repeated call is a refusal carrying the failure
 marker; a declared tool no handler serves goes to ON_TOOL_CALL's hooks with no
 result, and fails once if none serves it.
@@ -14,8 +16,13 @@ result, and fails once if none serves it.
 from __future__ import annotations
 
 import asyncio
+import functools
+import inspect
 import json
 import re
+import threading
+import weakref
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import datetime
 from decimal import Decimal
@@ -88,6 +95,33 @@ class _Tag:
 
 class _Row(SimpleNamespace):
     """A text of its own its class inherits: ``SimpleNamespace``'s ``__repr__``."""
+
+
+async def _fetch() -> dict[str, int]:
+    return {"id": 1}
+
+
+async def _rows() -> AsyncIterator[int]:
+    yield 1
+
+
+_KEPT = _Plain()  # what a weak proxy refers to, alive for the test
+
+
+def _refused(type_name: str, hint: str = "") -> str:
+    """The ``error_detail`` of a call whose answer has no text of its own."""
+    return f"TypeError: Object of type {type_name} is not JSON serializable{hint}"
+
+
+FORGOT_AWAIT = ": did the handler forget an await?"
+
+
+async def _settle(value: Any) -> None:
+    """Free what a handler's slip made: a coroutine closed, a task run out."""
+    if inspect.iscoroutine(value):
+        value.close()
+    elif isinstance(value, asyncio.Task):
+        await value
 
 
 T = AITool(name="t", description="a tool", parameters=SCHEMA)
@@ -232,37 +266,89 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
 
 
 @pytest.mark.parametrize(
-    ("value", "type_name"),
+    ("make", "detail"),
     [
-        (_Plain(), "_Plain"),
-        (lambda: 1, "function"),
-        (_Money().__str__, "method"),
-        ([].append, "builtin_function_or_method"),
-        (int, "type"),
-        (json, "module"),
-        ({"rows": [1], "cursor": _Plain()}, "_Plain"),
+        (_Plain, _refused("_Plain")),
+        (lambda: lambda: 1, _refused("function")),
+        (lambda: _Money().__str__, _refused("method")),
+        (lambda: [].append, _refused("builtin_function_or_method")),
+        (lambda: int, _refused("type")),
+        (lambda: json, _refused("module")),
+        (lambda: {"rows": [1], "cursor": _Plain()}, _refused("_Plain")),
+        # A handler's slip: Python's printing of it names an address or a
+        # path, and no answer comes of it (RMK-2299).
+        (_fetch, _refused("coroutine", FORGOT_AWAIT)),
+        (lambda: asyncio.ensure_future(_fetch()), _refused("Task", FORGOT_AWAIT)),
+        (lambda: asyncio.get_running_loop().create_future(), _refused("Future", FORGOT_AWAIT)),
+        (lambda: (n for n in [1]), _refused("generator")),
+        (_rows, _refused("async_generator")),
+        (threading.Lock, _refused("lock")),
+        (threading.RLock, _refused("RLock")),
+        (threading.Event, _refused("Event")),
+        (threading.Condition, _refused("Condition")),
+        (threading.Semaphore, _refused("Semaphore")),
+        (asyncio.Lock, _refused("Lock")),
+        (asyncio.Event, _refused("Event")),
+        (asyncio.Condition, _refused("Condition")),
+        (asyncio.Semaphore, _refused("Semaphore")),
+        (lambda: functools.partial(len, "a"), _refused("partial")),
+        (lambda: weakref.ref(_Plain), _refused("ReferenceType")),
+        (lambda: weakref.proxy(_KEPT), _refused("ProxyType")),
+        (lambda: _fetch.__code__, _refused("code")),
     ],
-    ids=["plain-object", "function", "method", "builtin-method", "class", "module", "nested"],
+    ids=[
+        "plain-object",
+        "function",
+        "method",
+        "builtin-method",
+        "class",
+        "module",
+        "nested",
+        "coroutine",
+        "task",
+        "future",
+        "generator",
+        "async-generator",
+        "thread-lock",
+        "thread-rlock",
+        "thread-event",
+        "thread-condition",
+        "thread-semaphore",
+        "asyncio-lock",
+        "asyncio-event",
+        "asyncio-condition",
+        "asyncio-semaphore",
+        "partial",
+        "weakref",
+        "weak-proxy",
+        "code",
+    ],
 )
 async def test_a_value_with_no_value_text_fails_its_call_not_the_turn(
-    value: Any, type_name: str, streaming: bool
+    make: Any, detail: str, streaming: bool
 ) -> None:
     """Python's printing of such a value is no answer: a plain object's names
-    its address (RFC §21.4). The value is refused as ``json`` refuses one it
-    cannot serialize, and the model reads the call's failure."""
+    its address, a task's the path of its code (RFC §21.4). The value is
+    refused as ``json`` refuses one it cannot serialize, and the model reads
+    the call's failure; what the slip likely was reaches only the log and the
+    observers."""
+    made: list[Any] = []
 
     async def handler(name: str, arguments: dict[str, Any]) -> Any:
+        made.append(value := make())
         return value
 
     round_ = _Round(_call(), streaming=streaming)
     [part] = await round_.run(round_.channel(tools=[T], tool_handler=handler))
+    [value] = made
+    await _settle(value)
 
     assert "at 0x" not in part.result
     assert str(value) not in part.result
     assert (part.result, part.is_error) == (TYPE_FAILURE, True)
     assert round_.last_run.text == "done"  # the turn goes on
     [report] = round_.observed
-    assert report.error_detail == f"TypeError: Object of type {type_name} is not JSON serializable"
+    assert report.error_detail == detail
 
 
 @pytest.mark.parametrize(

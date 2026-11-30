@@ -11,10 +11,15 @@ reads the call's failure.
 
 from __future__ import annotations
 
+import asyncio
 import dataclasses
+import functools
 import inspect
 import json
 import logging
+import threading
+import types
+import weakref
 from typing import Any
 
 from pydantic import BaseModel, TypeAdapter, ValidationError
@@ -333,6 +338,10 @@ def _json_default(value: Any) -> Any:
     refused with the ``TypeError`` ``json`` raises for a value it cannot
     serialize; any other value reads as ``str(value)``, the text its class
     writes (a datetime, a ``Decimal``, a ``SimpleNamespace``).
+    A handler's slip whose printing names an address or a path is refused
+    too: an awaitable, a generator, a lock, a ``partial``, a weak reference,
+    a code object (:data:`_SLIPS`); a handler that returns ``str(value)``
+    has the model read that text.
     """
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
@@ -343,17 +352,53 @@ def _json_default(value: Any) -> Any:
     if isinstance(value, bytes | bytearray):
         return value.decode("utf-8", errors="replace")
     if _has_no_text(value):
-        raise TypeError(f"Object of type {type(value).__name__} is not JSON serializable")
+        raise TypeError(_not_serializable(value))
     return str(value)
+
+
+# What a handler returns only by a slip, whose printing names an address or a
+# path: a generator where a list was meant, a stray lock or event, a partial,
+# a weak reference, a code object. An awaitable, a forgotten ``await``, is
+# whatever ``inspect.isawaitable`` counts (RFC §21.4).
+_SLIPS: tuple[type, ...] = (
+    types.GeneratorType,
+    types.AsyncGeneratorType,
+    type(threading.Lock()),
+    type(threading.RLock()),
+    threading.Event,
+    threading.Condition,
+    threading.Semaphore,
+    asyncio.Lock,
+    asyncio.Event,
+    asyncio.Condition,
+    asyncio.Semaphore,
+    functools.partial,
+    weakref.ReferenceType,
+    *weakref.ProxyTypes,
+    types.CodeType,
+)
 
 
 def _has_no_text(value: Any) -> bool:
     """Whether ``str(value)`` would be Python's printing of *value*: code's
-    (a function, method, class or module), or ``object``'s ``<... at 0x...>``.
+    (a function, method, class or module), ``object``'s ``<... at 0x...>``,
+    or a handler's slip's (:data:`_SLIPS`, an awaitable).
 
     A function or method is what ``inspect.isroutine`` counts: built-in ones
     too, and any non-data descriptor, such as a method descriptor."""
     if inspect.isroutine(value) or inspect.isclass(value) or inspect.ismodule(value):
         return True
+    if inspect.isawaitable(value) or isinstance(value, _SLIPS):
+        return True
     cls = type(value)
     return cls.__str__ is object.__str__ and cls.__repr__ is object.__repr__
+
+
+def _not_serializable(value: Any) -> str:
+    """``json``'s refusal of *value*, naming its type; for an awaitable, the
+    slip it likely is. The log and the observers read it, never the model
+    (:func:`tool_failure`)."""
+    refusal = f"Object of type {type(value).__name__} is not JSON serializable"
+    if inspect.isawaitable(value):
+        return f"{refusal}: did the handler forget an await?"
+    return refusal
