@@ -1,0 +1,63 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-sms-channel-declares-its-type-media-types-and-capabilities",
+  "title": "An SMS channel built by its type's factory declares the type sms, the category transport, the direction bidirectional, the media types text and media, and its type's default capabilities",
+  "rules": [
+    "§5.8",
+    "§6.1",
+    "§6.3",
+    "Appendix A.1"
+  ],
+  "requirements": [
+    "RK-A.1-002",
+    "RK-A.1-003"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The SMS channel alone, so that an implementation that offers no other platform channel yet runs it: transports/a-platform-channel-declares-its-type-category-direction-and-media-types and transports/a-platform-channel-declares-its-type-s-default-capabilities read every platform type. The channel is built by its type's factory with no option; its media types and its supported media types are sets, matched in any order; max_length is the platform's limit, which the implementation's documentation states, so only its presence is compared. The members the appendix does not list are not compared.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "sms",
+      "expect": {
+        "result": {
+          "channel_type": "sms",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "media"
+              ]
+            },
+            "max_length": {
+              "$present": true
+            },
+            "supports_read_receipts": true,
+            "supports_media": true,
+            "supported_media_types": {
+              "$unordered": [
+                "image/jpeg",
+                "image/png",
+                "image/gif"
+              ]
+            },
+            "supports_edit": false,
+            "supports_delete": false
+          }
+        }
+      }
+    }
+  ]
+}

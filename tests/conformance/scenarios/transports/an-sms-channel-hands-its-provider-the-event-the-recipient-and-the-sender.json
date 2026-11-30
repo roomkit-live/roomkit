@@ -1,0 +1,87 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-sms-channel-hands-its-provider-the-event-the-recipient-and-the-sender",
+  "title": "An SMS channel built with a sender number delivers an event by handing its provider the event, the recipient its binding holds under phone_number and its sender number",
+  "rules": [
+    "§6.7",
+    "§10.2",
+    "Appendix A.1"
+  ],
+  "requirements": [
+    "RK-A.1-004",
+    "RK-A.1-005"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The SMS channel alone, as transports/a-platform-channel-hands-its-provider-the-event-and-the-binding-s-recipient hands one to each platform type. The provider is the implementation's public mock of the SMS provider interface; its send is observed, its other members (parse_webhook, verify_signature) are left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {
+          "from_number": "+15550000001"
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms",
+            "metadata": {
+              "phone_number": "+15550000002"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "sms": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000002",
+            "from": "+15550000001"
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,84 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-sms-channel-with-no-sender-hands-its-provider-none",
+  "title": "An SMS channel built with no sender number, bound with no sender, hands its provider no sender",
+  "rules": [
+    "§6.7",
+    "§10.2",
+    "Appendix A.1"
+  ],
+  "requirements": [
+    "RK-A.1-004"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The SMS channel alone, as transports/a-channel-with-no-sender-or-subject-hands-its-provider-none reads it beside an email channel. The provider is the implementation's public mock, which records a member the channel passed none for as the empty string.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "sms",
+        "type": "sms",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms",
+            "metadata": {
+              "phone_number": "+15550000002"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "sms": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "+15550000002",
+            "from": ""
+          }
+        ]
+      }
+    }
+  }
+}
