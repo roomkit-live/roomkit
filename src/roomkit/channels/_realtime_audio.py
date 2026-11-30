@@ -32,8 +32,9 @@ def resampler_class(session_id: str) -> type[Any]:
 
     With NumPy each frame is a matrix product that releases the GIL; without
     it, its pure-Python path keeps the audio correct but can starve realtime
-    pacing. A session's two instances are flushed at a response's end and
-    reset by a barge-in, so a response never opens with the end of another.
+    pacing. A session gets one instance each way. The outbound one is flushed
+    at a response's end and reset by a barge-in, so a response never opens
+    with the end of another.
     """
     try:
         import numpy  # noqa: F401 - only whether it is there
