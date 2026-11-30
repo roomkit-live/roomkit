@@ -267,9 +267,10 @@ class AudioPipeline:
         # Outbound, a resampler stream is one producer's signal, not one
         # session's: two replies, or a reply and the bridge's audio, may
         # reach a session at once, and a stream's history must follow one of
-        # them. No key is the session id, inbound's key, so a resampler
-        # serving both directions keeps them apart. The keys a session's
-        # audio was converted under, by session, for their release.
+        # them. No key is its own session's id, inbound's key, so a
+        # resampler serving both directions keeps a session's two directions
+        # apart (see _outbound_stream). The keys a session's audio was
+        # converted under, by session, for their release.
         self._outbound_streams: dict[str, set[str]] = {}
         self._outbound_streams_lock = threading.Lock()
         self._replies = itertools.count()
