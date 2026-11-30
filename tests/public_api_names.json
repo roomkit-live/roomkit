@@ -1825,6 +1825,8 @@
     "MockRealtimeAudioVideoProvider",
     "MockRealtimeProvider",
     "MockRealtimeTransport",
+    "QwenLiveConfig",
+    "QwenLiveProvider",
     "RealtimeAVBridge",
     "RealtimeAudioVideoProvider",
     "RealtimeDelegationEvent",

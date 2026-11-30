@@ -43,6 +43,7 @@ if TYPE_CHECKING:
         FastRTCRealtimeTransport,
         mount_fastrtc_realtime,
     )
+    from roomkit.voice.realtime.qwen import QwenLiveConfig, QwenLiveProvider
     from roomkit.voice.realtime.rime import RimeRealtimeConfig, RimeRealtimeProvider
     from roomkit.voice.realtime.sip_transport import SIPRealtimeTransport
     from roomkit.voice.realtime.ws_transport import WebSocketRealtimeTransport
@@ -51,6 +52,8 @@ else:
         __name__,
         {
             "FastRTCRealtimeTransport": "roomkit.voice.realtime.fastrtc_transport",
+            "QwenLiveConfig": "roomkit.voice.realtime.qwen",
+            "QwenLiveProvider": "roomkit.voice.realtime.qwen",
             "SIPRealtimeTransport": "roomkit.voice.realtime.sip_transport",
             "RimeRealtimeConfig": "roomkit.voice.realtime.rime",
             "RimeRealtimeProvider": "roomkit.voice.realtime.rime",
@@ -66,6 +69,8 @@ __all__ = [
     "RealtimeAVBridge",
     "RealtimeVideoCallback",
     "RealtimeVoiceProvider",
+    "QwenLiveConfig",
+    "QwenLiveProvider",
     "RimeRealtimeConfig",
     "RimeRealtimeProvider",
     "VoiceInfo",

@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- **Qwen Audio Live** supports full-duplex speech on `RealtimeVoiceChannel`, direct function calls and Qwen-hosted reasoning. A local microphone example and a headless probe exercise the service through RoomKit.
+
 - **`MCPToolProvider(client_extensions=...)` declares MCP extensions to the server** (RFC §21.2, RMK-2298), on `from_url` and `from_command` too: a host that renders MCP Apps passes `{"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}`, which a server reads before it offers its tools with a view (`examples/mcp_apps_host.py`). An identifier that is not `<prefix>/<name>` (SEP-2133), or settings that are no JSON object with text keys, are refused at construction.
 
 ### Fixed

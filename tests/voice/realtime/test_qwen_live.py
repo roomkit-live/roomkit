@@ -1,0 +1,384 @@
+"""Drive Qwen Live's documented wire through the provider, without a service."""
+
+from __future__ import annotations
+
+import asyncio
+import base64
+import json
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from roomkit.voice import VoiceSession, VoiceSessionState
+from roomkit.voice.realtime import QwenLiveConfig, QwenLiveProvider
+
+
+class Socket:
+    def __init__(self) -> None:
+        self.incoming: asyncio.Queue[Any] = asyncio.Queue()
+        self.sent: list[dict[str, Any]] = []
+        self.closed = False
+        self.reject = False
+
+    def push(self, kind: str, **fields: Any) -> None:
+        self.incoming.put_nowait(json.dumps({"type": kind, **fields}))
+
+    async def recv(self) -> str:
+        return await self.incoming.get()
+
+    def __aiter__(self) -> Socket:
+        return self
+
+    async def __anext__(self) -> str:
+        data = await self.recv()
+        if data is None:
+            raise StopAsyncIteration
+        return data
+
+    async def send(self, data: str) -> None:
+        event = json.loads(data)
+        self.sent.append(event)
+        if event["type"] == "session.update":
+            self.push("session.created", session={"id": "socket"})
+            if self.reject:
+                self.push("error", error={"code": "invalid_session_configuration"})
+            else:
+                self.push("session.updated", session=event["session"])
+        if event["type"] == "session.close":
+            self.push("session.closed", usage={"seconds": 7})
+
+    async def close(self) -> None:
+        self.closed = True
+        self.incoming.put_nowait(None)
+
+
+@pytest.fixture
+def socket(monkeypatch: pytest.MonkeyPatch) -> Socket:
+    ws = Socket()
+    monkeypatch.setattr("websockets.asyncio.client.connect", AsyncMock(return_value=ws))
+    return ws
+
+
+@pytest.fixture
+def session() -> VoiceSession:
+    return VoiceSession(id="voice", room_id="room", channel_id="qwen", participant_id="user")
+
+
+async def test_duplex_audio_and_transcripts_reach_the_channel_contract(
+    socket: Socket, session: VoiceSession
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    signals = []
+    received = []
+    transcript = []
+    provider.on_response_start(lambda s: signals.append("start"))
+    provider.on_response_end(lambda s: signals.append("end"))
+    provider.on_transcription(lambda s, text, role, final: transcript.append((role, text, final)))
+    provider.on_audio(lambda s, data: received.append(data))
+    await provider.connect(session, system_prompt="Speak English")
+    await provider.send_audio(session, b"\x01\x02")
+    assert socket.sent[0]["session"]["model"] == "qwen-audio-4.0-realtime-preview"
+    assert socket.sent[0]["session"]["turn_detection"] == {"type": "duplex"}
+    assert base64.b64decode(socket.sent[1]["audio"]) == b"\x01\x02"
+    for role, line in (("input", "Hello"), ("output", "Hi")):
+        socket.push(f"session.{role}_transcript.delta", delta=line)
+    socket.push("session.output_audio.delta", delta="AQI=")
+    await provider.disconnect(session)
+    assert signals == ["start", "end"]
+    assert received == [b"\x01\x02"]
+    assert ("user", "Hello", True) in transcript and ("assistant", "Hi", True) in transcript
+    assert socket.closed and session._last_usage["live_seconds"] == 7
+
+
+async def test_frontend_replays_one_completed_call_once(
+    socket: Socket, session: VoiceSession
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test", frontend_tools=True))
+    calls = []
+
+    async def answer(s: VoiceSession, call_id: str, name: str, arguments: Any) -> None:
+        calls.append((name, arguments))
+        await provider.submit_tool_result(s, call_id, "37")
+
+    provider.on_tool_call(answer)
+    await provider.connect(session, tools=[{"name": "stock", "parameters": {"type": "object"}}])
+    assert socket.sent[0]["session"]["tools"][0]["name"] == "stock"
+    item = {
+        "type": "function_call",
+        "status": "completed",
+        "call_id": "f0:call_1",
+        "name": "stock",
+        "arguments": "{}",
+    }
+    received = asyncio.Event()
+    provider.on_transcription(lambda *args: received.set())
+    for item_id in ("first", "second"):
+        for kind in ("added", "done"):
+            socket.push(
+                "session.event",
+                event={"type": f"response.output_item.{kind}", "item": {**item, "id": item_id}},
+            )
+    for _ in range(2):
+        socket.push(
+            "session.event",
+            event_id="replayed",
+            event={"type": "response.output_item.done", "item": item},
+        )
+    socket.push("session.input_transcript.delta", delta="Next")
+    await asyncio.wait_for(received.wait(), 1)
+    await provider.disconnect(session)
+    assert calls == [("stock", {})] * 3
+    assert [e["item"] for e in socket.sent if e["type"] == "session.item.create"] == [
+        {"type": "function_call_output", "call_id": "f0:call_1", "output": "37"},
+    ] * 3
+    assert all(e["type"] != "response.create" for e in socket.sent)
+
+
+async def test_hosted_delegation_is_announced_once(socket: Socket, session: VoiceSession) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    targets = []
+    provider.on_delegation(lambda s, task, target: targets.append((task, target)))
+    await provider.connect(session)
+    for summary in ("Check inventory", "Black umbrellas"):
+        socket.push("session.delegation.created", delegation_id="task", summary=summary)
+    socket.push("response.event", delegation_id="task", event={"type": "delegation.completed"})
+    await provider.disconnect(session)
+    assert targets == [("task", "hosted")]
+
+
+async def test_hosted_results_report_backend_usage_without_running_its_tools(
+    socket: Socket,
+    session: VoiceSession,
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test", backend_model="qwen4-max"))
+    reports = []
+    provider.on_usage(lambda s, usage: reports.append(usage))
+    calls = []
+    provider.on_tool_call(lambda *call: calls.append(call))
+    await provider.connect(session)
+    assert socket.sent[0]["session"]["delegation"]["responses"] == {"model": "qwen4-max"}
+    socket.push(
+        "response.event",
+        event={
+            "type": "response.output_item.done",
+            "item": {
+                "type": "function_call",
+                "status": "completed",
+                "call_id": "host-call",
+                "name": "stock",
+                "arguments": "{}",
+            },
+        },
+    )
+    socket.push(
+        "response.event",
+        event={
+            "type": "response.completed",
+            "response": {"model": "qwen4-max", "usage": {"total_tokens": 12}},
+        },
+    )
+    await provider.disconnect(session)
+    assert reports == [
+        {"backend": {"model": "qwen4-max", "total_tokens": 12}},
+        {"live_seconds": 7},
+    ]
+    assert not calls
+
+
+async def test_refused_setup_releases_the_socket(socket: Socket, session: VoiceSession) -> None:
+    socket.reject = True
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    with pytest.raises(RuntimeError, match="invalid_session_configuration"):
+        await provider.connect(session)
+    assert socket.closed
+    assert session.state != VoiceSessionState.ACTIVE
+
+
+@pytest.mark.parametrize(
+    ("role", "silent"), [("system", False), ("assistant", False), ("user", True)]
+)
+async def test_unscoped_injection_is_not_sent_as_user_speech(
+    socket: Socket, session: VoiceSession, role: str, silent: bool
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    await provider.connect(session)
+    result = await provider.inject_text(session, "A private instruction", role=role, silent=silent)
+    assert result.status == "not_sent"
+    assert [e["type"] for e in socket.sent] == ["session.update"]
+    await provider.close()
+
+
+async def test_disabled_frontend_never_runs_a_tool(socket: Socket, session: VoiceSession) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    calls = []
+    provider.on_tool_call(lambda *args: calls.append(args))
+    await provider.connect(session)
+    socket.push(
+        "session.event",
+        event={
+            "type": "response.output_item.done",
+            "item": {"type": "function_call", "call_id": "1", "name": "lookup", "arguments": "{}"},
+        },
+    )
+    await provider.disconnect(session)
+    assert not calls
+
+
+async def test_a_remote_close_can_close_the_provider_and_reconnect(
+    socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    closed = asyncio.Event()
+
+    async def on_error(*args: Any) -> None:
+        await provider.close()
+        closed.set()
+
+    provider.on_error(on_error)
+    await provider.connect(session)
+    socket.push("session.closed", reason="session limit")
+    await asyncio.wait_for(closed.wait(), 0.5)
+    session.renegotiate()
+    monkeypatch.setattr("websockets.asyncio.client.connect", AsyncMock(return_value=Socket()))
+    await provider.connect(session)
+    await provider.disconnect(session)
+
+
+async def test_shutdown_waits_only_for_the_handshake(
+    socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    started = asyncio.Event()
+    release = asyncio.Event()
+
+    async def handshake(*args: Any, **kwargs: Any) -> None:
+        started.set()
+        await asyncio.Future()
+
+    async def application() -> None:
+        try:
+            await provider.connect(session)
+        except asyncio.CancelledError:
+            await release.wait()
+
+    monkeypatch.setattr("websockets.asyncio.client.connect", handshake)
+    app = asyncio.create_task(application())
+    await started.wait()
+    try:
+        await asyncio.wait_for(provider.disconnect(session), 0.5)
+        assert not app.done()
+    finally:
+        release.set()
+        await asyncio.gather(app, return_exceptions=True)
+
+
+@pytest.mark.parametrize("gap", [float("nan"), float("inf")])
+def test_turn_gap_must_be_finite(gap: float) -> None:
+    with pytest.raises(ValueError):
+        QwenLiveConfig("test", turn_gap_s=gap)
+
+
+async def test_user_text_opens_a_native_turn(socket: Socket, session: VoiceSession) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    await provider.connect(session)
+    result = await provider.inject_text(session, "What color is a banana?")
+    assert result.status == "sent"
+    assert [event["type"] for event in socket.sent] == ["session.update", "session.item.create"]
+    assert socket.sent[-1]["item"] == {
+        "type": "message",
+        "role": "user",
+        "content": [{"type": "input_text", "text": "What color is a banana?"}],
+    }
+    await provider.disconnect(session)
+    assert (await provider.inject_text(session, "Another question")).status == "not_sent"
+
+
+async def test_cancellation_at_session_updated_releases_the_socket(
+    socket: Socket, session: VoiceSession
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    recv = socket.recv
+
+    async def cancel_after_ack() -> str:
+        data = await recv()
+        if json.loads(data)["type"] == "session.updated":
+            asyncio.get_running_loop().call_soon(application.cancel)
+        return data
+
+    socket.recv = cancel_after_ack
+    application = asyncio.create_task(provider.connect(session))
+    with pytest.raises(asyncio.CancelledError):
+        await application
+    await provider.send_audio(session, bytes(2))
+    assert socket.closed and session.state != VoiceSessionState.ACTIVE
+    assert not any(event["type"] == "session.input_audio.append" for event in socket.sent)
+
+
+async def test_close_starts_both_sockets_before_waiting_for_the_first(
+    socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    await provider.connect(session)
+    other = Socket()
+    monkeypatch.setattr("websockets.asyncio.client.connect", AsyncMock(return_value=other))
+    await provider.connect(
+        VoiceSession(id="other", room_id="room", channel_id="qwen", participant_id="other")
+    )
+    release = asyncio.Event()
+    original_send = socket.send
+
+    async def wait_to_send(data: str) -> None:
+        if json.loads(data)["type"] == "session.close":
+            await release.wait()
+        await original_send(data)
+
+    socket.send = wait_to_send
+    shutdown = asyncio.create_task(provider.close())
+    try:
+        async with asyncio.timeout(0.5):
+            while not other.closed:
+                await asyncio.sleep(0.005)
+    finally:
+        release.set()
+        await shutdown
+
+
+async def test_replaced_reader_leaves_new_connection_calls_answerable(
+    socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = QwenLiveProvider(QwenLiveConfig("test", frontend_tools=True))
+    tool = {"name": "lookup", "parameters": {"type": "object"}}
+    booked = asyncio.Event()
+    replacement = Socket()
+    provider.on_tool_call(lambda *args: booked.set())
+
+    async def reconnect(*args: Any) -> None:
+        await provider.disconnect(session)
+        session.renegotiate()
+        await provider.connect(session, tools=[tool])
+        replacement.push(
+            "session.event",
+            event={
+                "type": "response.output_item.done",
+                "item": {
+                    "type": "function_call",
+                    "id": "item2",
+                    "call_id": "call2",
+                    "name": "lookup",
+                    "arguments": "{}",
+                },
+            },
+        )
+        await booked.wait()
+
+    provider.on_error(reconnect)
+    await provider.connect(session, tools=[tool])
+    monkeypatch.setattr("websockets.asyncio.client.connect", AsyncMock(return_value=replacement))
+    reader = provider._sessions[session.id].reader
+    assert reader is not None
+    socket.push("error", error={"code": "connection_issue", "message": "restart"})
+    await asyncio.wait_for(reader, 1)
+    await provider.submit_tool_result(session, "call2", "37")
+    assert replacement.sent[-1]["item"]["output"] == "37"
+    await provider.disconnect(session)

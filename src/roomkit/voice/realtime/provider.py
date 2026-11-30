@@ -176,15 +176,15 @@ class RealtimeVoiceProvider(ABC):
     def full_duplex(self) -> bool:
         """Whether the model listens and speaks at the same time (RFC §12.4.1).
 
-        A full-duplex provider (OpenAI GPT-Live) handles being talked over by
+        A full-duplex provider (OpenAI GPT-Live or Qwen Audio Live) handles being talked over by
         itself and exposes no response or speech boundaries on its wire: it
         synthesizes ``on_response_start``/``on_response_end`` from its own
         output, and its ``interrupt()`` and ``truncate_audio()`` are no-ops.
         The channel reads this flag to leave interruption to the model — no
         playback flush, no gating of provider audio on user speech, and a
-        pipeline VAD kept to the observation role. Such a provider also holds
-        no tools of its own: reasoning and tool use are delegated to a backend
-        model, announced through :meth:`on_delegation`.
+        pipeline VAD kept to the observation role. A provider can call tools
+        directly or hand work to a reasoning backend and announce it through
+        :meth:`on_delegation`.
         """
         return False
 
@@ -316,10 +316,9 @@ class RealtimeVoiceProvider(ABC):
         offers (RFC §12.4): ``"system"`` is an instruction from the
         application — how to behave, or what to do now — and ``"user"`` is
         content for the conversation: a user turn the model answers on a
-        turn-based provider, words the model says aloud on a full-duplex one.
-        Text that directs the model, an opening greeting included, is always
-        ``"system"``; sent as ``"user"`` it would be voiced by a full-duplex
-        model instead of followed.
+        turn-based provider, or words to relay on GPT-Live. A provider can
+        report an unsupported intent as ``not_sent``. Text that directs the
+        model, an opening greeting included, always has the ``"system"`` intent.
 
         Args:
             session: The active session.

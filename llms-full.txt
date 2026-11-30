@@ -5342,6 +5342,7 @@ await kit.attach_channel("voice-room", "realtime-voice", category=ChannelCategor
 | xAI Grok | `XAIRealtimeProvider` | — | Grok speech-to-speech |
 | Deepgram Voice Agent | `DeepgramAgentProvider` | `roomkit[realtime-deepgram]` | Nova listen + LLM think + Aura speak, each chosen separately |
 | Mock | `MockRealtimeProvider` | built-in | Testing |
+| Qwen Audio Live | `QwenLiveProvider` | `roomkit[websocket]` | Full-duplex PCM16 voice, frontend function calls and Qwen-hosted reasoning |
 | Rime Prism | `RimeRealtimeProvider` | `roomkit[rime]` | English speech-to-speech, native turn detection and function tools |
 
 ```python
@@ -5365,6 +5366,16 @@ from roomkit.providers.xai import XAIRealtimeConfig, XAIRealtimeProvider
 
 provider = XAIRealtimeProvider(XAIRealtimeConfig(api_key="..."))
 ```
+
+### Qwen Audio Live
+
+Use `QwenLiveProvider(QwenLiveConfig(api_key=key, backend_model="qwen4-max", frontend_tools=True))`
+from `roomkit.voice.realtime` with a `RealtimeVoiceChannel`. The service is
+`qwen-audio-3.1-live`; its duplex frontend is `qwen-audio-4.0-realtime-preview`.
+Send mono PCM16 at 16 kHz and play 24 kHz output. Start with
+`examples/realtime_voice_local_qwen.py` and a regional `DASHSCOPE_API_KEY`.
+Reasoning runs on the Qwen-hosted backend. Non-silent user text opens a typed turn.
+Instructions, assistant lines and silent injections return `not_sent`.
 
 ### Rime Prism
 
