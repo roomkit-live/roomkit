@@ -351,8 +351,8 @@ def _has_no_text(value: Any) -> bool:
     """Whether ``str(value)`` would be Python's printing of *value*: code's
     (a function, method, class or module), or ``object``'s ``<... at 0x...>``.
 
-    A function or method is what ``inspect.isroutine`` counts: compiled
-    functions too, method descriptors, and any non-data descriptor."""
+    A function or method is what ``inspect.isroutine`` counts: built-in ones
+    too, and any non-data descriptor, such as a method descriptor."""
     if inspect.isroutine(value) or inspect.isclass(value) or inspect.ismodule(value):
         return True
     cls = type(value)
