@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.117.0] — 2026-11-30
+
 ### Added
 
 - **An MCP provider speaks MCP 2026-07-28 with a server that does, and `protocol=` sets how it agrees on the revision** (RFC §21.2, RMK-664), on `MCPToolProvider`, `from_url` and `from_command`. `"auto"`, the default, probes `server/discover` and falls back to the `initialize` handshake within `connect_timeout`; `"legacy"` skips the probe, for a server that crashes on it (Python `mcp` 1.9.3 or earlier) or leaves it unanswered, which `"auto"` cannot reach under a `connect_timeout` below the SDK's 10-second probe bound. A tool whose `x-mcp-header` annotations are invalid is left out of the catalogue.
@@ -20654,7 +20656,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.116.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.117.0...HEAD
+[0.117.0]: https://github.com/roomkit-live/roomkit/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/roomkit-live/roomkit/compare/v0.115.0...v0.116.0
 [0.115.0]: https://github.com/roomkit-live/roomkit/compare/v0.114.0...v0.115.0
 [0.114.0]: https://github.com/roomkit-live/roomkit/compare/v0.113.0...v0.114.0
