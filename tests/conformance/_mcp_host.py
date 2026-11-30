@@ -113,7 +113,11 @@ async def session(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> di
             await settle_closed_stream(peer, provider)
     if peer.problems:
         raise UnreadableError("; ".join(peer.problems))
-    observed = {"results": results, "requests": peer.requests} | wire_observation(peer, spec)
+    observed = {
+        "results": results,
+        "requests": peer.requests,
+        "client_extensions": peer.client_extensions or {},
+    } | wire_observation(peer, spec)
     # The general matcher checks partial objects. These exact observations
     # additionally prove field absence and distinguish missing from null.
     return observed | {

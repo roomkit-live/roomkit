@@ -30,6 +30,8 @@ def construct(spec: Mapping[str, Any], peer: MCPPeer) -> MCPToolProvider:
     }
     if "connect_timeout_ms" in spec:
         options["connect_timeout"] = spec["connect_timeout_ms"] / 1000
+    if "client_extensions" in spec:
+        options["client_extensions"] = copy.deepcopy(spec["client_extensions"])
     make = MCPToolProvider if spec.get("constructor") == "direct" else MCPToolProvider.from_url
     # A URL of the scenario's own, in place of the peer's (README, "MCP host
     # sessions"): the peer still runs, and is never reached from another.

@@ -1,0 +1,142 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/an-extension-the-client-cannot-declare-is-refused-at-construction",
+  "title": "A provider given a client extension whose identifier is not dot-separated labels, a / and a name, or whose settings are no object, is refused at construction",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-059"
+  ],
+  "notes": "An extension identifier (SEP-2133) is one or more labels joined by dots, each starting with a letter and ending with a letter or digit, then a /, then a name that starts and ends with a letter or digit: 1com.example/x starts a label with a digit, io.modelcontextprotocol/ui- ends its name with a hyphen. Each refusal is the call's invalid_argument, before any operation. Python: tools/_mcp_wire.py checked_client_extensions; roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "client_extensions": {
+        "ui": {}
+      },
+      "discover": false,
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "mcp_session",
+      "client_extensions": {
+        "io.modelcontextprotocol/": {}
+      },
+      "discover": false,
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "mcp_session",
+      "client_extensions": {
+        "/ui": {}
+      },
+      "discover": false,
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "mcp_session",
+      "client_extensions": {
+        "1com.example/x": {}
+      },
+      "discover": false,
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "mcp_session",
+      "client_extensions": {
+        "io.modelcontextprotocol/ui-": {}
+      },
+      "discover": false,
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "mcp_session",
+      "client_extensions": {
+        "io.modelcontextprotocol/ui": [
+          "text/html;profile=mcp-app"
+        ]
+      },
+      "discover": false,
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "mcp_session",
+      "client_extensions": {
+        "io.modelcontextprotocol/ui": "text/html;profile=mcp-app"
+      },
+      "discover": false,
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        }
+      ],
+      "expect": {
+        "error": "invalid_argument"
+      }
+    }
+  ]
+}

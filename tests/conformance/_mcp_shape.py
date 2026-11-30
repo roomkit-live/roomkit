@@ -18,6 +18,7 @@ MCP_HOST_ARGUMENTS = {
         "label",
         "url",
         "connect_timeout_ms",
+        "client_extensions",
     }
 }
 OPERATIONS = {

@@ -1,0 +1,240 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-tool-for-its-app-alone-is-not-offered-to-the-model",
+  "title": "A tool whose _meta.ui.visibility is a list naming no \"model\" is left out of the model's tools while the host still reads its _meta and calls it; a visibility that is no list counts as the default, and the tool bounds hold for every tool",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-058"
+  ],
+  "notes": "MCP Apps (ext-apps 2026-01-26, Resource Discovery > Visibility): a host MUST NOT include in the agent's tool list a tool whose visibility does not include \"model\"; a missing visibility is [\"model\", \"app\"]. tool_names and get_tools_as_dicts are the model's catalogue; the provider's tool handlers refuse the app's tools, which no mcp_session operation reaches (each implementation's unit tests: Python tests/test_mcp_host_access.py, both gate_discovery modes). board/move, the app's alone, has a name no model vendor accepts: the per-tool bounds hold for it too, so it is not kept: results_json pins tool_meta whole. The host's call_tool relays the app's call. Python: tools/_mcp_wire.py surfaced_to_model, tools/mcp.py _catalogue and _apps_alone. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "peer": {
+        "replies": [
+          {
+            "method": "tools/list",
+            "result": {
+              "tools": [
+                {
+                  "name": "show_board",
+                  "description": "show_board",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "_meta": {
+                    "ui": {
+                      "resourceUri": "ui://board/view.html"
+                    }
+                  }
+                },
+                {
+                  "name": "move_card",
+                  "description": "move_card",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "_meta": {
+                    "ui": {
+                      "resourceUri": "ui://board/view.html",
+                      "visibility": [
+                        "app"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "board/move",
+                  "description": "board/move",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "_meta": {
+                    "ui": {
+                      "visibility": [
+                        "app"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "model_only",
+                  "description": "model_only",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "_meta": {
+                    "ui": {
+                      "visibility": [
+                        "model"
+                      ]
+                    }
+                  }
+                },
+                {
+                  "name": "nowhere",
+                  "description": "nowhere",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "_meta": {
+                    "ui": {
+                      "visibility": []
+                    }
+                  }
+                },
+                {
+                  "name": "written_badly",
+                  "description": "written_badly",
+                  "inputSchema": {
+                    "type": "object"
+                  },
+                  "_meta": {
+                    "ui": {
+                      "visibility": "app"
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "move_card",
+              "arguments": {
+                "card": "c1"
+              }
+            },
+            "result": {
+              "content": [
+                {
+                  "type": "text",
+                  "text": "moved c1"
+                }
+              ],
+              "isError": false
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "tool_names"
+        },
+        {
+          "method": "get_tools_as_dicts"
+        },
+        {
+          "method": "tool_meta"
+        },
+        {
+          "method": "call_tool",
+          "name": "move_card",
+          "arguments": {
+            "card": "c1"
+          }
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": [
+                "show_board",
+                "model_only",
+                "written_badly"
+              ]
+            },
+            {
+              "result": [
+                {
+                  "name": "show_board",
+                  "description": "show_board",
+                  "parameters": {
+                    "type": "object"
+                  },
+                  "tags": [],
+                  "defer_loading": false,
+                  "changes_state": false
+                },
+                {
+                  "name": "model_only",
+                  "description": "model_only",
+                  "parameters": {
+                    "type": "object"
+                  },
+                  "tags": [],
+                  "defer_loading": false,
+                  "changes_state": false
+                },
+                {
+                  "name": "written_badly",
+                  "description": "written_badly",
+                  "parameters": {
+                    "type": "object"
+                  },
+                  "tags": [],
+                  "defer_loading": false,
+                  "changes_state": false
+                }
+              ]
+            },
+            {
+              "result": {
+                "show_board": {
+                  "ui": {
+                    "resourceUri": "ui://board/view.html"
+                  }
+                },
+                "move_card": {
+                  "ui": {
+                    "resourceUri": "ui://board/view.html",
+                    "visibility": [
+                      "app"
+                    ]
+                  }
+                },
+                "model_only": {
+                  "ui": {
+                    "visibility": [
+                      "model"
+                    ]
+                  }
+                },
+                "nowhere": {
+                  "ui": {
+                    "visibility": []
+                  }
+                },
+                "written_badly": {
+                  "ui": {
+                    "visibility": "app"
+                  }
+                }
+              }
+            },
+            {
+              "result": "moved c1"
+            },
+            {
+              "result": null
+            }
+          ],
+          "results_json": "[{\"result\":null},{\"result\":[\"show_board\",\"model_only\",\"written_badly\"]},{\"result\":[{\"changes_state\":false,\"defer_loading\":false,\"description\":\"show_board\",\"name\":\"show_board\",\"parameters\":{\"type\":\"object\"},\"tags\":[]},{\"changes_state\":false,\"defer_loading\":false,\"description\":\"model_only\",\"name\":\"model_only\",\"parameters\":{\"type\":\"object\"},\"tags\":[]},{\"changes_state\":false,\"defer_loading\":false,\"description\":\"written_badly\",\"name\":\"written_badly\",\"parameters\":{\"type\":\"object\"},\"tags\":[]}]},{\"result\":{\"model_only\":{\"ui\":{\"visibility\":[\"model\"]}},\"move_card\":{\"ui\":{\"resourceUri\":\"ui://board/view.html\",\"visibility\":[\"app\"]}},\"nowhere\":{\"ui\":{\"visibility\":[]}},\"show_board\":{\"ui\":{\"resourceUri\":\"ui://board/view.html\"}},\"written_badly\":{\"ui\":{\"visibility\":\"app\"}}}},{\"result\":\"moved c1\"},{\"result\":null}]"
+        }
+      }
+    }
+  ]
+}

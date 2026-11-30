@@ -60,6 +60,8 @@ class MCPPeer:
         self.tool_call = False
         # The arguments each listed tool mirrors into a header, by tool.
         self._mirrored: dict[Any, dict[str, str]] = {}
+        # The extensions the client declares in its capabilities.
+        self.client_extensions: dict[str, Any] | None = None
 
     async def __aenter__(self) -> MCPPeer:
         self._closing = False
@@ -257,8 +259,14 @@ class MCPPeer:
         answers discovery and takes no handshake."""
         self.requests.append({"method": method})
         if method == "server/discover":
+            params = message.get("params")
+            meta = params.get("_meta") if isinstance(params, dict) else None
+            self._declared(method, meta.get(_PROTOCOL_KEYS[2]) if isinstance(meta, dict) else None)
             return response | {"result": self._discovery()}
         if not self.modern:
+            params = message.get("params")
+            capabilities = params.get("capabilities") if isinstance(params, dict) else None
+            self._declared(method, capabilities)
             return response | {"result": self._initialization(message)}
         self.problems.append("MCP 2026-07-28 peer received an initialize")
         return response | {"error": {"code": -32601, "message": "Method not found"}}
@@ -288,6 +296,7 @@ class MCPPeer:
         for key in _PROTOCOL_KEYS[1:]:
             if not isinstance(meta.get(key), dict):
                 self.problems.append(f"MCP request {message['method']} carries no {key}")
+        self._declared(message["method"], meta.get(_PROTOCOL_KEYS[2]))
         for key in _PROTOCOL_KEYS:
             meta.pop(key, None)
         if not meta:
@@ -295,6 +304,16 @@ class MCPPeer:
         if not params:
             del message["params"]
         return message
+
+    def _declared(self, method: str, capabilities: Any) -> None:
+        """Keep the extensions the client declares in *capabilities* (none:
+        ``{}``); a 2026-07-28 client declares the same on each request."""
+        extensions = capabilities.get("extensions") if isinstance(capabilities, dict) else None
+        declared = copy.deepcopy(extensions) if isinstance(extensions, dict) else {}
+        if self.client_extensions is None:
+            self.client_extensions = declared
+        elif declared != self.client_extensions:
+            self.problems.append(f"MCP request {method} declares other client extensions")
 
     def _initialization(self, message: dict[str, Any]) -> dict[str, Any]:
         spec = self.spec
