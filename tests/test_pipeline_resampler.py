@@ -489,6 +489,23 @@ async def test_a_reply_s_stream_is_released_when_it_ends_or_is_cut() -> None:
     await kit.close()
 
 
+def test_a_session_s_outbound_streams_are_released_when_it_ends() -> None:
+    """What ``process_outbound()`` converted for a session, which no reply's
+    end releases, goes when the session ends (RFC §12.3.1, RMK-2285)."""
+    resampler = _HeldStreams()
+    contract = AudioPipelineContract(transport_outbound_format=AudioFormat(sample_rate=8000))
+    pipeline = AudioPipeline(AudioPipelineConfig(contract=contract, resampler=resampler))
+    session = VoiceSession(id="s1", room_id="r1", participant_id="p1", channel_id="c1")
+    pipeline.on_session_active(session)
+    for chunk in _reply_chunks("low"):
+        pipeline.process_outbound(session, AudioFrame(data=chunk.data, sample_rate=16000))
+    assert resampler.held
+
+    pipeline.on_session_ended(session)
+
+    assert resampler.held == set()
+
+
 class _ReplyOverTheBridge(_ToneTTS):
     """A reply that lets one of Alice's frames through the bridge before each chunk."""
 
