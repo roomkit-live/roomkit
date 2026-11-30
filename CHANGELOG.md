@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A tool handler's value with no JSON form and no text of its own fails its call** (RFC §21.4, RMK-2192, RMK-2296), as does a hook's replacement: the model reads `{"error": "Tool 'get_report' failed (TypeError)"}` and the turn goes on, where it read Python's printing of the value, such as `<app.Report object at 0x7f…>`. A function, a method, a class or a module has none, nor has an object whose class takes both `__str__` and `__repr__` from `object`; any other value still reads as the text its class writes, such as a datetime, a `Decimal`, a `SimpleNamespace` or an attrs class's `Point(x=1, y=2)`. A tool the room owner serves (`OwnerTools`) fails such a call, or one with a value `json` refuses, such as a mapping with tuple keys, where the turn waited for its answer without end.
 
+- **Two replies playing to one voice session at once each sound as they would alone** (RFC §12.3.1, RMK-2285): a reply, and the audio the bridge forwards, is a stream of its own in the outbound resampler, released when it ends or is cut. In 0.117.0 they shared the session's: a `say()` that cut another on a backend without INTERRUPTION, or a reply over bridged audio, came out up to 32749 off, and a resampler set in `AudioPipelineConfig(resampler=...)` opened each reply with the end of the one before. `process_outbound()` still converts one stream per session.
+
 ## [0.117.0] — 2026-11-30
 
 ### Added

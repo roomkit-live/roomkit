@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import itertools
 import logging
 import threading
 import time
@@ -256,14 +257,22 @@ class AudioPipeline:
         else:
             self._resampler = None
         # The default keeps a stream's last millisecond or two for its next
-        # frame: outbound gets an instance of its own, so the end of a reply
-        # can be dropped (_end_outbound) without touching what inbound keeps.
-        # A resampler the integrator configured serves both directions.
+        # frame: outbound gets an instance of its own. A resampler the
+        # integrator configured serves both directions.
         self._outbound_resampler = (
             _create_default_resampler(warn=False)
             if config.resampler is None and config.contract is not None
             else self._resampler
         )
+        # Outbound, a resampler stream is one producer's signal, not one
+        # session's: two replies, or a reply and the bridge's audio, may
+        # reach a session at once, and a stream's history must follow one of
+        # them. No key is the session id, inbound's key, so a resampler
+        # serving both directions keeps them apart. The keys a session's
+        # audio was converted under, by session, for their release.
+        self._outbound_streams: dict[str, set[str]] = {}
+        self._outbound_streams_lock = threading.Lock()
+        self._replies = itertools.count()
         # Spans, stage timings and counters — instrumentation, no audio.  The
         # stage list is fixed once the config is: nothing here reads it again.
         self._telemetry = _PipelineTelemetry(
@@ -703,11 +712,23 @@ class AudioPipeline:
         Order: [PostProcessors] -> [Recorder tap] -> AEC.feed_reference ->
                [Resampler]
         """
+        return self._process_outbound(session, frame, _outbound_stream(session.id, "out"))
+
+    def _process_outbound(
+        self, session: VoiceSession, frame: AudioFrame, stream: str
+    ) -> AudioFrame:
+        """:meth:`process_outbound`, the resampler keeping *stream*'s state.
+
+        *stream* is one producer's audio to the session: a reply
+        (:meth:`_open_outbound`), the bridge's (:meth:`_bridge_stream`), or
+        what :meth:`process_outbound` is handed. The other stages see the
+        session: they model what it plays.
+        """
         lock = self._outbound_locks.get(session.id)
         if lock is not None:
             lock.acquire()
         try:
-            processed = self._process_outbound_unlocked(session, frame)
+            processed = self._process_outbound_unlocked(session, frame, stream)
         finally:
             if lock is not None:
                 lock.release()
@@ -716,20 +737,38 @@ class AudioPipeline:
         self._release_if_released(session.id)
         return processed
 
-    def _end_outbound(self, stream: str) -> None:
-        """Drop what the default outbound resampler keeps of a reply that ended or was cut.
+    def _open_outbound(self, session_id: str) -> str:
+        """A new reply's stream to *session_id*, for :meth:`_process_outbound`."""
+        return _outbound_stream(session_id, f"reply-{next(self._replies)}")
 
-        Its kernel holds the stream's last millisecond or two for the next
-        frame, and the next reply does not continue this one: it would open
-        with the end of this reply, a click when a barge-in cut it. The
-        dropped end is the reply's last millisecond or two, its trailing
-        silence when the reply ran to its end. A resampler the integrator
-        configured serves both directions, and is left as it is.
+    def _bridge_stream(self, session_id: str) -> str:
+        """The stream of the audio the bridge forwards to *session_id*."""
+        return _outbound_stream(session_id, "bridge")
+
+    def _end_outbound(self, session_id: str, stream: str | None = None) -> None:
+        """Drop what the outbound resampler keeps of one producer's audio to a session.
+
+        *stream* is a reply's or the bridge's (``None``: what
+        :meth:`process_outbound` converts). Its kernel holds the stream's
+        last millisecond or two for the next frame, and the next reply does
+        not continue this one: it would open with the end of this reply, a
+        click when a barge-in cut it. The dropped end is the reply's last
+        millisecond or two, its trailing silence when the reply ran to its
+        end. No other stream is touched, inbound's included when the
+        resampler is one the integrator configured for both directions.
         """
+        if stream is None:
+            stream = _outbound_stream(session_id, "out")
+        with self._outbound_streams_lock:
+            held = self._outbound_streams.get(session_id)
+            if held is not None:
+                held.discard(stream)
+                if not held:
+                    del self._outbound_streams[session_id]
         resampler = self._outbound_resampler
-        if resampler is None or resampler is self._resampler:
+        if resampler is None:
             return
-        lock = self._outbound_locks.get(stream)
+        lock = self._outbound_locks.get(session_id)
         if lock is not None:
             lock.acquire()
         try:
@@ -738,7 +777,9 @@ class AudioPipeline:
             if lock is not None:
                 lock.release()
 
-    def _process_outbound_unlocked(self, session: VoiceSession, frame: AudioFrame) -> AudioFrame:
+    def _process_outbound_unlocked(
+        self, session: VoiceSession, frame: AudioFrame, stream: str
+    ) -> AudioFrame:
         """Internal outbound processing (caller holds per-session lock)."""
         current_frame = frame
         self._stage_streams.add(session.id)
@@ -778,13 +819,15 @@ class AudioPipeline:
         # Stage 4: Outbound resampler (internal → transport format)
         if self._outbound_resampler is not None and self._config.contract is not None:
             out_fmt = self._config.contract.transport_outbound_format
+            with self._outbound_streams_lock:
+                self._outbound_streams.setdefault(session.id, set()).add(stream)
             try:
                 current_frame = self._outbound_resampler.resample(
                     current_frame,
                     out_fmt.sample_rate,
                     out_fmt.channels,
                     out_fmt.sample_width,
-                    session.id,
+                    stream,
                 )
             except Exception:
                 logger.exception("Outbound resampler error")
@@ -1134,10 +1177,10 @@ class AudioPipeline:
         opens the next stream with the previous one's samples.
         """
         self._release_aec_activity(session_id)
+        self._release_outbound_streams(session_id)
 
         stages = (
             self._resampler,
-            self._outbound_resampler if self._outbound_resampler is not self._resampler else None,
             self._aec_resampler,
             self._playback_aec_resampler,
             self._config.vad,
@@ -1160,6 +1203,20 @@ class AudioPipeline:
         with self._aec_capture_formats_lock:
             self._aec_capture_formats.pop(session_id, None)
         self._stage_streams.discard(session_id)
+
+    def _release_outbound_streams(self, session_id: str) -> None:
+        """Drop every outbound resampler stream a session's audio left behind:
+        a reply whose end never came, the bridge's, ``process_outbound``'s."""
+        with self._outbound_streams_lock:
+            streams = self._outbound_streams.pop(session_id, set())
+        resampler = self._outbound_resampler
+        if resampler is None:
+            return
+        for stream in streams:
+            try:
+                resampler.reset(stream)
+            except Exception:
+                logger.exception("Outbound resampler reset error for session %s", session_id)
 
     def _release_aec_activity(self, session_id: str) -> None:
         """Deactivate AEC when a stream disappears without an explicit stop.
@@ -1257,6 +1314,8 @@ class AudioPipeline:
         outbound = self._outbound_resampler
         if outbound is not None and outbound is not self._resampler:
             outbound.reset()
+        with self._outbound_streams_lock:
+            self._outbound_streams.clear()
         # Stage state is keyed by stream, so a blanket reset releases every
         # stream the stages were given rather than one anonymous slot.
         with self._aec_active_sources_lock:
@@ -1343,6 +1402,16 @@ class AudioPipeline:
             raise ExceptionGroup(
                 f"closing the audio pipeline failed for {len(failures)} provider(s)", failures
             )
+
+
+def _outbound_stream(session_id: str, producer: str) -> str:
+    """The outbound resampler's key for one producer's audio to a session.
+
+    Length-prefixed, as the bridge's pair keys are: a session id is whatever
+    a backend made it, and the key must differ from the session id itself
+    (inbound's key) and from every other session's keys.
+    """
+    return f"{len(session_id)}:{session_id}>{producer}"
 
 
 def _create_default_resampler(*, warn: bool = True) -> ResamplerProvider:

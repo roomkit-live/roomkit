@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import struct
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable, Callable
 
 import numpy as np
 import pytest
@@ -19,6 +20,7 @@ from roomkit.voice.pipeline import (
     AudioPipelineConfig,
     AudioPipelineContract,
 )
+from roomkit.voice.pipeline.resampler import ResamplerProvider, SincResamplerProvider
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.pipeline.resampler.mock import MockResamplerProvider
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
@@ -272,15 +274,31 @@ class _ReplyTTS(TTSProvider):
         yield AudioChunk(data=np.rint(pcm).astype(np.int16).tobytes(), sample_rate=16000)
 
 
-async def _speaking_room() -> tuple[RoomKit, VoiceChannel, MockVoiceBackend, VoiceSession]:
-    """A voice session whose replies go out at 8 kHz, from TTS at 16 kHz."""
+# The resampler a pipeline's outbound path converts with: the default it
+# builds, or one the integrator configured, which serves both directions.
+_OUTBOUND_RESAMPLERS = [
+    pytest.param(None, id="the default"),
+    pytest.param(SincResamplerProvider, id="a configured sinc"),
+]
+
+
+async def _speaking_room(
+    resampler: type[ResamplerProvider] | ResamplerProvider | None = None,
+    tts: TTSProvider | None = None,
+) -> tuple[RoomKit, VoiceChannel, MockVoiceBackend, VoiceSession]:
+    """A voice session whose replies go out at 8 kHz, from TTS at 16 kHz.
+
+    Its backend has no INTERRUPTION: a cut leaves the cut reply streaming.
+    """
     backend = MockVoiceBackend()
     contract = AudioPipelineContract(transport_outbound_format=AudioFormat(sample_rate=8000))
     channel = VoiceChannel(
         "voice-1",
-        tts=_ReplyTTS(),
+        tts=tts or _ReplyTTS(),
         backend=backend,
-        pipeline=AudioPipelineConfig(contract=contract),
+        pipeline=AudioPipelineConfig(
+            contract=contract, resampler=resampler() if isinstance(resampler, type) else resampler
+        ),
     )
     kit = RoomKit(voice=backend)
     kit.register_channel(channel)
@@ -290,9 +308,12 @@ async def _speaking_room() -> tuple[RoomKit, VoiceChannel, MockVoiceBackend, Voi
     return kit, channel, backend, session
 
 
-async def test_a_reply_does_not_open_with_the_end_of_the_one_before() -> None:
-    """The default keeps a stream's last samples for its next frame; a reply is a new stream."""
-    kit, channel, backend, session = await _speaking_room()
+@pytest.mark.parametrize("resampler", _OUTBOUND_RESAMPLERS)
+async def test_a_reply_does_not_open_with_the_end_of_the_one_before(
+    resampler: type[ResamplerProvider] | None,
+) -> None:
+    """The sinc keeps a stream's last samples for its next frame; a reply is a new stream."""
+    kit, channel, backend, session = await _speaking_room(resampler)
 
     await channel.say(session, "loud")
     await channel.say(session, "quiet")
@@ -304,9 +325,12 @@ async def test_a_reply_does_not_open_with_the_end_of_the_one_before() -> None:
     await kit.close()
 
 
-async def test_a_reply_cut_short_leaves_nothing_for_the_next() -> None:
+@pytest.mark.parametrize("resampler", _OUTBOUND_RESAMPLERS)
+async def test_a_reply_cut_short_leaves_nothing_for_the_next(
+    resampler: type[ResamplerProvider] | None,
+) -> None:
     """A barge-in closes the reply's stream mid-way: its kept samples go with it."""
-    kit, channel, backend, session = await _speaking_room()
+    kit, channel, backend, session = await _speaking_room(resampler)
 
     async def loud() -> AsyncIterator[AudioChunk]:
         for _ in range(5):
@@ -321,4 +345,238 @@ async def test_a_reply_cut_short_leaves_nothing_for_the_next() -> None:
     [(_, quiet)] = backend.sent_audio
     opening = int(np.abs(np.frombuffer(quiet, dtype=np.int16)).max())
     assert opening == 0
+    await kit.close()
+
+
+# Two replies told apart by their length: a tone, and how many 20 ms chunks.
+_REPLIES = {"low": (440.0, 6), "high": (1000.0, 10)}
+
+
+def _reply_chunks(text: str) -> list[AudioChunk]:
+    hz, chunks = _REPLIES[text]
+    pcm = np.rint(figures.AMPLITUDE * np.sin(2 * np.pi * hz * np.arange(320 * chunks) / 16000))
+    data = pcm.astype(np.int16).tobytes()
+    step = 640  # 20 ms at 16 kHz
+    return [
+        AudioChunk(data=data[i : i + step], sample_rate=16000) for i in range(0, len(data), step)
+    ]
+
+
+class _ToneTTS(TTSProvider):
+    """Each reply of ``_REPLIES``, chunk by chunk."""
+
+    async def synthesize(self, text: str, *, voice: str | None = None) -> object:
+        raise NotImplementedError
+
+    async def synthesize_stream(
+        self, text: str, *, voice: str | None = None
+    ) -> AsyncIterator[AudioChunk]:
+        for chunk in _reply_chunks(text):
+            yield chunk
+
+
+class _TakingTurnsTTS(_ToneTTS):
+    """Two replies whose chunks alternate once the second one streams.
+
+    The first sends two chunks alone, then waits for the second; from there
+    each hands the other the next chunk, until one of them has ended.
+    """
+
+    def __init__(self) -> None:
+        self.waiting = asyncio.Event()
+        self._turn = asyncio.Condition()
+        self._replies = 0
+        self._next = 0
+        self._ended: set[int] = set()
+
+    def _may_go(self, me: int) -> bool:
+        return self._replies == 2 and (self._next == me or 1 - me in self._ended)
+
+    async def synthesize_stream(
+        self, text: str, *, voice: str | None = None
+    ) -> AsyncIterator[AudioChunk]:
+        async with self._turn:
+            me, self._replies = self._replies, self._replies + 1
+            self._turn.notify_all()
+        for index, chunk in enumerate(_reply_chunks(text)):
+            if me == 1 or index >= 2:
+                self.waiting.set()
+                async with self._turn:
+                    await self._turn.wait_for(lambda: self._may_go(me))
+            yield chunk
+            async with self._turn:
+                self._next = 1 - me
+                self._turn.notify_all()
+        async with self._turn:
+            self._ended.add(me)
+            self._turn.notify_all()
+
+
+async def _alone(text: str, resampler: type[ResamplerProvider] | None) -> np.ndarray:
+    """What the session receives of reply *text*, nothing else playing."""
+    kit, channel, backend, session = await _speaking_room(resampler, _ToneTTS())
+    await channel.say(session, text)
+    await kit.close()
+    [(_, audio)] = backend.sent_audio
+    return np.frombuffer(audio, dtype=np.int16).astype(np.int64)
+
+
+@pytest.mark.parametrize("resampler", _OUTBOUND_RESAMPLERS)
+async def test_two_replies_at_once_on_a_session_each_sound_as_alone(
+    resampler: type[ResamplerProvider] | None,
+) -> None:
+    """A say() cuts the reply under way, which a backend without INTERRUPTION
+    goes on playing: both stream to the session at once, the cut one ending
+    first, and each keeps its own resampler stream (RMK-2285)."""
+    tts = _TakingTurnsTTS()
+    kit, channel, backend, session = await _speaking_room(resampler, tts)
+
+    first = asyncio.create_task(channel.say(session, "low"))
+    await asyncio.wait_for(tts.waiting.wait(), 1)
+    await channel.say(session, "high")
+    await first
+    await kit.close()
+
+    sent = {len(audio) // 2: audio for _, audio in backend.sent_audio}
+    worst = {}
+    for text in _REPLIES:
+        alone = await _alone(text, resampler)
+        heard = np.frombuffer(sent[len(alone)], dtype=np.int16).astype(np.int64)
+        worst[text] = int(np.abs(heard - alone).max())
+    assert max(worst.values()) <= 1, worst
+
+
+class _HeldStreams(SincResamplerProvider):
+    """The sinc, telling which streams it holds history for: converted, not reset since."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held: set[str] = set()
+
+    def resample(
+        self,
+        frame: AudioFrame,
+        target_rate: int,
+        target_channels: int,
+        target_width: int,
+        stream: str,
+    ) -> AudioFrame:
+        if frame.sample_rate != target_rate:
+            self.held.add(stream)
+        return super().resample(frame, target_rate, target_channels, target_width, stream)
+
+    def reset(self, stream: str | None = None) -> None:
+        if stream is None:
+            self.held.clear()
+        else:
+            self.held.discard(stream)
+        super().reset(stream)
+
+
+async def test_a_reply_s_stream_is_released_when_it_ends_or_is_cut() -> None:
+    """Each reply is a stream of its own: once it has ended, or been cut,
+    nothing of it is left in the resampler (RMK-2285)."""
+    tts, resampler = _TakingTurnsTTS(), _HeldStreams()
+    kit, channel, backend, session = await _speaking_room(resampler, tts)
+
+    first = asyncio.create_task(channel.say(session, "low"))
+    await asyncio.wait_for(tts.waiting.wait(), 1)
+    await channel.say(session, "high")  # cuts "low", which plays on
+    await first
+
+    assert len(backend.sent_audio) == 2
+    assert resampler.held == set()
+    await kit.close()
+
+
+class _ReplyOverTheBridge(_ToneTTS):
+    """A reply that lets one of Alice's frames through the bridge before each chunk."""
+
+    def __init__(self) -> None:
+        self.bridge_frame: Callable[[int], Awaitable[None]] | None = None
+
+    async def synthesize_stream(
+        self, text: str, *, voice: str | None = None
+    ) -> AsyncIterator[AudioChunk]:
+        for index, chunk in enumerate(_reply_chunks(text)):
+            if self.bridge_frame is not None:
+                await self.bridge_frame(index)
+            yield chunk
+
+
+async def _bridged_room(
+    tts: TTSProvider, resampler: ResamplerProvider | None = None
+) -> tuple[RoomKit, VoiceChannel, MockVoiceBackend, VoiceSession, VoiceSession]:
+    """Alice and Bob bridged at 16 kHz, Bob's transport at 8 kHz: his pipeline
+    converts what the bridge forwards to him, and his replies."""
+    backend = MockVoiceBackend()
+    contract = AudioPipelineContract(transport_outbound_format=AudioFormat(sample_rate=8000))
+    channel = VoiceChannel(
+        "voice-1",
+        tts=tts,
+        backend=backend,
+        bridge=True,
+        pipeline=AudioPipelineConfig(contract=contract, resampler=resampler),
+    )
+    kit = RoomKit(voice=backend)
+    kit.register_channel(channel)
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "voice-1")
+    alice = await kit.connect_voice("r1", "alice", "voice-1")
+    bob = await kit.connect_voice("r1", "bob", "voice-1")
+    return kit, channel, backend, alice, bob
+
+
+def _heard(backend: MockVoiceBackend, session: VoiceSession) -> list[np.ndarray]:
+    return [
+        np.frombuffer(audio, dtype=np.int16).astype(np.int64)
+        for sid, audio in backend.sent_audio
+        if sid == session.id
+    ]
+
+
+async def test_bridged_audio_and_a_reply_to_one_session_each_sound_as_alone() -> None:
+    """Bob hears Alice through the bridge while a reply plays to him: each
+    keeps its own stream in his outbound resampler (RMK-2285)."""
+    alice_frames = [AudioFrame(data=c.data, sample_rate=16000) for c in _reply_chunks("low")]
+
+    async def bridged_alone() -> np.ndarray:
+        kit, _, backend, alice, bob = await _bridged_room(_ToneTTS())
+        for frame in alice_frames:
+            await backend.simulate_audio_received(alice, frame)
+        await kit.close()
+        return np.concatenate(_heard(backend, bob))
+
+    tts = _ReplyOverTheBridge()
+    kit, channel, backend, alice, bob = await _bridged_room(tts)
+
+    async def bridge_frame(index: int) -> None:
+        if index < len(alice_frames):
+            await backend.simulate_audio_received(alice, alice_frames[index])
+
+    tts.bridge_frame = bridge_frame
+    await channel.say(bob, "high")
+    await kit.close()
+
+    *bridged, reply = _heard(backend, bob)
+    worst = {
+        "bridged": int(np.abs(np.concatenate(bridged) - await bridged_alone()).max()),
+        "reply": int(np.abs(reply - await _alone("high", None)).max()),
+    }
+    assert max(worst.values()) <= 1, worst
+
+
+async def test_the_bridge_s_stream_to_a_session_is_released_when_the_other_party_leaves() -> None:
+    """Once Alice leaves, nothing feeds Bob through the bridge: what his
+    resampler kept of her goes, and the next party does not open with it."""
+    resampler = _HeldStreams()
+    kit, _, backend, alice, bob = await _bridged_room(_ToneTTS(), resampler)
+    for chunk in _reply_chunks("low"):
+        frame = AudioFrame(data=chunk.data, sample_rate=16000)
+        await backend.simulate_audio_received(alice, frame)
+    assert resampler.held  # Bob's stream from the bridge
+
+    await kit.disconnect_voice(alice)
+
+    assert resampler.held == set()
     await kit.close()

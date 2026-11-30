@@ -993,7 +993,8 @@ class VoiceChannel(
         Called by AudioBridge for each target before sending.  Runs the
         outbound pipeline (postprocessors, recorder tap, AEC reference,
         resampler) so that recording captures both sides and AEC stays
-        accurate.
+        accurate. The bridge's audio is a stream of its own in the outbound
+        resampler: a reply may play to the same session meanwhile.
         """
         from roomkit.voice.audio_frame import AudioFrame as _AudioFrame
         from roomkit.voice.base import AudioChunk
@@ -1006,7 +1007,9 @@ class VoiceChannel(
         )
         if self._pipeline is not None:
             self._pipeline.set_aec_active(target_session.id, True, source="bridge")
-            outbound_frame = self._pipeline.process_outbound(target_session, outbound_frame)
+            outbound_frame = self._pipeline._process_outbound(
+                target_session, outbound_frame, self._pipeline._bridge_stream(target_session.id)
+            )
         return AudioChunk(
             data=outbound_frame.data,
             sample_rate=outbound_frame.sample_rate,
@@ -1453,23 +1456,7 @@ class VoiceChannel(
             self._session_backends.pop(session.id, None)
         if binding_info is None:
             return  # Already unbound — prevent double pipeline/telemetry calls
-        # Unregister from audio bridge
-        if self._bridge is not None:
-            self._bridge.remove_session(session.id)
-            room_id, _ = binding_info
-            if self._bridge.get_participant_count(room_id) < 2 and self._pipeline is not None:
-                with self._state_lock:
-                    remaining_session_ids = [
-                        sid
-                        for sid, (bound_room_id, _) in self._session_bindings.items()
-                        if bound_room_id == room_id
-                    ]
-                for remaining_session_id in remaining_session_ids:
-                    self._pipeline.set_aec_active(
-                        remaining_session_id,
-                        False,
-                        source="bridge",
-                    )
+        self._leave_bridge(session, binding_info[0])
         # Notify pipeline of session end. It stops the session's recording
         # and reports it synchronously from inside this call, after the
         # binding is gone: the room rides along so ON_RECORDING_STOPPED
@@ -1524,6 +1511,32 @@ class VoiceChannel(
                 self._emit_session_ended(session, room_id),
                 name=f"session_ended:{session.id}",
                 kit_work=True,
+            )
+
+    def _leave_bridge(self, session: VoiceSession, room_id: str) -> None:
+        """Take *session* out of the audio bridge.
+
+        Once fewer than two sessions are left in the room, the bridge feeds
+        the one left nothing more: its AEC stops modelling bridged audio,
+        and what its outbound resampler kept of the bridge goes, so a party
+        bridged in later does not open with the end of this one.
+        """
+        bridge = self._bridge
+        if bridge is None:
+            return
+        bridge.remove_session(session.id)
+        if bridge.get_participant_count(room_id) >= 2 or self._pipeline is None:
+            return
+        with self._state_lock:
+            remaining_session_ids = [
+                sid
+                for sid, (bound_room_id, _) in self._session_bindings.items()
+                if bound_room_id == room_id
+            ]
+        for remaining_session_id in remaining_session_ids:
+            self._pipeline.set_aec_active(remaining_session_id, False, source="bridge")
+            self._pipeline._end_outbound(
+                remaining_session_id, self._pipeline._bridge_stream(remaining_session_id)
             )
 
     def _forget_speech_state(self, session_id: str) -> None:

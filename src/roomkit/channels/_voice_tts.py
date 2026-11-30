@@ -273,28 +273,31 @@ class VoiceTTSMixin:
     ) -> AsyncIterator[AudioChunk]:
         """Wrap one reply's TTS stream through the pipeline outbound path.
 
-        A reply is a stream of its own: once it ends, or is cut, the pipeline
-        drops what its outbound resampler kept of it, which would otherwise
+        A reply is a stream of its own in the outbound resampler: another
+        may play beside it (a ``say()`` cutting it on a backend that cannot
+        stop it, the bridge's audio), and once it ends, or is cut, the
+        pipeline drops what the resampler kept of it, which would otherwise
         open the next reply.
         """
-        processed = self._outbound_chunks(session, chunks)
+        stream = self._pipeline._open_outbound(session.id) if self._pipeline is not None else ""
+        processed = self._outbound_chunks(session, chunks, stream)
         try:
             async for chunk in processed:
                 yield chunk
         finally:
             await processed.aclose()
             if self._pipeline is not None:
-                self._pipeline._end_outbound(session.id)
+                self._pipeline._end_outbound(session.id, stream)
 
     async def _outbound_chunks(
-        self, session: VoiceSession, chunks: AsyncIterator[AudioChunk]
+        self, session: VoiceSession, chunks: AsyncIterator[AudioChunk], stream: str
     ) -> AsyncGenerator[AudioChunk, None]:
-        """Each TTS chunk through the pipeline outbound path.
+        """Each TTS chunk through the pipeline outbound path, as the reply *stream*.
 
-        Each chunk is converted to an AudioFrame, processed through
-        ``pipeline.process_outbound()`` (which feeds AEC reference,
-        runs postprocessors, recorder taps, and outbound resampler),
-        then converted back to an AudioChunk for the backend.
+        Each chunk is converted to an AudioFrame, processed through the
+        pipeline's outbound path (which feeds AEC reference, runs
+        postprocessors, recorder taps, and outbound resampler), then
+        converted back to an AudioChunk for the backend.
         """
         from roomkit.voice.audio_frame import AudioFrame
         from roomkit.voice.base import AudioChunk as OutChunk
@@ -318,7 +321,7 @@ class VoiceTTSMixin:
                 sample_width=2,
                 timestamp_ms=chunk.timestamp_ms,
             )
-            processed = self._pipeline.process_outbound(session, frame)
+            processed = self._pipeline._process_outbound(session, frame, stream)
             total_in_bytes += len(chunk.data)
             total_out_bytes += len(processed.data)
             if chunk_idx < 3 or chunk_idx % 50 == 0:
