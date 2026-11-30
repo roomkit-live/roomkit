@@ -261,13 +261,17 @@ class AudioBridge:
 
     def _forward_direct(self, session: VoiceSession, frame: AudioFrame) -> None:
         with self._lock:
+            room_id = self._find_room_id(session.id)
             targets = self._get_targets(session.id)
 
-        if not targets:
+        if not targets or room_id is None:
             return
 
         for target in targets:
             self._send_to_target(session, target, frame)
+        with self._lock:
+            gone = self._gone_legs(room_id, session.id, [t.session.id for t in targets])
+        self._release_rebuilt(session.id, gone)
 
     # ------------------------------------------------------------------
     # Mix strategy: store frame, send mixed audio to each target
@@ -285,24 +289,37 @@ class AudioBridge:
         # its latest frame is mixed again whenever another session sends.
         # Converted before mixing, so that the samples are aligned in time.
         legs = {bs.session.id: self._for_listener(session.id, bs, frame) for bs in listeners}
+        mix_jobs: list[tuple[_BridgedSession, list[AudioFrame]]] = []
         with self._lock:
-            buf.frames[session.id] = legs
-            mix_jobs: list[tuple[_BridgedSession, list[AudioFrame]]] = []
-            for sid, bs in self._rooms.get(room_id, {}).items():
-                if sid == session.id:
-                    continue
-                # Every session's latest frame for this listener but its own.
-                others = [
-                    latest[sid]
-                    for source, latest in buf.frames.items()
-                    if source != sid and sid in latest
-                ]
-                if others:
-                    mix_jobs.append((bs, others))
+            # A session that left meanwhile, from another thread, is not
+            # mixed again: its frame is not kept, or it would be for good.
+            gone = self._gone_legs(room_id, session.id, list(legs))
+            if session.id in self._rooms.get(room_id, {}):
+                buf.frames[session.id] = {sid: f for sid, f in legs.items() if sid not in gone}
+                mix_jobs = self._mix_jobs(room_id, buf, session.id)
+        self._release_rebuilt(session.id, gone)
 
         for target, frames_to_mix in mix_jobs:
             mixed = frames_to_mix[0] if len(frames_to_mix) == 1 else self._mixer.mix(frames_to_mix)
             self._send_to_target(session, target, mixed)
+
+    def _mix_jobs(
+        self, room_id: str, buf: _MixingBuffer, source_id: str
+    ) -> list[tuple[_BridgedSession, list[AudioFrame]]]:
+        """Each listener but *source_id*, with every other session's latest
+        frame for it (caller holds lock)."""
+        jobs: list[tuple[_BridgedSession, list[AudioFrame]]] = []
+        for sid, bs in self._rooms.get(room_id, {}).items():
+            if sid == source_id:
+                continue
+            others = [
+                latest[sid]
+                for source, latest in buf.frames.items()
+                if source != sid and sid in latest
+            ]
+            if others:
+                jobs.append((bs, others))
+        return jobs
 
     # ------------------------------------------------------------------
     # Shared send logic
@@ -373,6 +390,23 @@ class AudioBridge:
         for peer in peers:
             self._resampler.reset(_mix_stream(session_id, peer))
             self._resampler.reset(_mix_stream(peer, session_id))
+
+    def _gone_legs(self, room_id: str, source_id: str, listener_ids: list[str]) -> list[str]:
+        """The listeners of *source_id*'s legs that are no longer both bridged (caller holds lock).
+
+        A frame is converted outside the lock, and ``remove_session`` may
+        run meanwhile from another thread, after the legs' release: what
+        the conversion rebuilt for them would stay.
+        """
+        room = self._rooms.get(room_id, {})
+        if source_id not in room:
+            return listener_ids
+        return [sid for sid in listener_ids if sid not in room]
+
+    def _release_rebuilt(self, source_id: str, listener_ids: list[str]) -> None:
+        """Drop the legs a conversion rebuilt after their session left."""
+        for listener_id in listener_ids:
+            self._resampler.reset(_mix_stream(source_id, listener_id))
 
     @staticmethod
     def _frame_to_chunk(frame: AudioFrame) -> AudioChunk:

@@ -1211,6 +1211,43 @@ async def test_a_closed_bridge_keeps_nothing_of_the_audio_it_carried() -> None:
     assert np.abs(np.frombuffer(opening, dtype=np.int16)).max() == 0
 
 
+@pytest.mark.parametrize("strategy", ["forward", "mix"])
+async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing(
+    strategy: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """remove_session() may come from another thread while forward() converts
+    the leaving session's frame, outside the bridge's lock: its frame is not
+    mixed for good, and its legs keep no state (RMK-2283)."""
+    backend = MockVoiceBackend()
+    bridge = AudioBridge(AudioBridgeConfig(mixing_strategy=strategy))
+    rates = {"leaver": 48000, "talker": 16000, "listener": 16000}
+    sessions = {}
+    for name, rate in rates.items():
+        session = await backend.connect("room-1", name, "voice")
+        session.metadata["input_sample_rate"] = rate
+        bridge.add_session(session, "room-1", backend)
+        sessions[name] = session
+    leaver = sessions["leaver"]
+    resampler = bridge._resampler
+    convert = resampler.resample
+
+    def leave_during_conversion(*args: object, **kwargs: object) -> AudioFrame:
+        converted = convert(*args, **kwargs)
+        bridge.remove_session(leaver.id)  # as if from another thread, here
+        return converted
+
+    monkeypatch.setattr(resampler, "resample", leave_during_conversion)
+    bridge.forward(leaver, _make_frame([8000] * 960, sample_rate=48000))
+    monkeypatch.undo()
+    backend.sent_audio.clear()
+
+    bridge.forward(sessions["talker"], _make_frame([1000] * 320))
+
+    heard = [data for sid, data in backend.sent_audio if sid == sessions["listener"].id]
+    assert [struct.unpack("<320h", data)[100] for data in heard] == [1000]
+    assert not [key for key in resampler._state if key[0].startswith(f"{len(leaver.id)}:")]
+
+
 async def test_a_mix_hears_a_speaker_s_latest_frame_again_as_it_first_did() -> None:
     """A mixing bridge sends each listener a mix whenever a session sends,
     each speaker's latest frame in it (RMK-2051): the frame mixed again is
