@@ -1217,7 +1217,8 @@ async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing
 ) -> None:
     """remove_session() may come from another thread while forward() converts
     the leaving session's frame, outside the bridge's lock: its frame is not
-    mixed for good, and its legs keep no state (RMK-2283)."""
+    mixed for good, and back in the bridge it does not open with that frame's
+    end (RMK-2283)."""
     backend = MockVoiceBackend()
     bridge = AudioBridge(AudioBridgeConfig(mixing_strategy=strategy))
     rates = {"leaver": 48000, "talker": 16000, "listener": 16000}
@@ -1245,7 +1246,16 @@ async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing
 
     heard = [data for sid, data in backend.sent_audio if sid == sessions["listener"].id]
     assert [struct.unpack("<320h", data)[100] for data in heard] == [1000]
-    assert not [key for key in resampler._state if key[0].startswith(f"{len(leaver.id)}:")]
+
+    # The talker goes, so that the listener hears the leaver alone either way.
+    bridge.remove_session(sessions["talker"].id)
+    bridge.add_session(leaver, "room-1", backend)
+    backend.sent_audio.clear()
+    bridge.forward(leaver, _make_frame([0] * 960, sample_rate=48000))
+
+    [(listener_id, opening)] = backend.sent_audio
+    assert listener_id == sessions["listener"].id
+    assert max(map(abs, struct.unpack("<320h", opening))) == 0
 
 
 async def test_a_mix_hears_a_speaker_s_latest_frame_again_as_it_first_did() -> None:
