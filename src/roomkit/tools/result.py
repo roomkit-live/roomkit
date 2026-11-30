@@ -5,8 +5,9 @@ as mappings naming their type; anything else it returns is serialized as JSON,
 the same on every channel, and so is a result a SYNC ON_TOOL_CALL hook supplies
 in its place. A value outside the contract must neither fail the turn nor reach
 the model as Python's printing of it: one with no JSON form and no text of its
-own is refused as ``json`` refuses a value it cannot serialize, and the model
-reads the call's failure.
+own, or a handler's slip such as a coroutine it forgot to await, is refused as
+``json`` refuses a value it cannot serialize, and the model reads the call's
+failure.
 """
 
 from __future__ import annotations
@@ -51,8 +52,9 @@ def as_tool_result(value: Any) -> ToolResult:
     anything else as JSON (a mapping, a list of values, a number, ``None``).
 
     Raises ``TypeError`` for a value with no JSON form and no text of its
-    own (:func:`_json_default`), as ``json`` does: the channel reports the
-    call as failed (:func:`tool_failure`) and the turn goes on.
+    own, or a handler's slip (:func:`_json_default`), as ``json`` does: the
+    channel reports the call as failed (:func:`tool_failure`) and the turn
+    goes on.
     """
     if isinstance(value, str):
         return value
@@ -333,15 +335,14 @@ def _part_shaped(item: Any) -> bool:
 def _json_default(value: Any) -> Any:
     """JSON for the values ``json`` does not know, never Python's printing.
 
-    The rule (RFC §21.4): a function, method, class or module, or a value
-    whose class takes both ``__str__`` and ``__repr__`` from ``object``, is
-    refused with the ``TypeError`` ``json`` raises for a value it cannot
-    serialize; any other value reads as ``str(value)``, the text its class
-    writes (a datetime, a ``Decimal``, a ``SimpleNamespace``).
-    A handler's slip whose printing names an address or a path is refused
-    too: an awaitable, a generator, a lock, a ``partial``, a weak reference,
-    a code object (:data:`_SLIPS`); a handler that returns ``str(value)``
-    has the model read that text.
+    The rule (RFC §21.4): a function, method, class or module, a value
+    whose class takes both ``__str__`` and ``__repr__`` from ``object``, or
+    a handler's slip (an awaitable, a generator, a lock, a ``partial``, a
+    weak reference, a code object: :data:`_SLIPS`) is refused with the
+    ``TypeError`` ``json`` raises for a value it cannot serialize; any other
+    value reads as ``str(value)``, the text its class writes (a datetime, a
+    ``Decimal``, a ``SimpleNamespace``). A handler that wants the model to
+    read a slip's text returns ``str(value)``.
     """
     if isinstance(value, BaseModel):
         return value.model_dump(mode="json")
@@ -356,10 +357,11 @@ def _json_default(value: Any) -> Any:
     return str(value)
 
 
-# What a handler returns only by a slip, whose printing names an address or a
-# path: a generator where a list was meant, a stray lock or event, a partial,
-# a weak reference, a code object. An awaitable, a forgotten ``await``, is
-# whatever ``inspect.isawaitable`` counts (RFC §21.4).
+# What a handler returns only by a slip, never as its answer: a generator
+# where a list was meant, a stray lock or event, a partial, a weak reference,
+# a code object. Python's printing of most names an address or a path. An
+# awaitable, a forgotten ``await``, is whatever ``inspect.isawaitable``
+# counts (RFC §21.4).
 _SLIPS: tuple[type, ...] = (
     types.GeneratorType,
     types.AsyncGeneratorType,

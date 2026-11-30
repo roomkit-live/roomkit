@@ -290,7 +290,8 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
         (asyncio.Lock, _refused("Lock")),
         (asyncio.Event, _refused("Event")),
         (asyncio.Condition, _refused("Condition")),
-        (asyncio.Semaphore, _refused("Semaphore")),
+        # A subclass of a listed type is a slip too (asyncio.Semaphore's).
+        (asyncio.BoundedSemaphore, _refused("BoundedSemaphore")),
         (lambda: functools.partial(len, "a"), _refused("partial")),
         (lambda: weakref.ref(_Plain), _refused("ReferenceType")),
         (lambda: weakref.proxy(_KEPT), _refused("ProxyType")),
@@ -317,7 +318,7 @@ async def test_a_realtime_call_a_hook_serves_is_reported_once() -> None:
         "asyncio-lock",
         "asyncio-event",
         "asyncio-condition",
-        "asyncio-semaphore",
+        "asyncio-bounded-semaphore",
         "partial",
         "weakref",
         "weak-proxy",
@@ -353,8 +354,12 @@ async def test_a_value_with_no_value_text_fails_its_call_not_the_turn(
 
 @pytest.mark.parametrize(
     ("replacement", "read"),
-    [({"temp": 99}, ('{"temp": 99}', False)), (_Plain(), (TYPE_FAILURE, True))],
-    ids=["mapping", "no-value-text"],
+    [
+        ({"temp": 99}, ('{"temp": 99}', False)),
+        (_Plain(), (TYPE_FAILURE, True)),
+        (threading.Lock(), (TYPE_FAILURE, True)),  # a slip (RMK-2299)
+    ],
+    ids=["mapping", "no-value-text", "slip"],
 )
 async def test_a_hooks_replacement_outside_the_contract_does_not_fail_the_turn(
     replacement: Any, read: tuple[str, bool], streaming: bool
