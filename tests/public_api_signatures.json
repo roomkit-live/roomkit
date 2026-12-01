@@ -4775,10 +4775,7 @@
   "roomkit.providers.teams.MockTeamsProvider": {
     "__init__": ["def"],
     "close": ["async def"],
-    "get_member": ["async def", "turn_context", "member_id"],
-    "list_members": ["async def", "turn_context", "*", "max_count=None"],
     "name": ["property"],
-    "process_inbound": ["async def", "payload", "auth_header", "on_turn"],
     "send": ["async def", "event", "to"],
     "verify_signature": ["def", "payload", "signature"]
   },
@@ -4791,10 +4788,7 @@
   },
   "roomkit.providers.teams.TeamsProvider": {
     "close": ["async def"],
-    "get_member": ["async def", "turn_context", "member_id"],
-    "list_members": ["async def", "turn_context", "*", "max_count=None"],
     "name": ["property"],
-    "process_inbound": ["async def", "payload", "auth_header", "on_turn"],
     "send": ["async def", "event", "to"],
     "verify_signature": ["def", "payload", "signature"]
   },
