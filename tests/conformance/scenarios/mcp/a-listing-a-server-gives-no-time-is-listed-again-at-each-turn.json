@@ -1,0 +1,197 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/a-listing-a-server-gives-no-time-is-listed-again-at-each-turn",
+  "title": "A provider read as a tool source lists again at each turn a server whose listing carries no time (ttlMs 0) and which announces nothing, so a tool it adds or removes unannounced is offered, or no longer, from the next turn on",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-029",
+    "RK-21.2-060",
+    "RK-21.2-061"
+  ],
+  "notes": "Python: tools/mcp.py (MCPToolProvider as a ToolSource) and channels/ai.py (the turn's tool sources). The server speaks 2026-07-28 and does not declare tools.listChanged: the provider listens for nothing, and its listing is stale as soon as taken. `grow` adds `b` and removes `a` without a word. Each of the three turns lists: four listings with the one at connect.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "grow",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Grown."
+            },
+            {
+              "calls": [
+                {
+                  "id": "call-2",
+                  "name": "b",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            },
+            {
+              "text": "Nothing to do."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "live",
+            "declare": "source",
+            "tools": [
+              {
+                "name": "a",
+                "description": "Aye.",
+                "returns": "a ran"
+              },
+              {
+                "name": "grow",
+                "description": "Grow.",
+                "returns": "grown",
+                "changes_tools": {
+                  "add": [
+                    {
+                      "name": "b",
+                      "description": "Bee.",
+                      "returns": "b ran"
+                    }
+                  ],
+                  "remove": [
+                    "a"
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Grow."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Use b."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Anything?"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "grow",
+              "content": "grown",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "tools": {
+            "a": {
+              "$absent": true
+            },
+            "grow": 0,
+            "b": 1
+          }
+        },
+        {
+          "tool_results": [
+            "$any",
+            {
+              "tool_call_id": "call-2",
+              "name": "b",
+              "content": "b ran",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "tools": {
+            "a": {
+              "$absent": true
+            },
+            "grow": 0,
+            "b": 1
+          }
+        }
+      ]
+    },
+    "mcp_listings": {
+      "live": 4
+    }
+  }
+}

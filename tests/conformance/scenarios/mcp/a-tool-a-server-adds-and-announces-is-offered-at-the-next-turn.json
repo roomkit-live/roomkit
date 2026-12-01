@@ -1,0 +1,213 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/a-tool-a-server-adds-and-announces-is-offered-at-the-next-turn",
+  "title": "A provider read as a tool source by an agent offers, from the next turn on, a tool its server adds and announces on the stream the provider listens to; a server that gives its listing no time is listed again on an announcement only",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-021",
+    "RK-21.2-029",
+    "RK-21.2-060",
+    "RK-21.2-061"
+  ],
+  "notes": "Python: tools/mcp.py (MCPToolProvider as a ToolSource) and channels/ai.py (the turn's tool sources). The server speaks 2026-07-28, lists with ttlMs 0 and declares tools.listChanged. The provider lists at connect, then, at the first turn's read, listens for tools-list changes and lists once more, its first listing being stale (ttlMs 0) and taken before it listened. `grow` adds `b` and announces it: the second turn lists again and offers `b`, which the provider's handler serves. The third turn reads a listing no announcement made stale: three listings in all.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "grow",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Grown."
+            },
+            {
+              "calls": [
+                {
+                  "id": "call-2",
+                  "name": "b",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            },
+            {
+              "calls": [
+                {
+                  "id": "call-3",
+                  "name": "a",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done again."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "live",
+            "declare": "source",
+            "list_changed": true,
+            "tools": [
+              {
+                "name": "a",
+                "description": "Aye.",
+                "returns": "a ran"
+              },
+              {
+                "name": "grow",
+                "description": "Grow.",
+                "returns": "grown",
+                "changes_tools": {
+                  "add": [
+                    {
+                      "name": "b",
+                      "description": "Bee.",
+                      "returns": "b ran"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Grow."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Use b."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Use a."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "grow",
+              "content": "grown",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": 2
+          }
+        },
+        {
+          "tool_results": [
+            "$any",
+            {
+              "tool_call_id": "call-2",
+              "name": "b",
+              "content": "b ran",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": 2
+          }
+        },
+        {
+          "tool_results": [
+            "$any",
+            "$any",
+            {
+              "tool_call_id": "call-3",
+              "name": "a",
+              "content": "a ran",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    },
+    "mcp_listings": {
+      "live": 3
+    }
+  }
+}

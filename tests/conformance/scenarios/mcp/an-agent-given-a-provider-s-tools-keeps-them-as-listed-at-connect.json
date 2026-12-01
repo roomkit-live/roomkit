@@ -1,0 +1,169 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-agent-given-a-provider-s-tools-keeps-them-as-listed-at-connect",
+  "title": "An agent given a provider's tool definitions, not the provider as a tool source, declares them as listed when the provider connected, turn after turn: the provider lists nothing again and its handler serves none of the tools its server adds",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-021",
+    "RK-21.2-029",
+    "RK-21.2-060"
+  ],
+  "notes": "Python: tools/mcp.py (MCPToolProvider as a ToolSource) and channels/ai.py (the turn's tool sources). The server speaks 2026-07-28, lists with ttlMs 0 and declares tools.listChanged; `grow` adds `b` and announces it. The agent holds the definitions get_tools() gave when it was built: the second turn offers no `b`, and the model's call of it fails, `b` being declared nowhere, and the provider lists nothing again. One listing.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "grow",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Grown."
+            },
+            {
+              "calls": [
+                {
+                  "id": "call-2",
+                  "name": "b",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "live",
+            "list_changed": true,
+            "tools": [
+              {
+                "name": "a",
+                "description": "Aye.",
+                "returns": "a ran"
+              },
+              {
+                "name": "grow",
+                "description": "Grow.",
+                "returns": "grown",
+                "changes_tools": {
+                  "add": [
+                    {
+                      "name": "b",
+                      "description": "Bee.",
+                      "returns": "b ran"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Grow."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Use b."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "grow",
+              "content": "grown",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "tool_results": [
+            "$any",
+            {
+              "tool_call_id": "call-2",
+              "name": "b",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    },
+    "mcp_listings": {
+      "live": 1
+    }
+  }
+}

@@ -1,0 +1,220 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/a-server-reached-by-the-handshake-is-listed-again-on-its-notification-alone",
+  "title": "A provider read as a tool source that reached its server by the handshake lists it again after the server's notifications/tools/list_changed, and keeps the listing of a server that sends none",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-029",
+    "RK-21.2-056",
+    "RK-21.2-060",
+    "RK-21.2-061"
+  ],
+  "notes": "Python: tools/mcp.py (MCPToolProvider as a ToolSource) and channels/ai.py (the turn's tool sources). The provider reaches the server by the handshake alone (`protocol: legacy`), where a listing carries no time. `announcing` declares tools.listChanged and sends notifications/tools/list_changed when `grow` adds `b`: the next turn lists it again. `silent` announces nothing: its listing at connect is kept, as before a tool source existed. Three listings in all, two for `announcing`.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "grow",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-0",
+                  "name": "grow_quiet",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Grown."
+            },
+            {
+              "calls": [
+                {
+                  "id": "call-2",
+                  "name": "b",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "announcing",
+            "declare": "source",
+            "protocol": "legacy",
+            "list_changed": true,
+            "tools": [
+              {
+                "name": "a",
+                "description": "Aye.",
+                "returns": "a ran"
+              },
+              {
+                "name": "grow",
+                "description": "Grow.",
+                "returns": "grown",
+                "changes_tools": {
+                  "add": [
+                    {
+                      "name": "b",
+                      "description": "Bee.",
+                      "returns": "b ran"
+                    }
+                  ]
+                }
+              }
+            ]
+          },
+          {
+            "label": "silent",
+            "declare": "source",
+            "protocol": "legacy",
+            "tools": [
+              {
+                "name": "quiet",
+                "description": "Quiet.",
+                "returns": "quiet ran"
+              },
+              {
+                "name": "grow_quiet",
+                "description": "Grow quietly.",
+                "returns": "grown quietly",
+                "changes_tools": {
+                  "add": [
+                    {
+                      "name": "hush",
+                      "description": "Hush.",
+                      "returns": "hush ran"
+                    }
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Grow."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Use b."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": {
+              "$absent": true
+            },
+            "quiet": 2,
+            "grow_quiet": 3,
+            "hush": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "grow",
+              "content": "grown",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "call-0",
+              "name": "grow_quiet",
+              "content": "grown quietly",
+              "is_error": false
+            }
+          ]
+        },
+        {
+          "tools": {
+            "a": 0,
+            "grow": 1,
+            "b": 2,
+            "quiet": 3,
+            "grow_quiet": 4,
+            "hush": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "tool_results": [
+            "$any",
+            "$any",
+            {
+              "tool_call_id": "call-2",
+              "name": "b",
+              "content": "b ran",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    },
+    "mcp_listings": {
+      "announcing": 2,
+      "silent": 1
+    }
+  }
+}

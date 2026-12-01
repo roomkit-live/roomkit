@@ -1,0 +1,151 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/a-name-two-tool-sources-give-is-declared-and-served-by-the-later",
+  "title": "A name two tool sources give in one turn is declared once, with the later source's definition, and its call runs on that source's server alone",
+  "rules": [
+    "§21.1",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.1-059",
+    "RK-21.2-060"
+  ],
+  "notes": "Python: tools/mcp.py (MCPToolProvider as a ToolSource) and channels/_tool_sources.py (the turn's tool sources). §21.1, One tool per name: a name that arrives twice with a turn keeps its later definition, and the server whose definition is declared serves the call, whatever the order of the handlers. Two servers list `search`, each with its own description and parameters; the turn declares the second's, and the model's call reaches the second server, never the first.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "search",
+                  "arguments": {
+                    "query": "x"
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Found."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "first",
+            "declare": "source",
+            "tools": [
+              {
+                "name": "search",
+                "description": "Search the first archive.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "q": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "first ran"
+              }
+            ]
+          },
+          {
+            "label": "second",
+            "declare": "source",
+            "tools": [
+              {
+                "name": "search",
+                "description": "Search the second archive.",
+                "input_schema": {
+                  "type": "object",
+                  "properties": {
+                    "query": {
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "second ran"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Search."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tools": {
+            "search": 0
+          },
+          "tool_definitions": {
+            "search": {
+              "description": "Search the second archive."
+            }
+          }
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "search",
+              "content": "second ran",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    },
+    "mcp_calls": {
+      "first": [],
+      "second": [
+        {
+          "name": "search",
+          "arguments": {
+            "query": "x"
+          },
+          "_meta": "$any"
+        }
+      ]
+    }
+  }
+}
