@@ -644,8 +644,11 @@ and lists again on an announcement alone, or once a stream lost is opened
 again. A server reached by the
 handshake is listed again on its notification alone. A listing taken again
 that fails keeps the tools held, with a warning, and is tried at the next turn;
-no call lists them. `tools=mcp.get_tools()` keeps the tools as listed when the
-provider connected, as before. Its own `current_tools()` is what the channel
+no call lists them. A call of a tool the turn declared from a source goes to
+that source's own handler, not through the channel's `tool_handler` nor a
+turn's: a name two sources give is declared and served by the later one.
+`tools=mcp.get_tools()` keeps the tools as listed when the provider connected,
+as before. Its own `current_tools()` is what the channel
 reads, and any object with `current_tools()` and `as_tool_handler()` is a tool
 source (`examples/mcp_tool_source.py`).
 

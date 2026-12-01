@@ -3,11 +3,12 @@
 
 An ``AIChannel`` serves its skills, its human-input tools, its planner, its
 sandbox's commands, an external tool handler's tools and its tool sources'
-tools inside its own tool loop. A realtime voice session serves none of an agent's: it declares the
-voice channel's tools and serves the voice channel's skills and human-input
-tools. An agent that carries one of these is refused where it would meet a
-realtime session (a reasoning backend's agent, a realtime pipeline's agent),
-rather than leave a model calling a tool it was never told of.
+tools inside its own tool loop. A realtime voice session serves none of an
+agent's: it declares the voice channel's tools and serves the voice
+channel's skills and human-input tools. An agent that carries one of these
+is refused where it would meet a realtime session (a reasoning backend's
+agent, a realtime pipeline's agent), rather than leave a model calling a
+tool it was never told of.
 """
 
 from __future__ import annotations

@@ -138,7 +138,9 @@ class ListingFreshness:
             # The server ended the stream itself: it is not asked again.
             self._given_up = True
         except SubscriptionLost:
-            # Opened again at the next read, the listing then taken again.
+            # An announcement may have gone unheard: the listing is taken
+            # again at the next read, which opens the stream again.
+            self.changed()
             logger.info("MCP server %s: the tools-list subscription was lost", self._target)
         except MCPError as error:
             logger.warning(
@@ -168,10 +170,6 @@ class ListingFreshness:
         if watch is None:
             return
         watch.cancel()
-        try:
-            await watch
-        except asyncio.CancelledError:
-            # The stream's own end; the caller's cancellation goes on.
-            current = asyncio.current_task()
-            if current is not None and current.cancelling():
-                raise
+        # Waits for the stream's end without raising it; a cancellation of
+        # the caller while it waits is raised as usual.
+        await asyncio.wait({watch})

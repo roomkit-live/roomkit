@@ -473,8 +473,9 @@ class AIChannel(
         tools: list[AITool | Tool | ToolSource] | None,
     ) -> tuple[list[AITool], ToolHandler | None]:
         """The host's tool definitions, and the one handler that serves them:
-        its own, then the handlers of its Tool objects and tool sources. The
-        tool sources are kept for each turn to read (RFC §21.2)."""
+        its own, then the handlers of its Tool objects. The tool sources are
+        kept for each turn to read, each serving the names the turn declares
+        from it (RFC §21.2)."""
         self._host_tools, extracted_handler = host_tools(tools, self.channel_id)
         extracted_defs = self._host_tools.definitions
 

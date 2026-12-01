@@ -86,6 +86,8 @@ _SERVER = textwrap.dedent(
             await server.run(read, write, server.create_initialization_options())
 
     anyio.run(main)
+    if spec.get("exit_marker"):
+        open(spec["exit_marker"], "w").close()
     """
 )
 
@@ -133,17 +135,40 @@ async def test_a_failed_listing_keeps_the_tools_held_and_stays_stale(
         assert await _counts(mcp) == {"listings": 3, "listens": 1}
 
 
+@pytest.mark.parametrize(("ttl_ms", "listings"), [(0, 3), (86_400_000, 2)])
 async def test_a_stream_lost_then_opened_again_lists_what_changed_meanwhile(
-    tmp_path: Path,
+    tmp_path: Path, ttl_ms: int, listings: int
 ) -> None:
-    async with _provider(tmp_path, listen="serve") as mcp:
+    async with _provider(tmp_path, listen="serve", ttl_ms=ttl_ms) as mcp:
         await mcp.current_tools()
         await mcp.call_tool("drop_stream", {})
         await _until_stale(mcp)
         # Changed while nothing listened, announced to nobody.
         await mcp.call_tool("grow_silently", {"name": "b"})
         assert "b" in _names(await mcp.current_tools())
-        assert await _counts(mcp) == {"listings": 3, "listens": 2}
+        assert await _counts(mcp) == {"listings": listings, "listens": 2}
+
+
+async def test_a_task_cancelled_while_listening_closes_the_connection(tmp_path: Path) -> None:
+    marker = tmp_path / "exited"
+    mcp = _provider(tmp_path, listen="serve", exit_marker=str(marker))
+    listening = asyncio.Event()
+
+    async def hold() -> None:
+        async with mcp:
+            await mcp.current_tools()
+            listening.set()
+            await asyncio.Event().wait()
+
+    task = asyncio.create_task(hold())
+    await listening.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not mcp.connected
+    async with asyncio.timeout(5):
+        while not marker.exists():
+            await asyncio.sleep(0.01)
 
 
 async def test_a_change_announced_while_a_listing_is_read_leaves_it_stale(

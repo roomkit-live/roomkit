@@ -790,7 +790,8 @@ class MCPToolProvider:
         ``subscriptions/listen`` stream that asked for it (2026-07-28)."""
         from mcp.types import ToolListChangedNotification
 
-        if isinstance(message, ToolListChangedNotification):
+        # On 2026-07-28 the listen stream counts its own announcements.
+        if isinstance(message, ToolListChangedNotification) and not self._modern:
             self._freshness.changed()
 
     def _keep_handshake(self, init: dict[str, Any]) -> None:
@@ -932,12 +933,16 @@ class MCPToolProvider:
         exc_tb: TracebackType | None,
     ) -> None:
         self._connected = False
-        await self._freshness.close()
-        self._session = None
-        self._capture = None
-        stack, self._stack = self._stack, None
-        if stack is not None:
-            await stack.__aexit__(exc_type, exc_val, exc_tb)
+        try:
+            await self._freshness.close()
+        finally:
+            # Closed whatever the stream's end raises: a cancelled caller's
+            # connection, and its server, end all the same.
+            self._session = None
+            self._capture = None
+            stack, self._stack = self._stack, None
+            if stack is not None:
+                await stack.__aexit__(exc_type, exc_val, exc_tb)
 
     @property
     def connected(self) -> bool:
