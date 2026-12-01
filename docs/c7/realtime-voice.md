@@ -28,6 +28,14 @@ await kit.attach_channel("voice-room", "realtime-voice", category=ChannelCategor
 
 ## Providers
 
+`full_duplex` describes a model that listens while it speaks. Direct tool calls
+and reasoning delegation are optional. A provider advertises
+`supports_integrator_delegation` when its configured mode can hand each new
+request to the application's backend with the caller's words. A continuation
+can use a question already handed to that backend in the same session.
+For an audio-only response, register `on_response_start` and `on_response_end`
+on the provider to observe its boundaries.
+
 | Provider | Class | Extra | Description |
 |----------|-------|-------|-------------|
 | Google Gemini Live | `GeminiLiveProvider` | `roomkit[realtime-gemini]` | Gemini 2.0 speech-to-speech |

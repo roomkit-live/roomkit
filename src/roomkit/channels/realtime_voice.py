@@ -417,7 +417,7 @@ class RealtimeVoiceChannel(
                 cap on how many tools may be live at once. Defaults
                 to 20 to match Google's published recommendation.
             reasoning_backend: Serves the integrator-side reasoning
-                delegations of a full-duplex provider (RFC §12.4.1): when
+                integrator delegations from the realtime provider (RFC §12.4.1): when
                 the model hands work over, the backend receives the
                 transcript recorded since the previous delegation and its
                 outputs return to the model as spoken or silent context.

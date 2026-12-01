@@ -86,7 +86,7 @@ class RealtimeSpeechEvent:
 
 @dataclass(frozen=True)
 class RealtimeDelegationEvent:
-    """A full-duplex model handed reasoning or tool use to a backend.
+    """A realtime model handed reasoning or tool use to a backend.
 
     Fired through ON_REALTIME_DELEGATION hooks (RFC §12.4.1) for both
     delegation targets. It names the delegation and where it went; it carries

@@ -1,4 +1,4 @@
-"""Reasoning delegation backends for full-duplex providers (RFC §12.4.1).
+"""Reasoning delegation backends for realtime providers (RFC §12.4.1).
 
 A full-duplex model (OpenAI GPT-Live) holds the conversation and hands
 reasoning and tool use to a backend. In the integrator mode that backend is
@@ -201,7 +201,7 @@ class ReasoningOutput:
 
 
 class ReasoningBackend(ABC):
-    """The backend a full-duplex model's integrator-side delegation goes to.
+    """Application backend for a realtime provider's integrator delegations.
 
     Implementations work out the request from ``request.transcript``, answer
     it with their own model, context and tools, and yield

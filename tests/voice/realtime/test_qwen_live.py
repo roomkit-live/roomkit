@@ -151,25 +151,33 @@ async def test_hosted_reasoning_warns_and_keeps_no_integrator_transcript(
     socket: Socket, caplog: pytest.LogCaptureFixture, frontend_tools: bool
 ) -> None:
     provider = QwenLiveProvider(QwenLiveConfig("test", frontend_tools=frontend_tools))
+    backend = AsyncMock(spec=ReasoningBackend)
     async with RoomKit() as kit:
         channel = RealtimeVoiceChannel(
             "qwen",
             provider=provider,
             transport=MockRealtimeTransport(),
-            reasoning_backend=AsyncMock(spec=ReasoningBackend),
+            reasoning_backend=backend,
         )
         kit.register_channel(channel)
         await kit.create_room(room_id="room")
         await kit.attach_channel("room", "qwen")
         await channel.start_session("room", "caller", object())
-        heard = asyncio.Event()
-        provider.on_transcription(lambda *_: heard.set())
+        transcript = []
+        provider.on_transcription(lambda _s, text, role, _final: transcript.append((role, text)))
+        delegated = asyncio.Event()
+        provider.on_delegation(lambda *_: delegated.set())
         socket.push("session.input_transcript.delta", delta="When is my flight?")
-        await asyncio.wait_for(heard.wait(), 2)
+        socket.push("session.delegation.created", delegation_id="flight")
+        await asyncio.wait_for(delegated.wait(), 2)
+        assert ("user", "When is my flight?") in transcript
         assert not channel._transcript_ledger
         warnings = [r for r in caplog.records if "reasoning_backend" in r.getMessage()]
         assert len(warnings) == 1
         assert warnings[0].levelno == logging.WARNING and "QwenLive" in warnings[0].getMessage()
+    backend.run.assert_not_called()
+    backend.session_ended.assert_not_awaited()
+    backend.close.assert_awaited_once_with()
 
 
 async def test_hosted_delegation_is_announced_once(socket: Socket, session: VoiceSession) -> None:

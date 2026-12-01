@@ -417,8 +417,8 @@ class RealtimeVoiceProvider(ABC):
         asks the model to relay the text to the user in its own words;
         ``spoken=False`` adds it as silent context the model may draw on.
         A provider that bounds one append splits the text rather than refuse
-        it. Only full-duplex providers implement this; the default raises,
-        since a provider without delegation has nothing to answer.
+        it. Providers that advertise integrator delegation implement this method.
+        The default raises NotImplementedError.
 
         Args:
             session: The active session.
@@ -657,7 +657,7 @@ class RealtimeVoiceProvider(ABC):
     def on_delegation(self, callback: RealtimeDelegationCallback) -> None:
         """Register callback for reasoning delegations (RFC §12.4.1).
 
-        Called as ``(session, delegation_id, target)`` when a full-duplex
+        Called as ``(session, delegation_id, target)`` when a realtime
         model hands reasoning or tool use to a backend. ``target`` is
         ``"hosted"`` when the provider's service runs the backend — its
         function calls then arrive through :meth:`on_tool_call` — and

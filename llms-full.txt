@@ -1988,7 +1988,7 @@ member management API.
 | Trigger | Execution | Signature | Description |
 |---------|-----------|-----------|-------------|
 | `ON_REALTIME_TEXT_INJECTED` | ASYNC | `(event, ctx) -> None` | Text was injected into realtime session |
-| `ON_REALTIME_DELEGATION` | ASYNC | `(RealtimeDelegationEvent, ctx) -> None` | A full-duplex model handed reasoning or tool use to a backend, hosted or integrator-side |
+| `ON_REALTIME_DELEGATION` | ASYNC | `(RealtimeDelegationEvent, ctx) -> None` | A realtime model handed reasoning or tool use to a backend, hosted or integrator-side |
 
 ### AI Generation
 
@@ -5336,6 +5336,14 @@ await kit.attach_channel("voice-room", "realtime-voice", category=ChannelCategor
 ```
 
 ## Providers
+
+`full_duplex` describes a model that listens while it speaks. Direct tool calls
+and reasoning delegation are optional. A provider advertises
+`supports_integrator_delegation` when its configured mode can hand each new
+request to the application's backend with the caller's words. A continuation
+can use a question already handed to that backend in the same session.
+For an audio-only response, register `on_response_start` and `on_response_end`
+on the provider to observe its boundaries.
 
 | Provider | Class | Extra | Description |
 |----------|-------|-------|-------------|
