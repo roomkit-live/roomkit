@@ -20,7 +20,7 @@ a polling interval (MCP 2026-07-28, caching).
 from __future__ import annotations
 
 import asyncio
-import contextlib
+import contextvars
 import logging
 import time
 from typing import Any
@@ -48,28 +48,41 @@ class ListingFreshness:
         self._target = target
         self._ttl_ms = 0
         self._listed_at = 0.0
-        self._changed = False
-        # Whether the stream was open when the listing was taken, and is now.
+        # Announcements counted as they arrive; the listing held reflects
+        # those counted before it was asked for.
+        self._announced = 0
+        self._seen = 0
+        # Whether the stream open now was open when the listing was taken: a
+        # stream that ends clears it, so one opened after a gap does not vouch
+        # for a listing taken before it.
         self._heard_since_listing = False
         self._listening = False
         # A stream the server refused, or ended itself, is not asked again.
         self._given_up = False
         self._watch: asyncio.Task[None] | None = None
 
-    def listed(self, ttl_ms: int) -> None:
-        """A listing was taken now, carrying *ttl_ms* (its pages' least)."""
+    @property
+    def announcements(self) -> int:
+        """How many changes the server announced so far: read before a listing
+        is asked for, and given to :meth:`listed` once it is taken."""
+        return self._announced
+
+    def listed(self, ttl_ms: int, announcements: int) -> None:
+        """A listing was taken now, carrying *ttl_ms* (its pages' least), asked
+        for after *announcements* announcements: one that arrived while it
+        was being read leaves it stale."""
         self._ttl_ms = ttl_ms
         self._listed_at = time.monotonic()
-        self._changed = False
+        self._seen = announcements
         self._heard_since_listing = self._listening
 
     def changed(self) -> None:
         """The server announced a change to its tools."""
-        self._changed = True
+        self._announced += 1
 
     def stale(self) -> bool:
         """Whether the listing held should be taken again before it is read."""
-        if self._changed:
+        if self._announced > self._seen:
             return True
         if not self._modern:
             return False
@@ -88,7 +101,11 @@ class ListingFreshness:
         if self._watch is not None and not self._watch.done():
             return
         acknowledged: asyncio.Future[bool] = asyncio.get_running_loop().create_future()
-        self._watch = asyncio.create_task(self._hear(session, acknowledged))
+        # The stream outlives the turn that opens it: it carries none of its
+        # context (its loop, its span, the trace a request would carry).
+        self._watch = asyncio.create_task(
+            self._hear(session, acknowledged), context=contextvars.Context()
+        )
         try:
             heard = await asyncio.wait_for(asyncio.shield(acknowledged), timeout)
         except TimeoutError:
@@ -117,10 +134,11 @@ class ListingFreshness:
                 acknowledged.set_result(True)
                 async for event in subscription:
                     if isinstance(event, ToolsListChanged):
-                        self._changed = True
+                        self.changed()
             # The server ended the stream itself: it is not asked again.
             self._given_up = True
         except SubscriptionLost:
+            # Opened again at the next read, the listing then taken again.
             logger.info("MCP server %s: the tools-list subscription was lost", self._target)
         except MCPError as error:
             logger.warning(
@@ -140,6 +158,7 @@ class ListingFreshness:
             self._given_up = True
         finally:
             self._listening = False
+            self._heard_since_listing = False
             if not acknowledged.done():
                 acknowledged.set_result(False)
 
@@ -149,5 +168,10 @@ class ListingFreshness:
         if watch is None:
             return
         watch.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
+        try:
             await watch
+        except asyncio.CancelledError:
+            # The stream's own end; the caller's cancellation goes on.
+            current = asyncio.current_task()
+            if current is not None and current.cancelling():
+                raise

@@ -256,9 +256,11 @@ class AIContextMixin(_AIChannelContract):
         # gives one turn follows the prompt the turn resolved (RFC §19.7.3).
         system_prompt = with_turn_instruction(settings.pop("system_prompt"), binding)
 
-        tools = self._turn_base_tools(turn, binding, await self._host_tools.for_turn())
+        host = await self._host_tools.for_turn()
+        tools = self._turn_base_tools(turn, binding, host.tools)
 
         loop_ctx = self._get_loop_ctx()
+        loop_ctx.source_routes = host.routes(tools)
         # The context is built for the provider the turn runs on (RFC §6.4).
         provider = await self._route_turn(loop_ctx, turn_request(event, binding.room_id))
         loop_ctx.turn_budget = self._turn_budget(binding, turn, provider)

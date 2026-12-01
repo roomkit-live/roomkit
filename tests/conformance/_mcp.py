@@ -63,9 +63,17 @@ class MCPServers:
         await self._stack.aclose()
 
 
-def tool_sources(servers: Connected) -> list[MCPToolProvider]:
-    """The providers the agent reads as tool sources (``declare: source``)."""
-    return [provider for spec, provider in servers if spec.get("declare") == "source"]
+def host_tools(servers: Connected) -> list[AITool | MCPToolProvider]:
+    """What the agent is given for *servers*, in their order: a provider
+    itself where it is a tool source (``declare: source``), else the
+    definitions ``declared_tools`` gives for it."""
+    given: list[AITool | MCPToolProvider] = []
+    for spec, provider in servers:
+        if spec.get("declare") == "source":
+            given.append(provider)
+        else:
+            given.extend(declared_tools([(spec, provider)]))
+    return given
 
 
 def declared_tools(servers: Connected) -> list[AITool]:

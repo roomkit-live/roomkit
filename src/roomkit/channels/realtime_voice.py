@@ -117,6 +117,7 @@ from roomkit.telemetry.base import Attr, SpanKind
 from roomkit.telemetry.context import SpanToken, reset_span
 from roomkit.telemetry.noop import NoopTelemetryProvider
 from roomkit.tools._human_input_channel import ChannelHumanInput, warn_plain_handler
+from roomkit.tools.base import ToolSource
 from roomkit.tools.human_input import HumanInputToolHandler
 from roomkit.tools.timeout import ToolTimeouts
 from roomkit.voice.backends.base import VoiceBackend
@@ -670,6 +671,14 @@ class RealtimeVoiceChannel(
         self, tools: list[dict[str, Any] | Any] | None, tool_handler: ToolHandler | None
     ) -> None:
         """The host's tool definitions and the handler that serves them."""
+        if any(isinstance(tool, ToolSource) for tool in tools or []):
+            # An AIChannel reads a source at each turn (RFC §21.2); a session
+            # declares its tools when it connects, which reads none yet.
+            raise ValueError(
+                f"RealtimeVoiceChannel {self.channel_id!r} does not read a tool source: give it "
+                "the source's tools (an MCPToolProvider's get_tools()) and its "
+                "as_tool_handler()"
+            )
         # Extract Tool objects: split into definition dicts + composed handler
         from roomkit.tools.base import Tool as _ToolProto
 

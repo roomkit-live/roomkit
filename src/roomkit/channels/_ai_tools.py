@@ -1111,6 +1111,12 @@ class AIToolsMixin(_AIChannelContract):
         # The person's tools, before the host's handler (RFC §9.3).
         if self._human_input.serves(name):
             return as_tool_result(await self._human_input.serve(name, arguments))
+        # A tool the turn declared from a tool source: its source serves it,
+        # whatever handler the host gave (RFC §21.2).
+        handler = self._get_loop_ctx().source_routes.get(name)
+        if handler is not None:
+            answer = await handler(name, arguments)
+            return as_tool_result(declined_answer(answer, name))
         handler = self._get_loop_ctx().tool_handler
         if handler is None:
             handler = self._user_tool_handler

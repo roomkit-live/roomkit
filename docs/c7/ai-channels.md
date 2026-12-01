@@ -638,8 +638,10 @@ stale: once the server announced a change (`notifications/tools/list_changed`),
 or, on MCP 2026-07-28, once the listing's `ttlMs` elapsed. A `ttlMs` of 0, the
 SDK's default, makes it stale as soon as it is taken, so it is listed again at
 each turn, unless the server announces its changes (`tools.listChanged`): the
-provider then listens for them (`subscriptions/listen`), from the first turn
-on, and lists again on an announcement alone. A server reached by the
+provider then listens for them (`subscriptions/listen`) from the first turn
+on, which lists once more (the listing at connect came before the stream),
+and lists again on an announcement alone, or once a stream lost is opened
+again. A server reached by the
 handshake is listed again on its notification alone. A listing taken again
 that fails keeps the tools held, with a warning, and is tried at the next turn;
 no call lists them. `tools=mcp.get_tools()` keeps the tools as listed when the

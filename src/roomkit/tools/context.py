@@ -156,6 +156,10 @@ class _ToolLoopContext:
     # The config provider's host handler, inherited by the loop like its
     # toolset. None leaves dispatch to the channel's default handler.
     tool_handler: ToolHandler | None = None
+    # The handler of each tool the turn declared from a tool source, by name:
+    # the source whose definition the turn kept serves it (RFC §21.2),
+    # before any host handler. Inherited like the toolset.
+    source_routes: dict[str, ToolHandler] = field(default_factory=dict)
     # The config provider's skill registry for this turn (RFC §24.3),
     # inherited like its handler. None reads the channel's.
     skills: SkillRegistry | None = None
@@ -429,6 +433,7 @@ class _ToolLoopContext:
             ctx.chain_depth = parent.chain_depth
             ctx.all_context_tools = parent.all_context_tools
             ctx.tool_handler = parent.tool_handler
+            ctx.source_routes = parent.source_routes
             ctx.skills = parent.skills
             ctx.tool_timeouts = parent.tool_timeouts
             ctx.admits = parent.admits

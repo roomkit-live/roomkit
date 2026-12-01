@@ -2,8 +2,8 @@
 (RFC §12.4.1, §19.5).
 
 An ``AIChannel`` serves its skills, its human-input tools, its planner, its
-sandbox's commands and an external tool handler's tools inside its own tool
-loop. A realtime voice session serves none of an agent's: it declares the
+sandbox's commands, an external tool handler's tools and its tool sources'
+tools inside its own tool loop. A realtime voice session serves none of an agent's: it declares the
 voice channel's tools and serves the voice channel's skills and human-input
 tools. An agent that carries one of these is refused where it would meet a
 realtime session (a reasoning backend's agent, a realtime pipeline's agent),
@@ -56,6 +56,11 @@ _FEATURES = (
         None,
         "external tools",
         lambda agent: agent._external_tool_handler is not None,
+    ),
+    # Read at the start of each of the agent's own turns (RFC §21.2): a
+    # session declares the voice channel's tools, never a source's.
+    UnservedFeature(
+        "a tool source", None, "tool sources", lambda agent: bool(agent._host_tools.sources)
     ),
 )
 

@@ -33,8 +33,10 @@ _SERVER = textwrap.dedent(
     from mcp.shared.exceptions import MCPError
 
     spec = json.loads(sys.argv[1])
-    names = ["a", "grow", "fail_listing", "mend_listing", "hang_up", "count"]
-    state = {"listings": 0, "listens": 0, "failing": False}
+    names = ["a", "grow", "grow_silently", "fail_listing", "mend_listing", "slow_listing"]
+    names += ["drop_stream", "hang_up", "count"]
+    state = {"listings": 0, "listens": 0, "failing": False, "slow": False}
+    streams = []
     bus = InMemorySubscriptionBus()
     handler = ListenHandler(bus)
 
@@ -42,13 +44,24 @@ _SERVER = textwrap.dedent(
         state["listings"] += 1
         if state["failing"]:
             raise MCPError(types.INTERNAL_ERROR, "listing unavailable")
+        # The listing is taken here, then sent once the delay is over.
         tools = [types.Tool(name=name, input_schema={"type": "object"}) for name in names]
+        if state["slow"]:
+            await anyio.sleep(0.3)
         return types.ListToolsResult(tools=tools, ttl_ms=spec.get("ttl_ms", 0))
 
-    async def call_tool(_ctx, params):
-        if params.name == "grow":
-            names.append("b")
-            await bus.publish(ToolsListChanged())
+    async def call_tool(ctx, params):
+        if params.name in ("grow", "grow_silently"):
+            names.append(params.arguments["name"])
+            if params.name == "grow":
+                await bus.publish(ToolsListChanged())
+        elif params.name == "slow_listing":
+            state["slow"] = True
+        elif params.name == "drop_stream":
+            # A server's cancel naming the listen request ends its stream
+            # abruptly: the client reads it as lost.
+            cancel = types.CancelledNotificationParams(request_id=streams[-1])
+            await ctx.session.send_notification(types.CancelledNotification(params=cancel))
         elif params.name == "fail_listing":
             state["failing"] = True
         elif params.name == "mend_listing":
@@ -60,6 +73,7 @@ _SERVER = textwrap.dedent(
 
     async def listen(ctx, params):
         state["listens"] += 1
+        streams.append(ctx.request_id)
         if spec.get("listen") == "refuse":
             raise MCPError(types.INVALID_REQUEST, "not listening")
         return await handler(ctx, params)
@@ -98,18 +112,56 @@ async def _counts(mcp: MCPToolProvider) -> dict[str, int]:
     return json.loads(await mcp.call_tool("count", {}))
 
 
-async def test_a_failed_listing_keeps_the_tools_held_and_is_tried_again(
+def _names(tools: list[Any]) -> list[str]:
+    return [tool.name for tool in tools]
+
+
+async def test_a_failed_listing_keeps_the_tools_held_and_stays_stale(
     tmp_path: Path, caplog: pytest.LogCaptureFixture
 ) -> None:
-    async with _provider(tmp_path) as mcp:
+    async with _provider(tmp_path, listen="serve", ttl_ms=86_400_000) as mcp:
+        await mcp.current_tools()
         await mcp.call_tool("fail_listing", {})
+        await mcp.call_tool("grow", {"name": "b"})
+        await _until_stale(mcp)
         with caplog.at_level(logging.WARNING, logger="roomkit.tools.mcp"):
             held = await mcp.current_tools()
-        assert [tool.name for tool in held] == mcp.tool_names
+        assert "b" not in _names(held)
         assert "listing its tools again failed (MCPError: listing unavailable)" in caplog.text
         await mcp.call_tool("mend_listing", {})
+        assert "b" in _names(await mcp.current_tools())
+        assert await _counts(mcp) == {"listings": 3, "listens": 1}
+
+
+async def test_a_stream_lost_then_opened_again_lists_what_changed_meanwhile(
+    tmp_path: Path,
+) -> None:
+    async with _provider(tmp_path, listen="serve") as mcp:
         await mcp.current_tools()
-        assert await _counts(mcp) == {"listings": 3, "listens": 0}
+        await mcp.call_tool("drop_stream", {})
+        await _until_stale(mcp)
+        # Changed while nothing listened, announced to nobody.
+        await mcp.call_tool("grow_silently", {"name": "b"})
+        assert "b" in _names(await mcp.current_tools())
+        assert await _counts(mcp) == {"listings": 3, "listens": 2}
+
+
+async def test_a_change_announced_while_a_listing_is_read_leaves_it_stale(
+    tmp_path: Path,
+) -> None:
+    async with _provider(tmp_path, listen="serve", ttl_ms=86_400_000) as mcp:
+        await mcp.current_tools()
+        await mcp.call_tool("slow_listing", {})
+        await mcp.call_tool("grow", {"name": "b"})
+        await _until_stale(mcp)
+        reading = asyncio.create_task(mcp.current_tools())
+        async with asyncio.timeout(2):
+            while (await _counts(mcp))["listings"] < 2:
+                await asyncio.sleep(0.01)
+        # The server took its listing; this change comes after it.
+        await mcp.call_tool("grow", {"name": "c"})
+        assert "c" not in _names(await reading)
+        assert "c" in _names(await mcp.current_tools())
 
 
 async def test_a_server_refusing_to_be_listened_to_is_listed_at_each_read(
@@ -137,7 +189,7 @@ async def test_a_stream_the_server_ends_leaves_the_listing_to_its_time(tmp_path:
 async def test_reads_at_once_after_an_announcement_list_once(tmp_path: Path) -> None:
     async with _provider(tmp_path, listen="serve", ttl_ms=86_400_000) as mcp:
         await mcp.current_tools()
-        await mcp.call_tool("grow", {})
+        await mcp.call_tool("grow", {"name": "b"})
         await _until_stale(mcp)
         first, second = await asyncio.gather(mcp.current_tools(), mcp.current_tools())
         assert [tool.name for tool in first] == [tool.name for tool in second]

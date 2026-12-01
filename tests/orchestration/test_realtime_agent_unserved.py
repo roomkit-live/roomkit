@@ -24,6 +24,7 @@ from roomkit.providers.ai.base import AITool
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.skills.models import Skill, SkillMetadata
 from roomkit.skills.registry import SkillRegistry
+from roomkit.tools.compose import ToolHandler
 from roomkit.tools.human_input import HumanInputToolHandler
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 from roomkit.voice.realtime.reasoning import AgentReasoningBackend
@@ -40,6 +41,19 @@ def _human() -> HumanInputToolHandler:
     return HumanInputToolHandler({"ask_user"}, tool_definitions=[ask])
 
 
+class _Source:
+    """A tool source: read at each of its agent's turns (RFC §21.2)."""
+
+    async def current_tools(self) -> list[AITool]:
+        return [AITool(name="search", description="Search", parameters={"type": "object"})]
+
+    def as_tool_handler(self) -> ToolHandler:
+        async def handler(name: str, _arguments: dict[str, Any]) -> str:
+            return name
+
+        return handler
+
+
 CAUSES: dict[str, tuple[Callable[[], dict[str, Any]], str, str]] = {
     "skills": (lambda: {"skills": _skills()}, "skills", "skills=..."),
     "human-input": (
@@ -54,6 +68,7 @@ CAUSES: dict[str, tuple[Callable[[], dict[str, Any]], str, str]] = {
         "an external tool handler",
         "never serves an agent's",
     ),
+    "tool source": (lambda: {"tools": [_Source()]}, "a tool source", "never serves an agent's"),
 }
 EVERY_CAUSE = pytest.mark.parametrize("cause", list(CAUSES))
 

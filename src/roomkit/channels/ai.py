@@ -545,8 +545,8 @@ class AIChannel(
 
     @property
     def tool_handler(self) -> ToolHandler | None:
-        """The host's tool handler: it serves every tool neither the channel
-        nor orchestration serves (RFC §21.1).
+        """The host's tool handler: it serves every tool neither the channel,
+        a tool source nor orchestration serves (RFC §21.1, §21.2).
 
         Replacing it replaces the host's handler only: the channel's own tools
         and the ones orchestration set up keep being served. It is the

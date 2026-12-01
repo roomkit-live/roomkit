@@ -231,9 +231,10 @@ def _retrieved(task: asyncio.Task[Any]) -> None:
 
 _ENVELOPE = {"resultType": "complete", "ttlMs": 0, "cacheScope": "private"}
 """The members MCP 2026-07-28 requires of a cacheable result, which the SDK
-checks on a 2026-07-28 connection (its earlier revisions drop them). The
-provider uses none of them: what it shows the SDK carries these, whatever the
-server sent, and its own reading of a listing leaves them out."""
+checks on a 2026-07-28 connection (its earlier revisions drop them). What the
+provider shows the SDK carries these, whatever the server sent, and its own
+reading of a listing leaves them out; it reads a listing's ``ttlMs`` apart,
+for its freshness (``_mcp_freshness``)."""
 
 
 def _unenveloped(result: dict[str, Any]) -> dict[str, Any]:
@@ -805,6 +806,7 @@ class MCPToolProvider:
         off the wire (:func:`_list_tools`)."""
         shown = _headed_listing if self._modern else _empty_listing
         ttls: list[int] = []
+        announcements = self._freshness.announcements
 
         async def read(params: Any) -> dict[str, Any]:
             with capture.ticket(shown) as ticket:
@@ -825,7 +827,7 @@ class MCPToolProvider:
 
         self._keep_listing(await _list_tools(read_page, self._target))
         # A listing is as fresh as its least fresh page.
-        self._freshness.listed(min(ttls, default=0))
+        self._freshness.listed(min(ttls, default=0), announcements)
 
     def _keep_listing(self, listed: Sequence[Any]) -> None:
         """Keep a listing: the catalogue keeps what the filter admits; the
@@ -1000,15 +1002,23 @@ class MCPToolProvider:
         reads at the start of each turn.
 
         A listing is stale once a change the server announced arrived
-        (``notifications/tools/list_changed``), or, on MCP 2026-07-28, once
-        its ``ttlMs`` elapsed. A ``ttlMs`` of 0 makes it stale as soon as it
-        is taken, unless the server announces its changes: the provider then
-        listens for them (``subscriptions/listen``), from the first read on,
-        and lists again on an announcement alone. On an earlier revision a
-        listing stays as taken until the server announces a change. A
-        listing taken again is bounded by ``connect_timeout``; one that
-        fails keeps the tools held, with a warning, and is tried again at
-        the next read. With ``discover=False`` there are none.
+        (``notifications/tools/list_changed``), one arriving while it was
+        read included, or, on MCP 2026-07-28, once its ``ttlMs`` elapsed. A
+        ``ttlMs`` of 0 makes it stale as soon as it is taken, unless the
+        provider was listening for the server's announcements when it took
+        it and still is: with a server that declares ``tools.listChanged``
+        it opens a ``subscriptions/listen`` stream at its first read, which
+        therefore lists once more (the listing taken at connect came before
+        the stream), then lists again on an announcement alone. A stream
+        lost is opened again at the next read, which lists again; a stream
+        the server refuses, ends, leaves unacknowledged within
+        ``connect_timeout`` or acknowledges without the tools' changes is
+        not asked for again, the listing then read by its time. On an
+        earlier revision a listing stays as taken until the server
+        announces a change. A listing taken again is bounded by
+        ``connect_timeout``; one that fails keeps the tools held, with a
+        warning, and is tried again at the next read. With
+        ``discover=False`` there are none.
         """
         self._ensure_connected()
         if not self._discover:
