@@ -9,11 +9,12 @@
     "RK-12.7.5-006",
     "RK-12.7.8-008"
   ],
-  "notes": "Dave's second chunk mixes Alice's and Bob's full-scale frames: their sum is clamped to full scale, with or without a headroom division of up to 2. Alice and Bob then feed [12000, 12000], and Carol [14000, 14000]: Dave's fifth chunk mixes the three, whose sum, 38000, a plain clamp would bring to that same full scale. Two $as names never match equal values, so the mix of three is scaled below it; Bob's third chunk, a mix of Alice's and Carol's, differs from it, so it is no frame passed on alone. How much it is scaled is the implementation's (the RFC's divide by sqrt(N-1) is an example). A mix carries each other session's latest frame, fed in an earlier step (RK-12.7.2-005), as RMK-2051 leaves it beside §12.7.5's mixing window.",
+  "notes": "In a first window Alice and Bob feed full-scale frames: Dave's mix of the two is clamped to full scale, with or without a headroom division of up to 2. In a second, Alice and Bob feed 12000 and Carol 14000: Dave's mix of the three, whose sum, 38000, a plain clamp would bring to that same full scale, is scaled below it, two $as names never matching equal values; Bob's, a mix of Alice's and Carol's, differs from it, so it is no frame passed on alone. How much it is scaled is the implementation's (the RFC's divide by sqrt(N-1) is an example). The scenario takes a mixing window to be 20 ms, the length of the frames it feeds, where the RFC sets no length (§12.7.5): frames fed between two clock advances fall in one window, and each advance passes the end of the window they fell in, not the next one.",
   "requires_features": [
     "voice"
   ],
   "setup": {
+    "virtual_clock": true,
     "rooms": [
       {
         "id": "r1"
@@ -40,60 +41,58 @@
       "channel_id": "phone",
       "participant_id": "alice",
       "frames": [
-        "/3//fw=="
+        "/3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//fw=="
       ]
-    },
-    {
-      "call": "voice.settle",
-      "channel_id": "phone"
     },
     {
       "call": "voice.feed",
       "channel_id": "phone",
       "participant_id": "bob",
       "frames": [
-        "/3//fw=="
+        "/3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//f/9//3//fw=="
       ]
     },
     {
       "call": "voice.settle",
       "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 30,
+      "waiters": 1
     },
     {
       "call": "voice.feed",
       "channel_id": "phone",
       "participant_id": "alice",
       "frames": [
-        "4C7gLg=="
+        "4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLg=="
       ]
-    },
-    {
-      "call": "voice.settle",
-      "channel_id": "phone"
     },
     {
       "call": "voice.feed",
       "channel_id": "phone",
       "participant_id": "bob",
       "frames": [
-        "4C7gLg=="
+        "4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLuAu4C7gLg=="
       ]
-    },
-    {
-      "call": "voice.settle",
-      "channel_id": "phone"
     },
     {
       "call": "voice.feed",
       "channel_id": "phone",
       "participant_id": "carol",
       "frames": [
-        "sDawNg=="
+        "sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNrA2sDawNg=="
       ]
     },
     {
       "call": "voice.settle",
       "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 20,
+      "waiters": 1
     },
     {
       "call": "voice.read",
@@ -103,18 +102,14 @@
           "audio": {
             "bob": [
               "$any",
-              "$any",
               {
                 "$as": "alice-and-carol"
               }
             ],
             "dave": [
-              "$any",
               {
                 "$as": "clamped"
               },
-              "$any",
-              "$any",
               {
                 "$as": "three-sources"
               }

@@ -49,15 +49,7 @@ PROVIDED_FEATURES = {
 
 # Scenario id → the rule this implementation breaks (roomkit-specs
 # conformance/README.md, "Known failures").
-_LATEST_FRAME = (
-    "Reads a mix of each session's latest frame (RK-12.7.2-005); the bridge now "
-    "mixes per window, a frame counting for its own duration (RFC §12.7.5, RMK-2051)"
-)
-KNOWN_FAILURES: dict[str, str] = {
-    "voice/a-mix-bridge-sends-each-participant-a-mix-of-the-others": _LATEST_FRAME,
-    "voice/a-mix-of-three-sources-is-scaled-for-headroom": _LATEST_FRAME,
-    "voice/a-mix-sums-the-others-samples-and-clamps-the-sum": _LATEST_FRAME,
-}
+KNOWN_FAILURES: dict[str, str] = {}
 
 
 def _scenarios() -> list[Path]:

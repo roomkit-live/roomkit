@@ -1,7 +1,7 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "voice/a-mix-bridge-sends-each-participant-a-mix-of-the-others",
-  "title": "With the mix strategy and three participants, each receives a mix of the others' latest frames and never its own",
+  "title": "With the mix strategy and three participants, each receives one mix per window of what the others sent in it, never its own",
   "rules": [
     "§12.7.2",
     "§12.7.5"
@@ -11,11 +11,12 @@
     "RK-12.7.5-001",
     "RK-12.7.8-008"
   ],
-  "notes": "Alice feeds a frame, then Bob another. Bob and Carol each receive the same mix of Alice's frame alone; Alice receives Bob's, never her own; Carol then receives a mix of both, unlike either alone. The samples a mix carries, scaled or not, are the clamp scenario's. A mix carries each other session's latest frame, fed in an earlier step (RK-12.7.2-005), as RMK-2051 leaves it beside §12.7.5's mixing window.",
+  "notes": "Alice and Bob feed a frame each in one window. Alice receives Bob's, never her own; Bob receives Alice's; Carol, who fed nothing, receives a mix of both, unlike either alone, and that one mix only: one mix per window, not one per frame fed. The samples a mix carries, scaled or not, are the clamp scenario's. The scenario takes a mixing window to be 20 ms, the length of the frames it feeds, where the RFC sets no length (§12.7.5): frames fed between two clock advances fall in one window, and each advance passes the end of the window they fell in, not the next one.",
   "requires_features": [
     "voice"
   ],
   "setup": {
+    "virtual_clock": true,
     "rooms": [
       {
         "id": "r1"
@@ -41,24 +42,25 @@
       "channel_id": "phone",
       "participant_id": "alice",
       "frames": [
-        "6AMw+A=="
+        "6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoAw=="
       ]
-    },
-    {
-      "call": "voice.settle",
-      "channel_id": "phone"
     },
     {
       "call": "voice.feed",
       "channel_id": "phone",
       "participant_id": "bob",
       "frames": [
-        "LAGQAQ=="
+        "ZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAGQAZABkAA=="
       ]
     },
     {
       "call": "voice.settle",
       "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 30,
+      "waiters": 1
     },
     {
       "call": "voice.read",
@@ -77,9 +79,6 @@
               }
             ],
             "carol": [
-              {
-                "$as": "alice"
-              },
               {
                 "$as": "alice-and-bob"
               }
