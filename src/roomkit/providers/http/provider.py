@@ -80,7 +80,7 @@ class WebhookHTTPProvider(HTTPProvider):
             resp.raise_for_status()
             send_ms = (time.monotonic() - t0) * 1000
             try:
-                data: dict[str, Any] = resp.json()
+                data: Any = resp.json()
             except (ValueError, TypeError):
                 data = {"message_id": None, "raw_text": resp.text}
 
@@ -139,11 +139,15 @@ class WebhookHTTPProvider(HTTPProvider):
         return headers
 
     @staticmethod
-    def _parse_response(data: dict[str, Any]) -> ProviderResult:
-        return ProviderResult(
-            success=True,
-            provider_message_id=data.get("message_id"),
-        )
+    def _parse_response(data: Any) -> ProviderResult:
+        """The result of a message the webhook took (it answered 2xx).
+
+        The answer only names the id, under ``message_id``: a string as it
+        is, a number as its text. An answer that is not a JSON object, or an
+        id of another type, gives no id; the message is delivered all the same.
+        """
+        message_id = data.get("message_id") if isinstance(data, dict) else None
+        return ProviderResult(success=True, provider_message_id=_id_text(message_id))
 
     @staticmethod
     def _extract_text(event: RoomEvent) -> str:
@@ -151,3 +155,12 @@ class WebhookHTTPProvider(HTTPProvider):
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _id_text(value: Any) -> str | None:
+    """A webhook's ``message_id`` as text: a string, or a number (not a boolean)."""
+    if isinstance(value, str):
+        return value
+    if isinstance(value, int | float) and not isinstance(value, bool):
+        return str(value)
+    return None

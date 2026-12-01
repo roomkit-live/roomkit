@@ -22,7 +22,8 @@ class HTTPProvider(ABC):
 
         Args:
             event: The room event to deliver.
-            to: Target webhook URL.
+            to: The recipient the channel's binding names (``recipient_id``);
+                the provider posts to the URL it is configured with.
 
         Returns:
             Result with provider-specific delivery metadata.

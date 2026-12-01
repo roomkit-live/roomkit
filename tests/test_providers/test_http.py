@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx
+import pytest
 
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
@@ -70,6 +71,39 @@ class TestWebhookHTTPProvider:
         assert result.provider_message_id == "msg-002"
         assert [str(request.url) for request in seen] == ["https://example.com/hook"]
         assert json.loads(seen[0].content)["content"]["body"] == "hello"
+
+    @pytest.mark.parametrize(
+        ("answer", "message_id"),
+        [
+            (b'{"message_id": "m-1"}', "m-1"),
+            (b'{"message_id": 42}', "42"),
+            (b'{"message_id": 4.5}', "4.5"),
+            (b'{"message_id": true}', None),
+            (b'{"message_id": null}', None),
+            (b'{"message_id": {"id": "m-1"}}', None),
+            (b'{"message_id": ["m-1"]}', None),
+            (b"[1, 2]", None),
+            (b'"ok"', None),
+            (b"7", None),
+            (b"done", None),
+        ],
+    )
+    async def test_a_delivered_message_succeeds_whatever_the_answer_says(
+        self, answer: bytes, message_id: str | None
+    ) -> None:
+        """A 2xx answer means the webhook took the message: its body only names
+        the id, a number as its text, and gives none when it is not an object
+        or the id is neither text nor a number."""
+        transport = httpx.MockTransport(lambda _: httpx.Response(200, content=answer))
+        config = HTTPProviderConfig(webhook_url="https://example.com/hook")
+        provider = WebhookHTTPProvider(config, transport=transport)
+        try:
+            result = await provider.send(_make_event(), to="user-123")
+        finally:
+            await provider.close()
+
+        assert result.success is True
+        assert result.provider_message_id == message_id
 
     async def test_a_subclass_shapes_the_body_and_headers_send_posts(self) -> None:
         """``build_payload`` and ``build_headers`` are the extension points:
