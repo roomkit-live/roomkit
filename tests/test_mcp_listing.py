@@ -283,55 +283,104 @@ def test_a_remote_ref_is_refused_without_being_fetched(monkeypatch: pytest.Monke
 
 
 _N = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+_D7 = "http://json-schema.org/draft-07/schema#"
+_ABSENT = {"$ref": "#/$defs/absent"}
+_INVALID = "Invalid schema"
+
+# Each output schema, the result checked against it, and the outcome: None
+# for a success, else the start of the call's error (RK-21.2-062).
+_READINGS = {
+    "draft-4": ({"$schema": "http://json-schema.org/draft-04/schema#", **_N}, {"n": 1}, None),
+    "draft-3": (
+        {"$schema": "http://json-schema.org/draft-03/schema#", "type": "object"},
+        {"n": 1},
+        "Invalid schema for tool count: JSON Schema Draft 3 is not read",
+    ),
+    "draft-3-meta-schema-unreached": (
+        {"properties": {"n": {"$ref": "http://json-schema.org/draft-03/schema#"}}},
+        {},
+        _INVALID,
+    ),
+    "unknown-dialect-as-2020-12": (
+        {"$schema": "https://schemas.invalid/unknown", **_N},
+        {},
+        "Invalid structured content",
+    ),
+    # Read as 2020-12, prefixItems applies: a draft-07 reading would pass.
+    "dialect-uri-not-exact": (
+        {"$schema": _D7 + "#", "properties": {"p": {"prefixItems": [{"type": "integer"}]}}},
+        {"p": ["x"]},
+        "Invalid structured content",
+    ),
+    "local-pointer-unreached": ({"properties": {"n": _ABSENT}}, {}, _INVALID),
+    "local-anchor-unreached": ({"properties": {"n": {"$ref": "#absent"}}}, {}, _INVALID),
+    "dynamic-ref-unreached": ({"properties": {"n": {"$dynamicRef": "#/$defs/x"}}}, {}, _INVALID),
+    "remote-pointer-unreached": (
+        {"properties": {"n": {"$ref": "https://schemas.invalid/a#/$defs/x"}}},
+        {},
+        _INVALID,
+    ),
+    "definition-a-reference-reaches": (
+        {"$defs": {"x": _ABSENT}, "properties": {"n": {"$ref": "#/$defs/x"}}},
+        {},
+        _INVALID,
+    ),
+    "embedded-document-a-reference-reaches": (
+        {
+            "$defs": {"e": {"$id": "inner", "properties": {"x": {"$ref": "#/nope"}}}},
+            "properties": {"n": {"$ref": "inner"}},
+        },
+        {},
+        _INVALID,
+    ),
+    "draft-7-schema-dependency-after-a-list": (
+        {"$schema": _D7, "dependencies": {"a": ["b"], "c": {"$ref": "#/definitions/x"}}},
+        {},
+        _INVALID,
+    ),
+    "draft-7-mixed-dependencies": (
+        {"$schema": _D7, "dependencies": {"a": {"required": ["n"]}, "b": ["n"]}, **_N},
+        {"a": 1, "n": 1},
+        None,
+    ),
+    "no-uri-reference-in-an-unused-definition": (
+        {"$defs": {"u": {"$ref": "http://[::1"}}},
+        {},
+        _INVALID,
+    ),
+    "malformed-schema": ({"properties": [], "allOf": 5}, {}, _INVALID),
+    # A whole document not held is read only where a result reaches it.
+    "remote-document-unreached": (
+        {"properties": {"n": {"$ref": "https://x.invalid/a"}}},
+        {},
+        None,
+    ),
+    "remote-document-empty-fragment": (
+        {"properties": {"n": {"$ref": "https://x.invalid/a#"}}},
+        {},
+        None,
+    ),
+    # Where the dialect applies no subschema to a result.
+    "unused-definition-and-annotation": (
+        {"$defs": {"x": _ABSENT}, "examples": [{"$ref": "#/nowhere"}]},
+        {},
+        None,
+    ),
+    "then-without-if": ({"then": _ABSENT}, {}, None),
+    "content-schema": ({"properties": {"n": {"contentSchema": _ABSENT}}}, {}, None),
+    "draft-7-siblings-of-a-ref": (
+        {
+            "$schema": _D7,
+            "definitions": {"i": {"type": "integer"}},
+            "properties": {"n": {"$ref": "#/definitions/i", "items": _ABSENT}},
+        },
+        {},
+        None,
+    ),
+}
 
 
-@pytest.mark.parametrize(
-    ("schema", "content", "outcome"),
-    [
-        ({"$schema": "http://json-schema.org/draft-04/schema#", **_N}, {"n": 1}, None),
-        (
-            {"$schema": "http://json-schema.org/draft-03/schema#", "type": "object"},
-            {"n": 1},
-            "Invalid schema for tool count: JSON Schema Draft 3 is not read",
-        ),
-        ({"properties": {"n": {"$ref": "#/$defs/absent"}}}, {}, "Invalid schema"),
-        ({"properties": {"n": {"$ref": "#absent"}}}, {}, "Invalid schema"),
-        (
-            {"properties": {"n": {"$ref": "https://schemas.invalid/a#/$defs/x"}}},
-            {},
-            "Invalid schema",
-        ),
-        # A whole document not held is read only where a result reaches it.
-        ({"properties": {"n": {"$ref": "https://schemas.invalid/a"}}}, {}, None),
-        ({"properties": {"n": {"$ref": "https://schemas.invalid/a#"}}}, {}, None),
-        (
-            {"$defs": {"x": {"$ref": "#/$defs/absent"}}, "examples": [{"$ref": "#/nowhere"}]},
-            {},
-            None,
-        ),
-        (
-            {
-                "$defs": {"x": {"$ref": "#/$defs/absent"}},
-                "properties": {"n": {"$ref": "#/$defs/x"}},
-            },
-            {},
-            "Invalid schema",
-        ),
-        ({"$schema": "https://schemas.invalid/unknown", **_N}, {}, "Invalid structured content"),
-    ],
-    ids=[
-        "draft-4",
-        "draft-3",
-        "local-pointer-unreached",
-        "local-anchor-unreached",
-        "remote-pointer-unreached",
-        "remote-document-unreached",
-        "remote-document-empty-fragment",
-        "annotation-and-unused-defs",
-        "definition-a-reference-reaches",
-        "unknown-dialect-as-2020-12",
-    ],
-)
+@pytest.mark.parametrize(("schema", "content", "outcome"), _READINGS.values(), ids=_READINGS)
 def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
     schema: dict[str, Any], content: dict[str, Any], outcome: str | None
 ) -> None:
@@ -343,16 +392,21 @@ def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
         check_structured_content("count", schema, result)
 
 
-def test_an_unknown_dialect_is_read_with_a_warning_not_a_deprecation(
+def test_an_unknown_dialect_is_read_once_with_a_warning_not_a_deprecation(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
-    schema = {"$schema": "https://schemas.invalid/unknown", **_N}
+    # A tool name of its own: a schema is read once per tool and schema.
+    schema = {"$schema": "https://schemas.invalid/unknown-once", **_N}
     with warnings.catch_warnings():
         warnings.simplefilter("error")
-        check_structured_content("count", schema, SimpleNamespace(structured_content={"n": 1}))
-    assert "names an unknown dialect (https://schemas.invalid/unknown); read as 2020-12" in (
-        caplog.text
-    )
+        for _ in range(2):
+            result = SimpleNamespace(structured_content={"n": 1})
+            check_structured_content("read_once", schema, result)
+    warned = [r for r in caplog.records if "names an unknown dialect" in r.getMessage()]
+    assert [r.getMessage() for r in warned] == [
+        "MCP tool 'read_once': its output schema names an unknown dialect "
+        "('https://schemas.invalid/unknown-once'); read as 2020-12"
+    ]
 
 
 class _Pages:

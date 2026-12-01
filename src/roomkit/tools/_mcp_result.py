@@ -177,8 +177,9 @@ def check_structured_content(name: str, schema: dict[str, Any], result: Any) -> 
         raise RuntimeError(
             f"Tool {name} has an output schema but did not return structured content"
         )
+    # Raises the invalid schema's RuntimeError itself; read once per schema.
+    validator = schema_validator(name, schema)
     try:
-        validator = schema_validator(name, schema)
         validate(result.structured_content, schema, cls=validator, registry=Registry())
     except ValidationError as e:
         raise RuntimeError(f"Invalid structured content returned by tool {name}: {e}") from e
