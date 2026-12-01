@@ -75,7 +75,7 @@ SessionSource = Callable[[str], Awaitable[SessionConfig | None]]
 """A realtime session's configuration for a room id, or ``None`` for the channel's."""
 
 
-class ToolSource(StrEnum):
+class ToolOrigin(StrEnum):
     """Who set a tool up on the channel."""
 
     CHANNEL = "channel"
@@ -142,7 +142,7 @@ class ToolEntry:
     """``None`` for a tool the channel runs on a path of its own (a realtime
     channel's skills and Tool Search)."""
 
-    source: ToolSource
+    source: ToolOrigin
     traits: ToolTraits = field(default_factory=ToolTraits)
     declared_as: tuple[AITool, ...] = ()
     """The other declarations its server answers under its name (a
@@ -184,7 +184,7 @@ def tool_dict(definition: AITool) -> dict[str, Any]:
 def channel_tool(definition: AITool, serve: ToolServe | None) -> ToolEntry:
     """A tool the channel serves itself, with the traits its name carries."""
     traits = CHANNEL_TOOL_TRAITS.get(definition.name, ToolTraits())
-    return ToolEntry(definition, serve, ToolSource.CHANNEL, traits)
+    return ToolEntry(definition, serve, ToolOrigin.CHANNEL, traits)
 
 
 def orchestration_tool(
@@ -198,7 +198,7 @@ def orchestration_tool(
     return ToolEntry(
         definition,
         serve,
-        ToolSource.ORCHESTRATION,
+        ToolOrigin.ORCHESTRATION,
         replace(ORCHESTRATION_TRAITS, **traits),
         tuple(declared_as),
     )
@@ -282,7 +282,7 @@ class ChannelRegistry:
         held = (self._channel if room_id is None else self._rooms.get(room_id, {})).get(entry.name)
         if held is not None and owner is not None and held.owner is owner:
             return
-        clash = self._clash(entry.name, room_id, host=entry.source is ToolSource.ORCHESTRATION)
+        clash = self._clash(entry.name, room_id, host=entry.source is ToolOrigin.ORCHESTRATION)
         if clash is not None:
             raise ToolNameCollisionError(
                 f"Tool {entry.name!r} is already {clash} on channel {self._channel_id!r}: "
@@ -316,7 +316,7 @@ class ChannelRegistry:
             names.update(
                 name
                 for name, held in scope.items()
-                if held.entry.source is not ToolSource.ORCHESTRATION
+                if held.entry.source is not ToolOrigin.ORCHESTRATION
             )
         return names
 
@@ -325,7 +325,7 @@ class ChannelRegistry:
         scopes = [self._channel, *self._rooms.values()]
         for name in names:
             if name is not None and any(
-                name in scope and scope[name].entry.source is ToolSource.ORCHESTRATION
+                name in scope and scope[name].entry.source is ToolOrigin.ORCHESTRATION
                 for scope in scopes
             ):
                 raise ToolNameCollisionError(
@@ -365,31 +365,31 @@ class ChannelRegistry:
         if turn is None:
             return self._held_entry(name, room_id)
         entry = self._held_entry(name, room_id)
-        if entry is not None and entry.source is not ToolSource.ORCHESTRATION:
+        if entry is not None and entry.source is not ToolOrigin.ORCHESTRATION:
             return entry
         return turn.entries.get(name)
 
-    def entries(self, room_id: str | None, *, source: ToolSource | None = None) -> list[ToolEntry]:
+    def entries(self, room_id: str | None, *, source: ToolOrigin | None = None) -> list[ToolEntry]:
         """The entries declared in *room_id*: the channel's, then the room's,
         each in the order they were registered; in a turn the backend runs,
         the owner's tools are the turn's, after the channel's own."""
         found = self._held_entries(room_id)
         turn = self._turn_owner_tools(room_id)
         if turn is not None:
-            found = [e for e in found if e.source is not ToolSource.ORCHESTRATION]
+            found = [e for e in found if e.source is not ToolOrigin.ORCHESTRATION]
             found.extend(turn.entries.values())
         return [e for e in found if source is None or e.source is source]
 
     def owner_entries(self, room_id: str) -> list[ToolEntry]:
         """The tools orchestration set up for *room_id*, which the room owner
         lists in each turn's request and serves (RFC §10.6.5)."""
-        return [e for e in self._held_entries(room_id) if e.source is ToolSource.ORCHESTRATION]
+        return [e for e in self._held_entries(room_id) if e.source is ToolOrigin.ORCHESTRATION]
 
     def owner_lookup(self, name: str, room_id: str) -> ToolEntry | None:
         """The tool orchestration set up under *name* for *room_id*, which
         serves a turn's call on the owner."""
         entry = self._held_entry(name, room_id)
-        return entry if entry is not None and entry.source is ToolSource.ORCHESTRATION else None
+        return entry if entry is not None and entry.source is ToolOrigin.ORCHESTRATION else None
 
     def _held_entry(self, name: str, room_id: str | None) -> ToolEntry | None:
         held = self._rooms.get(room_id, {}).get(name) if room_id is not None else None

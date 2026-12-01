@@ -842,7 +842,11 @@ class Harness:
             await self.mcp.close()
             # A fixture process ends once its owner closed it (README, `processes`).
             try:
-                self.observed.processes, self.observed.mcp_calls = await self.fixtures.observe()
+                (
+                    self.observed.processes,
+                    self.observed.mcp_calls,
+                    self.observed.mcp_listings,
+                ) = await self.fixtures.observe()
             finally:
                 self.fixtures.close()
             self.auditors.close()

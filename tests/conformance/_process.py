@@ -33,7 +33,8 @@ class ProcessReports:
     def report(self, name: str, *, process: bool, server: bool) -> str:
         """The report path of the fixture named *name*: an ACP channel's id,
         an MCP server's label. A *process* one is read as
-        ``expect.processes``, a *server*'s calls as ``expect.mcp_calls``."""
+        ``expect.processes``, a *server*'s calls as ``expect.mcp_calls`` and
+        its listings as ``expect.mcp_listings``."""
         if self._directory is None:
             self._directory = Path(tempfile.mkdtemp(prefix="roomkit-conformance-"))
         path = self._directory / f"{len(self._paths)}.jsonl"
@@ -52,9 +53,11 @@ class ProcessReports:
             if line["event"] == "received"
         ]
 
-    async def observe(self) -> tuple[dict[str, list[Any]], dict[str, list[Any]]]:
-        """``processes`` and ``mcp_calls``, once every process that started
-        ended or :data:`EXIT_WAIT_S` passed."""
+    async def observe(
+        self,
+    ) -> tuple[dict[str, list[Any]], dict[str, list[Any]], dict[str, int]]:
+        """``processes``, ``mcp_calls`` and ``mcp_listings``, once every
+        process that started ended or :data:`EXIT_WAIT_S` passed."""
         deadline = time.monotonic() + EXIT_WAIT_S
         while time.monotonic() < deadline and not all(
             _ended(_lines(path)) for path in self._processes.values()
@@ -69,7 +72,11 @@ class ProcessReports:
             ]
             for name, path in self._servers.items()
         }
-        return processes, calls
+        listings = {
+            name: sum(1 for line in _lines(path) if line["event"] == "list")
+            for name, path in self._servers.items()
+        }
+        return processes, calls, listings
 
     def close(self) -> None:
         """Remove the reports."""

@@ -244,6 +244,9 @@ class _Comparison:
             recorded = getattr(self.observed, kind)
             for channel_id, expected in self.expect.get(kind, {}).items():
                 self._check(expected, recorded.get(channel_id, []), f"{kind}.{channel_id}")
+        for label, expected in self.expect.get("mcp_listings", {}).items():
+            actual = self.observed.mcp_listings.get(label, MISSING)
+            self._check(expected, actual, f"mcp_listings.{label}")
 
     def side_effects(self) -> None:
         for kind in (

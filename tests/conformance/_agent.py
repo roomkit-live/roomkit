@@ -80,7 +80,7 @@ from tests.conformance._acp_handler import ScriptedExternalHandler
 from tests.conformance._classifier import ClassifierRecords
 from tests.conformance._continuation import continuation_options
 from tests.conformance._host_verbs import call_from_tool
-from tests.conformance._mcp import Connected, declared_tools, tool_handlers
+from tests.conformance._mcp import Connected, declared_tools, tool_handlers, tool_sources
 from tests.conformance._memory import Compacted, scripted_memory
 from tests.conformance._sandbox import sandbox_options
 from tests.conformance._script_executor import ScriptedScriptExecutor
@@ -970,9 +970,9 @@ def scripted_agent(
         kwargs.update(spec["agent"])
     _serve(kwargs, spec.get("serving"), model)
     handler = _tool_handler(tools, gates, kit)
-    if mcp:
-        handler = compose_tool_handlers(*tool_handlers(mcp), handler)
-    host_tools = declared_tools(mcp)
+    if handlers := tool_handlers(mcp):
+        handler = compose_tool_handlers(*handlers, handler)
+    host_tools = [*tool_sources(mcp), *declared_tools(mcp)]
     kit_tools = _kit_tools(spec.get("kit_tools", []), kit)
     # ``tool_handler: false``: its tools declared, served by nobody of its own.
     host_handler = host_handler and spec.get("tool_handler", True) is not False

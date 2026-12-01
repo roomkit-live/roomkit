@@ -53,6 +53,7 @@ class MCPServers:
                     args,
                     label=label,
                     propagate_trace_context=spec.get("propagate_trace_context", False),
+                    protocol=spec.get("protocol", "auto"),
                 )
                 await self._stack.enter_async_context(provider)
                 self.by_channel.setdefault(channel["id"], []).append((spec, provider))
@@ -62,9 +63,15 @@ class MCPServers:
         await self._stack.aclose()
 
 
+def tool_sources(servers: Connected) -> list[MCPToolProvider]:
+    """The providers the agent reads as tool sources (``declare: source``)."""
+    return [provider for spec, provider in servers if spec.get("declare") == "source"]
+
+
 def declared_tools(servers: Connected) -> list[AITool]:
     """The definitions the agent declares for *servers*, as each ``declare``
-    says: the provider's own, under their aliases, or none."""
+    says: the provider's own, under their aliases, or none; a tool source
+    declares its own, turn by turn (``tool_sources``)."""
     tools: list[AITool] = []
     for spec, provider in servers:
         declare = spec.get("declare", "bare")
@@ -87,8 +94,10 @@ def declared_dicts(servers: Connected) -> list[dict[str, Any]]:
 
 
 def tool_handlers(servers: Connected) -> list[ToolHandler]:
-    """Each server's tool handler, in the chain's order."""
+    """Each server's tool handler, in the chain's order: a tool source's is
+    the agent's to compose."""
     return [
         provider.as_tool_handler(gate_discovery=spec.get("gate_discovery", True))
         for spec, provider in servers
+        if spec.get("declare") != "source"
     ]

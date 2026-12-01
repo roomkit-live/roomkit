@@ -22,6 +22,7 @@ from roomkit._text import bounded_text, is_label
 from roomkit.core.exceptions import ToolFailedError, UnservedToolCallError
 from roomkit.providers.ai.base import AITool, some_vendor_accepts_tool_name
 from roomkit.tools._mcp_capture import WireCapture
+from roomkit.tools._mcp_freshness import ListingFreshness, listing_ttl_ms
 from roomkit.tools._mcp_result import (
     check_structured_content,
     error_text,
@@ -384,6 +385,13 @@ def _check_headers(headers: Mapping[str, str]) -> None:
         raise ValueError(f"more than {_MAX_HEADERS} MCP headers")
 
 
+def _announces_tool_changes(init: dict[str, Any]) -> bool:
+    """Whether the server's negotiated result declares ``tools.listChanged``."""
+    capabilities = init.get("capabilities")
+    tools = capabilities.get("tools") if isinstance(capabilities, dict) else None
+    return isinstance(tools, dict) and tools.get("listChanged") is True
+
+
 def _apps_alone(listed: Sequence[Any]) -> frozenset[str]:
     """The names a definition in *listed* gives an MCP App alone (a
     ``ui.visibility`` list naming no ``"model"``): no handler serves one of
@@ -409,9 +417,14 @@ class MCPToolProvider:
         async with MCPToolProvider.from_command("uvx", ["mcp-server-time"]) as mcp:
             ...
 
-    The tools are listed once, on entry; no call lists them again (RFC §21.2).
-    ``discover=False`` connects without listing, for a host that only reads
-    the server's resources.
+    The tools are listed on entry; no call lists them again (RFC §21.2).
+    Given among a channel's ``tools``, the provider is a
+    :class:`~roomkit.tools.ToolSource`: the channel reads
+    :meth:`current_tools` at the start of each turn, which lists the server's
+    tools again when the listing held is stale (its ``ttlMs`` elapsed, or a
+    change the server announced), so a tool the server adds is offered from
+    the next turn on. ``discover=False`` connects without listing, for a host
+    that only reads the server's resources.
 
     ``label`` is the host's name for the server, the ``<server>`` of an MCP
     alias ``mcp__<server>__<tool>`` (RFC §21.2): the handler of a labelled
@@ -498,6 +511,9 @@ class MCPToolProvider:
         self._server_extensions: dict[str, dict[str, Any]] = {}
         self._instructions: str | None = None
         self._server_info: dict[str, Any] = {}
+        # When the listing held is stale, for current_tools (RFC §21.2).
+        self._freshness = ListingFreshness(modern=False, announces=False, target="")
+        self._relisting = asyncio.Lock()
         self._connected = False
 
     @classmethod
@@ -699,6 +715,11 @@ class MCPToolProvider:
                 client = functools.partial(Client, extensions=declared or None)
                 session, init = await self._negotiate(client, streams, stack, capture)
                 self._modern = session.discover_result is not None
+                self._freshness = ListingFreshness(
+                    modern=self._modern,
+                    announces=_announces_tool_changes(init),
+                    target=self._target,
+                )
                 # Inside the try: a listing the catalogue cannot read releases
                 # what was opened, the stdio server included (RFC §21.2).
                 if self._discover:
@@ -747,7 +768,9 @@ class MCPToolProvider:
         mode = "legacy" if self._transport == "sse" else self._protocol
         # The transport is open already, on *stack*: the client is handed its
         # streams, and lists through the session, off the wire, not its cache.
-        connected = client(_opened(*streams), mode=mode, cache=None)
+        connected = client(
+            _opened(*streams), mode=mode, cache=None, message_handler=self._on_message
+        )
         with capture.ticket(compatible_handshake, methods=_NEGOTIATION) as handshake:
             try:
                 await stack.enter_async_context(connected)
@@ -759,6 +782,15 @@ class MCPToolProvider:
                 first = _leaf(failures)
                 raise first from first.__cause__
         return connected.session, handshake.taken()
+
+    async def _on_message(self, message: Any) -> None:
+        """A server's ``notifications/tools/list_changed`` makes the listing
+        held stale: on the connection (an earlier revision), or on the
+        ``subscriptions/listen`` stream that asked for it (2026-07-28)."""
+        from mcp.types import ToolListChangedNotification
+
+        if isinstance(message, ToolListChangedNotification):
+            self._freshness.changed()
 
     def _keep_handshake(self, init: dict[str, Any]) -> None:
         """Keep what the server's ``initialize`` or ``server/discover`` result
@@ -772,6 +804,7 @@ class MCPToolProvider:
         """Read the server's whole tool listing into this provider, each page
         off the wire (:func:`_list_tools`)."""
         shown = _headed_listing if self._modern else _empty_listing
+        ttls: list[int] = []
 
         async def read(params: Any) -> dict[str, Any]:
             with capture.ticket(shown) as ticket:
@@ -782,13 +815,17 @@ class MCPToolProvider:
                     # mirrors no header, and the provider reads the page.
                     if ticket.result is None:
                         raise
-            return ticket.taken()
+            page = ticket.taken()
+            ttls.append(listing_ttl_ms(page))
+            return page
 
         async def read_page(params: Any) -> dict[str, Any]:
             # Bounded by the connection's own deadline, which it never outlasts.
             return await self._within(read(params), None)
 
         self._keep_listing(await _list_tools(read_page, self._target))
+        # A listing is as fresh as its least fresh page.
+        self._freshness.listed(min(ttls, default=0))
 
     def _keep_listing(self, listed: Sequence[Any]) -> None:
         """Keep a listing: the catalogue keeps what the filter admits; the
@@ -893,6 +930,7 @@ class MCPToolProvider:
         exc_tb: TracebackType | None,
     ) -> None:
         self._connected = False
+        await self._freshness.close()
         self._session = None
         self._capture = None
         stack, self._stack = self._stack, None
@@ -954,6 +992,48 @@ class MCPToolProvider:
         ``_meta.ui.visibility`` naming no ``"model"``)."""
         self._ensure_connected()
         return list(self._tools)
+
+    async def current_tools(self) -> list[AITool]:
+        """The tools a model may be offered now, as :meth:`get_tools` gives
+        them, the server's listing taken again first when the one held is
+        stale (RFC §21.2): the :class:`~roomkit.tools.ToolSource` a channel
+        reads at the start of each turn.
+
+        A listing is stale once a change the server announced arrived
+        (``notifications/tools/list_changed``), or, on MCP 2026-07-28, once
+        its ``ttlMs`` elapsed. A ``ttlMs`` of 0 makes it stale as soon as it
+        is taken, unless the server announces its changes: the provider then
+        listens for them (``subscriptions/listen``), from the first read on,
+        and lists again on an announcement alone. On an earlier revision a
+        listing stays as taken until the server announces a change. A
+        listing taken again is bounded by ``connect_timeout``; one that
+        fails keeps the tools held, with a warning, and is tried again at
+        the next read. With ``discover=False`` there are none.
+        """
+        self._ensure_connected()
+        if not self._discover:
+            return []
+        async with self._relisting:
+            await self._freshness.listen(self._session, self._connect_timeout)
+            if self._freshness.stale():
+                await self._list_again()
+        return list(self._tools)
+
+    async def _list_again(self) -> None:
+        """Take the server's listing again, keeping the one held when it fails."""
+        try:
+            async with asyncio.timeout(self._connect_timeout):
+                await self._discover_tools(self._session, self._wire())
+        except Exception as error:
+            # Whatever the server did, the turn goes on with the listing held:
+            # MCP lets a client serve a stale response when a re-fetch fails.
+            logger.warning(
+                "MCP server %s: listing its tools again failed (%s: %s); keeping the %d held",
+                self._target,
+                type(error).__name__,
+                error,
+                len(self._tools),
+            )
 
     def get_tools_as_dicts(self) -> list[dict[str, Any]]:
         """Return discovered tools as plain dicts (for binding metadata)."""

@@ -50,13 +50,14 @@ from roomkit.channels._skill_activation import SkillActivationMemory
 from roomkit.channels._strategy_turn import in_strategy_turn
 from roomkit.channels._task_planner import TaskPlanner
 from roomkit.channels._tool_eviction import ToolEviction
-from roomkit.channels._tool_registry import ChannelRegistry, ToolSource
+from roomkit.channels._tool_registry import ChannelRegistry, ToolOrigin
 from roomkit.channels._tool_search import checked_threshold_tokens
 from roomkit.channels._tool_search_constants import (
     DEFAULT_TOOL_SEARCH_THRESHOLD,
     DEFAULT_TOOL_SEARCH_THRESHOLD_PCT,
     DEFAULT_TOOL_SEARCH_THRESHOLD_TOKENS,
 )
+from roomkit.channels._tool_sources import host_tools
 from roomkit.channels._tool_usage import ToolUsageMemory
 from roomkit.channels._turn_budget import turn_budget
 from roomkit.channels._turn_config import ConfigProvider
@@ -95,7 +96,7 @@ from roomkit.providers.ai.base import (
 from roomkit.providers.ai.json_schema import check_portable_schema
 from roomkit.realtime.base import RealtimeBackend
 from roomkit.tools._human_input_channel import ChannelHumanInput, warn_plain_handler
-from roomkit.tools.compose import compose_tool_handlers, extract_tools
+from roomkit.tools.compose import compose_tool_handlers
 from roomkit.tools.context import _current_loop_ctx, _ToolLoopContext
 from roomkit.tools.policy import ToolPolicy
 from roomkit.tools.timeout import ToolTimeouts
@@ -109,7 +110,7 @@ if TYPE_CHECKING:
     from roomkit.skills.registry import SkillRegistry
     from roomkit.speaking.base import SpeakDecision, SpeakPolicy
     from roomkit.speaking.thinker import Thinker
-    from roomkit.tools.base import Tool
+    from roomkit.tools.base import Tool, ToolSource
     from roomkit.tools.external import ExternalToolHandler
     from roomkit.tools.human_input import HumanInputToolHandler
 
@@ -171,7 +172,7 @@ class AIChannel(
         max_tokens: int | None = None,
         max_context_events: int = AI_CHANNEL_CONTEXT_EVENTS,
         tool_handler: ToolHandler | None = None,
-        tools: list[AITool | Tool] | None = None,
+        tools: list[AITool | Tool | ToolSource] | None = None,
         max_tool_rounds: int = 50,
         tool_loop_timeout_seconds: float | None = 300.0,
         tool_loop_warn_after: int = 25,
@@ -424,7 +425,7 @@ class AIChannel(
     def _init_tool_surface(
         self,
         tool_handler: ToolHandler | None,
-        tools: list[AITool | Tool] | None,
+        tools: list[AITool | Tool | ToolSource] | None,
         human_input_handler: HumanInputToolHandler | None,
         tool_call_intents: bool,
         tool_call_intents_required: bool,
@@ -467,14 +468,15 @@ class AIChannel(
         self._human_input.refuse_collisions(self._channel_own_names(), self.channel_id)
 
     def _compose_host_tools(
-        self, tool_handler: ToolHandler | None, tools: list[AITool | Tool] | None
+        self,
+        tool_handler: ToolHandler | None,
+        tools: list[AITool | Tool | ToolSource] | None,
     ) -> tuple[list[AITool], ToolHandler | None]:
-        """The host's tool definitions, and the one handler that serves them."""
-        # Extract Tool objects: split into AITool definitions + composed handler
-        extracted_defs: list[AITool] = []
-        extracted_handler: ToolHandler | None = None
-        if tools:
-            extracted_defs, extracted_handler = extract_tools(list(tools))
+        """The host's tool definitions, and the one handler that serves them:
+        its own, then the handlers of its Tool objects and tool sources. The
+        tool sources are kept for each turn to read (RFC §21.2)."""
+        self._host_tools, extracted_handler = host_tools(tools, self.channel_id)
+        extracted_defs = self._host_tools.definitions
 
         # Merge explicit tool_handler with handlers extracted from Tool objects
         effective_handler = tool_handler
@@ -642,8 +644,10 @@ class AIChannel(
 
     @property
     def extra_tools(self) -> list[AITool]:
-        """The host's tools. The tools orchestration sets up for the channel
-        are its room owner's, which lists them in each turn (RFC §10.6.5)."""
+        """The host's tools given as definitions. The tools orchestration sets
+        up for the channel are its room owner's, which lists them in each turn
+        (RFC §10.6.5); a tool source's are read at the start of each turn
+        (RFC §21.2), so none of them is here."""
         return list(self._user_tools)
 
     def active_skill_names(self, room_id: str | None) -> set[str]:
@@ -904,7 +908,7 @@ class AIChannel(
     def _orchestration_tools(self, room_id: str | None) -> list[AITool]:
         """The tools orchestration set up for every room and for *room_id*
         (RFC §19.7), declared in *room_id*'s turns."""
-        entries = self._registry.entries(room_id, source=ToolSource.ORCHESTRATION)
+        entries = self._registry.entries(room_id, source=ToolOrigin.ORCHESTRATION)
         return [entry.definition for entry in entries]
 
     def _orchestration_tool_names(self, room_id: str | None) -> set[str]:

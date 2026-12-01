@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.channels._ai_policy import policy_admits
 from roomkit.channels._served_tools import CollisionLog, declared_once, dict_tool_name
-from roomkit.channels._tool_registry import ChannelRegistry, ToolSource, tool_dict
+from roomkit.channels._tool_registry import ChannelRegistry, ToolOrigin, tool_dict
 from roomkit.models.tool_call import ToolCallEvent
 from roomkit.tools.policy import alias_admitted, policy_refusal
 from roomkit.tools.result import (
@@ -107,7 +107,7 @@ class RealtimeToolGateMixin:
         sessions, bar the names in *skip*."""
         return [
             tool_dict(entry.definition)
-            for entry in self._registry.entries(room_id, source=ToolSource.ORCHESTRATION)
+            for entry in self._registry.entries(room_id, source=ToolOrigin.ORCHESTRATION)
             if entry.traits.always_declared and entry.name not in skip
         ]
 
@@ -134,7 +134,7 @@ class RealtimeToolGateMixin:
         # though the session declares none of its own, as on a text turn
         # (RFC §21.1): the catalogue holds no other tool under its name.
         entry = self._registry.lookup(name, self._session_room_id(session.id))
-        if entry is not None and entry.source is ToolSource.ORCHESTRATION:
+        if entry is not None and entry.source is ToolOrigin.ORCHESTRATION:
             return entry.definition.parameters
         return None
 
@@ -200,7 +200,7 @@ class RealtimeToolGateMixin:
 
     def _channel_tool_names(self) -> frozenset[str]:
         """The tools this channel serves itself: Tool Search's and the skills'."""
-        return frozenset(e.name for e in self._registry.entries(None, source=ToolSource.CHANNEL))
+        return frozenset(e.name for e in self._registry.entries(None, source=ToolOrigin.CHANNEL))
 
     def _exempt_tool_names(self) -> frozenset[str]:
         """The channel's own tools that escape the policy and skill gating (RFC §21.1)."""
@@ -239,7 +239,7 @@ class RealtimeToolGateMixin:
         (RFC §21.1): the gate would check one schema, the entry serve another."""
         name = dict_tool_name(tool)
         entry = self._registry.lookup(name, room_id) if name else None
-        if entry is None or entry.source is not ToolSource.ORCHESTRATION:
+        if entry is None or entry.source is not ToolOrigin.ORCHESTRATION:
             return True
         if entry.declares(tool.get("description") or "", tool.get("parameters") or {}):
             return True

@@ -32,7 +32,7 @@ from roomkit.channels._task_planner import TaskPlanner
 from roomkit.channels._tool_eviction import ToolEviction, kept_whole
 from roomkit.channels._tool_registry import (
     ChannelRegistry,
-    ToolSource,
+    ToolOrigin,
     channel_tool,
     schema_tool,
 )
@@ -1050,7 +1050,7 @@ class AIToolsMixin(_AIChannelContract):
     def _channel_own_names(self) -> set[str]:
         """The tools the channel's own features serve: its dispatch's and its
         sandbox's commands."""
-        names = {e.name for e in self._registry.entries(None, source=ToolSource.CHANNEL)}
+        names = {e.name for e in self._registry.entries(None, source=ToolOrigin.CHANNEL)}
         return names | self._sandbox_tool_names()
 
     def _served_tool_names(self, room_id: str | None) -> set[str]:

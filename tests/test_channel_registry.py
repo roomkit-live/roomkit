@@ -14,7 +14,7 @@ import pytest
 from roomkit import ToolNameCollisionError
 from roomkit.channels._tool_registry import (
     ChannelRegistry,
-    ToolSource,
+    ToolOrigin,
     TurnOwnerTools,
     channel_tool,
     orchestration_tool,
@@ -67,7 +67,7 @@ class TestScopes:
 
         assert registry.lookup("find_tools", "A") is not None
         assert [e.name for e in registry.entries("A")] == ["find_tools", "delegate"]
-        assert [e.name for e in registry.entries("A", source=ToolSource.ORCHESTRATION)] == [
+        assert [e.name for e in registry.entries("A", source=ToolOrigin.ORCHESTRATION)] == [
             "delegate"
         ]
 
@@ -206,7 +206,7 @@ class TestHostTools:
     def test_the_channel_s_own_tools_are_entries_with_their_traits(self) -> None:
         channel = AIChannel("ai", provider=MockAIProvider(responses=["ok"]), enable_planning=True)
 
-        own = {e.name for e in channel._registry.entries(None, source=ToolSource.CHANNEL)}
+        own = {e.name for e in channel._registry.entries(None, source=ToolOrigin.CHANNEL)}
         assert own == {"read_stored_result", "plan_tasks", "find_tools", "list_tools"}
         assert channel._exempt_tool_names == {"read_stored_result", "find_tools", "list_tools"}
 

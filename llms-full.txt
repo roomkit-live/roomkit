@@ -2744,6 +2744,30 @@ async with MCPToolProvider.from_command("uvx", ["mcp-server-sqlite", "--db", "da
     ai = AIChannel("ai", provider=provider, tools=mcp.get_tools(), tool_handler=mcp.as_tool_handler())
 ```
 
+Given itself among the channel's `tools`, the provider is a tool source
+(`ToolSource`): the channel reads it at the start of each turn, so a tool the
+server adds, or takes away, is offered, or no longer, from the next turn on,
+and the provider's handler serves the calls of what it gives (RFC §21.2):
+
+```python
+async with MCPToolProvider.from_command("refunds-mcp") as mcp:
+    ai = AIChannel("ai", provider=provider, tools=[mcp, GetWeather()])
+```
+
+The provider lists its server's tools again when the listing it holds is
+stale: once the server announced a change (`notifications/tools/list_changed`),
+or, on MCP 2026-07-28, once the listing's `ttlMs` elapsed. A `ttlMs` of 0, the
+SDK's default, makes it stale as soon as it is taken, so it is listed again at
+each turn, unless the server announces its changes (`tools.listChanged`): the
+provider then listens for them (`subscriptions/listen`), from the first turn
+on, and lists again on an announcement alone. A server reached by the
+handshake is listed again on its notification alone. A listing taken again
+that fails keeps the tools held, with a warning, and is tried at the next turn;
+no call lists them. `tools=mcp.get_tools()` keeps the tools as listed when the
+provider connected, as before. Its own `current_tools()` is what the channel
+reads, and any object with `current_tools()` and `as_tool_handler()` is a tool
+source (`examples/mcp_tool_source.py`).
+
 A listed tool is its server's declaration: its description and its
 parameters reach the model as the server wrote them, in the request's tools
 rather than in a text of the runtime, so they are not framed as the server's

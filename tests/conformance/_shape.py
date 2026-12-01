@@ -409,6 +409,9 @@ MCP_SERVER = {
     "server_name",
     "instructions",
     "propagate_trace_context",
+    "protocol",
+    "ttl_ms",
+    "list_changed",
     "process",
 }
 MCP_TOOL = {
@@ -420,6 +423,7 @@ MCP_TOOL = {
     "output_schema",
     "content",
     "structured_content",
+    "changes_tools",
 }
 HUMAN_INPUT = {"tool_names", "timeout_ms", "tools"}
 # The members of a conference's tool script (README, "Scripted conference options").
@@ -609,6 +613,7 @@ EXPECT = {
     "acp_wire",
     "processes",
     "mcp_calls",
+    "mcp_listings",
     "acp_permissions",
     "acp_handlers",
     "acp_mcp_requests",

@@ -11,6 +11,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **Qwen Audio Live** supports full-duplex speech on `RealtimeVoiceChannel`, direct function calls and Qwen-hosted reasoning. A local microphone example and a headless probe exercise the service through RoomKit.
 
+- **An MCP server's new tools are offered from the next turn on** (RFC §21.2, RMK-2318): an `MCPToolProvider` given itself among an `AIChannel`'s `tools` (`tools=[mcp, my_tool]`) is a `ToolSource`, which the channel reads at the start of each turn, its tools declared where it stands and its calls served by its handler. The provider lists its server's tools again when the listing it holds is stale: a change the server announced (`notifications/tools/list_changed`, heard on a `subscriptions/listen` stream on MCP 2026-07-28), or its `ttlMs` elapsed; a `ttlMs` of 0 is listed again at each turn, unless the server announces its changes. `await mcp.current_tools()` is that read; `tools=mcp.get_tools()` keeps the tools as listed at connect (`examples/mcp_tool_source.py`). A `RealtimeVoiceChannel` does not read a tool source yet.
+
 - **`MCPToolProvider(client_extensions=...)` declares MCP extensions to the server** (RFC §21.2, RMK-2298), on `from_url` and `from_command` too: a host that renders MCP Apps passes `{"io.modelcontextprotocol/ui": {"mimeTypes": ["text/html;profile=mcp-app"]}}`, which a server reads before it offers its tools with a view (`examples/mcp_apps_host.py`). An identifier that is not `<prefix>/<name>` (SEP-2133), or settings that are no JSON object with text keys, are refused at construction.
 
 ### Changed

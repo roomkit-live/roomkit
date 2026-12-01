@@ -18,7 +18,7 @@ from unittest.mock import AsyncMock
 import pytest
 
 from roomkit import RoomKit, ToolNameCollisionError
-from roomkit.channels._tool_registry import ToolSource
+from roomkit.channels._tool_registry import ToolOrigin
 from roomkit.channels.agent import Agent
 from roomkit.channels.ai import AIChannel
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
@@ -575,7 +575,7 @@ def _set_up_for(kit: RoomKit, channel: Any, room_id: str) -> list[str]:
     """The tools a strategy set up for *channel* that *room_id* declares:
     kept by *kit* for an agent, on a realtime channel's own registry."""
     if isinstance(channel, RealtimeVoiceChannel):
-        entries = channel._registry.entries(room_id, source=ToolSource.ORCHESTRATION)
+        entries = channel._registry.entries(room_id, source=ToolOrigin.ORCHESTRATION)
         return [entry.name for entry in entries]
     return room_tool_names(kit, channel.channel_id, room_id)
 

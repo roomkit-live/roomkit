@@ -332,7 +332,7 @@ from roomkit.speaking import (
 )
 from roomkit.store import ConversationStore, InMemoryStore, SQLiteSchemaError, SQLiteStore
 from roomkit.telemetry.redaction import content_logging_enabled, set_content_logging
-from roomkit.tools.base import Tool
+from roomkit.tools.base import Tool, ToolSource
 from roomkit.tools.human_input import HumanInputHandler, HumanInputToolHandler
 from roomkit.tools.policy import RoleOverride, ToolPolicy
 from roomkit.turns import (
@@ -788,6 +788,7 @@ __all__ = [
     "HumanInputToolHandler",
     "RoleOverride",
     "ToolPolicy",
+    "ToolSource",
     # Human-in-the-loop models
     "PendingInput",
     "PendingInputEvent",

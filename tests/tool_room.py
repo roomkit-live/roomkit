@@ -16,7 +16,7 @@ from collections.abc import Iterator
 from contextlib import contextmanager
 from typing import Any
 
-from roomkit.channels._tool_registry import _TURN_OWNER_TOOLS, ToolSource, TurnOwnerTools
+from roomkit.channels._tool_registry import _TURN_OWNER_TOOLS, ToolOrigin, TurnOwnerTools
 from roomkit.providers.ai.base import AITool
 from roomkit.tools import tool_turn_context
 
@@ -60,7 +60,7 @@ def owner_tool_definitions(kit: Any, channel_id: str, room_id: str | None = None
     registry = kit._owner_tools.get(channel_id)
     if registry is None:
         return []
-    entries = registry.entries(room_id, source=ToolSource.ORCHESTRATION)
+    entries = registry.entries(room_id, source=ToolOrigin.ORCHESTRATION)
     return [entry.definition for entry in entries]
 
 
@@ -70,5 +70,5 @@ def room_tool_names(kit: Any, channel_id: str, room_id: str) -> list[str]:
     registry = kit._owner_tools.get(channel_id)
     if registry is None:
         return []
-    entries = registry.entries(room_id, source=ToolSource.ORCHESTRATION)
+    entries = registry.entries(room_id, source=ToolOrigin.ORCHESTRATION)
     return [entry.name for entry in entries]

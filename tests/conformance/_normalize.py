@@ -102,6 +102,7 @@ class Observed:
     acp_wire: dict[str, list[Any]] = field(default_factory=dict)
     processes: dict[str, list[Any]] = field(default_factory=dict)
     mcp_calls: dict[str, list[Any]] = field(default_factory=dict)
+    mcp_listings: dict[str, int] = field(default_factory=dict)
     acp_handlers: dict[str, list[Any]] = field(default_factory=dict)
     external_handlers: dict[str, list[Any]] = field(default_factory=dict)
     acp_permissions: dict[str, list[Any]] = field(default_factory=dict)

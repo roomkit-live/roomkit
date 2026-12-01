@@ -119,6 +119,7 @@ if TYPE_CHECKING:
     from roomkit.channels._author_images import AttachedMedia, MediaResolver
     from roomkit.channels._skill_activation import SkillActivationMemory
     from roomkit.channels._tool_registry import ChannelRegistry
+    from roomkit.channels._tool_sources import HostTools
     from roomkit.channels._tool_usage import ToolUsageMemory
     from roomkit.channels._turn_config import AIChannelTurnConfig, ConfigProvider
     from roomkit.channels.ai import EmptyEventDescriber, _ContentPart
@@ -214,6 +215,7 @@ class AIContextMixin(_AIChannelContract):
     _skill_activation: SkillActivationMemory
     _planner: TaskPlanner | None
     _user_tools: list[AITool]
+    _host_tools: HostTools
     _config_provider: ConfigProvider | None
     _tool_timeouts: ToolTimeouts
     _tool_search: bool | None
@@ -254,7 +256,7 @@ class AIContextMixin(_AIChannelContract):
         # gives one turn follows the prompt the turn resolved (RFC §19.7.3).
         system_prompt = with_turn_instruction(settings.pop("system_prompt"), binding)
 
-        tools = self._turn_base_tools(turn, binding)
+        tools = self._turn_base_tools(turn, binding, await self._host_tools.for_turn())
 
         loop_ctx = self._get_loop_ctx()
         # The context is built for the provider the turn runs on (RFC §6.4).
@@ -454,9 +456,10 @@ class AIContextMixin(_AIChannelContract):
         ]
 
     def _turn_base_tools(
-        self, turn: AIChannelTurnConfig | None, binding: ChannelBinding
+        self, turn: AIChannelTurnConfig | None, binding: ChannelBinding, host: list[AITool]
     ) -> list[AITool]:
-        """The turn's tools before the channel's own features add theirs."""
+        """The turn's tools before the channel's own features add theirs:
+        *host*, the host's tools for the turn, its tool sources read."""
         if turn is not None and turn.tools is not None:
             tools = list(turn.tools)
         else:
@@ -476,7 +479,7 @@ class AIContextMixin(_AIChannelContract):
         # The host's tools, each name declared once and none the channel or
         # orchestration serves in this room; then the ones orchestration set up
         # for the room. The channel's own tools are added below (RFC §21.1).
-        tools.extend(self._user_tools)
+        tools.extend(host)
         tools = self._declared_once(tools, binding.room_id)
         tools.extend(self._orchestration_tools(binding.room_id))
 
