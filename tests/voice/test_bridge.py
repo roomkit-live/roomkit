@@ -4,21 +4,26 @@ from __future__ import annotations
 
 import asyncio
 import struct
+from collections.abc import Iterator
 
 import numpy as np
 import pytest
 from benchmarks.media import resample as figures
 
-from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
+from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, _clock
+from roomkit.models.channel import ChannelBinding
+from roomkit.models.enums import ChannelType
 from roomkit.voice import MockVADProvider, VADEvent, VADEventType
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
-from roomkit.voice.base import AudioChunk
+from roomkit.voice.base import AudioChunk, VoiceSession
 from roomkit.voice.bridge import AudioBridge, AudioBridgeConfig
 from roomkit.voice.pipeline.config import AudioFormat, AudioPipelineConfig, AudioPipelineContract
+from roomkit.voice.pipeline.mixer.base import MixerProvider
 from roomkit.voice.pipeline.mixer.python import PythonMixerProvider
 from roomkit.voice.stt import MockSTTProvider
 from tests.conference.test_conference_realtime import until
+from tests.conformance._clock import VirtualClock
 
 
 class TestAudioBridge:
@@ -731,171 +736,120 @@ class TestMixerProviders:
         assert samples == [1000, -500]
 
 
+@pytest.fixture
+def mixing_clock() -> Iterator[VirtualClock]:
+    """The bridge's mixing windows on a clock the test moves (RMK-2051)."""
+    clock = VirtualClock()
+    with _clock.installed(clock):
+        yield clock
+
+
+async def _mixing_room(
+    participants: int, mixer: MixerProvider | None = None
+) -> tuple[MockVoiceBackend, AudioBridge, list[VoiceSession]]:
+    backend = MockVoiceBackend()
+    bridge = AudioBridge(AudioBridgeConfig(mixing_strategy="mix", mixer=mixer))
+    sessions = []
+    for i in range(participants):
+        session = await backend.connect("room-1", f"user-{i}", "voice")
+        bridge.add_session(session, "room-1", backend)
+        sessions.append(session)
+    return backend, bridge, sessions
+
+
+async def _past_a_mixing_window(clock: VirtualClock, ms: float = 20) -> None:
+    """*ms* on the bridge's clock (one 20 ms mixing window), once its wait pends."""
+    for _ in range(100):
+        if clock.pending():
+            break
+        await asyncio.sleep(0)
+    await clock.advance(ms)
+
+
+def _heard(backend: MockVoiceBackend, listener: VoiceSession) -> list[tuple[int, int]]:
+    """(samples, first sample) of each chunk *listener* was sent."""
+    return [
+        (len(data) // 2, struct.unpack_from("<h", data)[0])
+        for sid, data in backend.sent_audio
+        if sid == listener.id
+    ]
+
+
 class TestNPartyMixing:
     """Integration tests for N-party mixing strategy."""
 
-    async def test_three_party_mix_each_hears_others(self) -> None:
-        """3-party mix: each participant hears a mix of the other two."""
-        backend = MockVoiceBackend()
-        config = AudioBridgeConfig(mixing_strategy="mix")
-        bridge = AudioBridge(config)
-
-        s1 = await backend.connect("room-1", "user-1", "voice")
-        s2 = await backend.connect("room-1", "user-2", "voice")
-        s3 = await backend.connect("room-1", "user-3", "voice")
-
-        bridge.add_session(s1, "room-1", backend)
-        bridge.add_session(s2, "room-1", backend)
-        bridge.add_session(s3, "room-1", backend)
-
-        # s1 sends audio
-        frame_s1 = _make_frame([1000] * 10)
-        bridge.forward(s1, frame_s1)
-
-        # Only s1 has sent — s2 and s3 each hear s1's frame (single source, no mixing)
-        assert len(backend.sent_audio) == 2
-        target_ids = {sid for sid, _ in backend.sent_audio}
-        assert target_ids == {s2.id, s3.id}
-
-        backend.sent_audio.clear()
-
-        # s2 now sends audio
-        frame_s2 = _make_frame([2000] * 10)
-        bridge.forward(s2, frame_s2)
-
-        # Now both s1 and s2 have sent.
-        # s1 should hear s2's frame (only other contributor)
-        # s3 should hear s1 + s2 mixed
-        sent = {sid: data for sid, data in backend.sent_audio}
-        assert s1.id in sent
-        assert s3.id in sent
-
-        # s3 hears mix of s1 and s2 (sum for 2 sources)
-        s3_samples = list(struct.unpack(f"<{10}h", sent[s3.id][:20]))
-        assert s3_samples == [3000] * 10  # 1000 + 2000
-
-        # s1 hears only s2 (single source, passthrough)
-        s1_samples = list(struct.unpack(f"<{10}h", sent[s1.id][:20]))
-        assert s1_samples == [2000] * 10
-
-    async def test_four_party_mix(self) -> None:
-        """4-party mix: each participant hears averaged mix of the other three."""
-        backend = MockVoiceBackend()
-        config = AudioBridgeConfig(mixing_strategy="mix")
-        bridge = AudioBridge(config)
-
-        sessions = []
-        for i in range(4):
-            s = await backend.connect("room-1", f"user-{i}", "voice")
-            bridge.add_session(s, "room-1", backend)
-            sessions.append(s)
-
-        # All 4 send audio with distinct values
-        for i, s in enumerate(sessions):
-            bridge.forward(s, _make_frame([(i + 1) * 1000] * 10))
-
-        # After all 4 have sent, the last forward() triggers sends.
-        # Find what session[0] received — should be mix of sessions 1,2,3
-        s0_audio = [data for sid, data in backend.sent_audio if sid == sessions[0].id]
-        assert len(s0_audio) >= 1
-        # The most recent audio for s0 is from the last forward() call
-        last_audio = s0_audio[-1]
-        samples = list(struct.unpack(f"<{10}h", last_audio[:20]))
-        # Sessions 1,2,3 had values 2000,3000,4000 — averaged: (2000+3000+4000)//3 = 3000
-        assert samples == [3000] * 10
-
-    async def test_mix_no_self_audio(self) -> None:
-        """A participant never hears their own audio in the mix."""
-        backend = MockVoiceBackend()
-        config = AudioBridgeConfig(mixing_strategy="mix")
-        bridge = AudioBridge(config)
-
-        s1 = await backend.connect("room-1", "user-1", "voice")
-        s2 = await backend.connect("room-1", "user-2", "voice")
-
-        bridge.add_session(s1, "room-1", backend)
-        bridge.add_session(s2, "room-1", backend)
-
-        frame = _make_frame([5000] * 10)
-        bridge.forward(s1, frame)
-
-        # s1 should NOT receive anything — only s2 gets the audio
-        for sid, _ in backend.sent_audio:
-            assert sid != s1.id
-
-    async def test_mix_single_session_no_send(self) -> None:
-        """With only one session, nothing is sent."""
-        backend = MockVoiceBackend()
-        config = AudioBridgeConfig(mixing_strategy="mix")
-        bridge = AudioBridge(config)
-
-        s1 = await backend.connect("room-1", "user-1", "voice")
-        bridge.add_session(s1, "room-1", backend)
+    async def test_three_party_mix_each_hears_others(self, mixing_clock: VirtualClock) -> None:
+        """3-party mix: each participant hears a mix of the others who sent."""
+        backend, bridge, (s1, s2, s3) = await _mixing_room(3)
 
         bridge.forward(s1, _make_frame([1000] * 10))
-        assert len(backend.sent_audio) == 0
+        bridge.forward(s2, _make_frame([2000] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
 
-    async def test_mix_filter_applies(self) -> None:
+        assert _heard(backend, s1) == [(10, 2000)]
+        assert _heard(backend, s2) == [(10, 1000)]
+        assert _heard(backend, s3) == [(10, 3000)]  # summed, two sources
+
+    async def test_mix_no_self_audio(self, mixing_clock: VirtualClock) -> None:
+        """A participant never hears their own audio in the mix."""
+        backend, bridge, (s1, s2) = await _mixing_room(2)
+
+        bridge.forward(s1, _make_frame([5000] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert _heard(backend, s1) == []
+        assert _heard(backend, s2) == [(10, 5000)]
+
+    async def test_mix_single_session_no_send(self, mixing_clock: VirtualClock) -> None:
+        """With only one session, nothing is sent."""
+        backend, bridge, (s1,) = await _mixing_room(1)
+
+        bridge.forward(s1, _make_frame([1000] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert backend.sent_audio == []
+
+    async def test_mix_filter_applies(self, mixing_clock: VirtualClock) -> None:
         """Frame filter applies before mix storage."""
-        backend = MockVoiceBackend()
-        config = AudioBridgeConfig(mixing_strategy="mix")
-        bridge = AudioBridge(config)
-
-        s1 = await backend.connect("room-1", "user-1", "voice")
-        s2 = await backend.connect("room-1", "user-2", "voice")
-
-        bridge.add_session(s1, "room-1", backend)
-        bridge.add_session(s2, "room-1", backend)
-
-        # Block all frames from s1
+        backend, bridge, (s1, _) = await _mixing_room(2)
         bridge.set_frame_filter(lambda session, frame: None if session.id == s1.id else frame)
 
         bridge.forward(s1, _make_frame([1000] * 10))
-        assert len(backend.sent_audio) == 0
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
 
-    async def test_mix_remove_session_cleans_buffer(self) -> None:
-        """Removing a session removes its frame from the mix buffer."""
-        backend = MockVoiceBackend()
-        config = AudioBridgeConfig(mixing_strategy="mix")
-        bridge = AudioBridge(config)
+        assert backend.sent_audio == []
 
-        s1 = await backend.connect("room-1", "user-1", "voice")
-        s2 = await backend.connect("room-1", "user-2", "voice")
-        s3 = await backend.connect("room-1", "user-3", "voice")
-
-        bridge.add_session(s1, "room-1", backend)
-        bridge.add_session(s2, "room-1", backend)
-        bridge.add_session(s3, "room-1", backend)
-
-        # All three send audio
+    @pytest.mark.parametrize("leaving", ["source", "listener"])
+    async def test_mix_remove_session_cleans_buffer(
+        self, leaving: str, mixing_clock: VirtualClock
+    ) -> None:
+        """A session that leaves takes what the room held of its audio, and
+        for it: back in the bridge, it hears nothing sent before it left."""
+        backend, bridge, (s1, s2, s3) = await _mixing_room(3)
         bridge.forward(s1, _make_frame([1000] * 10))
-        bridge.forward(s2, _make_frame([2000] * 10))
 
-        backend.sent_audio.clear()
+        if leaving == "source":
+            bridge.remove_session(s1.id)
+            bridge.forward(s3, _make_frame([3000] * 10))
+        else:
+            bridge.remove_session(s3.id)
+            bridge.add_session(s3, "room-1", backend)
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
 
-        # Remove s1 — its frame should be gone from the buffer
-        bridge.remove_session(s1.id)
+        if leaving == "source":
+            assert _heard(backend, s2) == [(10, 3000)]
+        else:
+            assert _heard(backend, s2) == [(10, 1000)]
+            assert _heard(backend, s3) == []
 
-        # s3 sends — s2 should only hear s3 (not s1)
-        bridge.forward(s3, _make_frame([3000] * 10))
-        s2_audio = [data for sid, data in backend.sent_audio if sid == s2.id]
-        assert len(s2_audio) >= 1
-        samples = list(struct.unpack(f"<{10}h", s2_audio[-1][:20]))
-        # Only s3 contributed (value 3000) — no mixing needed
-        assert samples == [3000] * 10
-
-    async def test_mix_processor_applied(self) -> None:
+    async def test_mix_processor_applied(self, mixing_clock: VirtualClock) -> None:
         """Frame processor runs on mixed output before sending."""
-        backend = MockVoiceBackend()
-        config = AudioBridgeConfig(mixing_strategy="mix")
-        bridge = AudioBridge(config)
-
-        s1 = await backend.connect("room-1", "user-1", "voice")
-        s2 = await backend.connect("room-1", "user-2", "voice")
-
-        bridge.add_session(s1, "room-1", backend)
-        bridge.add_session(s2, "room-1", backend)
-
+        backend, bridge, (s1, _) = await _mixing_room(2)
         processed_data = b"\xbb" * 20
 
         def processor(target_session, frame):
@@ -904,8 +858,136 @@ class TestNPartyMixing:
         bridge.set_frame_processor(processor)
 
         bridge.forward(s1, _make_frame([1000] * 10))
-        assert len(backend.sent_audio) == 1
-        assert backend.sent_audio[0][1] == processed_data
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert [data for _, data in backend.sent_audio] == [processed_data]
+
+    async def test_a_quiet_source_is_silence_after_its_frame(
+        self, mixing_clock: VirtualClock
+    ) -> None:
+        """A sends one frame, then nothing, while B goes on: from the next
+        window, C hears B alone. A frame counts for its own duration; it is
+        not mixed again in every window (RFC §12.7.5, RMK-2051)."""
+        backend, bridge, (a, b, c) = await _mixing_room(3)
+
+        bridge.forward(a, _make_frame([1000] * 10))
+        for _ in range(3):
+            bridge.forward(b, _make_frame([100] * 10))
+            await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert _heard(backend, c) == [(10, 1100), (10, 100), (10, 100)]
+        assert _heard(backend, a) == [(10, 100)] * 3
+
+    async def test_a_mix_of_silence_alone_is_not_sent(self, mixing_clock: VirtualClock) -> None:
+        """Every session sends zeros, then nobody sends: no mix is sent until
+        one carries audio (RFC §12.7.5, RMK-2051)."""
+        backend, bridge, (a, b, c) = await _mixing_room(3)
+
+        for session in (a, b, c):
+            bridge.forward(session, _make_frame([0] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        await _past_a_mixing_window(mixing_clock)
+        assert backend.sent_audio == []
+
+        bridge.forward(a, _make_frame([1000] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert [_heard(backend, s) for s in (a, b, c)] == [[], [(10, 1000)], [(10, 1000)]]
+
+    async def test_a_source_that_sent_less_than_the_others_is_silence_for_the_rest(
+        self, mixing_clock: VirtualClock
+    ) -> None:
+        """A window lasts as long as the most a source sent in it: a shorter
+        contribution is padded with silence, not cut to the shortest."""
+        backend, bridge, (a, b, c) = await _mixing_room(3)
+
+        bridge.forward(a, _make_frame([1000] * 10))
+        bridge.forward(b, _make_frame([100] * 4))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        [(_, heard)] = [(sid, data) for sid, data in backend.sent_audio if sid == c.id]
+        assert struct.unpack("<10h", heard) == (1100,) * 4 + (1000,) * 6
+
+    async def test_after_a_quiet_spell_the_next_frame_is_mixed(
+        self, mixing_clock: VirtualClock
+    ) -> None:
+        """A room quiet for 5 s stops its mixing clock, and the next frame
+        starts it again: a quiet room costs no timer, and loses no audio."""
+        backend, bridge, (a, b) = await _mixing_room(2)
+        bridge.forward(a, _make_frame([1000] * 10))
+        await _past_a_mixing_window(mixing_clock, ms=5100)
+        for _ in range(5):
+            await asyncio.sleep(0)
+        assert mixing_clock.pending() == 0
+
+        bridge.forward(a, _make_frame([2000] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert _heard(backend, b) == [(10, 1000), (10, 2000)]
+
+    @pytest.mark.parametrize("ending", ["close", "last session leaves"])
+    async def test_a_mixing_room_that_ends_stops_its_clock(
+        self, ending: str, mixing_clock: VirtualClock
+    ) -> None:
+        backend, bridge, (a, b) = await _mixing_room(2)
+        bridge.forward(a, _make_frame([1000] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        assert mixing_clock.pending() == 1
+
+        if ending == "close":
+            bridge.close()
+        else:
+            bridge.remove_session(a.id)
+            bridge.remove_session(b.id)
+        for _ in range(5):
+            await asyncio.sleep(0)
+
+        assert mixing_clock.pending() == 0
+
+    async def test_a_frame_forwarded_from_another_thread_is_mixed(
+        self, mixing_clock: VirtualClock
+    ) -> None:
+        """forward() may run on an audio thread (RFC §12.7.2): the room's
+        clock starts on the loop the sessions were added on."""
+        backend, bridge, (a, b) = await _mixing_room(2)
+
+        await asyncio.to_thread(bridge.forward, a, _make_frame([1000] * 10))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert _heard(backend, b) == [(10, 1000)]
+
+    async def test_a_mixing_channel_sends_each_listener_one_mix_per_window(
+        self, mixing_clock: VirtualClock
+    ) -> None:
+        """End to end through a VoiceChannel: three callers speak in a
+        window, then one goes on alone; each hears one mix per window, and
+        the others' audio is not heard again (RFC §12.7.5, RMK-2051)."""
+        backend = MockVoiceBackend()
+        channel = VoiceChannel(
+            "voice", backend=backend, bridge=AudioBridgeConfig(mixing_strategy="mix")
+        )
+        binding = ChannelBinding(
+            room_id="room-1", channel_id="voice", channel_type=ChannelType.VOICE
+        )
+        a, b, c = [await backend.connect("room-1", f"user-{i}", "voice") for i in range(3)]
+        for session in (a, b, c):
+            channel.bind_session(session, "room-1", binding)
+
+        for session, value in ((a, 1000), (b, 100), (c, 10)):
+            await backend.simulate_audio_received(session, _make_frame([value] * 320))
+        await _past_a_mixing_window(mixing_clock)
+        await backend.simulate_audio_received(b, _make_frame([100] * 320))
+        await _past_a_mixing_window(mixing_clock)
+        await channel.close()
+
+        assert _heard(backend, a) == [(320, 110), (320, 100)]
+        assert _heard(backend, c) == [(320, 1100), (320, 100)]
 
 
 class TestCrossRateResampling:
@@ -1043,7 +1125,9 @@ class TestCrossRateResampling:
         # 48kHz, 10ms = 480 samples = 960 bytes
         assert len(sent_data) == 960
 
-    async def test_mix_cross_rate_resamples_before_mixing(self) -> None:
+    async def test_mix_cross_rate_resamples_before_mixing(
+        self, mixing_clock: VirtualClock
+    ) -> None:
         """Mix strategy resamples all source frames to target rate before mixing."""
         backend = MockVoiceBackend()
         config = AudioBridgeConfig(mixing_strategy="mix")
@@ -1065,13 +1149,12 @@ class TestCrossRateResampling:
         bridge.forward(s1, _make_frame([1000] * 80, sample_rate=8000))
         # s2 sends 10ms at 16kHz (160 samples)
         bridge.forward(s2, _make_frame([2000] * 160, sample_rate=16000))
+        await _past_a_mixing_window(mixing_clock)
+        bridge.close()
 
-        # s3 (16kHz) should receive a mix where s1's 8kHz frame was
-        # resampled to 16kHz before mixing — result should be 160 samples
-        s3_audio = [data for sid, data in backend.sent_audio if sid == s3.id]
-        assert len(s3_audio) >= 1
-        last = s3_audio[-1]
-        # 160 samples * 2 bytes = 320 bytes (16kHz, 10ms)
+        # s3 (16kHz) receives one mix where s1's 8kHz frame was resampled to
+        # 16kHz before mixing: 160 samples * 2 bytes = 320 bytes (16kHz, 10ms)
+        [last] = [data for sid, data in backend.sent_audio if sid == s3.id]
         assert len(last) == 320
 
     async def test_enabled_false_disables_forwarding(self) -> None:
@@ -1214,7 +1297,7 @@ async def test_a_closed_bridge_keeps_nothing_of_the_audio_it_carried() -> None:
 @pytest.mark.parametrize("leaving", ["speaker", "listener"])
 @pytest.mark.parametrize("strategy", ["forward", "mix"])
 async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing(
-    strategy: str, leaving: str, monkeypatch: pytest.MonkeyPatch
+    strategy: str, leaving: str, monkeypatch: pytest.MonkeyPatch, mixing_clock: VirtualClock
 ) -> None:
     """remove_session() may come from another thread while forward() converts
     a frame, outside the bridge's lock, whether the session leaving sent the
@@ -1246,6 +1329,7 @@ async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing
     if leaving == "speaker":
         backend.sent_audio.clear()
         bridge.forward(sessions["talker"], _make_frame([1000] * 320))
+        await _past_a_mixing_window(mixing_clock)
         heard = [data for sid, data in backend.sent_audio if sid == listener.id]
         assert [struct.unpack("<320h", data)[100] for data in heard] == [1000]
 
@@ -1254,17 +1338,24 @@ async def test_a_session_that_leaves_while_its_frame_is_converted_leaves_nothing
     bridge.add_session(leaver, "room-1", backend)
     backend.sent_audio.clear()
     bridge.forward(speaker, _make_frame([0] * 960, sample_rate=48000))
+    await _past_a_mixing_window(mixing_clock)
+    bridge.close()
 
-    [(listener_id, opening)] = backend.sent_audio
-    assert listener_id == listener.id
-    assert max(map(abs, struct.unpack("<320h", opening))) == 0
+    # Silence: forwarded as is, or, mixed, not sent at all (RFC §12.7.5).
+    assert {sid for sid, _ in backend.sent_audio} <= {listener.id}
+    peaks = [max(map(abs, struct.unpack("<320h", data))) for _, data in backend.sent_audio]
+    assert peaks == ([0] if strategy == "forward" else [])
 
 
-async def test_a_mix_hears_a_speaker_s_latest_frame_again_as_it_first_did() -> None:
-    """A mixing bridge sends each listener a mix whenever a session sends,
-    each speaker's latest frame in it (RMK-2051): the frame mixed again is
-    the one converted once, not a second conversion of it through the
-    speaker's stream, which would glue its own end before its start."""
+@pytest.mark.parametrize("frame_ms", [10, 20, 30])
+async def test_a_mix_carries_a_talker_s_tone_clean_across_frames_and_windows(
+    frame_ms: int, mixing_clock: VirtualClock
+) -> None:
+    """Each window takes the next samples a leg holds, whatever its frames'
+    length: the listener hears a talker's tone once and whole, no sample
+    repeated, dropped or moved at a frame's or a window's edge (RMK-2051).
+    A frame mixed again, or converted a second time through the talker's
+    stream, would break the tone."""
     backend = MockVoiceBackend()
     bridge = AudioBridge(AudioBridgeConfig(mixing_strategy="mix"))
     rates = {"talker": 48000, "quiet": 16000, "listener": 8000}
@@ -1274,22 +1365,55 @@ async def test_a_mix_hears_a_speaker_s_latest_frame_again_as_it_first_did() -> N
         session.metadata["input_sample_rate"] = rate
         bridge.add_session(session, "room-1", backend)
         sessions[name] = session
+    # 440 Hz: a frame does not end as the one before it did.
+    tone = b"".join(f.data for f in _tone_frames(48000, 440.0))
+    step = 48000 * frame_ms // 1000 * 2
+    frames = [
+        AudioFrame(data=tone[i : i + step], sample_rate=48000) for i in range(0, len(tone), step)
+    ]
     silence = AudioFrame(data=bytes(640), sample_rate=16000)
 
-    heard: list[list[bytes]] = []
-    # 440 Hz: a frame does not end as the one before it did.
-    for frame in _tone_frames(48000, 440.0)[:6]:
-        backend.sent_audio.clear()
+    elapsed = 0
+    for frame in frames:
         bridge.forward(sessions["talker"], frame)
-        bridge.forward(sessions["quiet"], silence)
-        heard.append([data for sid, data in backend.sent_audio if sid == sessions["listener"].id])
+        for _ in range(frame_ms // 10):
+            if elapsed % 20 == 0:
+                bridge.forward(sessions["quiet"], silence)
+            await _past_a_mixing_window(mixing_clock, ms=10)
+            elapsed += 10
+    await _past_a_mixing_window(mixing_clock, ms=100)
+    bridge.close()
 
-    # From the second tick on, both mixes hold the talker's frame and the
-    # quiet one's silence: the listener hears the same audio twice.
-    for after_talker, after_quiet in heard[1:]:
-        a = np.frombuffer(after_talker, dtype=np.int16).astype(np.int64)
-        b = np.frombuffer(after_quiet, dtype=np.int16).astype(np.int64)
-        assert int(np.abs(a - b).max()) <= 1
+    heard = [
+        np.frombuffer(data, dtype=np.int16).astype(np.float64)
+        for sid, data in backend.sent_audio
+        if sid == sessions["listener"].id
+    ]
+    assert figures.thdn_db(figures.settled(heard), 8000, 440.0) <= figures.THDN_DB
+    # One second sent, one heard: but for the conversion's kernel delay.
+    assert 8000 - 16 <= sum(len(h) for h in heard) <= 8000
+
+
+@pytest.mark.parametrize("participants", [3, 5])
+async def test_a_mix_sends_each_listener_one_window_of_audio_per_window(
+    participants: int, mixing_clock: VirtualClock
+) -> None:
+    """Each session sends one 20 ms frame in a window: each listener receives
+    one mix of the others, 20 ms of audio, not one mix per frame sent, which
+    played its audio N-1 times (RMK-2051)."""
+    mixer = PythonMixerProvider()
+    backend, bridge, sessions = await _mixing_room(participants, mixer)
+    frames = {s.id: _make_frame([1000 * (i + 1)] * 320) for i, s in enumerate(sessions)}
+
+    for session in sessions:
+        bridge.forward(session, frames[session.id])
+    await _past_a_mixing_window(mixing_clock)
+    bridge.close()
+
+    for listener in sessions:
+        others = [frames[s.id] for s in sessions if s.id != listener.id]
+        # (samples, first sample) of each chunk the listener received.
+        assert _heard(backend, listener) == [(320, _decode_frame(mixer.mix(others))[0])]
 
 
 class TestBridgeSessionQueries:

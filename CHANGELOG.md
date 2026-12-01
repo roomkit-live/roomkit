@@ -21,6 +21,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A mixing audio bridge sends each listener one mix per 20 ms window** (RFC §12.7.5, RMK-2051): it sent one per frame any session forwarded, so with N participants each listener received N-1 mixes a tick and heard the room N-1 times over, and a session that stopped sending was heard again in every mix, its last frame repeated while another spoke. A frame now counts for its own duration, a session that sent nothing in a window is silence, and a mix of silence alone is not sent. Each mix leaves 0 to 20 ms after the frames it carries, from a task on the event loop; a ten-party mix costs 1.5 ms a tick where it cost 2.5. `mixing_strategy="forward"` is unchanged.
+
 - **`BotFrameworkTeamsProvider.verify_signature` accepts a token the Bot Framework signed** (RMK-2310): it read the signing keys from the OpenID configuration itself, which holds none, so every token was refused; it now reads them from the JWKS that configuration names (`jwks_uri`). `process_inbound`, which validates through botbuilder, was not affected.
 
 - **A Telegram text's unchecked task shows an empty box**: `roomkit[telegram]` requires telegramify-markdown 1.4.2, where an unchecked task rendered as a checked box (☑), now ☐; with `rich_messages`, tasks are sent as Rich HTML checkboxes. A fresh install already resolved 1.4.2; the floor was 1.2.0.

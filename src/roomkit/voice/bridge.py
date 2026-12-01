@@ -2,12 +2,23 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Literal
 
+from roomkit import _clock
+from roomkit.core.task_utils import log_task_exception
+from roomkit.voice._bridge_mix import (
+    IDLE_WINDOWS,
+    WINDOW_MS,
+    RoomMix,
+    mixed_window,
+    running_loop,
+    stop_clock,
+)
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 
@@ -38,7 +49,8 @@ class AudioBridgeConfig:
         enabled: Whether bridging is active.
         max_participants: Maximum sessions per room.
         mixing_strategy: ``"forward"`` for 2-party direct forwarding,
-            ``"mix"`` for N-party additive mixing.
+            ``"mix"`` for N-party additive mixing, one mix per listener
+            every 20 ms window.
         mixer: Mixer provider for PCM frame mixing.  Defaults to
             :class:`~roomkit.voice.pipeline.mixer.numpy.NumpyMixerProvider`
             when NumPy is available, otherwise falls back to
@@ -64,15 +76,6 @@ class _BridgedSession:
     """Target outbound sample rate for sending audio to this session."""
 
 
-@dataclass
-class _MixingBuffer:
-    """Per-room buffer holding the latest frame from each session."""
-
-    frames: dict[str, dict[str, AudioFrame]] = field(default_factory=dict)
-    """source session_id -> listener session_id -> its latest frame, at that
-    listener's rate."""
-
-
 class AudioBridge:
     """Forwards audio frames between voice sessions in the same room.
 
@@ -84,6 +87,10 @@ class AudioBridge:
     All public methods are thread-safe — ``forward()`` is called from the
     pipeline's frame callback, or from a task on the event loop once a
     ``BEFORE_BRIDGE_AUDIO`` hook is registered (RFC §12.7.2).
+
+    With ``"mix"``, ``forward()`` holds the frame, and each room's mixing
+    clock, a task on the event loop, sends every listener one mix per 20 ms
+    window of what the others sent in it (RFC §12.7.5).
     """
 
     def __init__(self, config: AudioBridgeConfig | None = None) -> None:
@@ -94,7 +101,11 @@ class AudioBridge:
         self._frame_filter: BridgeFrameFilter | None = None
         self._frame_processor: BridgeFrameProcessor | None = None
         # Mixing buffers for "mix" strategy
-        self._mix_buffers: dict[str, _MixingBuffer] = {}
+        self._mix_buffers: dict[str, RoomMix] = {}
+        # The loop the mixing clocks run on, for a frame forwarded from
+        # another thread: the one sessions were added on.
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._warned_no_loop = False
         # Mixer: explicit > auto-detect (numpy > python)
         self._mixer = self._config.mixer or _get_default_mixer()
         # This bridge's own: the default keeps each leg's last samples for
@@ -158,7 +169,8 @@ class AudioBridge:
                 output_sample_rate=output_rate,
             )
             if self._config.mixing_strategy == "mix":
-                self._mix_buffers.setdefault(room_id, _MixingBuffer())
+                self._mix_buffers.setdefault(room_id, RoomMix())
+                self._loop = running_loop() or self._loop
             logger.info(
                 "Bridge: added session %s to room %s (%d participants, in=%d out=%d)",
                 session.id,
@@ -175,6 +187,7 @@ class AudioBridge:
             session_id: The session to remove.
         """
         peers: list[str] = []
+        stopped: asyncio.Task[None] | None = None
         with self._lock:
             found_room_id: str | None = None
             for room_id, room in self._rooms.items():
@@ -184,27 +197,30 @@ class AudioBridge:
                     peers = list(room)
                     break
             if found_room_id is not None:
-                # Clean up mixing buffer entry
                 buf = self._mix_buffers.get(found_room_id)
                 if buf is not None:
-                    buf.frames.pop(session_id, None)
+                    buf.drop(session_id)
                 if not self._rooms[found_room_id]:
                     del self._rooms[found_room_id]
-                    self._mix_buffers.pop(found_room_id, None)
+                    gone = self._mix_buffers.pop(found_room_id, None)
+                    stopped = gone.clock if gone is not None else None
                 logger.info(
                     "Bridge: removed session %s from room %s",
                     session_id,
                     found_room_id,
                 )
+        stop_clock(stopped)
         self._release_legs(session_id, peers)
 
     def forward(self, session: VoiceSession, frame: AudioFrame) -> None:
         """Forward audio from this session to other sessions in the room.
 
         For ``"forward"`` strategy: sends the source frame directly to
-        every other session.  For ``"mix"`` strategy: stores the frame
-        and sends each target a mix of all *other* sessions' latest
-        frames (excluding the target's own audio).
+        every other session.  For ``"mix"`` strategy: holds the frame for
+        the room's next mixing window, at the end of which each target
+        receives one mix of what the *other* sessions sent in it (never
+        its own audio); a session that sent nothing in the window counts
+        as silence, and a mix of silence alone is not sent.
 
         Args:
             session: The source session.
@@ -252,7 +268,10 @@ class AudioBridge:
         """Remove all sessions and clean up."""
         with self._lock:
             self._rooms.clear()
+            clocks = [buf.clock for buf in self._mix_buffers.values()]
             self._mix_buffers.clear()
+        for clock in clocks:
+            stop_clock(clock)
         self._resampler.reset()
 
     # ------------------------------------------------------------------
@@ -274,7 +293,7 @@ class AudioBridge:
         self._release_rebuilt(session.id, gone)
 
     # ------------------------------------------------------------------
-    # Mix strategy: store frame, send mixed audio to each target
+    # Mix strategy: hold the frame, send each target one mix per window
     # ------------------------------------------------------------------
 
     def _forward_mix(self, session: VoiceSession, frame: AudioFrame) -> None:
@@ -285,41 +304,89 @@ class AudioBridge:
                 return
             listeners = [bs for sid, bs in self._rooms[room_id].items() if sid != session.id]
         # This frame at each listener's rate, converted once, here: a leg is
-        # one continuous signal, fed by its own source's frames alone, though
-        # its latest frame is mixed again whenever another session sends.
+        # one continuous signal, fed by its own source's frames alone.
         # Converted before mixing, so that the samples are aligned in time.
         legs = {bs.session.id: self._for_listener(session.id, bs, frame) for bs in listeners}
-        mix_jobs: list[tuple[_BridgedSession, list[AudioFrame]]] = []
         with self._lock:
             # A session that left meanwhile, from another thread, is not
-            # mixed again: its frame is not kept, or it would be for good.
+            # mixed: its frame is not held, or it would be for good.
             gone = self._gone_legs(room_id, session.id, list(legs))
-            if session.id in self._rooms.get(room_id, {}):
-                buf.frames[session.id] = {sid: f for sid, f in legs.items() if sid not in gone}
-                mix_jobs = self._mix_jobs(room_id, buf, session.id)
+            held = {sid: f for sid, f in legs.items() if sid not in gone}
+            if held and self._mix_buffers.get(room_id) is buf:
+                buf.hold(session.id, held)
+                self._start_clock(room_id, buf)
         self._release_rebuilt(session.id, gone)
 
-        for target, frames_to_mix in mix_jobs:
-            mixed = frames_to_mix[0] if len(frames_to_mix) == 1 else self._mixer.mix(frames_to_mix)
-            self._send_to_target(session, target, mixed)
+    def _start_clock(self, room_id: str, buf: RoomMix) -> None:
+        """Start the room's mixing clock unless it runs (caller holds lock).
 
-    def _mix_jobs(
-        self, room_id: str, buf: _MixingBuffer, source_id: str
-    ) -> list[tuple[_BridgedSession, list[AudioFrame]]]:
-        """Each listener but *source_id*, with every other session's latest
-        frame for it (caller holds lock)."""
-        jobs: list[tuple[_BridgedSession, list[AudioFrame]]] = []
-        for sid, bs in self._rooms.get(room_id, {}).items():
-            if sid == source_id:
-                continue
-            others = [
-                latest[sid]
-                for source, latest in buf.frames.items()
-                if source != sid and sid in latest
-            ]
-            if others:
-                jobs.append((bs, others))
-        return jobs
+        On the event loop it starts here; from another thread it is asked
+        of the loop sessions were added on.
+        """
+        if (buf.clock is not None and not buf.clock.done()) or buf.starting:
+            return
+        loop = running_loop()
+        if loop is not None:
+            buf.clock = loop.create_task(self._run_clock(room_id, buf))
+            buf.clock.add_done_callback(log_task_exception)
+            return
+        loop = self._loop
+        if loop is None or loop.is_closed():
+            if not self._warned_no_loop:
+                self._warned_no_loop = True
+                logger.warning(
+                    "Bridge: no event loop runs room %s's mixing clock; its audio is not mixed",
+                    room_id,
+                )
+            return
+        buf.starting = True
+        loop.call_soon_threadsafe(self._start_clock_on_loop, room_id, buf)
+
+    def _start_clock_on_loop(self, room_id: str, buf: RoomMix) -> None:
+        with self._lock:
+            buf.starting = False
+            if self._mix_buffers.get(room_id) is buf:
+                self._start_clock(room_id, buf)
+
+    async def _run_clock(self, room_id: str, buf: RoomMix) -> None:
+        """The room's mixing clock: at the end of each window, every listener
+        gets one mix of what the others sent in it.
+
+        Absolute deadlines, re-anchored when a window overruns: a slow send
+        costs recency (a leg drops its oldest audio), not a burst of windows.
+        The first window ends one window after the frame that started the
+        clock, which gives each leg a frame of slack against arrival jitter.
+        """
+        deadline = _clock.monotonic()
+        idle = 0
+        while True:
+            deadline += WINDOW_MS / 1000
+            delay = deadline - _clock.monotonic()
+            if delay > 0:
+                await _clock.sleep(delay)
+            else:
+                deadline = _clock.monotonic()
+            with self._lock:
+                if self._mix_buffers.get(room_id) is not buf:
+                    return
+                listeners = self._rooms.get(room_id, {})
+                jobs = [(listeners[sid], f) for sid, f in buf.take_window(list(listeners)).items()]
+                idle = 0 if jobs else idle + 1
+                if idle >= IDLE_WINDOWS:
+                    buf.clock = None
+                    return
+            for target, frames in jobs:
+                self._send_mix(target, frames)
+
+    def _send_mix(self, target: _BridgedSession, frames: list[AudioFrame]) -> None:
+        """Mix one window for *target* and send it, unless it is silence alone."""
+        try:
+            mixed = mixed_window(self._mixer, frames)
+        except Exception:
+            logger.exception("Bridge: failed to mix audio for %s", target.session.id)
+            return
+        if mixed is not None:
+            self._deliver(target, mixed, source_id="mix")
 
     # ------------------------------------------------------------------
     # Shared send logic
@@ -334,6 +401,18 @@ class AudioBridge:
         try:
             # Always resample to the target's output rate before processing
             frame = self._for_listener(source.id, target, frame)
+        except Exception:
+            logger.exception(
+                "Bridge: failed to forward audio from %s to %s",
+                source.id,
+                target.session.id,
+            )
+            return
+        self._deliver(target, frame, source_id=source.id)
+
+    def _deliver(self, target: _BridgedSession, frame: AudioFrame, *, source_id: str) -> None:
+        """Run *frame*, at *target*'s rate, through the processor and send it."""
+        try:
             if self._frame_processor is not None:
                 chunk = self._frame_processor(target.session, frame)
             else:
@@ -342,7 +421,7 @@ class AudioBridge:
         except Exception:
             logger.exception(
                 "Bridge: failed to forward audio from %s to %s",
-                source.id,
+                source_id,
                 target.session.id,
             )
 
