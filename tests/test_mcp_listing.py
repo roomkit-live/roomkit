@@ -20,6 +20,7 @@ from types import SimpleNamespace
 from typing import Any
 
 import httpx
+import jsonschema
 import mcp.types as mt
 import pytest
 
@@ -293,14 +294,6 @@ def _chain(length: int) -> dict[str, Any]:
     return {"$defs": defs, "properties": {"n": {"$ref": "#/$defs/d0"}}}
 
 
-def _nested(depth: int) -> dict[str, Any]:
-    """A schema *depth* ``not`` deep."""
-    schema: dict[str, Any] = {"type": "object"}
-    for _ in range(depth):
-        schema = {"not": schema}
-    return schema
-
-
 _D7 = "http://json-schema.org/draft-07/schema#"
 _ABSENT = {"$ref": "#/$defs/absent"}
 _INVALID = "Invalid schema"
@@ -450,12 +443,19 @@ def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
         check_structured_content("count", schema, result)
 
 
-def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema() -> None:
+def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
     # Python's limit, not the rule's: the call fails as an invalid schema,
-    # never with a RecursionError of its own.
+    # never with a RecursionError of its own. How deep that is depends on
+    # the interpreter's recursion limit, so the overflow is raised here.
+    def overflow(*_args: Any, **_kwargs: Any) -> None:
+        raise RecursionError("maximum recursion depth exceeded")
+
+    monkeypatch.setattr(jsonschema.Draft202012Validator, "check_schema", overflow)
     result = SimpleNamespace(structured_content={})
     with pytest.raises(RuntimeError, match="Invalid schema for tool deep: it nests too deep"):
-        check_structured_content("deep", _nested(150), result)
+        check_structured_content("deep", {"type": "object"}, result)
 
 
 def test_an_unknown_dialect_is_read_once_with_a_warning_not_a_deprecation(
