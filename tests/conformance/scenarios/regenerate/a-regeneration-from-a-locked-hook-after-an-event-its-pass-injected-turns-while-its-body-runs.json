@@ -1,0 +1,261 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-regeneration-from-a-locked-hook-after-an-event-its-pass-injected-turns-while-its-body-runs",
+  "title": "A locked BEFORE_BROADCAST hook regenerates the room's last answer after an earlier hook of the same message's pass sent an event into the room: the regeneration answers that event, and its turn starts while the body still runs, the event's own set ahead of it in the lane",
+  "rules": [
+    "§13.6",
+    "§13.5",
+    "§9.5.1 Reentrance"
+  ],
+  "requirements": [
+    "RK-13.6-026",
+    "RK-13.5-008",
+    "RK-13.5-017",
+    "RK-9.5.1-022",
+    "RK-9.5.1-030"
+  ],
+  "notes": "On the message second, a first SYNC BEFORE_BROADCAST hook sends notice into room-1 from ws; adopted under the section, it commits ahead of second (RK-9.5.1-022) and its delivery waits in the lane behind that hook (RK-9.5.1-030). A second hook regenerates the room's last answer, which is now notice, then holds at its gate. The section holding the lock is the message's own pass, no answer's: the regeneration's re-broadcast runs in the lane off the lock (§13.6), behind notice's set only, so the agent's regenerated turn reaches its gate while the body is held. Python: the lane runs notice's round once the first hook is answered (behind_hook), then the regeneration's, which _enqueue_regeneration placed with no under_lock and no behind_hook. A hook on an agent's answer is that answer's pass, which the lane runs in the round of the set that answered: there the turn waits (regenerate/a-regeneration-from-a-hook-on-an-agent-s-answer-waits-for-the-hook-s-section). No unit says when the regenerated turn starts; regenerate/a-regeneration-from-a-locked-hook-turns-while-its-body-runs-and-answers-after-its-event says which units come nearest.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "notice"
+            }
+          },
+          {
+            "when": {
+              "text": "notice"
+            },
+            "gate": "regenerated-turn"
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Second answer"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "sends",
+        "trigger": "before_broadcast",
+        "priority": 0,
+        "reactions": [
+          {
+            "when": {
+              "text": "second"
+            },
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "room-1",
+                "channel_id": "ws",
+                "content": {
+                  "type": "text",
+                  "body": "notice"
+                },
+                "as": "notice"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "priority": 1,
+        "reactions": [
+          {
+            "when": {
+              "text": "second"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1",
+                "expect": {
+                  "result": {
+                    "event": {
+                      "id": "room-1#2"
+                    },
+                    "blocked": false,
+                    "response_events": []
+                  }
+                }
+              }
+            ],
+            "after_do_gate": "body-held"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "second"
+        }
+      },
+      "background": true,
+      "as": "second"
+    },
+    {
+      "wait_for": "body-held"
+    },
+    {
+      "wait_for": "regenerated-turn",
+      "pending": "second"
+    },
+    {
+      "open": "regenerated-turn"
+    },
+    {
+      "open": "body-held"
+    },
+    {
+      "await": "second",
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 3
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "first"
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "First answer"
+          },
+          "responds_to": "room-1#0"
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "notice"
+          }
+        },
+        {
+          "index": 3,
+          "content": {
+            "body": "second"
+          }
+        },
+        {
+          "index": 4,
+          "content": {
+            "body": "Second answer"
+          },
+          "responds_to": "room-1#3"
+        }
+      ]
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "content": {
+              "body": "first"
+            }
+          },
+          {
+            "content": {
+              "body": "notice"
+            }
+          },
+          {
+            "content": {
+              "body": "notice"
+            }
+          },
+          {
+            "content": {
+              "body": "second"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
