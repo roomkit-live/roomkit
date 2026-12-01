@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import time
+import urllib.request
 from typing import TYPE_CHECKING, Any, cast
 
 from roomkit.models.delivery import ProviderResult
@@ -23,6 +25,22 @@ if TYPE_CHECKING:
     from botbuilder.core import BotFrameworkAdapter, TurnContext
 
 logger = logging.getLogger("roomkit.providers.teams")
+
+# Where the Bot Framework publishes its OpenID configurations, each naming
+# the JWKS (``jwks_uri``) that holds the keys its tokens are signed with.
+_OPENID_CONFIGURATIONS = (
+    "https://login.botframework.com/v1/.well-known/openidconfiguration",
+    "https://login.microsoftonline.com/botframework.com/v2.0/.well-known/openid-configuration",
+)
+
+# The longest wait, in seconds, for one of those documents.
+_METADATA_TIMEOUT = 10.0
+
+
+def _fetch_json(url: str) -> Any:
+    """The JSON document at ``url``: an OpenID configuration or a JWKS."""
+    with urllib.request.urlopen(url, timeout=_METADATA_TIMEOUT) as response:  # nosec B310  # fixed https URLs, or the jwks_uri they name
+        return json.load(response)
 
 
 class BotFrameworkTeamsProvider(TeamsProvider):
@@ -406,7 +424,6 @@ class BotFrameworkTeamsProvider(TeamsProvider):
         """
         try:
             import jwt
-            from jwt import PyJWKClient
         except ImportError as exc:
             raise ValueError(
                 "PyJWT[crypto] is required for Teams JWT verification. "
@@ -415,6 +432,10 @@ class BotFrameworkTeamsProvider(TeamsProvider):
 
         token = signature.removeprefix("Bearer ").strip()
         if not token:
+            return False
+        try:
+            key_id = jwt.get_unverified_header(token).get("kid")
+        except jwt.PyJWTError:
             return False
 
         # Allowed issuers for Bot Framework v3.1 and v3.2
@@ -426,15 +447,12 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             f"https://login.microsoftonline.com/{self._config.tenant_id}/v2.0",
         }
 
-        openid_urls = [
-            "https://login.botframework.com/v1/.well-known/openidconfiguration",
-            "https://login.microsoftonline.com/botframework.com/v2.0/.well-known/openid-configuration",
-        ]
-
-        for openid_url in openid_urls:
+        for openid_url in _OPENID_CONFIGURATIONS:
             try:
-                jwk_client = PyJWKClient(openid_url, cache_jwk_set=True, lifespan=3600)
-                signing_key = jwk_client.get_signing_key_from_jwt(token)
+                # The keys are in the JWKS the configuration names, not in
+                # the configuration itself.
+                keys = jwt.PyJWKSet.from_dict(_fetch_json(_fetch_json(openid_url)["jwks_uri"]))
+                signing_key = next(key for key in keys.keys if key.key_id == key_id)
                 claims = jwt.decode(
                     token,
                     signing_key.key,

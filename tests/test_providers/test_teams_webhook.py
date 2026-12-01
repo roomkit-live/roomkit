@@ -2,12 +2,18 @@
 
 from __future__ import annotations
 
+import json
 import sys
+import time
 from typing import Any
 from unittest.mock import MagicMock, patch
 
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric import rsa
+from jwt.algorithms import RSAAlgorithm
 
+from roomkit.providers.teams import bot_framework
 from roomkit.providers.teams.config import TeamsConfig
 
 
@@ -47,81 +53,91 @@ def _make_provider(config: TeamsConfig | None = None) -> Any:
     return provider
 
 
-def _mock_jwt_module(
-    *,
-    decode_return: dict[str, Any] | None = None,
-    get_key_side_effect: Exception | None = None,
-) -> MagicMock:
-    """Build a mock ``jwt`` module suitable for patching into ``sys.modules``.
+# Where the test's metadata says the signing keys are.
+KEYS_URL = "https://login.botframework.com/v1/.well-known/keys"
 
-    The ``verify_signature`` method does::
 
-        import jwt
-        from jwt import PyJWKClient
+@pytest.fixture(scope="module")
+def signing_key() -> rsa.RSAPrivateKey:
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
-    So the mock module needs both ``decode`` and ``PyJWKClient`` attributes.
-    """
-    mock = MagicMock()
 
-    mock_signing_key = MagicMock()
-    mock_jwk_client_instance = MagicMock()
+@pytest.fixture
+def microsoft(monkeypatch: pytest.MonkeyPatch, signing_key: rsa.RSAPrivateKey) -> None:
+    """Microsoft's metadata, served with no network: each OpenID
+    configuration names the JWKS (``jwks_uri``), which holds the key."""
+    published = json.loads(RSAAlgorithm.to_jwk(signing_key.public_key()))
+    published.update(kid="k1", use="sig")
+    documents: dict[str, Any] = {
+        url: {"issuer": "https://api.botframework.com", "jwks_uri": KEYS_URL}
+        for url in bot_framework._OPENID_CONFIGURATIONS
+    }
+    documents[KEYS_URL] = {"keys": [published]}
+    monkeypatch.setattr(bot_framework, "_fetch_json", documents.__getitem__)
 
-    if get_key_side_effect:
-        mock_jwk_client_instance.get_signing_key_from_jwt.side_effect = get_key_side_effect
-    else:
-        mock_jwk_client_instance.get_signing_key_from_jwt.return_value = mock_signing_key
 
-    mock.PyJWKClient.return_value = mock_jwk_client_instance
-
-    if decode_return is not None:
-        mock.decode.return_value = decode_return
-
-    return mock
+def _token(key: rsa.RSAPrivateKey, **claims: Any) -> str:
+    body = {
+        "iss": "https://api.botframework.com",
+        "aud": "test-app-id",
+        "exp": int(time.time()) + 600,
+        **claims,
+    }
+    return jwt.encode(body, key, algorithm="RS256", headers={"kid": "k1"})
 
 
 class TestTeamsSignatureVerification:
     """Tests for BotFrameworkTeamsProvider.verify_signature()."""
 
-    def test_verify_strips_bearer_prefix(self) -> None:
+    # A token signed with the key the configuration's JWKS publishes is
+    # verified, from the header or bare. The keys were read from the
+    # configuration itself, which holds none: every token was refused.
+    @pytest.mark.usefixtures("microsoft")
+    def test_a_token_signed_with_the_published_key_is_verified(
+        self, signing_key: rsa.RSAPrivateKey
+    ) -> None:
+        provider = _make_provider()
+        token = _token(signing_key)
+
+        assert provider.verify_signature(b"ignored", f"Bearer {token}") is True
+        assert provider.verify_signature(b"ignored", token) is True
+
+    @pytest.mark.usefixtures("microsoft")
+    @pytest.mark.parametrize(
+        "claims",
+        [
+            {"aud": "another-app"},
+            {"exp": int(time.time()) - 600},
+            {"iss": "https://issuer.example"},
+        ],
+        ids=["another-audience", "expired", "unknown-issuer"],
+    )
+    def test_a_token_not_for_this_bot_is_refused(
+        self, signing_key: rsa.RSAPrivateKey, claims: dict[str, Any]
+    ) -> None:
         provider = _make_provider()
 
-        mock_jwt = _mock_jwt_module(
-            decode_return={
-                "iss": "https://api.botframework.com",
-                "aud": "test-app-id",
-            }
+        assert (
+            provider.verify_signature(b"ignored", f"Bearer {_token(signing_key, **claims)}")
+            is False
         )
 
-        with patch.dict(sys.modules, {"jwt": mock_jwt}):
-            result = provider.verify_signature(b"ignored", "Bearer some.jwt.token")
+    @pytest.mark.usefixtures("microsoft")
+    def test_a_token_signed_with_another_key_is_refused(self) -> None:
+        provider = _make_provider()
+        other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
-        assert result is True
-        # Verify the Bearer prefix was stripped — jwt.decode received the raw token
-        mock_jwt.decode.assert_called()
-        call_args = mock_jwt.decode.call_args
-        assert call_args[0][0] == "some.jwt.token"
+        assert provider.verify_signature(b"ignored", f"Bearer {_token(other)}") is False
 
     def test_verify_empty_token(self) -> None:
         provider = _make_provider()
 
-        mock_jwt = _mock_jwt_module()
-
-        with patch.dict(sys.modules, {"jwt": mock_jwt}):
-            result = provider.verify_signature(b"ignored", "")
-
-        assert result is False
+        assert provider.verify_signature(b"ignored", "") is False
 
     def test_verify_invalid_jwt(self) -> None:
         provider = _make_provider()
 
-        mock_jwt = _mock_jwt_module(
-            get_key_side_effect=Exception("Invalid token"),
-        )
-
-        with patch.dict(sys.modules, {"jwt": mock_jwt}):
-            result = provider.verify_signature(b"ignored", "Bearer invalid.jwt.token")
-
-        assert result is False
+        assert provider.verify_signature(b"ignored", "Bearer invalid.jwt.token") is False
 
     def test_verify_no_pyjwt(self) -> None:
         provider = _make_provider()

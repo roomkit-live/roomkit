@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`BotFrameworkTeamsProvider.verify_signature` accepts a token the Bot Framework signed** (RMK-2310): it read the signing keys from the OpenID configuration itself, which holds none, so every token was refused; it now reads them from the JWKS that configuration names (`jwks_uri`). `process_inbound`, which validates through botbuilder, was not affected.
+
 - **A Telegram text's unchecked task shows an empty box**: `roomkit[telegram]` requires telegramify-markdown 1.4.2, where an unchecked task rendered as a checked box (☑), now ☐; with `rich_messages`, tasks are sent as Rich HTML checkboxes. A fresh install already resolved 1.4.2; the floor was 1.2.0.
 
 - Qwen Live examples report a refused session with the cloud error code and request ID when available. A GPU memory failure during speech synthesis setup identifies QwenCloud as the source.
