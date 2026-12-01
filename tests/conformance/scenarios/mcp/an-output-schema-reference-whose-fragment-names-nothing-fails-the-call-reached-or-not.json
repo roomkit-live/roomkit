@@ -1,0 +1,680 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-reference-whose-fragment-names-nothing-fails-the-call-reached-or-not",
+  "title": "A tool listed with an output schema holding a reference whose fragment names nothing fails every successful result, reached or not, where its dialect applies a subschema to a result; a reference that is no URI reference fails it wherever it is written",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-030",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_result.py check_structured_content; roomkit-rs: roomkit-mcp's result check (RMK-2255, HITL bebe9512). Each tool answers with the structured content written, the server validating nothing; every call is a success on the server's side, so a failure is the host's check of the result against the schema the tool was listed with. A JSON pointer or an anchor that names nothing, in the schema or in a document the host does not hold, through `$ref` or `$dynamicRef`, invalidates the schema as it is read: the result `{}`, which never reaches `n`, fails as `{\"n\": 1}` does. The schema is read where its dialect applies a subschema to a result, from the root and through what its references reach, an embedded resource included: a definition a reference reaches is read, one nothing references is not, nor a `then` without `if`, a `contentSchema`, or the siblings of a Draft 7 `$ref`. A reference that is no URI reference fails the schema even in a definition nothing references.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "local_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "local_reached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "anchor_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "dynamic_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "remote_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "reached_definition",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "embedded_resource",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "no_uri_reference",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "known",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "anchor_kept",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "anchor_broken",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "unused_definition",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "then_without_if",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "content_schema",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "draft7_ref_siblings",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "local_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "$ref": "#/$defs/absent"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "local_reached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "$ref": "#/$defs/absent"
+                    }
+                  }
+                },
+                "returns": "{\"n\": 1}",
+                "structured_content": {
+                  "n": 1
+                }
+              },
+              {
+                "name": "anchor_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "$ref": "#absent"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "dynamic_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "$dynamicRef": "#/$defs/absent"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "remote_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "$ref": "https://schemas.invalid/missing#/$defs/x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "reached_definition",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "x": {
+                      "$ref": "#/$defs/absent"
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "#/$defs/x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "embedded_resource",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "e": {
+                      "$id": "inner",
+                      "properties": {
+                        "x": {
+                          "$ref": "#/nope"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "inner"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "no_uri_reference",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "u": {
+                      "$ref": "http://[::1"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "known",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "i": {
+                      "type": "integer"
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "#/$defs/i"
+                    }
+                  }
+                },
+                "returns": "{\"n\": 1}",
+                "structured_content": {
+                  "n": 1
+                }
+              },
+              {
+                "name": "anchor_kept",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "i": {
+                      "$anchor": "i",
+                      "type": "integer"
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "#i"
+                    }
+                  }
+                },
+                "returns": "{\"n\": 1}",
+                "structured_content": {
+                  "n": 1
+                }
+              },
+              {
+                "name": "anchor_broken",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "i": {
+                      "$anchor": "i",
+                      "type": "integer"
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "#i"
+                    }
+                  }
+                },
+                "returns": "{\"n\": \"x\"}",
+                "structured_content": {
+                  "n": "x"
+                }
+              },
+              {
+                "name": "unused_definition",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "x": {
+                      "$ref": "#/$defs/absent"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "then_without_if",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "then": {
+                    "$ref": "#/$defs/absent"
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "content_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "contentSchema": {
+                        "$ref": "#/$defs/absent"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "draft7_ref_siblings",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "type": "object",
+                  "definitions": {
+                    "i": {
+                      "type": "integer"
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "#/definitions/i",
+                      "items": {
+                        "$ref": "#/definitions/absent"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "local_unreached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "local_reached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "anchor_unreached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "dynamic_unreached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "remote_unreached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "reached_definition",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "embedded_resource",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "no_uri_reference",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "known",
+              "is_error": false,
+              "content": "{\"n\": 1}"
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "anchor_kept",
+              "is_error": false,
+              "content": "{\"n\": 1}"
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "anchor_broken",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "unused_definition",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "then_without_if",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "content_schema",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "draft7_ref_siblings",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "audit": {
+        "$unordered": [
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "local_unreached",
+              "tool_call_id": "call-1",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "local_reached",
+              "tool_call_id": "call-2",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "anchor_unreached",
+              "tool_call_id": "call-3",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "dynamic_unreached",
+              "tool_call_id": "call-4",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "remote_unreached",
+              "tool_call_id": "call-5",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "reached_definition",
+              "tool_call_id": "call-6",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "embedded_resource",
+              "tool_call_id": "call-7",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "no_uri_reference",
+              "tool_call_id": "call-8",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "known",
+              "tool_call_id": "call-9",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "anchor_kept",
+              "tool_call_id": "call-10",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "anchor_broken",
+              "tool_call_id": "call-11",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "unused_definition",
+              "tool_call_id": "call-12",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "then_without_if",
+              "tool_call_id": "call-13",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "content_schema",
+              "tool_call_id": "call-14",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft7_ref_siblings",
+              "tool_call_id": "call-15",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          }
+        ]
+      }
+    }
+  }
+}

@@ -1,0 +1,666 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-is-read-in-the-dialect-its-schema-names",
+  "title": "A tool's output schema is read in the dialect its `$schema` names, Draft 4 to 2020-12, by that URI exactly; none, or one unknown, reads as 2020-12; Draft 3, and its meta-schema, are not read; formats are not checked",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-030",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_result.py check_structured_content; roomkit-rs: roomkit-mcp's result check (RMK-2255, HITL bebe9512). Each tool answers with the structured content written, the server validating nothing; every call is a success on the server's side, so a failure is the host's check of the result against the schema the tool was listed with. Each tool's schema holds a keyword its own dialect reads and the one before it does not, so a host reading every schema in one dialect fails some: Draft 4's boolean `exclusiveMaximum` (an invalid schema from Draft 6 on), Draft 6's `const`, Draft 7's `if`/`then`, 2019-09's `dependentRequired`, 2020-12's `prefixItems` (also for a schema naming no dialect, an unknown one, and a dialect URI that is not one of the five exactly, `##`). Draft 3 (its `required: true` on a property) is an invalid schema, and so is a schema writing a reference to the Draft 3 meta-schema anywhere, reached by the result or not, an unused definition included. `dependencies` is no keyword of 2020-12: `{\"a\": 1}` passes a schema naming none. A `format` is an annotation: `not an email` passes.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "draft3",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "draft3_meta_schema",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "draft4",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "draft6",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "draft7",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "draft2019",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "draft2020",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "no_dialect",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "unknown_dialect_broken",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "unknown_dialect_kept",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "dialect_not_exact",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "draft3_meta_schema_unused",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "dependencies_in_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "format",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "draft3",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-03/schema#",
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "required": true
+                    }
+                  }
+                },
+                "returns": "{\"n\": 1}",
+                "structured_content": {
+                  "n": 1
+                }
+              },
+              {
+                "name": "draft3_meta_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "$ref": "http://json-schema.org/draft-03/schema#"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "draft4",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "type": "integer",
+                      "maximum": 5,
+                      "exclusiveMaximum": true
+                    }
+                  }
+                },
+                "returns": "{\"n\": 4}",
+                "structured_content": {
+                  "n": 4
+                }
+              },
+              {
+                "name": "draft6",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-06/schema#",
+                  "type": "object",
+                  "properties": {
+                    "n": {
+                      "const": 1
+                    }
+                  }
+                },
+                "returns": "{\"n\": 2}",
+                "structured_content": {
+                  "n": 2
+                }
+              },
+              {
+                "name": "draft7",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "type": "object",
+                  "if": {
+                    "required": [
+                      "a"
+                    ]
+                  },
+                  "then": {
+                    "required": [
+                      "b"
+                    ]
+                  }
+                },
+                "returns": "{\"a\": 1}",
+                "structured_content": {
+                  "a": 1
+                }
+              },
+              {
+                "name": "draft2019",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "type": "object",
+                  "dependentRequired": {
+                    "a": [
+                      "b"
+                    ]
+                  }
+                },
+                "returns": "{\"a\": 1}",
+                "structured_content": {
+                  "a": 1
+                }
+              },
+              {
+                "name": "draft2020",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "type": "object",
+                  "properties": {
+                    "p": {
+                      "prefixItems": [
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "returns": "{\"p\": [\"x\"]}",
+                "structured_content": {
+                  "p": [
+                    "x"
+                  ]
+                }
+              },
+              {
+                "name": "no_dialect",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "p": {
+                      "prefixItems": [
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "returns": "{\"p\": [\"x\"]}",
+                "structured_content": {
+                  "p": [
+                    "x"
+                  ]
+                }
+              },
+              {
+                "name": "unknown_dialect_broken",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://schemas.invalid/unknown",
+                  "type": "object",
+                  "properties": {
+                    "p": {
+                      "prefixItems": [
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "returns": "{\"p\": [\"x\"]}",
+                "structured_content": {
+                  "p": [
+                    "x"
+                  ]
+                }
+              },
+              {
+                "name": "unknown_dialect_kept",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://schemas.invalid/unknown",
+                  "type": "object",
+                  "properties": {
+                    "p": {
+                      "prefixItems": [
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "returns": "{\"p\": [1]}",
+                "structured_content": {
+                  "p": [
+                    1
+                  ]
+                }
+              },
+              {
+                "name": "dialect_not_exact",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema##",
+                  "type": "object",
+                  "properties": {
+                    "p": {
+                      "prefixItems": [
+                        {
+                          "type": "integer"
+                        }
+                      ]
+                    }
+                  }
+                },
+                "returns": "{\"p\": [\"x\"]}",
+                "structured_content": {
+                  "p": [
+                    "x"
+                  ]
+                }
+              },
+              {
+                "name": "draft3_meta_schema_unused",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "u": {
+                      "$ref": "http://json-schema.org/draft-03/schema#/properties"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "dependencies_in_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "dependencies": {
+                    "a": [
+                      "b"
+                    ]
+                  }
+                },
+                "returns": "{\"a\": 1}",
+                "structured_content": {
+                  "a": 1
+                }
+              },
+              {
+                "name": "format",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "properties": {
+                    "e": {
+                      "type": "string",
+                      "format": "email"
+                    }
+                  }
+                },
+                "returns": "{\"e\": \"not an email\"}",
+                "structured_content": {
+                  "e": "not an email"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "draft3",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "draft3_meta_schema",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "draft4",
+              "is_error": false,
+              "content": "{\"n\": 4}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "draft6",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "draft7",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "draft2019",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "draft2020",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "no_dialect",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "unknown_dialect_broken",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "unknown_dialect_kept",
+              "is_error": false,
+              "content": "{\"p\": [1]}"
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "dialect_not_exact",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "draft3_meta_schema_unused",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "dependencies_in_2020_12",
+              "is_error": false,
+              "content": "{\"a\": 1}"
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "format",
+              "is_error": false,
+              "content": "{\"e\": \"not an email\"}"
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "audit": {
+        "$unordered": [
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft3",
+              "tool_call_id": "call-1",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft3_meta_schema",
+              "tool_call_id": "call-2",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft4",
+              "tool_call_id": "call-3",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft6",
+              "tool_call_id": "call-4",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft7",
+              "tool_call_id": "call-5",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft2019",
+              "tool_call_id": "call-6",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft2020",
+              "tool_call_id": "call-7",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "no_dialect",
+              "tool_call_id": "call-8",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "unknown_dialect_broken",
+              "tool_call_id": "call-9",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "unknown_dialect_kept",
+              "tool_call_id": "call-10",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "dialect_not_exact",
+              "tool_call_id": "call-11",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft3_meta_schema_unused",
+              "tool_call_id": "call-12",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "dependencies_in_2020_12",
+              "tool_call_id": "call-13",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "format",
+              "tool_call_id": "call-14",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          }
+        ]
+      }
+    }
+  }
+}

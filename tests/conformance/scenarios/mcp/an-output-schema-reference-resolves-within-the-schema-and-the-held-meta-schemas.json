@@ -1,0 +1,250 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-reference-resolves-within-the-schema-and-the-held-meta-schemas",
+  "title": "A tool's output schema resolves its references within itself and the meta-schemas of the dialects it is read in, which the host holds: a result that breaks what they name fails, one that keeps it succeeds",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-030",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_result.py check_structured_content; roomkit-rs: roomkit-mcp's result check (RMK-2255, HITL bebe9512). Each tool answers with the structured content written, the server validating nothing; every call is a success on the server's side, so a failure is the host's check of the result against the schema the tool was listed with. A reference to a member of the schema, and one to the 2020-12 meta-schema, resolve: `{\"n\": \"many\"}` breaks the integer `n` names, `{\"type\": 9}` breaks the meta-schema, `{\"type\": \"object\"}` keeps it.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "internal_kept",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "internal_broken",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "meta_kept",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "meta_broken",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "internal_kept",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "i": {
+                      "type": "integer"
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "#/$defs/i"
+                    }
+                  }
+                },
+                "returns": "{\"n\": 1}",
+                "structured_content": {
+                  "n": 1
+                }
+              },
+              {
+                "name": "internal_broken",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "i": {
+                      "type": "integer"
+                    }
+                  },
+                  "properties": {
+                    "n": {
+                      "$ref": "#/$defs/i"
+                    }
+                  }
+                },
+                "returns": "{\"n\": \"many\"}",
+                "structured_content": {
+                  "n": "many"
+                }
+              },
+              {
+                "name": "meta_kept",
+                "description": "Count.",
+                "output_schema": {
+                  "$ref": "https://json-schema.org/draft/2020-12/schema"
+                },
+                "returns": "{\"type\": \"object\"}",
+                "structured_content": {
+                  "type": "object"
+                }
+              },
+              {
+                "name": "meta_broken",
+                "description": "Count.",
+                "output_schema": {
+                  "$ref": "https://json-schema.org/draft/2020-12/schema"
+                },
+                "returns": "{\"type\": 9}",
+                "structured_content": {
+                  "type": 9
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "internal_kept",
+              "is_error": false,
+              "content": "{\"n\": 1}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "internal_broken",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "meta_kept",
+              "is_error": false,
+              "content": "{\"type\": \"object\"}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "meta_broken",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "audit": {
+        "$unordered": [
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "internal_kept",
+              "tool_call_id": "call-1",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "internal_broken",
+              "tool_call_id": "call-2",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "meta_kept",
+              "tool_call_id": "call-3",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "meta_broken",
+              "tool_call_id": "call-4",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          }
+        ]
+      }
+    }
+  }
+}
