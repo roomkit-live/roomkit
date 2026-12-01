@@ -310,12 +310,12 @@ class TestLoading:
 
 
 class TestFiles:
-    async def test_a_listed_file_is_read_verified(self) -> None:
+    # Named by its SKILL.md's URI, the skill reads as its name does (RFC §24.7).
+    @pytest.mark.parametrize("named", ["hf:pdf-processing", f"hf:{PDF.uri}"])
+    async def test_a_listed_file_is_read_verified(self, named: str) -> None:
         registry, server = await _registry()
         await registry.load_skill("hf:pdf-processing")
-        assert (
-            await registry.read_file("hf:pdf-processing", "templates/invoice.md") == "# Invoice\n"
-        )
+        assert await registry.read_file(named, "templates/invoice.md") == "# Invoice\n"
         assert server.reads[-1] == PDF.file_uri("templates/invoice.md")
 
     async def test_a_script_is_read_as_a_file_never_run(self) -> None:

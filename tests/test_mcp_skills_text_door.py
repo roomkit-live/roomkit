@@ -187,9 +187,10 @@ async def test_a_file_is_read_from_its_server_naming_its_origin(
     assert result == {"filename": "templates/invoice.md", "content": "# Invoice\n", "origin": "hf"}
 
 
-async def test_a_file_of_a_skill_not_active_is_refused(streaming: bool) -> None:
+@pytest.mark.parametrize("named", [NAME, f"hf:{PDF.uri}"])
+async def test_a_file_of_a_skill_not_active_is_refused(streaming: bool, named: str) -> None:
     script = [
-        _call("read_skill_reference", skill_name=NAME, filename="templates/invoice.md"),
+        _call("read_skill_reference", skill_name=named, filename="templates/invoice.md"),
         _say("done"),
     ]
     channel, _, server = await _setup(script, streaming)
