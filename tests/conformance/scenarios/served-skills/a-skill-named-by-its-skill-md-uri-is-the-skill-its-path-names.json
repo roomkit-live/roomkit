@@ -1,0 +1,200 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "served-skills/a-skill-named-by-its-skill-md-uri-is-the-skill-its-path-names",
+  "title": "A served skill named by its SKILL.md's URI loads under its path, and a name that is no skill's is never asked of the server",
+  "rules": [
+    "§24.7"
+  ],
+  "requirements": [
+    "RK-24.7-022",
+    "RK-24.7-033",
+    "RK-24.7-057",
+    "RK-24.7-083",
+    "RK-24.7-084"
+  ],
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {
+        "remote": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": []
+              }
+            },
+            {
+              "method": "skills/get",
+              "params": {
+                "uri": "github://o/r/guide/SKILL.md"
+              },
+              "result": {
+                "skill": {
+                  "uri": "github://o/r/guide/SKILL.md",
+                  "frontmatter": {
+                    "name": "guide",
+                    "description": "Read the guide"
+                  },
+                  "resources": [
+                    {
+                      "uri": "github://o/r/guide/SKILL.md",
+                      "digest": "sha256:a0f5cbce5cfdb05a47d0b6a147ed4215f0da111e5d132c63d7b6697af919fb6c",
+                      "size": 67
+                    },
+                    {
+                      "uri": "github://o/r/guide/templates/form.md",
+                      "digest": "sha256:4c1f08af46efb763e14a5a4ccab1436bbb679a28463b178af633a37d47b090b2",
+                      "size": 7
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "method": "resources/read",
+              "params": {
+                "uri": "github://o/r/guide/SKILL.md"
+              },
+              "result": {
+                "contents": [
+                  {
+                    "uri": "github://o/r/guide/SKILL.md",
+                    "text": "---\nname: guide\ndescription: Read the guide\n---\n\nFollow the steps.\n"
+                  }
+                ]
+              }
+            },
+            {
+              "method": "resources/read",
+              "params": {
+                "uri": "github://o/r/guide/templates/form.md"
+              },
+              "result": {
+                "contents": [
+                  {
+                    "uri": "github://o/r/guide/templates/form.md",
+                    "text": "# Form\n"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "method": "add_mcp_server",
+          "server": "remote",
+          "label": "docs"
+        },
+        {
+          "method": "load_skill",
+          "name": "docs:guide/SKILL.md"
+        },
+        {
+          "method": "load_skill",
+          "name": "docs:github://o/r/guide/SKILL.md/SKILL.md"
+        },
+        {
+          "method": "load_skill",
+          "name": "docs:github://o/r/../r/guide"
+        },
+        {
+          "method": "load_skill",
+          "name": "docs:skill://guide"
+        },
+        {
+          "method": "load_skill",
+          "name": "docs:github://o/r/guide/SKILL.md"
+        },
+        {
+          "method": "load_skill",
+          "name": "docs:github://o/r/guide"
+        },
+        {
+          "method": "read_file",
+          "name": "docs:github://o/r/guide/SKILL.md",
+          "filename": "templates/form.md"
+        },
+        {
+          "method": "copy",
+          "target": "narrow",
+          "names": []
+        },
+        {
+          "method": "snapshot",
+          "registry": "narrow"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 0
+            },
+            {
+              "status": "error"
+            },
+            {
+              "status": "error"
+            },
+            {
+              "status": "error"
+            },
+            {
+              "status": "error"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok",
+              "result": "# Form\n"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "has_entries": false
+              }
+            }
+          ],
+          "requests": {
+            "remote": [
+              {
+                "method": "skills/list",
+                "params": {}
+              },
+              {
+                "method": "skills/get",
+                "params": {
+                  "uri": "github://o/r/guide/SKILL.md"
+                }
+              },
+              {
+                "method": "resources/read",
+                "params": {
+                  "uri": "github://o/r/guide/SKILL.md"
+                }
+              },
+              {
+                "method": "resources/read",
+                "params": {
+                  "uri": "github://o/r/guide/templates/form.md"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,127 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "served-skills/a-realtime-session-in-inline-full-mode-tells-nothing-of-a-server-that-lists-nothing",
+  "title": "A realtime session in inline_full mode, where no served skill activates, tells the model nothing of a server that lists nothing",
+  "rules": [
+    "§24.7",
+    "§24.3",
+    "§12.4"
+  ],
+  "requirements": [
+    "RK-24.7-068",
+    "RK-24.7-085"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "notes": "The session's prompt holds no skill block: no skill tool, no way to name a served skill by its URI. roomkit-rs reports it skipped (realtime, O1).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {
+        "remote": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": []
+              }
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "method": "add_mcp_server",
+          "server": "remote",
+          "label": "docs"
+        },
+        {
+          "method": "install_channel",
+          "channel": {
+            "id": "rt",
+            "type": "realtime_voice",
+            "realtime": {
+              "skill_delivery_mode": "inline_full"
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "attach_channel",
+            "room_id": "room-1",
+            "channel_id": "rt"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.start",
+            "channel_id": "rt",
+            "room_id": "room-1",
+            "participant_id": "ada"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "realtime.read",
+            "channel_id": "rt"
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 0
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok",
+              "result": {
+                "result": {
+                  "connects": [
+                    {
+                      "system_prompt": null
+                    }
+                  ]
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

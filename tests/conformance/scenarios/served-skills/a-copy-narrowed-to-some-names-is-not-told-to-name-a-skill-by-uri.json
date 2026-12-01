@@ -1,0 +1,162 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "served-skills/a-copy-narrowed-to-some-names-is-not-told-to-name-a-skill-by-uri",
+  "title": "A copy narrowed to some names, which asks its servers for no other skill, is not told to name a skill by its URI",
+  "rules": [
+    "§24.7"
+  ],
+  "requirements": [
+    "RK-24.7-022",
+    "RK-24.7-085"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {
+        "remote": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": [
+                  {
+                    "uri": "skill://guide/SKILL.md",
+                    "frontmatter": {
+                      "name": "guide",
+                      "description": "Read the guide"
+                    },
+                    "resources": [
+                      {
+                        "uri": "skill://guide/SKILL.md",
+                        "digest": "sha256:a0f5cbce5cfdb05a47d0b6a147ed4215f0da111e5d132c63d7b6697af919fb6c",
+                        "size": 67
+                      }
+                    ]
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "method": "add_mcp_server",
+          "server": "remote",
+          "label": "docs"
+        },
+        {
+          "method": "copy",
+          "target": "narrow",
+          "names": [
+            "docs:guide"
+          ]
+        },
+        {
+          "method": "install_channel",
+          "registry": "narrow",
+          "channel": {
+            "id": "narrowed",
+            "type": "ai",
+            "model": {
+              "rounds": [
+                {
+                  "text": "narrowed"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "attach_channel",
+            "room_id": "room-1",
+            "channel_id": "narrowed",
+            "category": "intelligence"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "process_inbound",
+            "room_id": "room-1",
+            "message": {
+              "channel_id": "ws",
+              "sender_id": "ada",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 1
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            }
+          ],
+          "requests": {
+            "remote": [
+              {
+                "method": "skills/list",
+                "params": {}
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "narrowed": [
+        {
+          "tools": {
+            "activate_skill": 0
+          },
+          "system_prompt": {
+            "$contains": "served by the MCP server under that label",
+            "$lacks": "A skill an MCP server's instructions point to by the URI of its SKILL.md, listed below or not, is activated as the server's label, a colon and that URI (for example hf:skill://refunds/SKILL.md)."
+          }
+        }
+      ]
+    }
+  }
+}

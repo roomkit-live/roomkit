@@ -1,0 +1,220 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "served-skills/a-skill-its-server-points-to-by-uri-activates-with-nothing-listed",
+  "title": "A server that lists no skill still has its skills activated by the URI its instructions give",
+  "rules": [
+    "§24.7"
+  ],
+  "requirements": [
+    "RK-24.7-057",
+    "RK-24.7-058",
+    "RK-24.7-083",
+    "RK-24.7-085"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "skill_registry_session",
+      "servers": {
+        "remote": {
+          "replies": [
+            {
+              "method": "skills/list",
+              "params": {},
+              "result": {
+                "skills": []
+              }
+            },
+            {
+              "method": "skills/get",
+              "params": {
+                "uri": "skill://acme/refunds/SKILL.md"
+              },
+              "result": {
+                "skill": {
+                  "uri": "skill://acme/refunds/SKILL.md",
+                  "frontmatter": {
+                    "name": "refunds",
+                    "description": "Process refund requests"
+                  },
+                  "resources": [
+                    {
+                      "uri": "skill://acme/refunds/SKILL.md",
+                      "digest": "sha256:e2c49460bbf408d11bb52f64c8e04bc6b1a88b8e05909991ff4ad94fce914b27",
+                      "size": 69
+                    }
+                  ]
+                }
+              }
+            },
+            {
+              "method": "resources/read",
+              "params": {
+                "uri": "skill://acme/refunds/SKILL.md"
+              },
+              "result": {
+                "contents": [
+                  {
+                    "uri": "skill://acme/refunds/SKILL.md",
+                    "text": "---\nname: refunds\ndescription: Process refund requests\n---\n\nBe kind.\n"
+                  }
+                ]
+              }
+            }
+          ]
+        }
+      },
+      "operations": [
+        {
+          "method": "add_mcp_server",
+          "server": "remote",
+          "label": "docs"
+        },
+        {
+          "method": "snapshot"
+        },
+        {
+          "method": "install_channel",
+          "channel": {
+            "id": "agent",
+            "type": "ai",
+            "model": {
+              "rounds": [
+                {
+                  "calls": [
+                    {
+                      "id": "activate",
+                      "name": "activate_skill",
+                      "arguments": {
+                        "name": "docs:skill://acme/refunds/SKILL.md"
+                      }
+                    }
+                  ]
+                },
+                {
+                  "text": "done"
+                }
+              ]
+            }
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "attach_channel",
+            "room_id": "room-1",
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        },
+        {
+          "method": "room_call",
+          "action": {
+            "call": "process_inbound",
+            "room_id": "room-1",
+            "message": {
+              "channel_id": "ws",
+              "sender_id": "ada",
+              "content": {
+                "type": "text",
+                "body": "Refund my order"
+              }
+            }
+          }
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "status": "ok",
+              "result": 0
+            },
+            {
+              "status": "ok",
+              "result": {
+                "has_entries": true,
+                "skill_names": [],
+                "listed_names": [],
+                "manifest": ""
+              }
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            },
+            {
+              "status": "ok"
+            }
+          ],
+          "requests": {
+            "remote": [
+              {
+                "method": "skills/list",
+                "params": {}
+              },
+              {
+                "method": "skills/get",
+                "params": {
+                  "uri": "skill://acme/refunds/SKILL.md"
+                }
+              },
+              {
+                "method": "resources/read",
+                "params": {
+                  "uri": "skill://acme/refunds/SKILL.md"
+                }
+              }
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tools": {
+            "activate_skill": 0
+          },
+          "system_prompt": {
+            "$contains": "A skill an MCP server's instructions point to by the URI of its SKILL.md, listed below or not, is activated as the server's label, a colon and that URI (for example hf:skill://refunds/SKILL.md)."
+          }
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "activate",
+              "name": "activate_skill",
+              "is_error": false,
+              "content": {
+                "$contains": "\"name\": \"docs:acme/refunds\""
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
