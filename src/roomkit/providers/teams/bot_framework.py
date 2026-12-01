@@ -2,10 +2,8 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import time
-import urllib.request
 from typing import TYPE_CHECKING, Any, cast
 
 from roomkit.models.delivery import ProviderResult
@@ -25,22 +23,6 @@ if TYPE_CHECKING:
     from botbuilder.core import BotFrameworkAdapter, TurnContext
 
 logger = logging.getLogger("roomkit.providers.teams")
-
-# Where the Bot Framework publishes its OpenID configurations, each naming
-# the JWKS (``jwks_uri``) that holds the keys its tokens are signed with.
-_OPENID_CONFIGURATIONS = (
-    "https://login.botframework.com/v1/.well-known/openidconfiguration",
-    "https://login.microsoftonline.com/botframework.com/v2.0/.well-known/openid-configuration",
-)
-
-# The longest wait, in seconds, for one of those documents.
-_METADATA_TIMEOUT = 10.0
-
-
-def _fetch_json(url: str) -> Any:
-    """The JSON document at ``url``: an OpenID configuration or a JWKS."""
-    with urllib.request.urlopen(url, timeout=_METADATA_TIMEOUT) as response:  # nosec B310  # fixed https URLs, or the jwks_uri they name
-        return json.load(response)
 
 
 class BotFrameworkTeamsProvider(TeamsProvider):
@@ -401,29 +383,29 @@ class BotFrameworkTeamsProvider(TeamsProvider):
         payload: bytes,
         signature: str,
     ) -> bool:
-        """Verify a Bot Framework JWT bearer token.
+        """Verify the Bot Framework's bearer token on a request.
 
-        Validates the JWT from the ``Authorization: Bearer <token>`` header
-        using Microsoft's OpenID Connect metadata and signing keys.
-
-        Requires the ``PyJWT`` and ``cryptography`` packages::
-
-            pip install PyJWT cryptography
+        Accepts what botbuilder's ``BotFrameworkAdapter`` accepts: a token
+        from the Bot Framework channel or from the Emulator, for this bot's
+        app id, signed with a key Microsoft publishes and endorses for the
+        activity's channel, within five minutes of its times; never a
+        skill's. A channel's token must name the ``serviceUrl`` the body
+        carries: the provider sends its replies, and its own token, to the
+        service URL a stored conversation reference holds.
 
         Args:
-            payload: Raw request body bytes (unused — Bot Framework signs
-                the token, not the payload).
-            signature: The full ``Authorization`` header value, including
-                the ``Bearer `` prefix, OR just the raw JWT token.
+            payload: The raw request body: the activity's JSON.
+            signature: The ``Authorization`` header value
+                (``Bearer <token>``), or the bare token.
 
         Returns:
-            True if the JWT is valid (signature, issuer, audience, expiry).
+            True if the token authenticates this body for this bot.
 
         Raises:
-            ValueError: If required dependencies are missing.
+            ValueError: If PyJWT is not installed.
         """
         try:
-            import jwt
+            from roomkit.providers.teams._auth import verify_token
         except ImportError as exc:
             raise ValueError(
                 "PyJWT[crypto] is required for Teams JWT verification. "
@@ -431,42 +413,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             ) from exc
 
         token = signature.removeprefix("Bearer ").strip()
-        if not token:
-            return False
-        try:
-            key_id = jwt.get_unverified_header(token).get("kid")
-        except jwt.PyJWTError:
-            return False
-
-        # Allowed issuers for Bot Framework v3.1 and v3.2
-        allowed_issuers = {
-            "https://api.botframework.com",
-            "https://sts.windows.net/d6d49420-f39b-4df7-a1dc-d59a935871db/",
-            "https://login.microsoftonline.com/d6d49420-f39b-4df7-a1dc-d59a935871db/v2.0",
-            f"https://sts.windows.net/{self._config.tenant_id}/",
-            f"https://login.microsoftonline.com/{self._config.tenant_id}/v2.0",
-        }
-
-        for openid_url in _OPENID_CONFIGURATIONS:
-            try:
-                # The keys are in the JWKS the configuration names, not in
-                # the configuration itself.
-                keys = jwt.PyJWKSet.from_dict(_fetch_json(_fetch_json(openid_url)["jwks_uri"]))
-                signing_key = next(key for key in keys.keys if key.key_id == key_id)
-                claims = jwt.decode(
-                    token,
-                    signing_key.key,
-                    algorithms=["RS256"],
-                    audience=self._config.app_id,
-                    options={"verify_exp": True},
-                )
-                issuer = claims.get("iss", "")
-                if issuer in allowed_issuers:
-                    return True
-            except Exception:  # nosec B112  # intentional: try next OpenID endpoint
-                continue
-
-        return False
+        return bool(token) and verify_token(token, payload, self._config.app_id)
 
     @staticmethod
     def _extract_text(event: RoomEvent) -> str:
