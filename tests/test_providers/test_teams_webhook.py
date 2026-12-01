@@ -20,6 +20,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 from jwt.algorithms import RSAAlgorithm
 
+from roomkit.providers.teams import _auth
 from roomkit.providers.teams.config import TeamsConfig
 
 
@@ -71,26 +72,41 @@ def signing_key() -> rsa.RSAPrivateKey:
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
 
-@pytest.fixture
-def microsoft(monkeypatch: pytest.MonkeyPatch, signing_key: rsa.RSAPrivateKey) -> None:
+class Microsoft:
     """Microsoft's metadata, served with no network: every OpenID
     configuration names the JWKS (``jwks_uri``), which holds the key three
     times: k1 endorsed for msteams, k2 for webchat only, k3 with no
-    endorsements."""
-    public = json.loads(RSAAlgorithm.to_jwk(signing_key.public_key()))
-    jwks = {
-        "keys": [
-            {**public, "kid": "k1", "use": "sig", "endorsements": ["msteams"]},
-            {**public, "kid": "k2", "use": "sig", "endorsements": ["webchat"]},
-            {**public, "kid": "k3", "use": "sig"},
-        ]
-    }
-    configuration = {"issuer": "https://issuer.example", "jwks_uri": KEYS_URL}
+    endorsements. ``now`` is the check's clock, in seconds."""
 
-    def urlopen(url: str, timeout: float | None = None) -> io.BytesIO:
-        return io.BytesIO(json.dumps(jwks if url == KEYS_URL else configuration).encode())
+    def __init__(self, signing_key: rsa.RSAPrivateKey) -> None:
+        public = json.loads(RSAAlgorithm.to_jwk(signing_key.public_key()))
+        self.jwks = {
+            "keys": [
+                {**public, "kid": "k1", "use": "sig", "endorsements": ["msteams"]},
+                {**public, "kid": "k2", "use": "sig", "endorsements": ["webchat"]},
+                {**public, "kid": "k3", "use": "sig"},
+            ]
+        }
+        self.asked: list[str] = []
+        self.now = 1000.0
 
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    def urlopen(self, url: str, timeout: float | None = None) -> io.BytesIO:
+        self.asked.append(url)
+        configuration = {"issuer": "https://issuer.example", "jwks_uri": KEYS_URL}
+        return io.BytesIO(json.dumps(self.jwks if url == KEYS_URL else configuration).encode())
+
+    @property
+    def key_fetches(self) -> int:
+        return self.asked.count(KEYS_URL)
+
+
+@pytest.fixture
+def microsoft(monkeypatch: pytest.MonkeyPatch, signing_key: rsa.RSAPrivateKey) -> Microsoft:
+    served = Microsoft(signing_key)
+    monkeypatch.setattr(urllib.request, "urlopen", served.urlopen)
+    monkeypatch.setattr(_auth, "_published", {})
+    monkeypatch.setattr(_auth, "_clock", lambda: served.now)
+    return served
 
 
 def _token(key: rsa.RSAPrivateKey, kid: str = "k1", **claims: Any) -> str:
@@ -200,6 +216,35 @@ class TestTeamsSignatureVerification:
         other = rsa.generate_private_key(public_exponent=65537, key_size=2048)
 
         assert provider.verify_signature(_body(), f"Bearer {_token(other)}") is False
+
+    # Before, every check fetched the OpenID configuration and the JWKS.
+    def test_the_keys_are_fetched_once_a_day(
+        self, microsoft: Microsoft, signing_key: rsa.RSAPrivateKey
+    ) -> None:
+        provider = _make_provider()
+        header = f"Bearer {_token(signing_key)}"
+
+        assert provider.verify_signature(_body(), header) is True
+        assert provider.verify_signature(_body(), header) is True
+        assert microsoft.key_fetches == 1
+
+        microsoft.now += _auth.KEYS_LIFETIME + 1
+        assert provider.verify_signature(_body(), header) is True
+        assert microsoft.key_fetches == 2
+
+    def test_a_key_id_the_keys_lack_fetches_them_again_at_most_once_an_hour(
+        self, microsoft: Microsoft, signing_key: rsa.RSAPrivateKey
+    ) -> None:
+        provider = _make_provider()
+        unknown = f"Bearer {_token(signing_key, kid='k9')}"
+        assert provider.verify_signature(_body(), f"Bearer {_token(signing_key)}") is True
+
+        assert provider.verify_signature(_body(), unknown) is False
+        assert microsoft.key_fetches == 1
+
+        microsoft.now += _auth.UNKNOWN_KEY_RETRY + 1
+        assert provider.verify_signature(_body(), unknown) is False
+        assert microsoft.key_fetches == 2
 
     def test_verify_empty_token(self) -> None:
         provider = _make_provider()

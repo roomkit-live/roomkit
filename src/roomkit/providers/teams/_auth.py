@@ -12,6 +12,8 @@ the service URL a conversation reference stores.
 from __future__ import annotations
 
 import json
+import math
+import time
 import urllib.request
 from typing import Any
 
@@ -45,6 +47,15 @@ CLOCK_TOLERANCE = 300
 
 # The longest wait, in seconds, for an OpenID configuration or a JWKS.
 METADATA_TIMEOUT = 10.0
+
+# How long fetched keys are kept, and how soon a key id they lack may fetch
+# them again, in seconds: botbuilder's.
+KEYS_LIFETIME = 24 * 3600.0
+UNKNOWN_KEY_RETRY = 3600.0
+
+# The keys each OpenID configuration named, with when they were fetched.
+_published: dict[str, tuple[float, list[dict[str, Any]]]] = {}
+_clock = time.monotonic
 
 # The app id a skill names when it calls with no credentials.
 _ANONYMOUS_SKILL = "AnonymousSkill"
@@ -94,9 +105,7 @@ def _activity(body: bytes) -> dict[str, Any] | None:
 def _verified(token: str, configuration: str, activity: dict[str, Any]) -> dict[str, Any]:
     """The token's claims, once its key, the key's endorsement, its
     signature and its times are checked; raises at the first that fails."""
-    key_id = jwt.get_unverified_header(token).get("kid")
-    published = _fetch_json(_fetch_json(configuration)["jwks_uri"])["keys"]
-    key = next(key for key in published if key.get("kid") == key_id)
+    key = _signing_key(configuration, jwt.get_unverified_header(token).get("kid"))
     endorsements = key.get("endorsements")
     channel = activity.get("channelId")
     if endorsements and channel and channel not in endorsements:
@@ -108,6 +117,35 @@ def _verified(token: str, configuration: str, activity: dict[str, Any]) -> dict[
         leeway=CLOCK_TOLERANCE,
         options={"verify_aud": False},
     )
+
+
+def _signing_key(configuration: str, key_id: str | None) -> dict[str, Any]:
+    """The published key ``key_id``, from the keys fetched within a day; a
+    key id they lack fetches them again, at most once an hour."""
+    fetched_at, keys = _published.get(configuration, (-math.inf, []))
+    if _clock() - fetched_at > KEYS_LIFETIME:
+        fetched_at, keys = _fetch_keys(configuration)
+    key = _find(keys, key_id)
+    if key is None and _clock() - fetched_at > UNKNOWN_KEY_RETRY:
+        fetched_at, keys = _fetch_keys(configuration)
+        key = _find(keys, key_id)
+    if key is None:
+        raise jwt.InvalidKeyError(f"no published key has the id {key_id!r}")
+    return key
+
+
+def _fetch_keys(configuration: str) -> tuple[float, list[dict[str, Any]]]:
+    """The keys in the JWKS the configuration names, kept with the time."""
+    keys = _fetch_json(_fetch_json(configuration)["jwks_uri"])["keys"]
+    _published[configuration] = (_clock(), keys)
+    return _published[configuration]
+
+
+def _find(keys: list[dict[str, Any]], key_id: str | None) -> dict[str, Any] | None:
+    """The key whose ``kid`` is ``key_id``; a token naming none has none."""
+    if key_id is None:
+        return None
+    return next((key for key in keys if key.get("kid") == key_id), None)
 
 
 def _caller(claims: dict[str, Any]) -> Any:
