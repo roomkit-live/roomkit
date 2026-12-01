@@ -1,0 +1,217 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-regeneration-from-a-locked-hook-turns-while-its-body-runs-and-answers-after-its-event",
+  "title": "A locked BEFORE_BROADCAST hook regenerates the room's last answer from its body: the call returns at once, naming the trigger with no answer, the agent's regenerated turn starts while the body still runs, and its answer waits for the room's lock and commits after the hook's event",
+  "rules": [
+    "§13.6",
+    "§13.5",
+    "§9.5.1 Reentrance",
+    "§9.5.1 Other commit paths"
+  ],
+  "requirements": [
+    "RK-13.6-026",
+    "RK-13.5-008",
+    "RK-13.5-017",
+    "RK-9.5.1-066"
+  ],
+  "notes": "A SYNC BEFORE_BROADCAST hook on the message second, which holds room-1's lock, regenerates the room's last answer from its body, then holds at its gate. The lock is reentrant for the body (§13.5), so the call chooses the message under it and returns at once, the trigger named and no answer in its result. The re-broadcast runs in the room's delivery lane off the lock (§13.6), ahead of the hook's event, and nothing in the lane is ahead of it, so the agent's regenerated turn reaches its gate while the body is still held. The regenerated answer runs its hooks under the room's lock (§9.5.1 Other commit paths): it waits for the lock the hook's pass holds, and commits after the hook's event, before that event's own answer, whose set waits behind the regeneration's in the lane. Waiting for the hook's work instead, the turn would never reach its gate while the body is held; committed on the lock lent to the body, the answer would come ahead of the hook's event, with no call waiting for the lock. Python: core/mixins/regenerate.py _plan_regeneration, whose _enqueue_regeneration places the plan with no under_lock and no behind_hook (only _enqueue_committed sets behind_hook, for an event a hook's body commits under the lock), and the lane takes the lock for the answer as for any pass. No unit says when that turn starts: RK-13.6-026 runs the broadcast in the lane off the lock, RK-13.5-008 lets the lane run without the lock, RK-13.5-017 lets the body take the lock again, and RK-9.5.1-066 has the answer take the lock. RK-9.5.1-030, whose delivery waits in the lane behind the work that made it, is not cited: it is an adopted call's, an event injected or a message (§9.5.1 Reentrance), and a regeneration is neither; a reading of RK-9.5.1-030 that covers every call made under the lock would have this turn wait for the hook's work. A release's answer made from a locked hook waits for the hook's work (RK-11.7.6-009): verification/a-release-from-a-hook-that-closes-the-room-is-answered-by-no-agent. A hook on an agent's answer is the work of the set that answer came from, which Python's lane runs to its end first: regenerate/a-regeneration-from-a-hook-on-an-agent-s-answer-waits-for-the-hook-s-section. The host's case: regenerate/a-caller-holding-a-room-s-lock-has-its-regenerated-turn-start-while-it-holds-it.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "regenerated-turn",
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Regenerated"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Second answer"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "second"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1",
+                "expect": {
+                  "result": {
+                    "event": {
+                      "id": "room-1#0"
+                    },
+                    "blocked": false,
+                    "response_events": []
+                  }
+                }
+              }
+            ],
+            "after_do_gate": "body-held"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "second"
+        }
+      },
+      "background": true,
+      "as": "second"
+    },
+    {
+      "wait_for": "body-held"
+    },
+    {
+      "wait_for": "regenerated-turn",
+      "pending": "second"
+    },
+    {
+      "open": "regenerated-turn"
+    },
+    {
+      "wait_for_lock": "room-1"
+    },
+    {
+      "open": "body-held"
+    },
+    {
+      "await": "second",
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 2
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "first"
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "First answer"
+          },
+          "responds_to": "room-1#0"
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "second"
+          }
+        },
+        {
+          "index": 3,
+          "content": {
+            "body": "Regenerated"
+          },
+          "responds_to": "room-1#0"
+        },
+        {
+          "index": 4,
+          "content": {
+            "body": "Second answer"
+          },
+          "responds_to": "room-1#2"
+        }
+      ]
+    }
+  }
+}
