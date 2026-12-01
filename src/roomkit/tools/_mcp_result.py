@@ -9,6 +9,7 @@ from typing import Any
 
 from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.utils import parse_data_uri
+from roomkit.tools._mcp_output_schema import schema_validator
 from roomkit.tools.compose import ToolResult
 from roomkit.tools.result import cut_result
 
@@ -163,7 +164,9 @@ def check_structured_content(name: str, schema: dict[str, Any], result: Any) -> 
 
     The MCP SDK's own check (``ClientSession.call_tool``), kept here so that a
     call never lists the server's tools to find a schema (RFC §21.2): the same
-    ``RuntimeError`` messages, and a ``$ref`` resolved within the schema only,
+    ``RuntimeError`` messages, the schema read as roomkit-rs reads it
+    (:func:`~roomkit.tools._mcp_output_schema.schema_validator`), and a
+    ``$ref`` resolved within the schema and the dialects' meta-schemas only,
     never fetched.
     """
     from jsonschema import SchemaError, ValidationError, validate
@@ -175,7 +178,8 @@ def check_structured_content(name: str, schema: dict[str, Any], result: Any) -> 
             f"Tool {name} has an output schema but did not return structured content"
         )
     try:
-        validate(result.structured_content, schema, registry=Registry())
+        validator = schema_validator(name, schema)
+        validate(result.structured_content, schema, cls=validator, registry=Registry())
     except ValidationError as e:
         raise RuntimeError(f"Invalid structured content returned by tool {name}: {e}") from e
     except (SchemaError, Unresolvable) as e:

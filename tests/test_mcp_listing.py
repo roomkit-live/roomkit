@@ -13,6 +13,7 @@ import sys
 import textwrap
 import time
 import urllib.request
+import warnings
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from types import SimpleNamespace
@@ -279,6 +280,79 @@ def test_a_remote_ref_is_refused_without_being_fetched(monkeypatch: pytest.Monke
     with pytest.raises(RuntimeError, match="Invalid schema for tool count"):
         check_structured_content("count", schema, SimpleNamespace(structured_content={"n": 1}))
     assert fetched == []
+
+
+_N = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+
+
+@pytest.mark.parametrize(
+    ("schema", "content", "outcome"),
+    [
+        ({"$schema": "http://json-schema.org/draft-04/schema#", **_N}, {"n": 1}, None),
+        (
+            {"$schema": "http://json-schema.org/draft-03/schema#", "type": "object"},
+            {"n": 1},
+            "Invalid schema for tool count: JSON Schema Draft 3 is not read",
+        ),
+        ({"properties": {"n": {"$ref": "#/$defs/absent"}}}, {}, "Invalid schema"),
+        ({"properties": {"n": {"$ref": "#absent"}}}, {}, "Invalid schema"),
+        (
+            {"properties": {"n": {"$ref": "https://schemas.invalid/a#/$defs/x"}}},
+            {},
+            "Invalid schema",
+        ),
+        # A whole document not held is read only where a result reaches it.
+        ({"properties": {"n": {"$ref": "https://schemas.invalid/a"}}}, {}, None),
+        ({"properties": {"n": {"$ref": "https://schemas.invalid/a#"}}}, {}, None),
+        (
+            {"$defs": {"x": {"$ref": "#/$defs/absent"}}, "examples": [{"$ref": "#/nowhere"}]},
+            {},
+            None,
+        ),
+        (
+            {
+                "$defs": {"x": {"$ref": "#/$defs/absent"}},
+                "properties": {"n": {"$ref": "#/$defs/x"}},
+            },
+            {},
+            "Invalid schema",
+        ),
+        ({"$schema": "https://schemas.invalid/unknown", **_N}, {}, "Invalid structured content"),
+    ],
+    ids=[
+        "draft-4",
+        "draft-3",
+        "local-pointer-unreached",
+        "local-anchor-unreached",
+        "remote-pointer-unreached",
+        "remote-document-unreached",
+        "remote-document-empty-fragment",
+        "annotation-and-unused-defs",
+        "definition-a-reference-reaches",
+        "unknown-dialect-as-2020-12",
+    ],
+)
+def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
+    schema: dict[str, Any], content: dict[str, Any], outcome: str | None
+) -> None:
+    result = SimpleNamespace(structured_content=content)
+    if outcome is None:
+        check_structured_content("count", schema, result)
+        return
+    with pytest.raises(RuntimeError, match=outcome):
+        check_structured_content("count", schema, result)
+
+
+def test_an_unknown_dialect_is_read_with_a_warning_not_a_deprecation(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    schema = {"$schema": "https://schemas.invalid/unknown", **_N}
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        check_structured_content("count", schema, SimpleNamespace(structured_content={"n": 1}))
+    assert "names an unknown dialect (https://schemas.invalid/unknown); read as 2020-12" in (
+        caplog.text
+    )
 
 
 class _Pages:
