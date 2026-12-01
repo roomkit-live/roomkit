@@ -10,7 +10,8 @@
   "requirements": [
     "RK-22.1-032",
     "RK-22.1-064",
-    "RK-13.5-008"
+    "RK-13.5-008",
+    "RK-9.5.1-072"
   ],
   "notes": "The host takes room-1's lock from the kit's lock_manager, outside any pass, and delivers into room-1 with the kit's default strategy (Immediate). The publication commits within the host's section; its call returns sent without waiting for the turn it asks, which needs that lock (§10.1 step 18), so turn_complete is false. Its delivery set runs in the room's lane, which needs no lock (§13.5): the host belongs to no work of the room for it to wait behind, so other, which does not carry the publication, receives it while the host still holds the lock. Waiting for the host's release instead, the delivery would never reach other's gate under the lock. human carries the publication and is not delivered its own message (§7.5). Python: core/mixins/lane_execution.py _enqueue_committed, whose plan waits behind a hook the lock is lent to (lending_hook), none for a host's lock. A release's answer made under a lock, which waits for that lock's work (§11.7.6), is verification/'s.",
   "setup": {
