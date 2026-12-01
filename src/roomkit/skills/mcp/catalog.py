@@ -33,7 +33,7 @@ from roomkit.skills.mcp.server import MCPSkillServer
 from roomkit.skills.mcp.skill import MCPSkill
 from roomkit.skills.mcp.verify import verify_frontmatter, verify_skill_resource
 from roomkit.skills.models import SkillMetadata
-from roomkit.skills.parser import frontmatter_text, valid_skill_name
+from roomkit.skills.parser import frontmatter_text
 
 logger = logging.getLogger("roomkit.skills.mcp")
 
@@ -97,6 +97,16 @@ def served_name_for(name: str) -> str:
         return f"{label}:{skill_path(uri)}"
     except SkillValidationError:
         return name
+
+
+def _names_skill(path: str, uri: str) -> bool:
+    """Whether *path* is the path Names gives the ``SKILL.md`` at *uri*: one
+    holding a ``.`` or ``..`` segment, ending in no skill name, or written
+    ``skill://`` names no skill."""
+    try:
+        return skill_path(uri) == path
+    except SkillValidationError:
+        return False
 
 
 def served_metadata(name: str, entry: SkillEntry) -> SkillMetadata:
@@ -265,13 +275,10 @@ class MCPSkillCatalog:
         """
         label, _, path = name.partition(":")
         origin = self._origins.get(label)
-        if (
-            origin is None
-            or not _PATH.fullmatch(path)
-            or not valid_skill_name(path.rsplit("/", 1)[-1])
-        ):
-            raise SkillValidationError(f"Skill {name!r} not found")
         uri = f"{path}/SKILL.md" if "://" in path else f"skill://{path}/SKILL.md"
+        if origin is None or not _PATH.fullmatch(path) or not _names_skill(path, uri):
+            # No skill's name: no server is asked (RFC §24.7).
+            raise SkillValidationError(f"Skill {name!r} not found")
         entry = await self._get(origin, name, uri)
         if served_name(label, entry) != name:
             raise SkillValidationError(f"Skill {name!r} not found")

@@ -185,6 +185,17 @@ async def test_inline_delivery_marks_a_served_skill_unavailable() -> None:
         result = await _call(channel, provider, session, "activate_skill", {"name": NAME})
         assert "unavailable in this session" in json.dumps(result)
         assert server.reads == []
+        assert "hf:skill://refunds/SKILL.md" not in prompt
+
+
+async def test_inline_delivery_tells_nothing_of_a_server_that_lists_nothing() -> None:
+    # No served skill activates in inline_full mode (RFC §24.7): a server's
+    # unlisted skills give the session no skill tool, nor a way to name them.
+    async with _session(mode="inline_full", listed=set()) as (channel, provider, _, server):
+        connect = next(c.args for c in provider.calls if c.method == "connect")
+        assert "activate_skill" not in [tool["name"] for tool in connect.get("tools") or []]
+        assert "hf:skill://refunds/SKILL.md" not in (connect["system_prompt"] or "")
+        assert server.requests == [("skills/list", {})]
 
 
 async def test_a_session_keeps_a_served_body_fenced_after_the_registry_drops_it() -> None:

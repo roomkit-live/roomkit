@@ -90,7 +90,7 @@ async def main() -> None:
                 channel_id="member", sender_id="u1", content=TextContent(body="I want a refund")
             )
         )
-        logger.info("Activated under its name: %s", registry.skill_names)
+        logger.info("Active in the room, under its name: %s", agent.active_skill_names("room"))
         await kit.close()
 
 

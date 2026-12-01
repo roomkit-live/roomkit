@@ -18,6 +18,7 @@ from roomkit.channels._skill_constants import (
     ACTIVATE_SKILL_SCHEMA,
     READ_REFERENCE_SCHEMA,
     RUN_SCRIPT_SCHEMA,
+    SERVED_SKILLS_BY_URI_NOTE,
     SERVED_SKILLS_PREAMBLE,
     SKILL_INFRA_TOOL_NAMES,
     SKILLS_INLINE_PREAMBLE,
@@ -105,6 +106,21 @@ class RequiredToolsCheck:
         return not self.missing
 
 
+def session_registry(skills: SkillRegistry, delivery_mode: str) -> SkillRegistry:
+    """The registry a session in *delivery_mode* reads: in ``inline_full``
+    mode, the served skills marked unavailable, as loading every body when the
+    session starts would fetch them ahead of need, and no server asked for a
+    skill its listing did not hold, which no activation could load (RFC §24.7)."""
+    if delivery_mode != "inline_full" or not skills.has_served:
+        return skills
+    # Every name copied, marks kept: a copy narrowed to them takes no server whole.
+    view = skills.copy([*skills.skill_names, *skills.unavailable_skills])
+    for name in view.skill_names:
+        if view.is_served(name):
+            view.mark_unavailable(name, _INLINE_UNAVAILABLE)
+    return view
+
+
 class RealtimeSkillSupport:
     """Skill delivery and gates scoped to one live conversation.
 
@@ -188,7 +204,11 @@ class RealtimeSkillSupport:
             preamble += SKILLS_NO_SCRIPTS_NOTE
         if self._skills.has_served:
             preamble += SERVED_SKILLS_PREAMBLE
-        skills_xml = self._session_registry().to_prompt_xml()
+        registry = self._session_registry()
+        if registry._asks_unlisted:
+            # Only where an activation may ask a server for it (RFC §24.7).
+            preamble += SERVED_SKILLS_BY_URI_NOTE
+        skills_xml = registry.to_prompt_xml()
         skill_block = f"\n\n{preamble}\n\n{skills_xml}"
 
         if self._delivery_mode == "inline_full":
@@ -218,16 +238,8 @@ class RealtimeSkillSupport:
         return "# Loaded skill instructions (binding rules)\n\n" + "\n\n".join(sections)
 
     def _session_registry(self) -> SkillRegistry:
-        """The registry a session reads: in ``inline_full`` mode, the served
-        skills marked unavailable, as loading every body when the session
-        starts would fetch them ahead of need (RFC §24.7)."""
-        if self._delivery_mode != "inline_full" or not self._skills.has_served:
-            return self._skills
-        view = self._skills.copy()
-        for name in view.skill_names:
-            if view.is_served(name):
-                view.mark_unavailable(name, _INLINE_UNAVAILABLE)
-        return view
+        """The registry a session reads (:func:`session_registry`)."""
+        return session_registry(self._skills, self._delivery_mode)
 
     # -- Per-session activation tracking --
 

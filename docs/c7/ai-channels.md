@@ -1026,8 +1026,13 @@ async with MCPToolProvider.from_url("https://huggingface.co/mcp", discover=False
   a registry that registered a server keeps the skill tools on its channels
   even when the server lists nothing, and the model may name a skill by the
   URI its server's instructions give, after the label
-  (`hf:skill://some/path/SKILL.md` activates `hf:some/path`). A copy narrowed
-  to some names (`registry.copy([...])`) reaches those names only.
+  (`hf:skill://some/path/SKILL.md` activates `hf:some/path`), as the preamble
+  tells it. A copy narrowed to some names (`registry.copy([...])`) reaches
+  those names only and is not told so, nor is a realtime session in
+  `inline_full` mode, where no served skill activates. An `ON_TOOL_CALL` hook
+  reads the name as the model wrote it, the URI spelling included: gate a
+  served skill in the registry (`mark_unavailable`, a narrowed copy), which
+  reads the skill's name.
 - **Registering the server again** replaces its entries: a skill it no longer
   offers, or offers in a form the host does not take, retires in the registry
   and in every copy of it.

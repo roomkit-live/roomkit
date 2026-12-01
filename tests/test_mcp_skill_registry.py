@@ -294,6 +294,10 @@ class TestLoading:
             # A path whose last segment is no skill name: no SKILL.md URI ends in it.
             "hf:acme/billing/refunds/SKILL.md",
             "hf:skill://acme/billing/refunds/SKILL.md/SKILL.md",
+            # Paths Names never gives a SKILL.md URI.
+            "hf:acme/billing/../billing/refunds",
+            "hf:./acme/billing/refunds",
+            "hf:skill://acme/billing/refunds",
         ],
     )
     async def test_a_name_no_skill_has_is_not_asked_of_the_server(self, name: str) -> None:

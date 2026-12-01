@@ -441,7 +441,8 @@ class SkillRegistry:
         ``references/`` directory. A served skill reads a path inside the
         skill (``templates/invoice.md``) that the entry it was loaded from
         lists, from its own server, checked against that entry; it must be
-        loaded (activated) first.
+        loaded (activated) first. It may be named by its ``SKILL.md``'s URI,
+        as :meth:`load_skill` reads it.
 
         Raises:
             KeyError: No skill *name* is loaded or found here.
@@ -455,6 +456,7 @@ class SkillRegistry:
             SkillManifestTooLargeError: A shared catalog refusal cannot fit
                 in this registry's manifest; no cached file is returned.
         """
+        name = served_name_for(name)
         if self._mcp.label_of(name) is None:
             skill = await asyncio.to_thread(self.get_skill, name)
             if skill is None:
@@ -637,7 +639,14 @@ class SkillRegistry:
         one marked unavailable, whose reason it gives instead of guessing, or
         an MCP server this registry registered whole, which may serve skills
         its listing does not hold (an empty listing included: RFC §24.7)."""
-        return bool(self._metadata or self._unavailable or self._owned_labels)
+        return bool(self._metadata or self._unavailable or self._asks_unlisted)
+
+    @property
+    def _asks_unlisted(self) -> bool:
+        """Whether an activation may ask a server for a skill its listing did
+        not hold: a server this registry took whole, never a copy narrowed to
+        some names (RFC §24.7)."""
+        return bool(self._owned_labels)
 
     def to_prompt_xml(self) -> str:
         """Generate spec-compliant <available_skills> XML block.

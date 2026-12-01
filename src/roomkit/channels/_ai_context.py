@@ -37,6 +37,9 @@ from roomkit.channels._mark_copies import (
 from roomkit.channels._runtime_record import HANDBACK, RUNTIME_RECORD, written_by_runtime
 from roomkit.channels._server_instructions import with_server_instructions
 from roomkit.channels._skill_constants import (
+    SERVED_SKILLS_BY_URI_NOTE as _SERVED_SKILLS_BY_URI_NOTE,
+)
+from roomkit.channels._skill_constants import (
     SERVED_SKILLS_PREAMBLE as _SERVED_SKILLS_PREAMBLE,
 )
 from roomkit.channels._skill_constants import (
@@ -828,6 +831,9 @@ class AIContextMixin(_AIChannelContract):
                 preamble += _SKILLS_NO_SCRIPTS_NOTE
             if skills.has_served:
                 preamble += _SERVED_SKILLS_PREAMBLE
+            if skills._asks_unlisted:
+                # Only where an activation may ask a server for it (RFC §24.7).
+                preamble += _SERVED_SKILLS_BY_URI_NOTE
             skills_xml = skills.to_prompt_xml()
             skill_block = f"\n\n{preamble}\n\n{skills_xml}"
             system_prompt = (system_prompt or "") + skill_block

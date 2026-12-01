@@ -171,7 +171,8 @@ async def handle_read_reference(
     skills: SkillRegistry,
 ) -> str:
     """Read a reference file from a skill."""
-    skill_name = arguments.get("skill_name", "")
+    # A served skill named by its SKILL.md's URI is read under its name.
+    skill_name = served_name_for(arguments.get("skill_name", ""))
     filename = arguments.get("filename", "")
     try:
         content = await skills.read_file(skill_name, filename)

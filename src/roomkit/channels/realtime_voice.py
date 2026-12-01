@@ -772,9 +772,9 @@ class RealtimeVoiceChannel(
         initial system_instruction. Others default to ``on_demand`` so
         the prompt stays short until a skill is activated.
         """
-        if not (skills and skills.has_entries):
+        if skills is None:
             return None
-        from roomkit.channels._realtime_skills import RealtimeSkillSupport
+        from roomkit.channels._realtime_skills import RealtimeSkillSupport, session_registry
 
         provider = self._provider
         if skill_delivery_mode is None:
@@ -783,6 +783,8 @@ class RealtimeVoiceChannel(
             )
         else:
             resolved_mode = skill_delivery_mode
+        if not session_registry(skills, resolved_mode).has_entries:
+            return None
         support = RealtimeSkillSupport(
             skills,
             script_executor,

@@ -154,10 +154,31 @@ async def test_a_skill_its_server_points_to_by_uri_activates_with_nothing_listed
     assert server.requests == [("skills/list", {}), ("skills/get", {"uri": PDF.uri})]
 
 
-async def test_a_file_is_read_from_its_server_naming_its_origin(streaming: bool) -> None:
+async def test_a_copy_narrowed_to_some_names_is_not_told_to_name_a_skill_by_uri(
+    streaming: bool,
+) -> None:
+    # A narrowed copy asks its servers for no other skill (RFC §24.7).
+    server = FakeSkillServer([PDF])
+    registry = SkillRegistry()
+    await registry.add_mcp_server(server, "hf")
+    prompts = []
+    for skills in (registry, registry.copy([NAME])):
+        provider = MockAIProvider(ai_responses=[_say("done")], streaming=streaming)
+        await _turn(AIChannel("ai1", provider=provider, skills=skills))
+        prompts.append(provider.calls[0].system_prompt or "")
+    whole, narrowed = prompts
+    assert "hf:skill://refunds/SKILL.md" in whole and "hf:skill://refunds/SKILL.md" not in narrowed
+    assert "served by the MCP server under that label" in narrowed
+
+
+# A served skill named by its SKILL.md's URI is read under its name too.
+@pytest.mark.parametrize("named", [NAME, f"hf:{PDF.uri}"])
+async def test_a_file_is_read_from_its_server_naming_its_origin(
+    streaming: bool, named: str
+) -> None:
     script = [
-        _call("activate_skill", name=NAME),
-        _call("read_skill_reference", skill_name=NAME, filename="templates/invoice.md"),
+        _call("activate_skill", name=named),
+        _call("read_skill_reference", skill_name=named, filename="templates/invoice.md"),
         _say("done"),
     ]
     channel, _, _ = await _setup(script, streaming)
