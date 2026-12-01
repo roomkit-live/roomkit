@@ -1,39 +1,42 @@
 """How an MCP tool's output schema is read before a result is checked (RFC §21.2).
 
-Read alike by roomkit and roomkit-rs (RK-21.2-062):
+The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
 
-- in the dialect its ``$schema`` names, Draft 4 to 2020-12; none names
-  2020-12; one unknown is read as 2020-12, with a warning; Draft 3 is not read,
-  the schema invalid, nor is its meta-schema reached by a reference;
-- its references (``$ref``, ``$dynamicRef``) resolve within the schema and the
-  meta-schemas of those dialects, nothing fetched. One with a fragment (a JSON
-  pointer, an anchor) that names nothing, in the schema or in a document not
-  held, invalidates the schema whether a result reaches it or not, wherever
-  the dialect applies a subschema to a result: from the root and through what
-  the references reach, a whole document the schema holds included; not a
-  definition no such reference reaches, a ``then`` or ``else`` without ``if``,
-  the siblings of a ``$ref`` before 2019-09, ``contentSchema``, an example or
-  an annotation. One naming a whole document not held fails only where a
-  result reaches it. A reference that is no URI reference invalidates the
-  schema wherever it is written in a subschema.
+- the dialect is the one whose URI ``$schema`` names exactly (an empty
+  fragment allowed), Draft 4 to 2020-12; none, or any other URI, reads as
+  2020-12, with a warning; Draft 3 is not read: a schema naming it, at its root
+  or in a subschema, or writing a reference to its meta-schema, is invalid;
+- formats are not checked, neither in the result nor in the schema;
+- references resolve within the schema and the meta-schemas of the dialects
+  read, nothing fetched. One with a fragment (a JSON pointer, an anchor) that
+  names nothing, in the schema or in a document not held, invalidates the
+  schema whether a result reaches it or not, wherever the dialect applies a
+  subschema to a result: from the root and through what the references reach,
+  a document the schema embeds included; not a definition no such reference
+  reaches, a ``then`` or ``else`` without ``if``, the siblings of a ``$ref``
+  before 2019-09, ``contentSchema``, an example or an annotation. A reference
+  that is no URI reference invalidates the schema wherever a subschema writes
+  it. One naming a whole document not held fails only where a result reaches
+  it.
 
-A schema is read once per tool and schema, not at each call. ``jsonschema``
-and ``referencing`` come with the ``mcp`` extra: imported where they are used.
+A provider reads each tool's schema once per listing (:func:`read_schema`),
+then checks each result against that reading. ``jsonschema`` and
+``referencing`` come with the ``mcp`` extra: imported where they are used.
 """
 
 from __future__ import annotations
 
-import functools
-import json
+import contextlib
 import logging
 import re
 from collections.abc import Iterator
+from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
-_DRAFT_3_META_SCHEMA = "http://json-schema.org/draft-03/schema"
+_DRAFT_3 = "http://json-schema.org/draft-03/schema"
 
 _DIALECTS = {
     "http://json-schema.org/draft-04/schema": "Draft4Validator",
@@ -45,7 +48,16 @@ _DIALECTS = {
 """The dialects read, by the URI ``$schema`` names them with (an empty
 fragment, ``#``, allowed), and the validator of each; any other is unknown."""
 
-_BEFORE_2019 = frozenset({"draft-04", "draft-06", "draft-07"})
+_REFERENCES = {
+    "draft-04": ("$ref",),
+    "draft-06": ("$ref",),
+    "draft-07": ("$ref",),
+    "draft2019-09": ("$ref", "$recursiveRef"),
+    "draft2020-12": ("$ref", "$dynamicRef"),
+}
+"""The keywords that reference a schema, in each dialect."""
+
+_REF_ALONE = frozenset({"draft-04", "draft-06", "draft-07"})
 """Where a ``$ref`` makes its siblings unread, and ``dependencies`` is a keyword."""
 
 _DEFINITIONS = ("$defs", "definitions")
@@ -57,55 +69,47 @@ _URI_REFERENCE = re.compile(r"(?:[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=]|%[0-9A-Fa-
 _SHOWN = 256
 """How much of a reference, or of a dialect, a message or a warning shows."""
 
-_CACHED_READINGS = 512
-
 
 class _UnreadError(Exception):
     """Why a schema is invalid, in a message that names what made it so."""
 
 
-def schema_validator(name: str, schema: dict[str, Any]) -> Any:
-    """The ``jsonschema`` validator class that reads *schema*, the output
-    schema tool *name* was listed with.
+@dataclass(frozen=True, slots=True)
+class SchemaReading:
+    """An output schema as read: the validator a result is checked with, or
+    why the schema is invalid (``Invalid schema for tool …``)."""
 
-    Raises:
-        RuntimeError: the schema is invalid, ``Invalid schema for tool …``.
-    """
-    try:
-        text = json.dumps(schema, sort_keys=True, separators=(",", ":"))
-    except (TypeError, ValueError) as error:
-        raise RuntimeError(f"Invalid schema for tool {name}: {error}") from error
-    validator, why = _reading(name, text)
-    if why is not None:
-        raise RuntimeError(f"Invalid schema for tool {name}: {why}")
-    return validator
+    validator: Any = None
+    invalid: str | None = None
 
 
-@functools.lru_cache(maxsize=_CACHED_READINGS)
-def _reading(name: str, text: str) -> tuple[Any, str | None]:
-    """The validator reading the schema written *text*, or why it is invalid."""
+def read_schema(name: str, schema: Any) -> SchemaReading:
+    """Read *schema*, the output schema tool *name* was listed with."""
     from jsonschema import SchemaError
 
-    schema = json.loads(text)
     try:
-        validator = _dialect(name, schema)
-        validator.check_schema(schema)
-        _check_references(schema, validator)
+        validator, specification = _dialect(name, schema)
+        validator.check_schema(schema, format_checker=None)
+        registry = _check_references(schema, specification)
+        return SchemaReading(validator=validator(schema, registry=registry))
     except SchemaError as error:
-        return None, error.message[:_SHOWN]
+        return SchemaReading(invalid=error.message[:_SHOWN])
     except _UnreadError as error:
-        return None, str(error)
-    return validator, None
+        return SchemaReading(invalid=str(error))
+    except RecursionError:
+        return SchemaReading(invalid="it nests too deep to be read")
 
 
-def _dialect(name: str, schema: Any) -> Any:
+def _dialect(name: str, schema: Any) -> tuple[Any, Any]:
+    """The validator class reading *schema*, and its ``referencing`` dialect."""
     import jsonschema
+    from referencing.jsonschema import DRAFT202012, specification_with
 
     dialect = schema.get("$schema") if isinstance(schema, dict) else None
     if not isinstance(dialect, str):
-        return jsonschema.Draft202012Validator
+        return jsonschema.Draft202012Validator, DRAFT202012
     uri = dialect.removesuffix("#")
-    if uri == _DRAFT_3_META_SCHEMA:
+    if uri == _DRAFT_3:
         raise _UnreadError(f"JSON Schema Draft 3 is not read ({dialect!r})")
     validator = _DIALECTS.get(uri)
     if validator is None:
@@ -114,74 +118,90 @@ def _dialect(name: str, schema: Any) -> Any:
             name,
             dialect[:_SHOWN],
         )
-        return jsonschema.Draft202012Validator
-    return getattr(jsonschema, validator)
+        return jsonschema.Draft202012Validator, DRAFT202012
+    return getattr(jsonschema, validator), specification_with(uri)
 
 
-def _check_references(schema: Any, validator: Any) -> None:
-    """Resolve the references where *schema* is applied to a result, and
-    check every reference it writes is a URI reference."""
+def _check_references(schema: Any, specification: Any) -> Any:
+    """Check what every subschema writes, then resolve the references where
+    *schema* is applied to a result; the registry, crawled once, a validator
+    resolves its references in."""
     from jsonschema_specifications import REGISTRY
+    from referencing import Registry
     from referencing.exceptions import Unresolvable
-    from referencing.jsonschema import DRAFT202012, specification_with
 
-    specification = specification_with(validator.META_SCHEMA["$schema"], default=DRAFT202012)
-    for reference in _written_references(specification, schema):
-        _check_syntax(reference)
+    keywords = _REFERENCES[specification.name]
+    for subschema in _subschemas(specification, schema):
+        _check_written(subschema, keywords)
     resource = specification.create_resource(schema)
     base = resource.id() or ""
-    registry = REGISTRY.with_resource(base, resource)
+    own = Registry().with_resource(base, resource)
+    # Anchors found once, not at each lookup; referencing cannot crawl a
+    # Draft 4-7 schema whose dependencies mix arrays and schemas.
+    with contextlib.suppress(AttributeError, TypeError):
+        own = own.crawl()
     try:
-        if _has_anchor_reference(specification, schema):
-            # An anchor is found by crawling: once, not at each lookup.
-            registry = registry.crawl()
-        _resolve_applied(specification, registry.resolver(base_uri=base), schema)
+        resolver = REGISTRY.combine(own).resolver(base_uri=base)
+        _resolve_applied(specification, keywords, resolver, schema)
     except Unresolvable as error:
         raise _UnreadError(f"a reference names nothing ({_shown(error)})") from error
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
+    return own
 
 
-def _resolve_applied(specification: Any, resolver: Any, schema: Any) -> None:
+def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None:
+    """Refuse what a subschema writes that no reading accepts: Draft 3 named,
+    a reference that is no URI reference, one to Draft 3's meta-schema."""
+    dialect = subschema.get("$schema")
+    if isinstance(dialect, str) and dialect.removesuffix("#") == _DRAFT_3:
+        raise _UnreadError(f"JSON Schema Draft 3 is not read ({dialect[:_SHOWN]!r})")
+    for keyword in keywords:
+        reference = subschema.get(keyword)
+        if not isinstance(reference, str):
+            continue
+        _check_syntax(reference)
+        if reference.partition("#")[0].removesuffix("#") == _DRAFT_3:
+            raise _UnreadError(f"JSON Schema Draft 3 is not read ({reference[:_SHOWN]!r})")
+
+
+def _resolve_applied(
+    specification: Any, keywords: tuple[str, ...], resolver: Any, schema: Any
+) -> None:
     """Walk the subschemas the dialect applies, from the root and through the
     references, resolving each reference met."""
     pending: list[tuple[Any, Any]] = [(resolver, schema)]
     read: set[int] = set()
-    draft_3 = _draft_3_objects()
     while pending:
         resolver, contents = pending.pop()
         if not isinstance(contents, dict) or id(contents) in read:
             continue
         read.add(id(contents))
-        for keyword in ("$ref", "$dynamicRef"):
+        for keyword in keywords:
             reference = contents.get(keyword)
             if isinstance(reference, str):
-                reached = _reach(resolver, reference, draft_3)
+                reached = _reach(resolver, reference)
                 if reached is not None:
                     pending.append((reached.resolver, reached.contents))
-        if specification.name in _BEFORE_2019 and "$ref" in contents:
+        if specification.name in _REF_ALONE and "$ref" in contents:
             # Its siblings are not read in these dialects.
             continue
         for subresource in _applied_subresources(specification, contents):
             pending.append((resolver.in_subresource(subresource), subresource.contents))
 
 
-def _reach(resolver: Any, reference: str, draft_3: frozenset[int]) -> Any:
+def _reach(resolver: Any, reference: str) -> Any:
     """What *reference* reaches, or ``None`` for a whole document not held,
     which only a result that reaches it fails."""
     from referencing.exceptions import Unresolvable
 
     if reference.partition("#")[2]:
-        reached = resolver.lookup(reference)
-    else:
-        try:
-            reached = resolver.lookup(reference)
-        except Unresolvable:
-            # A whole document the host does not hold.
-            return None
-    if id(reached.contents) in draft_3:
-        raise _UnreadError(f"JSON Schema Draft 3 is not read ({reference[:_SHOWN]!r})")
-    return reached
+        return resolver.lookup(reference)
+    try:
+        return resolver.lookup(reference)
+    except Unresolvable:
+        # A whole document the host does not hold.
+        return None
 
 
 def _applied_subresources(specification: Any, contents: dict[str, Any]) -> Iterator[Any]:
@@ -198,44 +218,28 @@ def _applied_subresources(specification: Any, contents: dict[str, Any]) -> Itera
     for subresource in specification.create_resource(rest).subresources():
         if isinstance(subresource.contents, dict):
             yield subresource
-    if specification.name in _BEFORE_2019 and isinstance(dependencies, dict):
+    if specification.name in _REF_ALONE and isinstance(dependencies, dict):
         # A schema dependency, whatever the kind of the dependencies before it.
         for value in dependencies.values():
             if isinstance(value, dict):
                 yield specification.create_resource(value)
 
 
-def _written_references(specification: Any, schema: Any) -> Iterator[str]:
-    """Every reference written in a subschema of *schema*, definitions and
-    unapplied subschemas included."""
+def _subschemas(specification: Any, schema: Any) -> Iterator[dict[str, Any]]:
+    """Every subschema *schema* writes, definitions and unapplied ones
+    included, ``dependencies`` read whatever the kind of its first value."""
     pending = [schema]
     while pending:
         contents = pending.pop()
         if not isinstance(contents, dict):
             continue
-        for keyword in ("$ref", "$dynamicRef"):
-            reference = contents.get(keyword)
-            if isinstance(reference, str):
-                yield reference
-        pending.extend(_subschemas(specification, contents))
-
-
-def _subschemas(specification: Any, contents: dict[str, Any]) -> list[Any]:
-    """Every subschema *contents* writes, ``dependencies`` read whatever the
-    kind of its first value."""
-    written = {key: value for key, value in contents.items() if key != "dependencies"}
-    found = [sub.contents for sub in specification.create_resource(written).subresources()]
-    dependencies = contents.get("dependencies")
-    if isinstance(dependencies, dict):
-        found.extend(value for value in dependencies.values() if isinstance(value, dict))
-    return found
-
-
-def _has_anchor_reference(specification: Any, schema: Any) -> bool:
-    return any(
-        (fragment := reference.partition("#")[2]) and not fragment.startswith("/")
-        for reference in _written_references(specification, schema)
-    )
+        yield contents
+        written = {key: value for key, value in contents.items() if key != "dependencies"}
+        resource = specification.create_resource(written)
+        pending.extend(sub.contents for sub in resource.subresources())
+        dependencies = contents.get("dependencies")
+        if isinstance(dependencies, dict):
+            pending.extend(dependencies.values())
 
 
 def _check_syntax(reference: str) -> None:
@@ -245,23 +249,6 @@ def _check_syntax(reference: str) -> None:
         urlsplit(reference)
     except ValueError as error:
         raise _UnreadError(f"a reference is no URI reference ({reference[:_SHOWN]!r})") from error
-
-
-@functools.cache
-def _draft_3_objects() -> frozenset[int]:
-    """The objects of the Draft 3 meta-schema, which a reference may not reach."""
-    from jsonschema_specifications import REGISTRY
-
-    found: set[int] = set()
-    pending: list[Any] = [REGISTRY.contents(_DRAFT_3_META_SCHEMA)]
-    while pending:
-        value = pending.pop()
-        if isinstance(value, dict):
-            found.add(id(value))
-            pending.extend(value.values())
-        elif isinstance(value, list):
-            pending.extend(value)
-    return frozenset(found)
 
 
 def _shown(error: Exception) -> str:

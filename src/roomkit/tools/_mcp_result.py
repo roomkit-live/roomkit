@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import string
 from typing import Any
 
 from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.utils import parse_data_uri
-from roomkit.tools._mcp_output_schema import schema_validator
+from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
 from roomkit.tools.compose import ToolResult
 from roomkit.tools.result import cut_result
 
@@ -159,29 +160,35 @@ def handler_result(result: Any, name: str) -> ToolResult:
     return _join([p.text for p in parts if isinstance(p, AITextPart)])
 
 
-def check_structured_content(name: str, schema: dict[str, Any], result: Any) -> None:
+def check_structured_content(
+    name: str, schema: dict[str, Any], result: Any, reading: SchemaReading | None = None
+) -> None:
     """Raise when a tool's result breaks the output schema it was listed with.
 
     The MCP SDK's own check (``ClientSession.call_tool``), kept here so that a
     call never lists the server's tools to find a schema (RFC §21.2): the same
-    ``RuntimeError`` messages, the schema read as roomkit-rs reads it
-    (:func:`~roomkit.tools._mcp_output_schema.schema_validator`), and a
-    ``$ref`` resolved within the schema and the dialects' meta-schemas only,
-    never fetched.
+    ``RuntimeError`` messages, the schema read by the rule roomkit-rs keeps
+    too (:mod:`~roomkit.tools._mcp_output_schema`), a ``$ref`` resolved within
+    the schema and the dialects' meta-schemas only, never fetched. *reading*
+    is the schema as the provider read it once; without one it is read here.
     """
-    from jsonschema import SchemaError, ValidationError, validate
-    from referencing import Registry
+    from jsonschema.exceptions import best_match
     from referencing.exceptions import Unresolvable
 
     if result.structured_content is None:
         raise RuntimeError(
             f"Tool {name} has an output schema but did not return structured content"
         )
-    # Raises the invalid schema's RuntimeError itself; read once per schema.
-    validator = schema_validator(name, schema)
+    if reading is None:
+        reading = read_schema(name, schema)
+    if reading.invalid is not None:
+        raise RuntimeError(f"Invalid schema for tool {name}: {reading.invalid}")
     try:
-        validate(result.structured_content, schema, cls=validator, registry=Registry())
-    except ValidationError as e:
-        raise RuntimeError(f"Invalid structured content returned by tool {name}: {e}") from e
-    except (SchemaError, Unresolvable) as e:
+        error = best_match(reading.validator.iter_errors(result.structured_content))
+    except Unresolvable as e:
+        # A whole document the host does not hold, which this result reaches.
         raise RuntimeError(f"Invalid schema for tool {name}: {e}") from e
+    except (RecursionError, re.error) as e:
+        raise RuntimeError(f"Invalid schema for tool {name}: {type(e).__name__}") from e
+    if error is not None:
+        raise RuntimeError(f"Invalid structured content returned by tool {name}: {error}")

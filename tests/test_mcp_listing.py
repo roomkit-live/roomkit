@@ -24,6 +24,7 @@ import mcp.types as mt
 import pytest
 
 from roomkit.core.exceptions import UnservedToolCallError
+from roomkit.tools._mcp_output_schema import read_schema
 from roomkit.tools._mcp_result import check_structured_content
 from roomkit.tools.mcp import _MAX_LIST_PAGES, MCPToolProvider, _definition, _list_tools
 
@@ -283,6 +284,23 @@ def test_a_remote_ref_is_refused_without_being_fetched(monkeypatch: pytest.Monke
 
 
 _N = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+
+
+def _chain(length: int) -> dict[str, Any]:
+    """A schema whose ``n`` reaches an integer through *length* references."""
+    defs: dict[str, Any] = {f"d{i}": {"$ref": f"#/$defs/d{i + 1}"} for i in range(length)}
+    defs[f"d{length}"] = {"type": "integer"}
+    return {"$defs": defs, "properties": {"n": {"$ref": "#/$defs/d0"}}}
+
+
+def _nested(depth: int) -> dict[str, Any]:
+    """A schema *depth* ``not`` deep."""
+    schema: dict[str, Any] = {"type": "object"}
+    for _ in range(depth):
+        schema = {"not": schema}
+    return schema
+
+
 _D7 = "http://json-schema.org/draft-07/schema#"
 _ABSENT = {"$ref": "#/$defs/absent"}
 _INVALID = "Invalid schema"
@@ -360,6 +378,46 @@ _READINGS = {
         {},
         None,
     ),
+    "draft-3-meta-schema-in-an-unused-definition": (
+        {"$defs": {"u": {"$ref": "http://json-schema.org/draft-03/schema#/properties"}}},
+        {},
+        _INVALID,
+    ),
+    "draft-3-named-in-a-subschema": (
+        {"properties": {"n": {"$schema": "http://json-schema.org/draft-03/schema#"}}},
+        {},
+        _INVALID,
+    ),
+    "anchor-kept": (
+        {"$defs": {"i": {"$anchor": "i", "type": "integer"}}, "properties": {"n": {"$ref": "#i"}}},
+        {"n": 1},
+        None,
+    ),
+    "anchor-broken": (
+        {"$defs": {"i": {"$anchor": "i", "type": "integer"}}, "properties": {"n": {"$ref": "#i"}}},
+        {"n": "x"},
+        "Invalid structured content",
+    ),
+    "dependencies-no-keyword-in-2020-12": ({"dependencies": {"a": ["b"]}}, {"a": 1}, None),
+    "pointer-into-an-array-by-name": (
+        {"allOf": [{"type": "object"}], "properties": {"n": {"$ref": "#/allOf/x"}}},
+        {},
+        _INVALID,
+    ),
+    "long-chain-unreached": (_chain(1500), {}, None),
+    "dynamic-ref-not-read-before-2020-12": (
+        {"$schema": _D7, "properties": {"n": {"$dynamicRef": "#/nope"}}},
+        {},
+        None,
+    ),
+    "recursive-ref-read-in-2019-09": (
+        {
+            "$schema": "https://json-schema.org/draft/2019-09/schema",
+            "properties": {"n": {"$recursiveRef": "#/nope"}},
+        },
+        {},
+        _INVALID,
+    ),
     # Where the dialect applies no subschema to a result.
     "unused-definition-and-annotation": (
         {"$defs": {"x": _ABSENT}, "examples": [{"$ref": "#/nowhere"}]},
@@ -392,6 +450,14 @@ def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
         check_structured_content("count", schema, result)
 
 
+def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema() -> None:
+    # Python's limit, not the rule's: the call fails as an invalid schema,
+    # never with a RecursionError of its own.
+    result = SimpleNamespace(structured_content={})
+    with pytest.raises(RuntimeError, match="Invalid schema for tool deep: it nests too deep"):
+        check_structured_content("deep", _nested(150), result)
+
+
 def test_an_unknown_dialect_is_read_once_with_a_warning_not_a_deprecation(
     caplog: pytest.LogCaptureFixture,
 ) -> None:
@@ -399,9 +465,11 @@ def test_an_unknown_dialect_is_read_once_with_a_warning_not_a_deprecation(
     schema = {"$schema": "https://schemas.invalid/unknown-once", **_N}
     with warnings.catch_warnings():
         warnings.simplefilter("error")
+        # As a provider does: read once per listing, then each result checked.
+        reading = read_schema("read_once", schema)
         for _ in range(2):
             result = SimpleNamespace(structured_content={"n": 1})
-            check_structured_content("read_once", schema, result)
+            check_structured_content("read_once", schema, result, reading)
     warned = [r for r in caplog.records if "names an unknown dialect" in r.getMessage()]
     assert [r.getMessage() for r in warned] == [
         "MCP tool 'read_once': its output schema names an unknown dialect "

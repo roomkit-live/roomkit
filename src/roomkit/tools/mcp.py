@@ -23,6 +23,7 @@ from roomkit.core.exceptions import ToolFailedError, UnservedToolCallError
 from roomkit.providers.ai.base import AITool, some_vendor_accepts_tool_name
 from roomkit.tools._mcp_capture import WireCapture
 from roomkit.tools._mcp_freshness import ListingFreshness, listing_ttl_ms
+from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
 from roomkit.tools._mcp_result import (
     check_structured_content,
     error_text,
@@ -509,6 +510,8 @@ class MCPToolProvider:
         self._apps_alone: frozenset[str] = frozenset()
         self._tool_meta: dict[str, dict[str, Any]] = {}
         self._output_schemas: dict[str, dict[str, Any]] = {}
+        # Each tool's schema as read, once per listing, at its first result.
+        self._schema_readings: dict[str, SchemaReading] = {}
         self._server_extensions: dict[str, dict[str, Any]] = {}
         self._instructions: str | None = None
         self._server_info: dict[str, Any] = {}
@@ -842,10 +845,18 @@ class MCPToolProvider:
         self._apps_alone = _apps_alone(listed)
         self._catalogue(listed)
         self._output_schemas = {}
+        self._schema_readings = {}
         for tool in listed:
             # A name listed twice keeps its first definition, schema included.
             if isinstance(schema := tool.output_schema, dict):
                 self._output_schemas.setdefault(tool.name, schema)
+
+    def _schema_reading(self, name: str, schema: dict[str, Any]) -> SchemaReading:
+        """Tool *name*'s output schema as read, once per listing (RFC §21.2)."""
+        reading = self._schema_readings.get(name)
+        if reading is None:
+            reading = self._schema_readings[name] = read_schema(name, schema)
+        return reading
 
     def _well_headed(self, tool: Any) -> bool:
         reason = _wrongly_headed(tool.input_schema)
@@ -1215,7 +1226,7 @@ class MCPToolProvider:
         result = await self._within(sent, timeout)
         if not result.is_error:
             if (schema := self._output_schemas.get(name)) is not None:
-                check_structured_content(name, schema, result)
+                check_structured_content(name, schema, result, self._schema_reading(name, schema))
             _publish_structured_content(result)
         return result
 
