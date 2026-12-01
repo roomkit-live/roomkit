@@ -1,10 +1,11 @@
 """The clock roomkit's timed paths read (private).
 
 The RFC's media durations (the interruption strategy's waits, the echo guard's
-grace, a turn's wait, the video bridge's keyframe interval and wait, a
-conference recording's flush budget and the wait to release its recorder, a
-voice or realtime session's level throttle, a kept STT stream's pacing, the
-bound an agent's delivery waits at a voice session's greeting gate) and
+grace, a turn's wait, the video bridge's keyframe interval and wait, the
+audio bridge's mixing windows, a conference recording's flush budget and
+the wait to release its recorder, a voice or realtime session's level
+throttle, a kept STT stream's pacing, the bound an agent's delivery waits at
+a voice session's greeting gate) and
 some of the core's (a channel's circuit breaker cooldown, the delay before a
 binding's retry, and the delegation tool's cache: a completed task's time to
 live and the bound on its wait for a task's end) are measured and waited out

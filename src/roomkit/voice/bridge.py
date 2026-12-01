@@ -90,7 +90,8 @@ class AudioBridge:
 
     With ``"mix"``, ``forward()`` holds the frame, and each room's mixing
     clock, a task on the event loop, sends every listener one mix per 20 ms
-    window of what the others sent in it (RFC §12.7.5).
+    window, of up to a window of what each other session sent, oldest first
+    (RFC §12.7.5).
     """
 
     def __init__(self, config: AudioBridgeConfig | None = None) -> None:
@@ -217,10 +218,10 @@ class AudioBridge:
 
         For ``"forward"`` strategy: sends the source frame directly to
         every other session.  For ``"mix"`` strategy: holds the frame for
-        the room's next mixing window, at the end of which each target
-        receives one mix of what the *other* sessions sent in it (never
-        its own audio); a session that sent nothing in the window counts
-        as silence, and a mix of silence alone is not sent.
+        the room's mixing windows; at the end of each, each target receives
+        one mix of up to a window of what each *other* session sent, oldest
+        first (never its own audio); a session that sent nothing counts as
+        silence, and a mix of silence alone is not sent.
 
         Args:
             session: The source session.
@@ -350,22 +351,24 @@ class AudioBridge:
 
     async def _run_clock(self, room_id: str, buf: RoomMix) -> None:
         """The room's mixing clock: at the end of each window, every listener
-        gets one mix of what the others sent in it.
+        gets one mix of up to a window of what each other session sent.
 
-        Absolute deadlines, re-anchored when a window overruns: a slow send
-        costs recency (a leg drops its oldest audio), not a burst of windows.
-        The first window ends one window after the frame that started the
-        clock, which gives each leg a frame of slack against arrival jitter.
+        Deadlines count whole windows from the clock's start. The first
+        window ends one window after the frame that started the clock, which
+        gives each leg a frame of slack against arrival jitter. A stall of
+        the loop restarts the count from now rather than catch up in a burst
+        of windows; the backlog it leaves is the legs' to cut (Leg).
         """
-        deadline = _clock.monotonic()
-        idle = 0
+        start = _clock.monotonic()
+        windows = idle = 0
         while True:
-            deadline += WINDOW_MS / 1000
+            windows += 1
+            deadline = start + windows * WINDOW_MS / 1000
             delay = deadline - _clock.monotonic()
             if delay > 0:
                 await _clock.sleep(delay)
-            else:
-                deadline = _clock.monotonic()
+            if _clock.monotonic() - deadline >= WINDOW_MS / 1000:
+                start, windows = _clock.monotonic(), 0
             with self._lock:
                 if self._mix_buffers.get(room_id) is not buf:
                     return

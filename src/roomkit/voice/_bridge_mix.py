@@ -2,12 +2,13 @@
 
 Each source's frames are held per listener, converted to that listener's
 rate: one leg per (source, listener). At the end of each window the room's
-clock takes up to one window from every leg, and each listener gets one mix
-of what the others sent in it. A leg that holds nothing is silence: a frame
-counts for its own duration and is never mixed again. A leg keeps its
-samples in order and whole from one window to the next, whatever the length
-of the frames that fed it, so that nothing is repeated, dropped or moved at
-a frame's edge.
+clock takes up to one window from every leg, oldest first, and each
+listener gets one mix of what it took from the others. A leg that holds
+nothing is silence: a frame counts for its own duration and is never mixed
+again. A leg keeps its samples in order and whole from one window to the
+next, whatever the length of the frames that fed it, so that nothing is
+repeated, dropped or moved at a frame's edge, but for a backlog that lasts
+(DRAIN_WINDOWS).
 
 The clock is a task on the event loop, as for the conference mixer: mixing
 as each frame arrives sent every listener one mix per frame, N-1 per tick.
@@ -31,8 +32,23 @@ WINDOW_MS = 20
 LEG_WINDOWS = 5
 """How many windows of audio a leg holds ahead of the mix: 100 ms.
 
-A source that sends faster than the clock costs recency, not latency: past
-the bound its oldest audio goes.
+A burst costs recency, not latency: past the bound its oldest audio goes,
+never a part of the frame just held.
+"""
+
+SLACK_WINDOWS = 1
+"""The audio a leg keeps beyond the window a mix takes, once a backlog is
+cut: one window, which absorbs a frame arriving late against the clock."""
+
+DRAIN_WINDOWS = 25
+"""Windows in a row a leg may end holding more than twice the slack before
+its backlog is cut back to the slack (500 ms).
+
+A stalled event loop, or a source whose clock runs ahead of the mixing
+clock, leaves a leg holding audio that the windows only ever take one at a
+time: left alone, that delay would last the whole call. A backlog that
+lasts goes, oldest first, in one cut: one skip, rather than a delay for
+good or a cut in every window.
 """
 
 IDLE_WINDOWS = 250
@@ -51,6 +67,8 @@ class Leg:
     sample_rate: int
     channels: int
     sample_width: int
+    backlogged: int = 0
+    """Windows in a row this leg ended holding more than twice the slack."""
 
     @property
     def window_bytes(self) -> int:
@@ -60,23 +78,36 @@ class Leg:
     def hold(self, data: bytes) -> None:
         """Add a frame's samples; past the bound, the oldest audio goes."""
         self.pending.extend(data)
-        overflow = len(self.pending) - self.window_bytes * LEG_WINDOWS
+        overflow = len(self.pending) - max(self.window_bytes * LEG_WINDOWS, len(data))
         if overflow > 0:
             del self.pending[:overflow]
 
     def take(self) -> AudioFrame | None:
         """Up to one window of the samples held, oldest first, or ``None``."""
         if not self.pending:
+            self.backlogged = 0
             return None
         size = min(len(self.pending), self.window_bytes)
         data = bytes(self.pending[:size])
         del self.pending[:size]
+        self._drain()
         return AudioFrame(
             data=data,
             sample_rate=self.sample_rate,
             channels=self.channels,
             sample_width=self.sample_width,
         )
+
+    def _drain(self) -> None:
+        """Cut a backlog that lasted DRAIN_WINDOWS back to the slack."""
+        slack = self.window_bytes * SLACK_WINDOWS
+        if len(self.pending) <= 2 * slack:
+            self.backlogged = 0
+            return
+        self.backlogged += 1
+        if self.backlogged >= DRAIN_WINDOWS:
+            del self.pending[: len(self.pending) - slack]
+            self.backlogged = 0
 
 
 @dataclass

@@ -953,14 +953,60 @@ class TestNPartyMixing:
         self, mixing_clock: VirtualClock
     ) -> None:
         """forward() may run on an audio thread (RFC §12.7.2): the room's
-        clock starts on the loop the sessions were added on."""
+        clock starts on the loop the sessions were added on, and again from
+        a thread after a quiet spell stopped it."""
         backend, bridge, (a, b) = await _mixing_room(2)
 
         await asyncio.to_thread(bridge.forward, a, _make_frame([1000] * 10))
         await _past_a_mixing_window(mixing_clock)
+        await _past_a_mixing_window(mixing_clock, ms=5100)
+        await asyncio.to_thread(bridge.forward, a, _make_frame([2000] * 10))
+        await _past_a_mixing_window(mixing_clock)
         bridge.close()
 
-        assert _heard(backend, b) == [(10, 1000)]
+        assert _heard(backend, b) == [(10, 1000), (10, 2000)]
+
+    @pytest.mark.parametrize(
+        ("frames", "heard"),
+        [
+            # Eight 20 ms frames in one window: the 100 ms bound keeps the last five.
+            ([[v] * 320 for v in range(1, 9)], [(320, v) for v in range(4, 9)]),
+            # One 120 ms frame (ptime 120): held whole, past the bound.
+            ([[7] * 1920], [(320, 7)] * 6),
+        ],
+        ids=["burst", "long-frame"],
+    )
+    async def test_a_leg_holds_100_ms_ahead_of_the_mix_but_a_frame_whole(
+        self, frames: list[list[int]], heard: list[tuple[int, int]], mixing_clock: VirtualClock
+    ) -> None:
+        backend, bridge, (a, b) = await _mixing_room(2)
+
+        for samples in frames:
+            bridge.forward(a, _make_frame(samples))
+        for _ in range(8):
+            await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        assert _heard(backend, b) == heard
+
+    async def test_a_backlog_that_lasts_is_cut_back_to_one_window(
+        self, mixing_clock: VirtualClock
+    ) -> None:
+        """A stalled loop leaves a leg three windows behind; the windows take
+        one each while one arrives each: after half a second the backlog goes
+        in one cut, and the listener hears the talker a window behind again
+        rather than three for the rest of the call."""
+        backend, bridge, (a, b) = await _mixing_room(2)
+
+        for value in (1, 2, 3):
+            bridge.forward(a, _make_frame([value] * 320))
+        for value in range(4, 34):
+            bridge.forward(a, _make_frame([value] * 320))
+            await _past_a_mixing_window(mixing_clock)
+        bridge.close()
+
+        heard = [first for _, first in _heard(backend, b)]
+        assert heard == [*range(1, 26), *range(28, 33)]
 
     async def test_a_mixing_channel_sends_each_listener_one_mix_per_window(
         self, mixing_clock: VirtualClock

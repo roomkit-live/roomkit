@@ -4880,8 +4880,9 @@ voice = VoiceChannel("voice", stt=stt, backend=backend, bridge=True)
 Audio bridge supports N-party calls with mixing and cross-rate resampling, with
 the pipeline's default windowed sinc: a stream per speaker and listener, released
 when either leaves. With `mixing_strategy="mix"`, each listener receives one mix
-per 20 ms window of what the others sent in it; a session that sent nothing is
-silence, and a mix of silence alone is not sent.
+per 20 ms window, of up to a window of what each other session sent, oldest
+first; a session that sent nothing is silence, and a mix of silence alone is
+not sent.
 
 Several transports in one room: build the channel on one backend and add the
 others with `voice.add_backend(sip_backend)`. The added backend's audio goes
