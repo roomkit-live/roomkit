@@ -1,0 +1,142 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-caller-holding-a-room-s-lock-has-its-regenerated-turn-start-while-it-holds-it",
+  "title": "A caller holding a room's lock outside any pass regenerates the room's last answer: the call returns at once, naming the trigger with no answer, and the agent's regenerated turn starts while the caller still holds the lock",
+  "rules": [
+    "§13.6",
+    "§13.5",
+    "§9.5.1 Reentrance"
+  ],
+  "requirements": [
+    "RK-13.6-026",
+    "RK-13.5-008",
+    "RK-13.5-017",
+    "RK-9.5.1-025"
+  ],
+  "notes": "The host takes room-1's lock from the kit's lock_manager, outside any pass, and regenerates the room's last answer. The lock is reentrant for the host (§13.5), so the call chooses the message under it and returns at once, the trigger named and no answer in its result. The re-broadcast runs in the room's delivery lane off the lock (§13.6), and the host's code is no work of the room (§9.5.1 Reentrance) for it to wait behind, so the agent's regenerated turn reaches its gate while the host still holds the lock. Waiting for the host's release instead, the turn would never reach the gate under the lock. Python: core/mixins/regenerate.py _plan_regeneration, whose _enqueue_regeneration places the plan with no under_lock, so its turn waits for no hold. No unit says when that turn starts: RK-13.6-026 runs the broadcast in the lane off the lock, RK-13.5-008 lets the lane run without the lock, RK-13.5-017 lets the host take the lock again, RK-9.5.1-025 puts the host's call in no cascade, and RK-9.5.1-072 says the same of the host's own publication only. RK-9.5.1-030, whose delivery waits in the lane behind the work that made it, is not cited: it is an adopted call's, and the host's call is none (RK-9.5.1-025); but RK-9.5.1-072 reads as an exception to it for the host's publication, and a reading of RK-9.5.1-030 that covers every call made under a host's lock would have this turn wait for the release. A release's answer made under a host's lock waits for its release (§11.7.6): verification/a-release-under-a-lock-the-host-holds-that-closes-the-room-is-answered-by-no-agent.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "regenerated-turn",
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Regenerated"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "under_lock": "room-1",
+      "do": [
+        {
+          "call": "regenerate_response",
+          "room_id": "room-1",
+          "expect": {
+            "result": {
+              "event": {
+                "id": "room-1#0"
+              },
+              "blocked": false,
+              "response_events": []
+            }
+          }
+        }
+      ],
+      "until": "regenerated-turn"
+    },
+    {
+      "open": "regenerated-turn"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "first"
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "First answer"
+          },
+          "responds_to": "room-1#0"
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "Regenerated"
+          },
+          "responds_to": "room-1#0"
+        }
+      ]
+    }
+  }
+}
