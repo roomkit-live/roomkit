@@ -1,0 +1,118 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/a-caller-holding-a-room-s-lock-delivers-into-another-room-and-waits-for-its-turn",
+  "title": "A caller holding a room's lock outside any pass that delivers into another room with the kit's default strategy waits for the turn its publication asks: the call returns sent with turn_complete true, the publication delivered",
+  "rules": [
+    "§22.1",
+    "§13.5"
+  ],
+  "requirements": [
+    "RK-22.1-032"
+  ],
+  "notes": "The host holds room-1's lock and delivers into room-2, whose lock it does not hold: nothing it holds is needed by that delivery, so the call waits for the turn its publication asks (§10.1 step 18 short-circuits only for the room whose lock the caller holds) and reports turn_complete true, the publication delivered to room-2's other transport before the call returns. A delivery into the room it holds returns at once instead: delivery-strategy/a-caller-holding-a-room-s-lock-has-its-delivery-into-it-reach-the-other-channels-while-it-holds-it. Under the kit's Queued strategy, while another drains: delivery-strategy/a-caller-holding-a-room-s-lock-delivers-at-once-into-another-room-while-another-drains.",
+  "setup": {
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "other",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "other"
+          }
+        ]
+      },
+      {
+        "id": "room-2",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "other"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "under_lock": "room-1",
+      "do": [
+        {
+          "call": "deliver",
+          "room_id": "room-2",
+          "channel_id": "human",
+          "content": "into another room",
+          "expect": {
+            "result": {
+              "status": "sent",
+              "event_id": "room-2#0",
+              "turn_complete": true
+            }
+          }
+        },
+        {
+          "call": "get_timeline",
+          "room_id": "room-2",
+          "newest_first": true,
+          "limit": 1,
+          "expect": {
+            "result": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "into another room"
+                },
+                "status": "delivered"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [],
+      "room-2": [
+        {
+          "index": 0,
+          "content": {
+            "type": "text",
+            "body": "into another room"
+          }
+        }
+      ]
+    },
+    "deliveries": {
+      "room-2": {
+        "human": [],
+        "other": [
+          {
+            "id": "room-2#0",
+            "content": {
+              "body": "into another room"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

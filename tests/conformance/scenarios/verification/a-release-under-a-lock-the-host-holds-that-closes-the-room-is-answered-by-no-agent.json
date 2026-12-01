@@ -1,0 +1,171 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "verification/a-release-under-a-lock-the-host-holds-that-closes-the-room-is-answered-by-no-agent",
+  "title": "A host that completes a verification under the room's lock it holds outside any pass, then closes the room, has the released message answered by no agent: its answer waits for the host's release, and the closed room refuses it",
+  "rules": [
+    "§11.7.6",
+    "§13.5",
+    "§9.5.1 Reentrance"
+  ],
+  "requirements": [
+    "RK-11.7.6-009",
+    "RK-11.7.6-010"
+  ],
+  "notes": "The answer to a released message is a regeneration placed in the room's lane at the release; made under a room lock, its turn comes once that lock's work is over (§11.7.6), a host's hold included: Python's _rerun_agents_on places it under held_lease, which reads a host's hold as a hook's section (core/locks.py), and the lane waits for its end (lane_execution.py, plan.under_lock). The host closes the room before it releases the lock, so the answer finds the room closed and no agent runs. Answered while the host held the lock instead, the agent would answer before the close. The same release from a SYNC hook is verification/a-release-from-a-hook-that-closes-the-room-is-answered-by-no-agent. A publication the host delivers under its lock is delivered during the hold, its agents' answers after it: delivery-strategy/a-caller-holding-a-room-s-lock-has-its-delivery-into-it-reach-the-other-channels-while-it-holds-it.",
+  "setup": {
+    "kit": {
+      "identity_resolver": {
+        "answers": [
+          {
+            "when": {
+              "sender_id": "+15551234567"
+            },
+            "repeat": true,
+            "result": {
+              "status": "identified",
+              "identity": {
+                "id": "alice-id"
+              }
+            }
+          }
+        ]
+      },
+      "verification_policy": {}
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms"
+      },
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "ai",
+        "type": "ai",
+        "on_event": [
+          {
+            "when": {
+              "text": "Wire 500 to Bob"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "answer to Wire 500 to Bob"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "ai"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Wire 500 to Bob"
+        }
+      }
+    },
+    {
+      "call": "request_verification",
+      "identity_id": "alice-id",
+      "room_id": "room-1",
+      "channel_id": "sms",
+      "as": "req",
+      "window_start": "2000-01-01T00:00:00Z"
+    },
+    {
+      "under_lock": "room-1",
+      "do": [
+        {
+          "call": "complete_verification",
+          "request_id": "$req",
+          "secret": "$req.secret"
+        },
+        {
+          "call": "close_room",
+          "room_id": "room-1"
+        }
+      ]
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "body": "Wire 500 to Bob"
+          },
+          "visibility": "all",
+          "metadata": {
+            "roomkit:verification_held": {
+              "$absent": true
+            }
+          }
+        }
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "status": "closed"
+      }
+    },
+    "turns": {
+      "room-1": {
+        "ai": []
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        "identity_resolved",
+        {
+          "event": "delivery_succeeded",
+          "channel_id": "ws",
+          "event_id": "room-1#0"
+        },
+        {
+          "event": "event_processed",
+          "event_id": "room-1#0"
+        },
+        "verification_requested",
+        "verification_completed",
+        "room_closed",
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "regenerate",
+          "event_type": "message",
+          "event_id": "room-1#0"
+        }
+      ]
+    }
+  }
+}
