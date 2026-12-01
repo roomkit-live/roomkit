@@ -19,6 +19,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A Telegram text's unchecked task shows an empty box**: `roomkit[telegram]` requires telegramify-markdown 1.4.2, where an unchecked task rendered as a checked box (☑), now ☐; with `rich_messages`, tasks are sent as Rich HTML checkboxes. A fresh install already resolved 1.4.2; the floor was 1.2.0.
+
 - Qwen Live examples report a refused session with the cloud error code and request ID when available. A GPU memory failure during speech synthesis setup identifies QwenCloud as the source.
 
 - The local Qwen Live example buffers short gaps between audio packets, cancels speaker echo and ends its voice session on Ctrl+C before closing the kit. Realtime sessions drain pending transcriptions before disconnecting the transport and report their end once. A transcript received after the kit stops accepting events no longer logs an error.
