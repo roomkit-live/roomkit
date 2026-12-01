@@ -1,0 +1,126 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/a-caller-holding-a-room-s-lock-has-its-delivery-s-hook-change-the-room-at-once",
+  "title": "A caller holding a room's lock outside any pass delivers into it, and a SYNC hook of the publication that changes the room takes the lock again at once, within the caller's section",
+  "rules": [
+    "§22.1",
+    "§13.5",
+    "§9.5.1 Reentrance"
+  ],
+  "requirements": [
+    "RK-22.1-068",
+    "RK-13.5-017"
+  ],
+  "notes": "The host takes room-1's lock from the kit's lock_manager, outside any pass, and delivers into room-1 with the kit's default strategy. The publication's commit runs within the host's section, its BEFORE_BROADCAST hooks under that lock; the hook's change of the room is code under the lock, which takes it again at once (§13.5 reentrance). Waiting for the lock instead, the change would wait for the host, which waits for the delivery: the call would never return. Whether the call reports turn_complete depends on whether the publication's delivery set, which runs while the host holds the lock, is over before the call reads its handle: not asserted here.",
+  "setup": {
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "other",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "other"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "note",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "under the lock"
+            },
+            "do": [
+              {
+                "call": "update_room_metadata",
+                "room_id": "room-1",
+                "metadata": {
+                  "noted": true
+                },
+                "expect": {
+                  "result": {
+                    "metadata": {
+                      "noted": true
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "under_lock": "room-1",
+      "do": [
+        {
+          "call": "deliver",
+          "room_id": "room-1",
+          "channel_id": "human",
+          "content": "under the lock",
+          "expect": {
+            "result": {
+              "status": "sent",
+              "event_id": "room-1#0"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "rooms": {
+      "room-1": {
+        "metadata": {
+          "noted": true
+        }
+      }
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "type": "text",
+            "body": "under the lock"
+          }
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "human": [],
+        "other": [
+          {
+            "id": "room-1#0",
+            "content": {
+              "body": "under the lock"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
