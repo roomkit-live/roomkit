@@ -76,9 +76,9 @@ def parse_teams_webhook(
     activities with non-empty text are converted.  ``<at>BotName</at>``
     mention tags are stripped from group chat messages.
 
-    Validate the ``Authorization`` JWT — via
-    :meth:`BotFrameworkTeamsProvider.process_inbound`, which runs the Bot
-    Framework's own check — before calling this.
+    Check the request's ``Authorization`` token with
+    :meth:`BotFrameworkTeamsProvider.verify_signature`, on the body this
+    payload was read from, before calling this.
     """
     if payload.get("type") != "message":
         return []
