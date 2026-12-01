@@ -796,7 +796,7 @@ STEPS["restart_process"] = {"restart_process"}
 STEPS |= {"open": {"open"}, "idle": {"idle"}, "wait_for_lock": {"wait_for_lock", "waiters"}}
 STEPS |= {"lock_releases": {"lock_releases"}}
 STEPS |= {"acp_disconnect": {"acp_disconnect"}}
-STEPS |= {"under_lock": {"under_lock", "do"}}
+STEPS |= {"under_lock": {"under_lock", "do", "until"}}
 STEPS |= {"store_fault": {"store_fault", "fail", "gate", "in_place", "room_id"}}
 
 

@@ -1,0 +1,57 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/the-appendix-a-6-channel-declares-its-default-capabilities",
+  "title": "The channel of Appendix A.6 built by its factory declares the type teams, the category transport, the direction bidirectional, the media types text and rich, a length limit, threading, reactions, read receipts, rich text, edits and deletes",
+  "rules": [
+    "§5.8",
+    "§6.1",
+    "Appendix A.6"
+  ],
+  "requirements": [
+    "RK-A.6-002",
+    "RK-A.6-003"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Teams channel alone, as transports/a-platform-channel-declares-its-type-category-direction-and-media-types and transports/a-platform-channel-declares-its-type-s-default-capabilities read one of each platform type. The channel is the implementation's own, built by its factory with no option; its media types are a set, matched in any order. That it declares a limit is read, not its figure or the documentation that states it. The members the appendix does not list are not compared.",
+  "setup": {
+    "channels": [
+      {
+        "id": "teams",
+        "type": "teams",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "teams",
+      "expect": {
+        "result": {
+          "channel_type": "teams",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich"
+              ]
+            },
+            "max_length": {
+              "$present": true
+            },
+            "supports_threading": true,
+            "supports_reactions": true,
+            "supports_read_receipts": true,
+            "supports_rich_text": true,
+            "supports_edit": true,
+            "supports_delete": true
+          }
+        }
+      }
+    }
+  ]
+}

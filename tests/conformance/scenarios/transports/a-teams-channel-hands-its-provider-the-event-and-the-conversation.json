@@ -1,0 +1,85 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-teams-channel-hands-its-provider-the-event-and-the-conversation",
+  "title": "A Teams channel delivers an event by handing its provider the event and the conversation its binding holds under teams_conversation_id",
+  "rules": [
+    "§5.7",
+    "§6.7",
+    "§10.2",
+    "Appendix A.6"
+  ],
+  "requirements": [
+    "RK-A.6-004",
+    "RK-A.6-006"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Teams channel alone, as transports/a-platform-channel-hands-its-provider-the-event-and-the-binding-s-recipient hands one to each platform type. The provider is the implementation's public mock of the Teams provider interface; its send is observed, and the webhook's parsing, a function beside the interface, is left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "teams",
+        "type": "teams",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "teams",
+            "metadata": {
+              "teams_conversation_id": "19:room-1@thread.v2"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "teams": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "19:room-1@thread.v2"
+          }
+        ]
+      }
+    }
+  }
+}

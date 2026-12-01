@@ -1080,13 +1080,22 @@ class Harness:
 
     async def _under_lock(self, step: Mapping[str, Any], path: str) -> None:
         """Make the step's calls under the room lock the host takes from the
-        kit's lock manager, outside any pass (README, "Steps", RFC §13.5)."""
+        kit's lock manager, outside any pass (README, "Steps", RFC §13.5).
+        With ``until``, the lock is kept until a call reaches that gate."""
         room_id = await self.resolve(step["under_lock"], {})
         async with self.kit.lock_manager.locked(room_id):
             for position, call in enumerate(step["do"]):
                 outcome = await self.invoke(call, {})
                 self._step_outcomes.append(outcome)
                 self._checks.append((f"{path}.do[{position}]", call.get("expect"), outcome))
+            if "until" in step:
+                try:
+                    await self.gates.wait_for(step["until"])
+                except TimeoutError:
+                    self._problems.append(
+                        f"{path}: no call reached the gate {step['until']} "
+                        f"while the host held {room_id}'s lock"
+                    )
 
     async def run_action(self, action: Mapping[str, Any], scope: Mapping[str, str]) -> None:
         """A call a hook or a channel makes while it runs; its outcome is kept.
