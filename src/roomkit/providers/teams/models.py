@@ -35,4 +35,5 @@ class TeamsMember:
     """AAD UPN. Often equals ``email`` for internal users; differs for guests."""
 
     role: str | None
-    """Member role inside the team (``"owner"`` / ``"member"`` / ``"guest"``), if known."""
+    """The member's role in Teams, as the roster's ``userRole`` names it
+    (``"user"``, ``"guest"``…), if known."""

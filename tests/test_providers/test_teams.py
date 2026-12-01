@@ -2,15 +2,25 @@
 
 from __future__ import annotations
 
+import json
+import uuid
+from datetime import UTC, datetime, timedelta
 from typing import Any
+from urllib.parse import parse_qsl, unquote, urlsplit
 
+import jwt
 import pytest
+import requests
 from botbuilder.core import BotAdapter, TurnContext
 from botbuilder.core.teams import TeamsInfo
 from botbuilder.schema.teams import TeamsChannelAccount, TeamsPagedMembersResult
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 from pydantic import SecretStr, ValidationError
 
-from roomkit.models.event import TextContent
+from roomkit.models.event import ChannelData, TextContent
 from roomkit.providers.teams import (
     BotFrameworkTeamsProvider,
     InMemoryConversationReferenceStore,
@@ -614,147 +624,155 @@ class TestInMemoryConversationReferenceStore:
 
 
 # ---------------------------------------------------------------------------
-# BotFrameworkTeamsProvider.create_personal_conversation
+# Microsoft's wire: Entra's token endpoint and a channel's connector, as
+# MSAL and botbuilder's connector reach them, through requests
+# ---------------------------------------------------------------------------
+
+LOGIN = "https://login.microsoftonline.com"
+SERVICE_URL = "https://smba.trafficmanager.net/amer/"
+
+
+class _Wire:
+    """Answers what botbuilder and MSAL ask, and keeps each request."""
+
+    def __init__(self) -> None:
+        self.requests: list[tuple[str, str, str]] = []
+        self.created_id: str | None = "a:new-conversation"
+
+    def send(self, request: Any, **kwargs: Any) -> requests.Response:
+        """requests' ``HTTPAdapter.send``, every adapter's."""
+        body = request.body.decode() if isinstance(request.body, bytes) else request.body
+        self.requests.append((request.method, request.url, body or ""))
+        response = requests.Response()
+        response.status_code = 200
+        response.headers["Content-Type"] = "application/json"
+        response.url = request.url
+        response.request = request
+        response._content = json.dumps(self._answer(request.url)).encode()
+        return response
+
+    def _answer(self, url: str) -> dict[str, Any]:
+        path = urlsplit(url).path
+        if url.startswith(LOGIN) and path.endswith("/openid-configuration"):
+            tenant = path.split("/")[1]
+            return {
+                "token_endpoint": f"{LOGIN}/{tenant}/oauth2/v2.0/token",
+                "authorization_endpoint": f"{LOGIN}/{tenant}/oauth2/v2.0/authorize",
+                "issuer": f"{LOGIN}/{tenant}/v2.0",
+            }
+        if url.startswith(LOGIN):
+            return {"token_type": "Bearer", "expires_in": 3599, "access_token": "bot-token"}
+        if path.endswith("/v3/conversations"):
+            return {"id": self.created_id, "activityId": "act-0"}
+        return {"id": "reply-1"}
+
+    def connector(self) -> list[tuple[str, str, Any]]:
+        """The connector's requests: method, unquoted path, JSON body."""
+        return [
+            (method, unquote(urlsplit(url).path), json.loads(body) if body else None)
+            for method, url, body in self.requests
+            if not url.startswith(LOGIN)
+        ]
+
+    def token_form(self) -> dict[str, str]:
+        """The form of the one token request."""
+        [body] = [body for method, url, body in self.requests if url.endswith("/token")]
+        return dict(parse_qsl(body))
+
+
+@pytest.fixture
+def wire(monkeypatch: pytest.MonkeyPatch) -> _Wire:
+    fake = _Wire()
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, "send", fake.send)
+    return fake
+
+
+# ---------------------------------------------------------------------------
+# BotFrameworkTeamsProvider.create_personal_conversation,
+# create_channel_conversation
 # ---------------------------------------------------------------------------
 
 
-class TestCreatePersonalConversation:
-    """Tests for proactive 1:1 personal conversation creation."""
+class TestCreateConversation:
+    """A proactive conversation, made through botbuilder on Microsoft's
+    wire: botbuilder 4.17 asks the reference's channel, and gives the new
+    conversation's id to the turn it runs, not to its caller."""
 
-    def _make_provider(self) -> Any:
-        """Build a BotFrameworkTeamsProvider with a mocked adapter."""
-        from unittest.mock import AsyncMock, MagicMock
+    @pytest.fixture
+    def provider(self) -> BotFrameworkTeamsProvider:
+        return BotFrameworkTeamsProvider(
+            TeamsConfig(app_id="bot-app-id", app_password="pw", tenant_id="default-tenant")
+        )
 
-        from roomkit.providers.teams import BotFrameworkTeamsProvider
-
-        config = TeamsConfig(app_id="bot-app-id", app_password="pw", tenant_id="default-tenant")
-        provider = BotFrameworkTeamsProvider.__new__(BotFrameworkTeamsProvider)
-        provider._config = config
-        provider._conversation_store = InMemoryConversationReferenceStore()
-        provider._adapter = MagicMock()
-        provider._adapter.create_conversation = AsyncMock()
-        return provider
-
-    async def test_happy_path(self) -> None:
-        """Adapter returns a valid ID — reference stored, ID returned."""
-        from unittest.mock import MagicMock
-
-        provider = self._make_provider()
-        mock_response = MagicMock()
-        mock_response.id = "personal-conv-123"
-        provider._adapter.create_conversation.return_value = mock_response
-
+    @pytest.mark.parametrize(
+        ("tenant_id", "asked_tenant"),
+        [(None, "default-tenant"), ("custom-tenant", "custom-tenant")],
+    )
+    async def test_a_personal_conversation_is_created_and_kept(
+        self,
+        provider: BotFrameworkTeamsProvider,
+        wire: _Wire,
+        tenant_id: str | None,
+        asked_tenant: str,
+    ) -> None:
         conv_id = await provider.create_personal_conversation(
-            service_url="https://smba.trafficmanager.net/amer/",
-            user_id="29:user-aad-id",
+            SERVICE_URL, "29:user-aad-id", tenant_id=tenant_id
         )
 
-        assert conv_id == "personal-conv-123"
-        ref = await provider.conversation_store.get("personal-conv-123")
-        assert ref is not None
-
-    async def test_failure_no_response(self) -> None:
-        """Adapter returns None — RuntimeError raised."""
-        provider = self._make_provider()
-        provider._adapter.create_conversation.return_value = None
-
-        with pytest.raises(RuntimeError, match="Failed to create personal conversation"):
-            await provider.create_personal_conversation(
-                service_url="https://smba.trafficmanager.net/amer/",
-                user_id="29:user-aad-id",
+        assert conv_id == "a:new-conversation"
+        assert wire.connector() == [
+            (
+                "POST",
+                "/amer/v3/conversations",
+                {
+                    "isGroup": False,
+                    "bot": {"id": "bot-app-id"},
+                    "members": [{"id": "29:user-aad-id"}],
+                    "tenantID": asked_tenant,
+                },
             )
+        ]
+        ref = await provider.conversation_store.get(conv_id)
+        assert ref == {
+            "bot": {"id": "bot-app-id"},
+            "conversation": {"id": "a:new-conversation", "isGroup": False},
+            "channelId": "msteams",
+            "serviceUrl": SERVICE_URL,
+        }
 
-    async def test_failure_no_id(self) -> None:
-        """Adapter returns response without an ID — RuntimeError raised."""
-        from unittest.mock import MagicMock
+    async def test_a_channel_conversation_is_created_and_kept(
+        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    ) -> None:
+        conv_id = await provider.create_channel_conversation(SERVICE_URL, "19:chan@thread.tacv2")
 
-        provider = self._make_provider()
-        mock_response = MagicMock()
-        mock_response.id = None
-        provider._adapter.create_conversation.return_value = mock_response
-
-        with pytest.raises(RuntimeError, match="Failed to create personal conversation"):
-            await provider.create_personal_conversation(
-                service_url="https://smba.trafficmanager.net/amer/",
-                user_id="29:user-aad-id",
+        assert conv_id == "a:new-conversation"
+        assert wire.connector() == [
+            (
+                "POST",
+                "/amer/v3/conversations",
+                {
+                    "isGroup": True,
+                    "bot": {"id": "bot-app-id"},
+                    "activity": {"type": "message", "text": ""},
+                    "channelData": {"channel": {"id": "19:chan@thread.tacv2"}},
+                    "tenantID": "default-tenant",
+                },
             )
-
-    async def test_custom_tenant_id(self) -> None:
-        """Explicit tenant_id is forwarded to ConversationParameters."""
-        from unittest.mock import MagicMock
-
-        provider = self._make_provider()
-        mock_response = MagicMock()
-        mock_response.id = "conv-custom-tenant"
-        provider._adapter.create_conversation.return_value = mock_response
-
-        await provider.create_personal_conversation(
-            service_url="https://smba.trafficmanager.net/amer/",
-            user_id="29:user-aad-id",
-            tenant_id="custom-tenant",
-        )
-
-        call_args = provider._adapter.create_conversation.call_args
-        params = call_args[0][1]
-        assert params.tenant_id == "custom-tenant"
-
-    async def test_default_tenant_id(self) -> None:
-        """When no tenant_id override, config.tenant_id is used."""
-        from unittest.mock import MagicMock
-
-        provider = self._make_provider()
-        mock_response = MagicMock()
-        mock_response.id = "conv-default-tenant"
-        provider._adapter.create_conversation.return_value = mock_response
-
-        await provider.create_personal_conversation(
-            service_url="https://smba.trafficmanager.net/amer/",
-            user_id="29:user-aad-id",
-        )
-
-        call_args = provider._adapter.create_conversation.call_args
-        params = call_args[0][1]
-        assert params.tenant_id == "default-tenant"
-
-    async def test_is_group_false(self) -> None:
-        """ConversationParameters.is_group must be False for 1:1 chats."""
-        from unittest.mock import MagicMock
-
-        provider = self._make_provider()
-        mock_response = MagicMock()
-        mock_response.id = "conv-personal"
-        provider._adapter.create_conversation.return_value = mock_response
-
-        await provider.create_personal_conversation(
-            service_url="https://smba.trafficmanager.net/amer/",
-            user_id="29:user-aad-id",
-        )
-
-        call_args = provider._adapter.create_conversation.call_args
-        params = call_args[0][1]
-        assert params.is_group is False
-        assert params.members[0].id == "29:user-aad-id"
-
-    async def test_send_after_create(self) -> None:
-        """send() works immediately after create_personal_conversation()."""
-        from unittest.mock import MagicMock
-
-        provider = self._make_provider()
-        mock_response = MagicMock()
-        mock_response.id = "conv-roundtrip"
-        provider._adapter.create_conversation.return_value = mock_response
-
-        conv_id = await provider.create_personal_conversation(
-            service_url="https://smba.trafficmanager.net/amer/",
-            user_id="29:user-aad-id",
-        )
-
-        # Verify the stored reference is retrievable for send()
+        ]
         ref = await provider.conversation_store.get(conv_id)
         assert ref is not None
-        # ConversationAccount serializes with camelCase keys
-        assert ref["conversation"]["id"] == "conv-roundtrip"
-        assert ref["conversation"]["isGroup"] is False
+        assert ref["conversation"] == {"id": "a:new-conversation", "isGroup": True}
+
+    async def test_a_conversation_the_connector_gives_no_id_raises(
+        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    ) -> None:
+        wire.created_id = None
+
+        with pytest.raises(RuntimeError, match="Failed to create personal conversation"):
+            await provider.create_personal_conversation(SERVICE_URL, "29:user-aad-id")
+        with pytest.raises(RuntimeError, match="Failed to create conversation in channel"):
+            await provider.create_channel_conversation(SERVICE_URL, "19:chan@thread.tacv2")
+        assert await provider.conversation_store.list_all() == {}
 
 
 # ---------------------------------------------------------------------------
@@ -805,85 +823,95 @@ class TestMockTeamsProvider:
 # ---------------------------------------------------------------------------
 
 
-class TestBotFrameworkSendThreading:
-    """Tests that send() sets reply_to_id on the Activity when thread_id is present."""
+class TestBotFrameworkSend:
+    """send() on botbuilder and Microsoft's wire: the stored reference's
+    conversation receives the message, with the bot's token."""
 
-    def _make_provider(self) -> Any:
-        from unittest.mock import AsyncMock, MagicMock
+    @pytest.fixture
+    def provider(self) -> BotFrameworkTeamsProvider:
+        return BotFrameworkTeamsProvider(TeamsConfig(app_id="bot-app-id", app_password="pw"))
 
-        from roomkit.providers.teams import BotFrameworkTeamsProvider
+    async def test_a_reply_in_a_thread_answers_the_thread_first_message(
+        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    ) -> None:
+        await provider.save_conversation_reference(_channel_activity())
+        event = make_event(body="threaded reply", channel_data=ChannelData(thread_id="act-root"))
 
-        config = TeamsConfig(app_id="bot-app-id", app_password="pw", tenant_id="default-tenant")
-        provider = BotFrameworkTeamsProvider.__new__(BotFrameworkTeamsProvider)
-        provider._config = config
-        provider._conversation_store = InMemoryConversationReferenceStore()
-        provider._adapter = MagicMock()
-        provider._adapter.continue_conversation = AsyncMock()
-        return provider
+        result = await provider.send(event, to="19:general@thread.tacv2")
 
-    async def test_send_with_thread_id(self) -> None:
-        """When event has channel_data.thread_id, Activity gets reply_to_id."""
-        from unittest.mock import MagicMock
-
-        from roomkit.models.event import ChannelData
-
-        provider = self._make_provider()
-        await provider.conversation_store.save("conv-1", {"conversation": {"id": "conv-1"}})
-
-        event = make_event(
-            body="threaded reply",
-            channel_data=ChannelData(thread_id="parent-act-1"),
+        assert (result.success, result.provider_message_id) == (True, "reply-1")
+        [(method, path, body)] = wire.connector()
+        assert (method, path) == (
+            "POST",
+            "/emea/v3/conversations/19:general@thread.tacv2/activities/act-root",
         )
+        assert (body["replyToId"], body["text"]) == ("act-root", "threaded reply")
 
-        # Capture the callback to inspect the Activity
-        captured_activity = None
+    async def test_a_message_without_a_thread_goes_to_the_conversation(
+        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    ) -> None:
+        await provider.save_conversation_reference(_channel_activity())
 
-        async def _capture_callback(ref, callback, app_id):  # noqa: ARG001
-            mock_turn = MagicMock()
-            mock_response = MagicMock()
-            mock_response.id = "response-1"
-            mock_turn.send_activity = AsyncMock(return_value=mock_response)
-            await callback(mock_turn)
-            nonlocal captured_activity
-            captured_activity = mock_turn.send_activity.call_args[0][0]
+        result = await provider.send(make_event(body="hello"), to="19:general@thread.tacv2")
 
-        from unittest.mock import AsyncMock
-
-        provider._adapter.continue_conversation = _capture_callback
-
-        result = await provider.send(event, to="conv-1")
         assert result.success is True
-        assert captured_activity is not None
-        assert captured_activity.reply_to_id == "parent-act-1"
+        [(method, path, body)] = wire.connector()
+        # botbuilder answers the turn it continues the conversation on, a
+        # random id no message of the conversation has.
+        continuation = str(uuid.UUID(body["replyToId"]))
+        assert (method, path) == (
+            "POST",
+            f"/emea/v3/conversations/19:general@thread.tacv2/activities/{continuation}",
+        )
+        assert (body["text"], body["conversation"]["id"]) == ("hello", "19:general@thread.tacv2")
 
-    async def test_send_without_thread_id(self) -> None:
-        """When event has no thread_id, Activity does not set reply_to_id."""
-        from unittest.mock import MagicMock
+    @pytest.mark.parametrize("certificate_public", [False, True])
+    async def test_certificate_auth_asks_its_token_with_the_public_certificate_given(
+        self, wire: _Wire, certificate: tuple[str, str, str], certificate_public: bool
+    ) -> None:
+        private_key, public, thumbprint = certificate
+        provider = BotFrameworkTeamsProvider(
+            TeamsConfig(
+                app_id="bot-app-id",
+                certificate_thumbprint=thumbprint,
+                certificate_private_key=private_key,
+                certificate_public=public if certificate_public else None,
+            )
+        )
+        await provider.save_conversation_reference(_channel_activity())
 
-        provider = self._make_provider()
-        await provider.conversation_store.save("conv-1", {"conversation": {"id": "conv-1"}})
+        result = await provider.send(make_event(body="hello"), to="19:general@thread.tacv2")
 
-        event = make_event(body="no thread")
-
-        captured_activity = None
-
-        async def _capture_callback(ref, callback, app_id):  # noqa: ARG001
-            mock_turn = MagicMock()
-            mock_response = MagicMock()
-            mock_response.id = "response-2"
-            mock_turn.send_activity = AsyncMock(return_value=mock_response)
-            await callback(mock_turn)
-            nonlocal captured_activity
-            captured_activity = mock_turn.send_activity.call_args[0][0]
-
-        from unittest.mock import AsyncMock
-
-        provider._adapter.continue_conversation = _capture_callback
-
-        result = await provider.send(event, to="conv-1")
         assert result.success is True
-        assert captured_activity is not None
-        assert captured_activity.reply_to_id is None
+        header = jwt.get_unverified_header(wire.token_form()["client_assertion"])
+        body = public.split("-----BEGIN CERTIFICATE-----")[1].split("-----END CERTIFICATE-----")[0]
+        assert header.get("x5c") == ([body.strip()] if certificate_public else None)
+
+
+@pytest.fixture(scope="module")
+def certificate() -> tuple[str, str, str]:
+    """A bot's certificate: its private key and its public certificate, PEM,
+    and its SHA-1 thumbprint."""
+    key = rsa.generate_private_key(public_exponent=65537, key_size=2048)
+    name = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, "bot")])
+    now = datetime.now(UTC)
+    cert = (
+        x509.CertificateBuilder()
+        .subject_name(name)
+        .issuer_name(name)
+        .public_key(key.public_key())
+        .serial_number(1)
+        .not_valid_before(now)
+        .not_valid_after(now + timedelta(days=1))
+        .sign(key, hashes.SHA256())
+    )
+    private_key = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.NoEncryption(),
+    ).decode()
+    public = cert.public_bytes(serialization.Encoding.PEM).decode()
+    return private_key, public, cert.fingerprint(hashes.SHA1()).hex().upper()  # nosec B303
 
 
 # ---------------------------------------------------------------------------
@@ -906,7 +934,9 @@ def _channel_activity() -> dict[str, Any]:
 
 
 def _account(n: int) -> TeamsChannelAccount:
-    return TeamsChannelAccount(id=f"29:user-{n}", name=f"User {n}", aad_object_id=f"aad-{n}")
+    return TeamsChannelAccount(
+        id=f"29:user-{n}", name=f"User {n}", aad_object_id=f"aad-{n}", user_role="guest"
+    )
 
 
 def _page(continuation: str | None, *numbers: int) -> TeamsPagedMembersResult:
@@ -955,7 +985,8 @@ class TestBotFrameworkRoster:
             name="User 1",
             email=None,
             user_principal_name=None,
-            role=None,
+            # Teams' userRole, not the Bot Framework's role of an account.
+            role="guest",
         )
         assert asked == [(WHOM, "29:user-1")]
 

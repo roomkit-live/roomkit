@@ -19,6 +19,7 @@ from roomkit.providers.utils import extract_event_text as _extract_event_text
 
 if TYPE_CHECKING:
     from botbuilder.core import BotFrameworkAdapter, TurnContext
+    from botbuilder.schema import ConversationParameters
 
 logger = logging.getLogger("roomkit.providers.teams")
 
@@ -53,7 +54,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             if config.tenant_id != "common":
                 cert_kwargs["channel_auth_tenant"] = config.tenant_id
             if config.certificate_public:
-                cert_kwargs["public_certificate"] = config.certificate_public
+                cert_kwargs["certificate_public"] = config.certificate_public
 
             credentials = CertificateAppCredentials(**cert_kwargs)
             settings = BotFrameworkAdapterSettings(  # nosec B106  # empty password intentional: cert auth used
@@ -203,13 +204,16 @@ class BotFrameworkTeamsProvider(TeamsProvider):
 
             conv_ref = ConversationReference().deserialize(ref)
             message_id: str | None = None
+            thread_id = event.channel_data.thread_id if event.channel_data else None
 
             async def _send_callback(turn_context: TurnContext) -> None:
                 nonlocal message_id
-                activity_kwargs: dict[str, Any] = {"type": "message", "text": text}
-                if event.channel_data and event.channel_data.thread_id:
-                    activity_kwargs["reply_to_id"] = event.channel_data.thread_id
-                response = await turn_context.send_activity(Activity(**activity_kwargs))
+                if thread_id:
+                    # botbuilder sends a reply to the turn's activity, its id
+                    # as replyToId: the thread's first message, not the
+                    # continuation's random id.
+                    turn_context.activity.id = thread_id
+                response = await turn_context.send_activity(Activity(type="message", text=text))
                 if response and response.id:
                     message_id = response.id
 
@@ -292,16 +296,10 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             bot=ChannelAccount(id=self._config.app_id),
         )
 
-        response = await self._require_adapter().create_conversation(
-            ConversationReference(service_url=service_url),
-            params,  # ty: ignore[invalid-argument-type]
-        )
-
-        if not response or not response.id:
+        conv_id = await self._create_conversation(service_url, params)
+        if not conv_id:
             msg = f"Failed to create personal conversation with user {user_id}"
             raise RuntimeError(msg)
-
-        conv_id = response.id
 
         # Build and store a conversation reference so send() works immediately
         ref = ConversationReference(
@@ -346,6 +344,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
         from botbuilder.schema import (
             Activity,
             ChannelAccount,
+            ConversationAccount,
             ConversationParameters,
             ConversationReference,
         )
@@ -360,27 +359,41 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             activity=Activity(type="message", text=""),
         )
 
-        response = await self._require_adapter().create_conversation(
-            ConversationReference(service_url=service_url),
-            params,  # ty: ignore[invalid-argument-type]
-        )
-
-        if not response or not response.id:
+        conv_id = await self._create_conversation(service_url, params)
+        if not conv_id:
             msg = f"Failed to create conversation in channel {channel_id}"
             raise RuntimeError(msg)
-
-        conv_id = response.id
 
         # Build and store a conversation reference so send() works immediately
         ref = ConversationReference(
             service_url=service_url,
             channel_id="msteams",
-            conversation={"id": conv_id, "isGroup": True},
+            conversation=ConversationAccount(id=conv_id, is_group=True),
             bot=ChannelAccount(id=self._config.app_id),
         )
         await self.conversation_store.save(conv_id, ref.serialize())
 
         return str(conv_id)
+
+    async def _create_conversation(
+        self, service_url: str, params: ConversationParameters
+    ) -> str | None:
+        """Create a Teams conversation at ``service_url``: the id of the
+        conversation the connector made, which botbuilder hands to the turn
+        it runs on it, not to its caller."""
+        from botbuilder.schema import ConversationReference
+
+        created: list[str | None] = []
+
+        async def _created(turn_context: TurnContext) -> None:
+            created.append(turn_context.activity.conversation.id)
+
+        await self._require_adapter().create_conversation(
+            ConversationReference(service_url=service_url, channel_id="msteams"),
+            _created,
+            params,
+        )
+        return created[0] if created else None
 
     def verify_signature(
         self,
@@ -435,7 +448,9 @@ def _account_to_member(account: Any) -> TeamsMember:
     aad = getattr(account, "aad_object_id", None)
     email = getattr(account, "email", None)
     upn = getattr(account, "user_principal_name", None)
-    role = getattr(account, "role", None)
+    # The member's role in Teams (``userRole``), not the Bot Framework's
+    # ``role`` of an account, which names a user or a bot.
+    role = getattr(account, "user_role", None)
     return TeamsMember(
         teams_user_id=teams_id,
         aad_object_id=aad if aad else None,
