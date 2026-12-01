@@ -1,0 +1,55 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-webhook-channel-declares-its-type-media-types-and-capabilities",
+  "title": "A webhook channel built by its type's factory declares the type webhook, the category transport, the direction bidirectional, the media types text and rich, no length limit and none of the key features",
+  "rules": [
+    "§5.8",
+    "§6.1",
+    "§6.3"
+  ],
+  "requirements": [
+    "RK-6.3-007"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The webhook channel alone, so that an implementation that offers no other platform channel yet runs it: transports/a-platform-channel-declares-its-row-of-the-reference-capabilities reads it beside every other platform type. The channel is built by its type's factory with no option; its media types are a set, matched in any order. A generic HTTP POST states no platform limit, so max_length is null, and it offers none of the features the other platform rows compare.",
+  "setup": {
+    "channels": [
+      {
+        "id": "hook",
+        "type": "webhook",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "hook",
+      "expect": {
+        "result": {
+          "channel_type": "webhook",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich"
+              ]
+            },
+            "max_length": null,
+            "supports_buttons": false,
+            "max_buttons": null,
+            "supports_quick_replies": false,
+            "supports_read_receipts": false,
+            "supports_media": false,
+            "supports_edit": false,
+            "supports_delete": false
+          }
+        }
+      }
+    }
+  ]
+}

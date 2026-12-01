@@ -1,0 +1,121 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-webhook-channel-hands-its-provider-the-event-and-the-recipient",
+  "title": "A webhook channel delivers an event by handing its provider the event and the recipient its binding holds under recipient_id, or an empty recipient when the binding holds none",
+  "rules": [
+    "§6.7",
+    "§10.2"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The webhook channel alone. Its provider posts to the URL it is configured with, so a binding need not name a recipient: one that names none still delivers, the provider handed an empty recipient. The provider is the implementation's public mock of the webhook provider interface; its send is observed, the webhook's parsing, a function beside the interface, is left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "hook",
+        "type": "webhook",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "hook",
+            "metadata": {
+              "recipient_id": "user-1"
+            }
+          }
+        ]
+      },
+      {
+        "id": "room-2",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "hook"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-2",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "hook": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "user-1"
+          }
+        ]
+      },
+      "room-2": {
+        "hook": [
+          {
+            "event": {
+              "id": "room-2#0",
+              "content": {
+                "type": "text",
+                "body": "Hi"
+              }
+            },
+            "to": ""
+          }
+        ]
+      }
+    }
+  }
+}
