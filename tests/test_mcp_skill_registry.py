@@ -36,6 +36,11 @@ REFUNDS = ServedSkill(
     "acme/billing/refunds",
     {"SKILL.md": skill_md("refunds", "Process refund requests", "Be kind.")},
 )
+GUIDE = ServedSkill(
+    "o/r/guide",
+    {"SKILL.md": skill_md("guide", "Read the guide", "Read the guide.")},
+    scheme="github",
+)
 
 
 async def _registry(
@@ -243,15 +248,35 @@ class TestLoading:
             await registry.load_skill("hf:pdf-processing")
         assert "Ignore" not in str(raised.value)
 
-    async def test_an_unlisted_skill_is_asked_of_its_server(self) -> None:
-        server = FakeSkillServer([PDF, REFUNDS], listed={PDF.uri})
+    async def test_a_server_that_lists_nothing_still_has_entries(self) -> None:
+        # Its skills are reached by URI (RFC §24.7); a copy narrowed to some
+        # names never asks for an unlisted one, so it has nothing to tell.
+        registry = SkillRegistry()
+        await registry.add_mcp_server(FakeSkillServer([PDF], listed=set()), "hf")
+        assert registry.skill_names == [] and registry.has_entries
+        assert registry.copy().has_entries and not registry.copy(names=[]).has_entries
+
+    @pytest.mark.parametrize(
+        ("served", "name", "loaded"),
+        [
+            (REFUNDS, "hf:acme/billing/refunds", "hf:acme/billing/refunds"),
+            # The URI a server's instructions point to the skill by.
+            (REFUNDS, "hf:skill://acme/billing/refunds/SKILL.md", "hf:acme/billing/refunds"),
+            (GUIDE, "hf:github://o/r/guide/SKILL.md", "hf:github://o/r/guide"),
+        ],
+    )
+    async def test_an_unlisted_skill_is_asked_of_its_server(
+        self, served: ServedSkill, name: str, loaded: str
+    ) -> None:
+        server = FakeSkillServer([PDF, served], listed={PDF.uri})
         registry = SkillRegistry()
         await registry.add_mcp_server(server, "hf")
         assert registry.skill_names == ["hf:pdf-processing"]
-        skill = await registry.load_skill("hf:acme/billing/refunds")
-        assert isinstance(skill, MCPSkill) and skill.instructions == "Be kind."
-        assert ("skills/get", {"uri": REFUNDS.uri}) in server.requests
-        assert "hf:acme/billing/refunds" not in registry.listed_names
+        skill = await registry.load_skill(name)
+        assert isinstance(skill, MCPSkill) and skill.name == loaded
+        assert skill.instructions == ("Be kind." if served is REFUNDS else "Read the guide.")
+        assert ("skills/get", {"uri": served.uri}) in server.requests
+        assert loaded not in registry.listed_names
 
     @pytest.mark.parametrize("name", ["hf:acme/billing/chargebacks", "hf:we ird", "zz:refunds"])
     async def test_a_name_no_server_serves_is_not_found(self, name: str) -> None:
@@ -262,12 +287,21 @@ class TestLoading:
         with pytest.raises(SkillError, match="not found"):
             await registry.load_skill(name)
 
-    async def test_a_name_ending_in_a_line_break_is_not_asked_of_the_server(self) -> None:
+    @pytest.mark.parametrize(
+        "name",
+        [
+            "hf:acme/billing/refunds\n",
+            # A path whose last segment is no skill name: no SKILL.md URI ends in it.
+            "hf:acme/billing/refunds/SKILL.md",
+            "hf:skill://acme/billing/refunds/SKILL.md/SKILL.md",
+        ],
+    )
+    async def test_a_name_no_skill_has_is_not_asked_of_the_server(self, name: str) -> None:
         server = FakeSkillServer([PDF, REFUNDS], listed={PDF.uri})
         registry = SkillRegistry()
         await registry.add_mcp_server(server, "hf")
         with pytest.raises(SkillError, match="not found"):
-            await registry.load_skill("hf:acme/billing/refunds\n")
+            await registry.load_skill(name)
         assert not any(method == "skills/get" for method, _ in server.requests)
 
 

@@ -16,6 +16,7 @@ from roomkit.channels._skill_constants import (
 )
 from roomkit.core.exceptions import ToolRefusedError
 from roomkit.skills.errors import SkillError, SkillPathError
+from roomkit.skills.mcp.catalog import served_name_for
 from roomkit.skills.mcp.skill import MCPSkill
 
 if TYPE_CHECKING:
@@ -122,7 +123,8 @@ async def handle_activate_skill(
         from it, never from a second lookup, which could find a skill the
         load refused (one loaded before, now unavailable).
     """
-    skill_name = arguments.get("name", "")
+    # A served skill named by its SKILL.md's URI is tracked under its name.
+    skill_name = served_name_for(arguments.get("name", ""))
     try:
         skill = await skills.load_skill(skill_name)
     except SkillError as exc:

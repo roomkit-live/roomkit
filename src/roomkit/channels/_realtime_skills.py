@@ -37,7 +37,7 @@ from roomkit.channels._skill_handlers import (
 )
 from roomkit.core.exceptions import ToolRefusedError
 from roomkit.skills.errors import SkillError
-from roomkit.skills.mcp.catalog import SkillChangedError
+from roomkit.skills.mcp.catalog import SkillChangedError, served_name_for
 from roomkit.skills.mcp.skill import MCPSkill
 from roomkit.skills.models import (
     RequiresMatch,
@@ -424,7 +424,8 @@ class RealtimeSkillSupport:
         self, arguments: dict[str, Any], session_id: str, tools: list[dict[str, Any]]
     ) -> tuple[str, Skill | None]:
         """Build an immutable delivery candidate from the authorized catalogue."""
-        skill_name = arguments.get("name", "")
+        # A served skill named by its SKILL.md's URI is tracked under its name.
+        skill_name = served_name_for(arguments.get("name", ""))
         if self._session_registry() is not self._skills and self._skills.is_served(skill_name):
             error = f"Skill {skill_name!r} is unavailable in this session: {_INLINE_UNAVAILABLE}"
             return json.dumps({"error": error, "available_skills": self._skills.skill_names}), None

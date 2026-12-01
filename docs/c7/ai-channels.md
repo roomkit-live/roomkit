@@ -1022,8 +1022,12 @@ async with MCPToolProvider.from_url("https://huggingface.co/mcp", discover=False
   16 MiB, and a dynamic one (`resources: "dynamic"`, whose content nothing can
   verify) unless `allow_dynamic=True`.
 - **A name the listing did not hold** (`hf:some/path`) is asked of the server
-  with `skills/get` and activated unlisted. A copy narrowed to some names
-  (`registry.copy([...])`) reaches those names only.
+  with `skills/get` and activated unlisted. A listing may be partial or empty:
+  a registry that registered a server keeps the skill tools on its channels
+  even when the server lists nothing, and the model may name a skill by the
+  URI its server's instructions give, after the label
+  (`hf:skill://some/path/SKILL.md` activates `hf:some/path`). A copy narrowed
+  to some names (`registry.copy([...])`) reaches those names only.
 - **Registering the server again** replaces its entries: a skill it no longer
   offers, or offers in a form the host does not take, retires in the registry
   and in every copy of it.

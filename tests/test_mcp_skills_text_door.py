@@ -59,9 +59,10 @@ async def _setup(
     script: list[AIResponse],
     streaming: bool,
     registration: dict[str, Any] | None = None,
+    listed: set[str] | None = None,
     **channel: Any,
 ) -> tuple[AIChannel, MockAIProvider, FakeSkillServer]:
-    server = FakeSkillServer([PDF])
+    server = FakeSkillServer([PDF], listed=listed)
     registry = SkillRegistry()
     await registry.add_mcp_server(server, "hf", **(registration or {}))
     provider = MockAIProvider(ai_responses=script, streaming=streaming)
@@ -115,8 +116,14 @@ async def test_the_body_rides_the_prompt_as_the_server_s_data(streaming: bool) -
     assert "# Active skill instructions (binding rules)" not in prompt
 
 
-async def test_a_second_activation_is_acknowledged_where_the_content_is(streaming: bool) -> None:
-    script = [_call("activate_skill", name=NAME), _say("done")] * 2
+# The URI a server's instructions point to the skill by activates the skill
+# under its name, so the second activation finds it active.
+@pytest.mark.parametrize("first", [NAME, f"hf:{PDF.uri}"])
+async def test_a_second_activation_is_acknowledged_where_the_content_is(
+    streaming: bool, first: str
+) -> None:
+    script = [_call("activate_skill", name=first), _say("done")]
+    script += [_call("activate_skill", name=NAME), _say("done")]
     channel, _, server = await _setup(script, streaming)
     await _turn(channel)
     run = await _turn(channel, "use it again")
@@ -125,6 +132,26 @@ async def test_a_second_activation_is_acknowledged_where_the_content_is(streamin
     assert "Active skills served by MCP servers" in result["_note"]
     assert result["origin"] == "hf"
     assert server.reads == [PDF.uri]
+
+
+async def test_a_skill_its_server_points_to_by_uri_activates_with_nothing_listed(
+    streaming: bool,
+) -> None:
+    # A listing proves no skill missing: the model may activate the skill the
+    # server's instructions name by its SKILL.md's URI (RFC §24.7).
+    script = [_call("activate_skill", name=f"hf:{PDF.uri}"), _say("done")]
+    instructions = {"hf": f"Load {PDF.uri} for PDFs."}
+    channel, provider, server = await _setup(
+        script, streaming, listed=set(), server_instructions=instructions
+    )
+    run = await _turn(channel)
+    assert "activate_skill" in [tool.name for tool in provider.calls[0].tools]
+    assert "hf:skill://refunds/SKILL.md" in (provider.calls[0].system_prompt or "")
+    result = _tool_result(run, "activate_skill")
+    assert (
+        result["name"] == NAME and result["instructions"] == "<skill>\nUse templates/.\n</skill>"
+    )
+    assert server.requests == [("skills/list", {}), ("skills/get", {"uri": PDF.uri})]
 
 
 async def test_a_file_is_read_from_its_server_naming_its_origin(streaming: bool) -> None:

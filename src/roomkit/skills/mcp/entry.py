@@ -93,8 +93,7 @@ class SkillEntry:
     def path(self) -> str:
         """The skill's path on its server, as a registry names it after the label:
         the directory's URI, without the scheme when it is ``skill://``."""
-        root = self.root
-        return root[len("skill://") :] if root.startswith("skill://") else root
+        return _path_of(self.root)
 
     @property
     def total_size(self) -> int:
@@ -141,6 +140,26 @@ class SkillEntry:
         if self.total_size > MAX_TOTAL_SIZE:
             return f"its files hold {self.total_size} bytes, past {MAX_TOTAL_SIZE}"
         return None
+
+
+def skill_path(uri: str) -> str:
+    """The path a registry names the skill whose ``SKILL.md`` is at *uri* by,
+    after its label: ``acme/refunds`` for ``skill://acme/refunds/SKILL.md``,
+    ``github://o/r/refunds`` for ``github://o/r/refunds/SKILL.md``.
+
+    Raises:
+        SkillValidationError: *uri* is not a ``SKILL.md``'s, its path not a
+            plain path, or its last segment not a skill name.
+    """
+    root = _skill_root(uri)
+    if not valid_skill_name(root.rsplit("/", 1)[-1]):
+        raise SkillValidationError(f"{uri}: the skill's directory is not a skill name")
+    return _path_of(root)
+
+
+def _path_of(root: str) -> str:
+    """A skill directory's URI without its scheme when that is ``skill://``."""
+    return root[len("skill://") :] if root.startswith("skill://") else root
 
 
 def parse_entry(raw: object) -> SkillEntry:

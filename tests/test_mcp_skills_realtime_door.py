@@ -9,6 +9,8 @@ from contextlib import asynccontextmanager
 from typing import Any
 from unittest.mock import AsyncMock
 
+import pytest
+
 from roomkit import RoomKit
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
 from roomkit.skills import SkillRegistry
@@ -34,9 +36,10 @@ async def _session(
     provider: MockRealtimeProvider | None = None,
     mode: str = "on_demand",
     registration: dict[str, Any] | None = None,
+    listed: set[str] | None = None,
     **channel_kwargs: Any,
 ) -> AsyncIterator[tuple[RealtimeVoiceChannel, MockRealtimeProvider, Any, FakeSkillServer]]:
-    server = FakeSkillServer([PDF])
+    server = FakeSkillServer([PDF], listed=listed)
     registry = SkillRegistry()
     await registry.add_mcp_server(server, "hf", **(registration or {}))
     provider = provider or MockRealtimeProvider()
@@ -105,6 +108,30 @@ async def test_an_activation_loads_the_verified_body_as_the_server_s_data() -> N
         heading = f"## Skill: {NAME} (served by MCP server hf, {PDF.uri})"
         assert f"{heading}\n<skill>\nUse templates/.\n</skill>" in prompt
         assert "## Active skill: hf:pdf-processing" not in prompt
+
+
+# The URI a server's instructions point to the skill by names the skill its
+# path names: activated again by it, the skill is found active.
+@pytest.mark.parametrize("again", [NAME, f"hf:{PDF.uri}"])
+async def test_a_second_activation_finds_the_skill_active(again: str) -> None:
+    async with _session() as (channel, provider, session, server):
+        await _call(channel, provider, session, "activate_skill", {"name": NAME})
+        result = await _call(channel, provider, session, "activate_skill", {"name": again})
+        assert result["name"] == NAME and result["already_active"] is True
+        assert server.reads == [PDF.uri]
+
+
+async def test_a_skill_its_server_points_to_by_uri_activates_with_nothing_listed() -> None:
+    # A listing proves no skill missing (RFC §24.7).
+    async with _session(listed=set()) as (channel, provider, session, server):
+        connect = next(c.args for c in provider.calls if c.method == "connect")
+        assert "activate_skill" in [tool["name"] for tool in connect["tools"]]
+        assert "hf:skill://refunds/SKILL.md" in connect["system_prompt"]
+        result = await _call(
+            channel, provider, session, "activate_skill", {"name": f"hf:{PDF.uri}"}
+        )
+        assert result["name"] == NAME and result["origin"] == "hf"
+        assert ("skills/get", {"uri": PDF.uri}) in server.requests
 
 
 async def test_a_fixed_provider_takes_the_body_in_the_result_set_apart() -> None:

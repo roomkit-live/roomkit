@@ -14,7 +14,13 @@ from roomkit.skills.errors import (
     SkillValidationError,
 )
 from roomkit.skills.mcp.approval import ApproveExecution
-from roomkit.skills.mcp.catalog import Listed, MCPSkillCatalog, ServedOrigin, SkillChangedError
+from roomkit.skills.mcp.catalog import (
+    Listed,
+    MCPSkillCatalog,
+    ServedOrigin,
+    SkillChangedError,
+    served_name_for,
+)
 from roomkit.skills.mcp.server import MCPSkillServer
 from roomkit.skills.mcp.skill import MCPSkill
 from roomkit.skills.models import (
@@ -355,7 +361,10 @@ class SkillRegistry:
         loaded from (RFC §24.7). A ``<label>:<path>`` the listing did not
         hold, under a label this registry registered (not a copy narrowed to
         some names), is asked of its server with ``skills/get`` and kept out
-        of the manifest. A skill marked unavailable is never loaded, one
+        of the manifest. ``<label>:<URI of its SKILL.md>``, the URI a
+        server's instructions point to a skill by, names the skill
+        ``<label>:<path>`` names (``hf:skill://refunds/SKILL.md`` loads
+        ``hf:refunds``). A skill marked unavailable is never loaded, one
         loaded before included, nor one the catalog this registry shares no
         longer holds, or holds in a form this host does not take.
 
@@ -366,6 +375,7 @@ class SkillRegistry:
             SkillManifestTooLargeError: A new unavailable reason would
                 exceed the manifest bound; its local record stays unchanged.
         """
+        name = served_name_for(name)
         if self._mcp.label_of(name) is None:
             return await asyncio.to_thread(self.get_skill, name)
         self._follow_catalog(name)
@@ -624,8 +634,10 @@ class SkillRegistry:
     @property
     def has_entries(self) -> bool:
         """Whether the model has anything to be told: a skill it can activate,
-        or one marked unavailable, whose reason it gives instead of guessing."""
-        return bool(self._metadata or self._unavailable)
+        one marked unavailable, whose reason it gives instead of guessing, or
+        an MCP server this registry registered whole, which may serve skills
+        its listing does not hold (an empty listing included: RFC §24.7)."""
+        return bool(self._metadata or self._unavailable or self._owned_labels)
 
     def to_prompt_xml(self) -> str:
         """Generate spec-compliant <available_skills> XML block.

@@ -28,12 +28,12 @@ from roomkit.skills.errors import (
 )
 from roomkit.skills.mcp._wire import declared_settings, get_skill, list_skills, read_bytes
 from roomkit.skills.mcp.approval import ApproveExecution
-from roomkit.skills.mcp.entry import MAX_TOTAL_SIZE, SkillEntry, parse_entry
+from roomkit.skills.mcp.entry import MAX_TOTAL_SIZE, SkillEntry, parse_entry, skill_path
 from roomkit.skills.mcp.server import MCPSkillServer
 from roomkit.skills.mcp.skill import MCPSkill
 from roomkit.skills.mcp.verify import verify_frontmatter, verify_skill_resource
 from roomkit.skills.models import SkillMetadata
-from roomkit.skills.parser import frontmatter_text
+from roomkit.skills.parser import frontmatter_text, valid_skill_name
 
 logger = logging.getLogger("roomkit.skills.mcp")
 
@@ -83,6 +83,20 @@ def served_name(label: str, entry: SkillEntry) -> str | None:
     """``<label>:<path>``, the skill's name in a registry, or ``None`` when its
     path holds characters a name cannot."""
     return f"{label}:{entry.path}" if _PATH.fullmatch(entry.path) else None
+
+
+def served_name_for(name: str) -> str:
+    """*name*, or, when it is ``<label>:<URI of a SKILL.md>``, the name the
+    registry holds that skill under (``hf:skill://refunds/SKILL.md`` reads
+    ``hf:refunds``): a server's instructions point to a skill by that URI
+    (RFC §24.7)."""
+    label, sep, uri = name.partition(":")
+    if not sep or "://" not in uri or not uri.endswith("/SKILL.md"):
+        return name
+    try:
+        return f"{label}:{skill_path(uri)}"
+    except SkillValidationError:
+        return name
 
 
 def served_metadata(name: str, entry: SkillEntry) -> SkillMetadata:
@@ -251,7 +265,11 @@ class MCPSkillCatalog:
         """
         label, _, path = name.partition(":")
         origin = self._origins.get(label)
-        if origin is None or not path or not _PATH.fullmatch(path):
+        if (
+            origin is None
+            or not _PATH.fullmatch(path)
+            or not valid_skill_name(path.rsplit("/", 1)[-1])
+        ):
             raise SkillValidationError(f"Skill {name!r} not found")
         uri = f"{path}/SKILL.md" if "://" in path else f"skill://{path}/SKILL.md"
         entry = await self._get(origin, name, uri)
