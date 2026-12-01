@@ -41,8 +41,8 @@ SLACK_WINDOWS = 1
 cut: one window, which absorbs a frame arriving late against the clock."""
 
 DRAIN_WINDOWS = 25
-"""Windows in a row a leg may end holding more than twice the slack before
-its backlog is cut back to the slack (500 ms).
+"""Windows in a row a leg may end holding more than the slack before its
+backlog is cut back to the slack (500 ms).
 
 A stalled event loop, or a source whose clock runs ahead of the mixing
 clock, leaves a leg holding audio that the windows only ever take one at a
@@ -68,7 +68,7 @@ class Leg:
     channels: int
     sample_width: int
     backlogged: int = 0
-    """Windows in a row this leg ended holding more than twice the slack."""
+    """Windows in a row this leg ended holding more than the slack."""
 
     @property
     def window_bytes(self) -> int:
@@ -101,7 +101,7 @@ class Leg:
     def _drain(self) -> None:
         """Cut a backlog that lasted DRAIN_WINDOWS back to the slack."""
         slack = self.window_bytes * SLACK_WINDOWS
-        if len(self.pending) <= 2 * slack:
+        if len(self.pending) <= slack:
             self.backlogged = 0
             return
         self.backlogged += 1

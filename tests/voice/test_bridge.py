@@ -744,6 +744,14 @@ def mixing_clock() -> Iterator[VirtualClock]:
         yield clock
 
 
+class _StallingClock(VirtualClock):
+    """A virtual clock whose loop can stall: time passes and no wait ends,
+    until the next advance ends the overdue ones, late."""
+
+    def stall(self, ms: float) -> None:
+        self._now_ns += round(ms * 1_000_000)
+
+
 async def _mixing_room(
     participants: int, mixer: MixerProvider | None = None
 ) -> tuple[MockVoiceBackend, AudioBridge, list[VoiceSession]]:
@@ -992,21 +1000,40 @@ class TestNPartyMixing:
     async def test_a_backlog_that_lasts_is_cut_back_to_one_window(
         self, mixing_clock: VirtualClock
     ) -> None:
-        """A stalled loop leaves a leg three windows behind; the windows take
+        """A stalled loop leaves a leg two windows behind; the windows take
         one each while one arrives each: after half a second the backlog goes
-        in one cut, and the listener hears the talker a window behind again
-        rather than three for the rest of the call."""
+        in one cut, and the listener hears the talker with a window of slack
+        again rather than two for the rest of the call."""
         backend, bridge, (a, b) = await _mixing_room(2)
 
-        for value in (1, 2, 3):
+        for value in (1, 2):
             bridge.forward(a, _make_frame([value] * 320))
-        for value in range(4, 34):
+        for value in range(3, 33):
             bridge.forward(a, _make_frame([value] * 320))
             await _past_a_mixing_window(mixing_clock)
         bridge.close()
 
         heard = [first for _, first in _heard(backend, b)]
-        assert heard == [*range(1, 26), *range(28, 33)]
+        assert heard == [*range(1, 26), *range(27, 32)]
+
+    async def test_a_stalled_loop_restarts_the_mixing_clock_rather_than_catch_up(self) -> None:
+        """The loop stalls 100 ms while frames arrive: the clock, woken late,
+        sends one mix, then one a window, not the windows it missed at once."""
+        clock = _StallingClock()
+        with _clock.installed(clock):
+            backend, bridge, (a, b) = await _mixing_room(2)
+            bridge.forward(a, _make_frame([1] * 320))
+            await _past_a_mixing_window(clock)
+            for value in range(2, 7):
+                bridge.forward(a, _make_frame([value] * 320))
+            clock.stall(100)
+            await clock.advance(0)
+            on_waking = [first for _, first in _heard(backend, b)]
+            await clock.advance(20)
+            bridge.close()
+
+        assert on_waking == [1, 2]
+        assert [first for _, first in _heard(backend, b)] == [1, 2, 3]
 
     async def test_a_mixing_channel_sends_each_listener_one_mix_per_window(
         self, mixing_clock: VirtualClock
