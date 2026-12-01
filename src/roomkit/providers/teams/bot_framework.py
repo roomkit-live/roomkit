@@ -18,8 +18,6 @@ from roomkit.providers.teams.models import TeamsMember
 from roomkit.providers.utils import extract_event_text as _extract_event_text
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
-
     from botbuilder.core import BotFrameworkAdapter, TurnContext
 
 logger = logging.getLogger("roomkit.providers.teams")
@@ -90,56 +88,33 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             raise RuntimeError("BotFrameworkTeamsProvider has been closed")
         return self._conversation_store
 
-    async def process_inbound(
-        self,
-        payload: dict[str, Any],
-        auth_header: str,
-        on_turn: Callable[[TurnContext], Awaitable[None]],
-    ) -> None:
-        """Validate the activity's JWT and dispatch ``on_turn`` with a TurnContext.
-
-        Delegates to :meth:`BotFrameworkAdapter.process_activity`, which
-        performs JWT validation, constructs a connector client for the
-        activity's ``serviceUrl``, and invokes the callback inside a
-        fully-populated turn.
-        """
-        from botbuilder.schema import Activity
-
-        adapter = self._require_adapter()
-        # ``BotFrameworkAdapter.parse_request`` accepts an ``Activity`` or an
-        # aiohttp Request — never a raw dict. Deserialize here so callers can
-        # hand us the JSON payload as the framework receives it on the wire.
-        activity = Activity().deserialize(payload)
-        try:
-            await adapter.process_activity(activity, auth_header, on_turn)
-        except PermissionError:
-            raise
-        except Exception as exc:
-            # Bot Framework's auth failures surface as plain ``Exception``
-            # subclasses; surface them as PermissionError so HTTP layers
-            # can map cleanly to 401.
-            message = str(exc).lower()
-            if "unauthorized" in message or "auth" in message or "token" in message:
-                raise PermissionError(str(exc)) from exc
-            raise
-
     async def get_member(
         self,
-        turn_context: TurnContext,
+        activity: dict[str, Any],
         member_id: str,
     ) -> TeamsMember | None:
-        """Resolve a single member via the Teams roster API.
+        """Read one member of the conversation an activity came from.
 
-        Uses :meth:`TeamsInfo.get_member`, which falls back from the team-scoped
-        endpoint to the conversation-scoped one — works for personal,
-        ``groupChat``, and ``channel`` conversation types alike. The
-        team-scoped :meth:`TeamsInfo.get_team_member` only handles activities
-        inside a Teams team.
+        Asks the activity's ``serviceUrl``, with this bot's credentials,
+        through :meth:`TeamsInfo.get_member`: the team's roster when the
+        activity names its team (``channelData.team``), else the
+        conversation's, so personal, ``groupChat`` and ``channel``
+        conversations alike.
+
+        Args:
+            activity: An activity :meth:`verify_signature` accepted, as the
+                request body's JSON: its ``serviceUrl`` receives this bot's
+                token.
+            member_id: The member's Teams user id.
+
+        Returns:
+            The member, or None when the roster has none or the call fails.
         """
         from botbuilder.core.teams import TeamsInfo
 
+        turn = await self._turn(activity)
         try:
-            account = await TeamsInfo.get_member(turn_context, member_id)
+            account = await TeamsInfo.get_member(turn, member_id)
         except Exception:
             logger.exception("Teams roster get_member failed: member=%s", member_id)
             return None
@@ -149,13 +124,27 @@ class BotFrameworkTeamsProvider(TeamsProvider):
 
     async def list_members(
         self,
-        turn_context: TurnContext,
+        activity: dict[str, Any],
         *,
         max_count: int | None = None,
     ) -> list[TeamsMember]:
-        """List participants via paginated roster calls."""
+        """List the members of the conversation an activity came from.
+
+        Reads the roster :meth:`get_member` reads, page by page.
+
+        Args:
+            activity: An activity :meth:`verify_signature` accepted, as the
+                request body's JSON: its ``serviceUrl`` receives this bot's
+                token.
+            max_count: The most members to return; None reads every page.
+
+        Returns:
+            The members read, up to ``max_count``; when a page fails, those
+            read before it.
+        """
         from botbuilder.core.teams import TeamsInfo
 
+        turn = await self._turn(activity)
         members: list[TeamsMember] = []
         continuation: str | None = None
         try:
@@ -165,7 +154,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
                 page = cast(
                     "Any",
                     await TeamsInfo.get_paged_members(
-                        turn_context,
+                        turn,
                         continuation_token=continuation,  # ty: ignore[invalid-argument-type]
                     ),
                 )
@@ -180,6 +169,21 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             logger.exception("Teams roster list_members failed")
             return members
         return members
+
+    async def _turn(self, activity: dict[str, Any]) -> TurnContext:
+        """A botbuilder turn on ``activity``, holding what TeamsInfo reads: the
+        activity, and a connector client for its ``serviceUrl`` with this
+        bot's credentials."""
+        from botbuilder.core import BotAdapter, TurnContext
+        from botbuilder.schema import Activity
+
+        adapter = self._require_adapter()
+        parsed = Activity().deserialize(activity)
+        turn = TurnContext(adapter, parsed)
+        turn.turn_state[
+            BotAdapter.BOT_CONNECTOR_CLIENT_KEY
+        ] = await adapter.create_connector_client(parsed.service_url)
+        return turn
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         text = self._extract_text(event)

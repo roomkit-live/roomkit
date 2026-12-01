@@ -4752,10 +4752,9 @@
     "conversation_store": ["property"],
     "create_channel_conversation": ["async def", "service_url", "channel_id", "*", "tenant_id=None"],
     "create_personal_conversation": ["async def", "service_url", "user_id", "*", "tenant_id=None"],
-    "get_member": ["async def", "turn_context", "member_id"],
-    "list_members": ["async def", "turn_context", "*", "max_count=None"],
+    "get_member": ["async def", "activity", "member_id"],
+    "list_members": ["async def", "activity", "*", "max_count=None"],
     "name": ["property"],
-    "process_inbound": ["async def", "payload", "auth_header", "on_turn"],
     "save_conversation_reference": ["async def", "activity_dict"],
     "send": ["async def", "event", "to"],
     "verify_signature": ["def", "payload", "signature"]

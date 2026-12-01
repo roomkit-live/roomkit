@@ -30,6 +30,7 @@ You can also test locally with the Bot Framework Emulator.
 from __future__ import annotations
 
 import asyncio
+import json
 import os
 import sys
 from pathlib import Path
@@ -174,7 +175,11 @@ async def main() -> None:
         if is_bot_added(payload):
             room_id = await ensure_room(conv_id)
             conv_type = activity["conversation_type"]
+            # The roster is read for the activity the bot received.
+            members = await provider.list_members(payload, max_count=50)
+            names = ", ".join(m.name for m in members)
             print(f"Bot added to {conv_type} conversation: {conv_id} -> room {room_id}")
+            print(f"  Members: {names or '(none read)'}")
             return
 
         # --- Reactions -------------------------------------------------------
@@ -198,27 +203,24 @@ async def main() -> None:
                 print(f"  Processed: blocked={result.blocked}")
 
     async def handle_messages(request: web.Request) -> web.Response:
-        payload = await request.json()
+        body = await request.read()
 
-        # Validate the Bot Framework JWT before trusting one byte of the body.
+        # Check the Bot Framework's token before trusting one byte of the body.
         # This endpoint is reachable by anyone who can resolve the host, and
-        # every field the handler reads below — sender, conversation, text —
-        # comes from the request. Skip this and the bot will happily accept
-        # forged activities impersonating any Teams user.
+        # every field the handler reads below comes from the request: the
+        # sender, the conversation, the text, and the serviceUrl the bot later
+        # sends its replies, and its own token, to. Skip this and the bot will
+        # accept forged activities impersonating any Teams user.
         #
-        # ``process_inbound`` delegates to BotFrameworkAdapter.process_activity,
-        # which validates the token and builds the turn. Prefer it over
-        # ``provider.verify_signature``, which checks the header alone and so
-        # still accepts a captured token replayed with a forged body.
+        # verify_signature checks the token as botbuilder's adapter does,
+        # including that the token names the body's serviceUrl. It fetches
+        # Microsoft's signing keys about once a day, so it runs off the loop.
         auth_header = request.headers.get("Authorization", "")
-        try:
-            await provider.process_inbound(
-                payload, auth_header, lambda _turn: handle_activity(payload)
-            )
-        except PermissionError as exc:
-            print(f"  Rejected unauthenticated activity: {exc}")
+        if not await asyncio.to_thread(provider.verify_signature, body, auth_header):
+            print("  Rejected unauthenticated activity")
             return web.Response(status=401)
 
+        await handle_activity(json.loads(body))
         return web.Response(status=200)
 
     # --- Start server --------------------------------------------------------

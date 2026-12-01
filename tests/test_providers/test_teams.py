@@ -5,13 +5,18 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from botbuilder.core import BotAdapter, TurnContext
+from botbuilder.core.teams import TeamsInfo
+from botbuilder.schema.teams import TeamsChannelAccount, TeamsPagedMembersResult
 from pydantic import SecretStr, ValidationError
 
 from roomkit.models.event import TextContent
 from roomkit.providers.teams import (
+    BotFrameworkTeamsProvider,
     InMemoryConversationReferenceStore,
     MockTeamsProvider,
     TeamsConfig,
+    TeamsMember,
     is_bot_added,
     parse_teams_activity,
     parse_teams_reactions,
@@ -879,3 +884,128 @@ class TestBotFrameworkSendThreading:
         assert result.success is True
         assert captured_activity is not None
         assert captured_activity.reply_to_id is None
+
+
+# ---------------------------------------------------------------------------
+# BotFrameworkTeamsProvider.get_member / list_members — the roster
+# ---------------------------------------------------------------------------
+
+CHANNEL_SERVICE_URL = "https://smba.trafficmanager.net/emea/"
+# Whom a roster call on _channel_activity() asks: the connector's service
+# URL and app id, the team botbuilder reads, the conversation.
+WHOM = (CHANNEL_SERVICE_URL, "bot-app-id", "19:team@thread.tacv2", "19:general@thread.tacv2")
+
+
+def _channel_activity() -> dict[str, Any]:
+    """A message in a team's channel, as the request body holds it."""
+    return _group_message_payload(
+        conversation={"id": "19:general@thread.tacv2", "conversationType": "channel"},
+        serviceUrl=CHANNEL_SERVICE_URL,
+        channelData={"team": {"id": "19:team@thread.tacv2"}, "tenant": {"id": "tenant-abc"}},
+    )
+
+
+def _account(n: int) -> TeamsChannelAccount:
+    return TeamsChannelAccount(id=f"29:user-{n}", name=f"User {n}", aad_object_id=f"aad-{n}")
+
+
+def _page(continuation: str | None, *numbers: int) -> TeamsPagedMembersResult:
+    return TeamsPagedMembersResult(
+        continuation_token=continuation, members=[_account(n) for n in numbers]
+    )
+
+
+class TestBotFrameworkRoster:
+    """The roster methods take the activity the bot received, and build the
+    botbuilder turn TeamsInfo reads from it. They took botbuilder's
+    TurnContext, which the caller had only inside process_inbound."""
+
+    @pytest.fixture
+    def provider(self) -> BotFrameworkTeamsProvider:
+        return BotFrameworkTeamsProvider(TeamsConfig(app_id="bot-app-id", app_password="pw"))
+
+    @staticmethod
+    def _asks(turn: TurnContext) -> tuple[str, str, str, str]:
+        """What a roster call asks, and of whom: the connector's service
+        URL and app id, the team botbuilder reads, the conversation."""
+        connector = turn.turn_state[BotAdapter.BOT_CONNECTOR_CLIENT_KEY]
+        return (
+            connector.config.base_url,
+            connector.config.credentials.microsoft_app_id,
+            TeamsInfo.get_team_id(turn),
+            turn.activity.conversation.id,
+        )
+
+    async def test_get_member_asks_the_activity_service_url_with_the_bot_credentials(
+        self, provider: BotFrameworkTeamsProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        asked: list[tuple[tuple[str, str, str, str], str]] = []
+
+        async def get_member(turn: TurnContext, member_id: str) -> TeamsChannelAccount:
+            asked.append((self._asks(turn), member_id))
+            return _account(1)
+
+        monkeypatch.setattr(TeamsInfo, "get_member", get_member)
+
+        member = await provider.get_member(_channel_activity(), "29:user-1")
+
+        assert member == TeamsMember(
+            teams_user_id="29:user-1",
+            aad_object_id="aad-1",
+            name="User 1",
+            email=None,
+            user_principal_name=None,
+            role=None,
+        )
+        assert asked == [(WHOM, "29:user-1")]
+
+    async def test_get_member_is_none_when_the_roster_call_fails(
+        self, provider: BotFrameworkTeamsProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def get_member(turn: TurnContext, member_id: str) -> TeamsChannelAccount:
+            raise ConnectionError("roster unreachable")
+
+        monkeypatch.setattr(TeamsInfo, "get_member", get_member)
+
+        assert await provider.get_member(_channel_activity(), "29:user-1") is None
+
+    async def test_list_members_reads_the_pages_up_to_max_count(
+        self, provider: BotFrameworkTeamsProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        pages = {
+            None: _page("p2", 1, 2),
+            "p2": _page("p3", 3, 4),
+            "p3": _page(None, 5),
+        }
+        asked: list[tuple[tuple[str, str, str, str], str | None]] = []
+
+        async def get_paged_members(
+            turn: TurnContext, continuation_token: str | None = None
+        ) -> TeamsPagedMembersResult:
+            asked.append((self._asks(turn), continuation_token))
+            return pages[continuation_token]
+
+        monkeypatch.setattr(TeamsInfo, "get_paged_members", get_paged_members)
+
+        every = await provider.list_members(_channel_activity())
+        first_three = await provider.list_members(_channel_activity(), max_count=3)
+
+        assert [m.teams_user_id for m in every] == [f"29:user-{n}" for n in range(1, 6)]
+        assert [m.teams_user_id for m in first_three] == ["29:user-1", "29:user-2", "29:user-3"]
+        assert asked == [(WHOM, None), (WHOM, "p2"), (WHOM, "p3"), (WHOM, None), (WHOM, "p2")]
+
+    async def test_list_members_keeps_the_pages_read_before_a_failure(
+        self, provider: BotFrameworkTeamsProvider, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        async def get_paged_members(
+            turn: TurnContext, continuation_token: str | None = None
+        ) -> TeamsPagedMembersResult:
+            if continuation_token:
+                raise ConnectionError("roster unreachable")
+            return _page("p2", 1)
+
+        monkeypatch.setattr(TeamsInfo, "get_paged_members", get_paged_members)
+
+        members = await provider.list_members(_channel_activity())
+
+        assert [m.teams_user_id for m in members] == ["29:user-1"]
