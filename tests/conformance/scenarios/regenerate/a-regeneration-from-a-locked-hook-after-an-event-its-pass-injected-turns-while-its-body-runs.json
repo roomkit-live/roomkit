@@ -12,9 +12,10 @@
     "RK-13.5-008",
     "RK-13.5-017",
     "RK-9.5.1-022",
-    "RK-9.5.1-030"
+    "RK-9.5.1-030",
+    "RK-9.5.1-073"
   ],
-  "notes": "On the message second, a first SYNC BEFORE_BROADCAST hook sends notice into room-1 from ws; adopted under the section, it commits ahead of second (RK-9.5.1-022) and its delivery waits in the lane behind that hook (RK-9.5.1-030). A second hook regenerates the room's last answer, which is now notice, then holds at its gate. The section holding the lock is the message's own pass, no answer's: the regeneration's re-broadcast runs in the lane off the lock (§13.6), behind notice's set only, so the agent's regenerated turn reaches its gate while the body is held. Python: the lane runs notice's round once the first hook is answered (behind_hook), then the regeneration's, which _enqueue_regeneration placed with no under_lock and no behind_hook. A hook on an agent's answer is that answer's pass, which the lane runs in the round of the set that answered: there the turn waits (regenerate/a-regeneration-from-a-hook-on-an-agent-s-answer-waits-for-the-hook-s-section). No unit says when the regenerated turn starts; regenerate/a-regeneration-from-a-locked-hook-turns-while-its-body-runs-and-answers-after-its-event says which units come nearest.",
+  "notes": "On the message second, a first SYNC BEFORE_BROADCAST hook sends notice into room-1 from ws; adopted under the section, it commits ahead of second (RK-9.5.1-022) and its delivery waits in the lane behind that hook (RK-9.5.1-030). A second hook regenerates the room's last answer, which is now notice, then holds at its gate. The section holding the lock is the message's own pass, no answer's: the regeneration's re-broadcast runs in the lane off the lock (§13.6), behind notice's set only, so the agent's regenerated turn reaches its gate while the body is held. Python: the lane runs notice's round once the first hook is answered (behind_hook), then the regeneration's, which _enqueue_regeneration placed with no under_lock and no behind_hook. A hook on an agent's answer is that answer's pass, which the lane runs in the round of the set that answered: there the turn waits (regenerate/a-regeneration-from-a-hook-on-an-agent-s-answer-waits-for-the-hook-s-section). RK-9.5.1-073 says when the regenerated turn starts: the re-broadcast waits for the sets ahead of it, here notice's, never for the hook's section.",
   "setup": {
     "channels": [
       {
