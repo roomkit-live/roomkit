@@ -22,6 +22,7 @@ from roomkit.core.framework import RoomKit
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import ChannelData, EventSource, RoomEvent, TextContent
 from roomkit.providers.buzz import BuzzConfig, BuzzProvider, MockBuzzProvider
+from roomkit.sources.base import SourceStatus
 from roomkit.sources.buzz import (
     KIND_DELETION,
     KIND_REACTION,
@@ -170,6 +171,15 @@ class TestParseBuzzReaction:
             "reaction_event_id": "abc123",
         }
 
+    def test_a_reaction_s_target_is_its_last_e_tag(self) -> None:
+        """NIP-25, as Block's relay reads it: the last e tag is the target."""
+        ev = _event(kind=KIND_REACTION, content="🔥", tags=[["e", "root_id"], ["e", "target_id"]])
+        assert parse_buzz_reaction(ev)["target_event_id"] == "target_id"
+
+    def test_a_deletion_s_target_is_its_first_e_tag(self) -> None:
+        ev = _event(kind=KIND_DELETION, content="", tags=[["e", "r1"], ["e", ""]])
+        assert parse_buzz_reaction(ev)["reaction_event_id"] == "r1"
+
     def test_deletion_becomes_remove(self) -> None:
         ev = _event(kind=KIND_DELETION, content="", tags=[["e", "reaction_id"]])
         data = parse_buzz_reaction(ev)
@@ -214,6 +224,19 @@ class TestMockBuzzProvider:
 # =============================================================================
 
 
+ROOT = "ab" * 32  # a Nostr event id: 64 hex digits
+
+# Each provider call, by the client method it goes through.
+_CALLS: dict[str, tuple[str, Callable[[BuzzProvider], Any]]] = {
+    "send": (
+        "send_message",
+        lambda p: p.send(_make_event(TextContent(body="hi")), to="chan-uuid"),
+    ),
+    "send_reaction": ("react", lambda p: p.send_reaction("evt", "👍")),
+    "remove_reaction": ("remove_reaction", lambda p: p.remove_reaction("reaction_evt")),
+}
+
+
 class TestBuzzProvider:
     async def test_send_text(self) -> None:
         source = _make_source()
@@ -235,31 +258,79 @@ class TestBuzzProvider:
         assert not result.success
         assert result.error == "buzz_not_ready"
 
-    async def test_relay_rejection(self) -> None:
-        source = _make_source(result={"accepted": False, "event_id": "x", "message": "nope"})
-        provider = BuzzProvider(source)
-        result = await provider.send(_make_event(TextContent(body="hi")), to="chan-uuid")
-        assert not result.success
+    @pytest.mark.parametrize("call", list(_CALLS))
+    @pytest.mark.parametrize(
+        ("answer", "error"),
+        [
+            (
+                {"accepted": False, "event_id": "x", "message": "duplicate: already have this"},
+                "duplicate: already have this",
+            ),
+            ({"accepted": False, "event_id": "x", "message": ""}, "not_accepted"),
+            ({"event_id": "x", "message": ""}, "not_accepted"),
+            (["x"], "not_accepted"),
+        ],
+    )
+    async def test_an_event_the_relay_does_not_accept_fails_with_its_reason(
+        self, call, answer, error
+    ) -> None:
+        provider = BuzzProvider(_make_source(result=answer))
+        result = await _CALLS[call][1](provider)
+        event_id = answer.get("event_id") if isinstance(answer, dict) else None
+        assert (result.success, result.provider_message_id, result.error) == (
+            False,
+            event_id,
+            error,
+        )
 
-    async def test_send_failure_becomes_result(self) -> None:
+    @pytest.mark.parametrize("call", list(_CALLS))
+    @pytest.mark.parametrize(
+        ("failure", "error"),
+        [
+            (
+                RuntimeError("HTTP bridge error 500 on /events: boom"),
+                "HTTP bridge error 500 on /events: boom",
+            ),
+            # httpx's ReadError and ReadTimeout carry no words either.
+            (ConnectionResetError(), "ConnectionResetError"),
+            (TimeoutError(), "TimeoutError"),
+        ],
+    )
+    async def test_a_failure_becomes_a_failed_result_with_its_words(
+        self, call, failure, error
+    ) -> None:
         source = _make_source()
-        source.client.send_message = AsyncMock(side_effect=RuntimeError("boom"))
-        provider = BuzzProvider(source)
-        result = await provider.send(_make_event(TextContent(body="hi")), to="chan-uuid")
-        assert not result.success
-        assert "boom" in (result.error or "")
+        setattr(source.client, _CALLS[call][0], AsyncMock(side_effect=failure))
+        result = await _CALLS[call][1](BuzzProvider(source))
+        assert (result.success, result.error) == (False, error)
 
-    async def test_threaded_send_passes_reply_to(self) -> None:
+    @pytest.mark.parametrize("root", [ROOT, ROOT.upper()])
+    async def test_threaded_send_passes_reply_to(self, root) -> None:
         source = _make_source()
         provider = BuzzProvider(source)
         event = _make_event(TextContent(body="in thread")).model_copy(
-            update={"channel_data": ChannelData(thread_id="root_nostr_id")}
+            update={"channel_data": ChannelData(thread_id=root)}
         )
         result = await provider.send(event, to="chan-uuid")
         assert result.success
         source.client.send_message.assert_awaited_once_with(
-            "chan-uuid", "in thread", reply_to="root_nostr_id"
+            "chan-uuid", "in thread", reply_to=root
         )
+
+    @pytest.mark.parametrize(
+        "thread_id", ["root_nostr_id", ROOT[:-1], ROOT + "0", "zz" + ROOT[2:], "\uff10" * 64]
+    )
+    async def test_a_thread_id_that_is_no_event_id_sends_the_message_alone(
+        self, thread_id
+    ) -> None:
+        """No reply, as for Discord: only 64 hex digits name a Nostr event."""
+        source = _make_source()
+        event = _make_event(TextContent(body="in thread")).model_copy(
+            update={"channel_data": ChannelData(thread_id=thread_id)}
+        )
+        result = await BuzzProvider(source).send(event, to="chan-uuid")
+        assert result.success
+        source.client.send_message.assert_awaited_once_with("chan-uuid", "in thread")
 
     async def test_send_reaction(self) -> None:
         source = _make_source()
@@ -276,14 +347,9 @@ class TestBuzzProvider:
         assert result.success
         source.client.remove_reaction.assert_awaited_once_with("reaction_evt")
 
-    async def test_reaction_not_ready_and_failure(self) -> None:
+    async def test_reaction_not_ready(self) -> None:
         provider = BuzzProvider(_make_source(client=False))
         assert (await provider.send_reaction("evt", "👍")).error == "buzz_not_ready"
-        source = _make_source()
-        source.client.react = AsyncMock(side_effect=RuntimeError("down"))
-        result = await BuzzProvider(source).send_reaction("evt", "👍")
-        assert not result.success
-        assert "down" in (result.error or "")
 
 
 # =============================================================================
@@ -494,6 +560,69 @@ class TestBuzzRelaySourceLifecycle:
         with caplog.at_level("INFO", logger="roomkit.sources.buzz"):
             await _run_source_once(source)
         assert "Buzz source buzz-main error" in caplog.text
+
+    @pytest.mark.parametrize("closed", ["before_auth", "once_connected", "subscription_ended"])
+    async def test_a_deleted_community_stops_the_source(self, buzz_source, closed) -> None:
+        """Block's relay closes with 1008 only when the community is deleted:
+        the source stops in error, where it reconnected for ever."""
+        source = buzz_source()
+        client = source.client
+        connects: list[int] = []
+
+        async def connect() -> None:
+            connects.append(1)
+            if closed == "before_auth":
+                client.close_code = 1008
+                raise RuntimeError("connection closed before NIP-42 auth completed (code 1008)")
+
+        client.connect = connect
+        if closed == "once_connected":
+            client.close_code = 1008
+            client.raise_after = ConnectionError("gone")
+        if closed == "subscription_ended":
+            # buzzkit ends the subscription without an exception when the
+            # socket closes: its reader queues a final "closed".
+            async def subscribe_channel(channel_id: str, *, kinds: Any = None) -> Any:
+                client.close_code = 1008
+                return
+                yield
+
+            client.subscribe_channel = subscribe_channel
+
+        async def emit(message: Any) -> Any: ...
+
+        await asyncio.wait_for(source.start(emit), timeout=2)
+        health = await source.healthcheck()
+        assert (health.status, health.error) == (
+            SourceStatus.ERROR,
+            "community deleted (close 1008)",
+        )
+        assert len(connects) == 1
+
+    async def test_an_unanswered_auth_names_its_error(self, buzz_source, caplog) -> None:
+        """A failure with no words (buzzkit's TimeoutError) is named by its
+        type, in the source's health while it is in error and in the log."""
+        source = buzz_source()
+        client = source.client
+        connects: list[int] = []
+        errors: list[str | None] = []
+        close = client.close
+
+        async def connect() -> None:
+            connects.append(1)
+            if len(connects) == 1:
+                raise TimeoutError
+
+        async def closing() -> None:
+            errors.append((await source.healthcheck()).error)
+            await close()
+
+        client.connect = connect
+        client.close = closing
+        with caplog.at_level("WARNING", logger="roomkit.sources.buzz"):
+            await _run_source_once(source)
+        assert errors[0] == "TimeoutError"
+        assert "Buzz source buzz-main error: TimeoutError" in caplog.text
 
     async def test_leave_on_stop_opt_in(self, buzz_source) -> None:
         source = buzz_source()

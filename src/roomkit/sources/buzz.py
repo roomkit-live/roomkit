@@ -21,6 +21,7 @@ from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
 from roomkit.providers.buzz.config import BuzzConfig
+from roomkit.providers.utils import exception_text
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 
 # Optional dependency --------------------------------------------------------
@@ -76,6 +77,9 @@ _PRESENCE_INTERVAL = 30.0
 # WebSocket close code the relay sends on graceful restart (buzzkit >= 0.2.0
 # exposes it as ``BuzzClient.close_code``): reconnect promptly, not an error.
 _CLOSE_GRACEFUL_RESTART = 1012
+# Close code Block's relay sends only when the community is deleted (policy
+# violation, reason "community deleted"): there is nothing to reconnect to.
+_CLOSE_COMMUNITY_DELETED = 1008
 
 
 def parse_buzz_event(
@@ -147,26 +151,27 @@ def parse_buzz_reaction(event: dict[str, Any]) -> dict[str, Any] | None:
     mirrors the Discord/WhatsApp-personal reaction shape: ``action`` is
     ``"add"`` (kind 7) or ``"remove"`` (kind 5 — Buzz retracts a reaction by
     deleting the reaction event, so ``reaction_event_id`` is what got removed
-    and the emoji/target are unknown to the wire).
+    and the emoji/target are unknown to the wire). A reaction's target is its
+    last ``e`` tag, as NIP-25 and Block's relay read it.
     """
     kind = event.get("kind")
     tags = event.get("tags") or []
-    target = next((t[1] for t in tags if len(t) >= 2 and t[0] == "e"), "")
-    if not target:
+    targets = [t[1] for t in tags if len(t) >= 2 and t[0] == "e"]
+    if not targets:
         return None
-    if kind == KIND_REACTION:
+    if kind == KIND_REACTION and targets[-1]:
         return {
             "action": "add",
             "emoji": str(event.get("content", "") or ""),
             "user_id": str(event.get("pubkey", "")),
-            "target_event_id": target,
+            "target_event_id": targets[-1],
             "reaction_event_id": str(event.get("id", "")),
         }
-    if kind == KIND_DELETION:
+    if kind == KIND_DELETION and targets[0]:
         return {
             "action": "remove",
             "user_id": str(event.get("pubkey", "")),
-            "reaction_event_id": target,
+            "reaction_event_id": targets[0],
         }
     return None
 
@@ -487,21 +492,37 @@ class BuzzRelaySource(BaseSourceProvider):
                         self._channel_id,
                     )
                 else:
-                    self._set_status(SourceStatus.ERROR, str(exc))
-                    logger.warning("Buzz source %s error: %s", self._channel_id, exc)
+                    self._set_status(SourceStatus.ERROR, exception_text(exc))
+                    logger.warning(
+                        "Buzz source %s error: %s", self._channel_id, exception_text(exc)
+                    )
             finally:
                 await cancel_and_wait(presence_task)
-                graceful = getattr(self._client, "close_code", None) == _CLOSE_GRACEFUL_RESTART
+                close_code = getattr(self._client, "close_code", None)
                 with contextlib.suppress(Exception):
                     await self._client.close()
+            if close_code == _CLOSE_COMMUNITY_DELETED:
+                self._end_for_deleted_community()
+                return
             if self._should_stop():
                 break
             self._set_status(SourceStatus.RECONNECTING)
-            if graceful:
+            if close_code == _CLOSE_GRACEFUL_RESTART:
                 backoff = _INITIAL_BACKOFF
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)
         self._set_status(SourceStatus.STOPPED)
+
+    def _end_for_deleted_community(self) -> None:
+        """End the source, in error, when the relay closed with 1008: Block's
+        relay sends it only once the community is deleted, so reconnecting
+        would only be refused again, for ever."""
+        logger.error(
+            "Buzz source %s: the relay closed with 1008, the community is deleted; "
+            "not reconnecting",
+            self._channel_id,
+        )
+        self._set_status(SourceStatus.ERROR, "community deleted (close 1008)")
 
     async def stop(self) -> None:
         """Stop receiving and close the relay connection."""

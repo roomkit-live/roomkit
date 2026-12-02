@@ -9,12 +9,13 @@ reusing the connection and identity owned by the paired
 from __future__ import annotations
 
 import logging
+import string
 from typing import TYPE_CHECKING, Any
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers.buzz.base import BuzzRelayProvider
-from roomkit.providers.utils import extract_event_text
+from roomkit.providers.utils import exception_text, extract_event_text
 
 if TYPE_CHECKING:
     from roomkit.sources.buzz import BuzzRelaySource
@@ -43,7 +44,13 @@ class BuzzProvider(BuzzRelayProvider):
 
         ``channel_data.thread_id`` (the thread-root Nostr event id, as set by
         the inbound parser) threads the message as a NIP-10 reply — the same
-        provider-native contract Discord and Teams use.
+        provider-native contract Discord and Teams use. A ``thread_id`` that
+        is not an event id (64 hex digits) names no message to reply to: the
+        message is sent on its own, as Discord's provider does.
+
+        A send the relay does not accept fails with the relay's reason, or
+        ``not_accepted`` when it gives none; a failed request fails with the
+        error's words, or its type's name when it has none.
         """
         client: Any = self._source.client
         if client is None:
@@ -51,7 +58,7 @@ class BuzzProvider(BuzzRelayProvider):
         text = extract_event_text(event)
         if not text:
             return ProviderResult(success=False, error="empty_message")
-        thread_id = event.channel_data.thread_id if event.channel_data else None
+        thread_id = _reply_root(event)
         try:
             if thread_id:
                 result = await client.send_message(to, text, reply_to=thread_id)
@@ -59,11 +66,8 @@ class BuzzProvider(BuzzRelayProvider):
                 result = await client.send_message(to, text)
         except Exception as exc:
             logger.warning("Buzz send failed: %s", exc)
-            return ProviderResult(success=False, error=str(exc))
-        return ProviderResult(
-            success=bool(result.get("accepted", False)),
-            provider_message_id=result.get("event_id"),
-        )
+            return ProviderResult(success=False, error=exception_text(exc))
+        return _answered(result)
 
     async def send_reaction(self, target_event_id: str, emoji: str) -> ProviderResult:
         """React to a relay event (kind 7) through the shared client."""
@@ -74,11 +78,8 @@ class BuzzProvider(BuzzRelayProvider):
             result = await client.react(target_event_id, emoji)
         except Exception as exc:
             logger.warning("Buzz reaction failed: %s", exc)
-            return ProviderResult(success=False, error=str(exc))
-        return ProviderResult(
-            success=bool(result.get("accepted", False)),
-            provider_message_id=result.get("event_id"),
-        )
+            return ProviderResult(success=False, error=exception_text(exc))
+        return _answered(result)
 
     async def remove_reaction(self, reaction_event_id: str) -> ProviderResult:
         """Retract our own reaction (kind 5) through the shared client."""
@@ -89,8 +90,28 @@ class BuzzProvider(BuzzRelayProvider):
             result = await client.remove_reaction(reaction_event_id)
         except Exception as exc:
             logger.warning("Buzz reaction removal failed: %s", exc)
-            return ProviderResult(success=False, error=str(exc))
-        return ProviderResult(
-            success=bool(result.get("accepted", False)),
-            provider_message_id=result.get("event_id"),
-        )
+            return ProviderResult(success=False, error=exception_text(exc))
+        return _answered(result)
+
+
+def _reply_root(event: RoomEvent) -> str | None:
+    """The event id ``channel_data.thread_id`` names, if it is one: 64 hex
+    digits, in either case (buzzkit writes it in lowercase)."""
+    thread_id = event.channel_data.thread_id if event.channel_data else None
+    if thread_id and len(thread_id) == 64 and all(c in string.hexdigits for c in thread_id):
+        return thread_id
+    return None
+
+
+def _answered(answer: Any) -> ProviderResult:
+    """The relay's answer to a posted event as a result: an event it did not
+    accept fails with its reason, or ``not_accepted`` when it gives none. An
+    answer that is no JSON object says no more than one without
+    ``accepted``."""
+    if not isinstance(answer, dict):
+        answer = {}
+    event_id = answer.get("event_id")
+    if answer.get("accepted", False):
+        return ProviderResult(success=True, provider_message_id=event_id)
+    reason = str(answer.get("message") or "") or "not_accepted"
+    return ProviderResult(success=False, provider_message_id=event_id, error=reason)

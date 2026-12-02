@@ -28,6 +28,16 @@ async def _aclose_stream(stream: Any) -> None:
         await close()
 
 
+def exception_text(exc: BaseException) -> str:
+    """An exception's words, or its type's name when it carries none.
+
+    httpx's ``ReadError`` and ``ReadTimeout``, or a bare ``TimeoutError``,
+    have an empty ``str()``: a failure reported by its text is never left
+    without one.
+    """
+    return str(exc) or type(exc).__name__
+
+
 def extract_event_text(event: RoomEvent) -> str:
     """The text a transport can send for ``event``: the content's body, or ``""``.
 

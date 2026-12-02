@@ -11,6 +11,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`BuzzRelaySource` drops every relay event whose id or signature does not verify** (RMK-2360): an event the relay hands over is checked with buzzkit's `verify_event` before it can be a message, a reaction or an owner command, and one that fails (or does not parse as a Nostr event) is dropped with a warning, as Block's buzz-acp does. Nothing was checked: a relay, or anyone between it and the agent, could stop the agent with a forged owner `!shutdown` or have it read a message in someone else's name.
 
+- **`BuzzProvider` reports why a send failed, and sends a message alone under a thread id that names no event** (RMK-2360): an event the relay does not accept fails with the relay's reason (`"duplicate: already have this event"`), or `not_accepted` when it gives none (or answers no JSON object, which raised `AttributeError`), where the error was `None`; a request that failed with no words (httpx's `ReadError` or `ReadTimeout`, a `TimeoutError`) fails with the error's type name, where the error was `""`; the same for `send_reaction` and `remove_reaction`. A `channel_data.thread_id` that is not a Nostr event id (64 hex digits) is no reply: the message is sent on its own, where the send failed with buzzkit's "reply_root must be an event id hex".
+
+- **`BuzzRelaySource` stops when the community is deleted, and reads a reaction's target from its last `e` tag** (RMK-2360): Block's relay closes with 1008 only once the community is deleted; the source now ends in error (`community deleted (close 1008)`) where it reconnected for ever. A reaction's target is its last `e` tag, as NIP-25 and Block's relay read it, where the first was taken. A connection failure with no words (an unanswered AUTH) is named by its type in the source's health and log, where its error was empty.
+
 - **`DiscordBotProvider.send_reaction` drops a reaction to a channel that takes no message** (RMK-2347): a forum or a category holds no message to react to, and the reaction is dropped as for a channel the bot cannot find, where `AttributeError` was raised.
 
 ## [0.118.0] — 2026-12-02

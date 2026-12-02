@@ -18,7 +18,7 @@ from typing import TYPE_CHECKING, Any
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import MediaContent, RichContent, RoomEvent
 from roomkit.providers.discord.base import DiscordProvider
-from roomkit.providers.utils import extract_event_text
+from roomkit.providers.utils import exception_text, extract_event_text
 from roomkit.sources.base import SourceStatus
 from roomkit.telemetry.noop import NoopTelemetryProvider
 
@@ -76,7 +76,7 @@ class DiscordBotProvider(DiscordProvider):
             channel = None
         except (discord.DiscordException, *unanswered) as exc:
             logger.warning("Discord channel lookup failed: %s", exc)
-            return ProviderResult(success=False, error=_error_text(exc))
+            return ProviderResult(success=False, error=exception_text(exc))
         if channel is None:
             return ProviderResult(success=False, error="channel_not_found")
         if not isinstance(channel, discord.abc.Messageable):
@@ -92,7 +92,7 @@ class DiscordBotProvider(DiscordProvider):
             sent = await channel.send(**kwargs)
         except (discord.DiscordException, *unanswered) as exc:
             logger.warning("Discord send failed: %s", exc)
-            return ProviderResult(success=False, error=_error_text(exc))
+            return ProviderResult(success=False, error=exception_text(exc))
         self._record_send_ms((time.monotonic() - t0) * 1000)
         return ProviderResult(success=True, provider_message_id=str(sent.id))
 
@@ -210,12 +210,6 @@ def _discord_id(value: str) -> int:
     if snowflake is None:
         raise ValueError(f"not a Discord id: {value!r}")
     return snowflake
-
-
-def _error_text(exc: BaseException) -> str:
-    """What a failed send says of *exc*: its text, or its class's name for
-    an error that has none (a ``TimeoutError``)."""
-    return str(exc) or type(exc).__name__
 
 
 def _data_uri_bytes(uri: str) -> bytes | None:
