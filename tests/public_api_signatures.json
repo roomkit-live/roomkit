@@ -3888,7 +3888,8 @@
   "roomkit.providers.buzz.BuzzAgentStopCause": {
     "INACTIVITY": ["member", "'inactivity'"],
     "OWNER_SHUTDOWN": ["member", "'owner_shutdown'"],
-    "SIGNAL": ["member", "'signal'"]
+    "SIGNAL": ["member", "'signal'"],
+    "SOURCE_ENDED": ["member", "'source_ended'"]
   },
   "roomkit.providers.buzz.BuzzConfig": {
     "__init__": ["def", "*", "relay_url", "private_key", "ignore_own=True", "auto_join=True", "announce_presence=True", "auth_tag=None", "leave_on_stop=False", "owner_pubkey=None", "obey_owner_commands=True"],

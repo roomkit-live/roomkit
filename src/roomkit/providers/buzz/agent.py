@@ -11,7 +11,7 @@ process exits its graceful path once, with everything closed behind it.
 job ends at wiring rooms and channels::
 
     agent = BuzzAgent(kit, sources=[source], exit_after_inactivity=7200)
-    cause = await agent.run()      # blocks: owner !shutdown / SIGTERM / idle
+    cause = await agent.run()      # blocks: !shutdown / SIGTERM / idle / source ended
     sys.exit(0)                    # intentional exit is clean — code 0
 
 ``run()`` attaches the sources, installs SIGTERM/SIGINT handlers, arms the
@@ -23,6 +23,7 @@ sockets closed). The kit is consumed: after ``run()`` returns, it is closed.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import inspect
 import logging
 import signal
@@ -55,6 +56,9 @@ class BuzzAgentStopCause(StrEnum):
     OWNER_SHUTDOWN = "owner_shutdown"
     SIGNAL = "signal"
     INACTIVITY = "inactivity"
+    # A source ended by itself: the relay closed with 1008, the community
+    # is deleted. The agent does not serve on without it.
+    SOURCE_ENDED = "source_ended"
 
 
 class BuzzAgent:
@@ -96,11 +100,13 @@ class BuzzAgent:
         self._on_owner_command = on_owner_command
         self._cause: BuzzAgentStopCause | None = None
         self._stopped = asyncio.Event()
+        self._loop: asyncio.AbstractEventLoop | None = None
         self._last_activity = datetime.now(UTC)
         self._ran = False
 
     async def run(self) -> BuzzAgentStopCause:
-        """Serve until the owner, a signal, or the inactivity bound stops us.
+        """Serve until the owner, a signal, the inactivity bound, or a source
+        that ends by itself (a deleted community) stops us.
 
         Single-shot: the kit is closed on the way out, whatever the cause,
         so every exit is the same graceful path — sources stopped (presence
@@ -116,6 +122,7 @@ class BuzzAgent:
             raise RuntimeError("BuzzAgent.run() is single-shot; build a new agent to restart")
         self._ran = True
         self._last_activity = datetime.now(UTC)
+        loop = self._loop = asyncio.get_running_loop()
 
         for source in self._sources:
             if source.on_owner_command is not None:
@@ -125,8 +132,8 @@ class BuzzAgent:
                     source.name,
                 )
             source.on_owner_command = self._handle_owner_command
+            source._watch_end(self._source_ended)
 
-        loop = asyncio.get_running_loop()
         installed: list[signal.Signals] = []
         reaper: asyncio.Task | None = None
         serving = False
@@ -190,6 +197,22 @@ class BuzzAgent:
         if self._cause is None:
             self._cause = cause
         self._stopped.set()
+
+    def _source_ended(self) -> None:
+        """A source ended by itself. A source may tell it from a thread of
+        its own: the stop goes back to the agent's loop."""
+        loop = self._loop
+        if loop is None:
+            return
+        try:
+            on_loop = asyncio.get_running_loop() is loop
+        except RuntimeError:
+            on_loop = False
+        if on_loop:
+            self._request_stop(BuzzAgentStopCause.SOURCE_ENDED)
+            return
+        with contextlib.suppress(RuntimeError):  # the agent's loop has closed
+            loop.call_soon_threadsafe(self._request_stop, BuzzAgentStopCause.SOURCE_ENDED)
 
     async def _handle_owner_command(self, command: str, event: dict[str, Any]) -> None:
         if command == "shutdown":

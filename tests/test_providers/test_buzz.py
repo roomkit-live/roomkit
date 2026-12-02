@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import threading
 import time
 from collections.abc import Callable
 from typing import Any
@@ -21,12 +22,19 @@ from roomkit.channels import BuzzChannel
 from roomkit.core.framework import RoomKit
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import ChannelData, EventSource, RoomEvent, TextContent
-from roomkit.providers.buzz import BuzzConfig, BuzzProvider, MockBuzzProvider
+from roomkit.providers.buzz import (
+    BuzzAgent,
+    BuzzAgentStopCause,
+    BuzzConfig,
+    BuzzProvider,
+    MockBuzzProvider,
+)
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.buzz import (
     KIND_DELETION,
     KIND_REACTION,
     KIND_STREAM_MESSAGE,
+    BuzzRelaySource,
     default_message_parser,
     parse_buzz_event,
     parse_buzz_reaction,
@@ -888,7 +896,6 @@ class TestBuzzConfigFromEnv:
 class TestBuzzAgent:
     def _agent(self, buzz_source, **agent_kwargs):
         from roomkit import RoomKit
-        from roomkit.providers.buzz import BuzzAgent
 
         config = BuzzConfig(relay_url="wss://relay", private_key="nsec1x", owner_pubkey=OWNER)
         source = buzz_source(config=config)
@@ -897,7 +904,6 @@ class TestBuzzAgent:
 
     def test_constructor_validates(self, buzz_source) -> None:
         from roomkit import RoomKit
-        from roomkit.providers.buzz import BuzzAgent
 
         with pytest.raises(ValueError, match="at least one source"):
             BuzzAgent(RoomKit(), [])
@@ -906,8 +912,6 @@ class TestBuzzAgent:
             BuzzAgent(RoomKit(), [source], exit_after_inactivity=0)
 
     async def test_owner_shutdown_closes_everything(self, buzz_source) -> None:
-        from roomkit.providers.buzz import BuzzAgentStopCause
-
         kit, source, agent = self._agent(buzz_source)
         source.client.events = [_owner_event("!shutdown")]
         cause = await asyncio.wait_for(agent.run(), timeout=2)
@@ -919,7 +923,6 @@ class TestBuzzAgent:
 
     async def test_inactivity_reaps_a_quiet_agent(self, buzz_source, monkeypatch) -> None:
         import roomkit.providers.buzz.agent as agent_module
-        from roomkit.providers.buzz import BuzzAgentStopCause
 
         monkeypatch.setattr(agent_module, "_INACTIVITY_CHECK_CAP", 0.005)
         kit, source, agent = self._agent(buzz_source, exit_after_inactivity=0.02)
@@ -927,11 +930,61 @@ class TestBuzzAgent:
         assert cause is BuzzAgentStopCause.INACTIVITY
         assert kit._closed is True
 
+    def _agent_and_a_deleted_community(self, buzz_source):
+        """An agent over two sources; the first one's relay closes with
+        1008 (the community is deleted) once connected."""
+        config = BuzzConfig(relay_url="wss://relay", private_key="nsec1x", owner_pubkey=OWNER)
+        deleted = buzz_source(config=config)
+        deleted.client.close_code = 1008
+        deleted.client.raise_after = ConnectionError("gone")
+        other = BuzzRelaySource(config, "buzz-other", relay_channel_id="chan-other")
+        kit = RoomKit()
+        return kit, deleted, other, BuzzAgent(kit, [deleted, other])
+
+    async def test_a_source_that_ends_by_itself_stops_the_agent(self, buzz_source) -> None:
+        """A deleted community (close 1008) ends its source: the agent stops
+        through the same graceful path, its other sources included, instead
+        of serving on without it."""
+        kit, _, other, agent = self._agent_and_a_deleted_community(buzz_source)
+        cause = await asyncio.wait_for(agent.run(), timeout=2)
+        assert cause is BuzzAgentStopCause.SOURCE_ENDED
+        assert kit._closed is True
+        assert other.client.presence[-1] == "offline"
+
+    async def test_a_source_may_tell_its_end_from_another_thread(
+        self, buzz_source, monkeypatch
+    ) -> None:
+        """A source driven from a thread of its own (a native binding) tells
+        its end there: the agent takes the stop on its loop, the only place
+        its asyncio.Event may be set."""
+        kit, deleted, _, agent = self._agent_and_a_deleted_community(buzz_source)
+        deleted.client.close_code = None
+        deleted.client.raise_after = None
+        loop_thread = threading.get_ident()
+        stopped_on: list[int] = []
+        request_stop = agent._request_stop
+
+        def recorded(cause: BuzzAgentStopCause) -> None:
+            stopped_on.append(threading.get_ident())
+            request_stop(cause)
+
+        monkeypatch.setattr(agent, "_request_stop", recorded)
+        watch_end = deleted._watch_end
+
+        def from_a_thread(listener: Callable[[], None] | None) -> None:
+            watch_end(listener)
+            if listener is not None:
+                threading.Thread(target=listener).start()
+
+        monkeypatch.setattr(deleted, "_watch_end", from_a_thread)
+        cause = await asyncio.wait_for(agent.run(), timeout=2)
+        assert cause is BuzzAgentStopCause.SOURCE_ENDED
+        assert stopped_on == [loop_thread]
+        assert kit._closed is True
+
     async def test_cancel_and_rotate_pass_through_and_shutdown_stays_ours(
         self, buzz_source
     ) -> None:
-        from roomkit.providers.buzz import BuzzAgentStopCause
-
         seen: list[str] = []
         kit, source, agent = self._agent(buzz_source, on_owner_command=lambda c, e: seen.append(c))
         source.client.events = [
@@ -964,7 +1017,6 @@ class TestBuzzAgent:
 
         from roomkit import RoomKit
         from roomkit.core.exceptions import SourceAlreadyAttachedError
-        from roomkit.providers.buzz import BuzzAgent
 
         config = BuzzConfig(relay_url="wss://relay", private_key="nsec1x", owner_pubkey=OWNER)
         first, second = buzz_source(config=config), buzz_source(config=config)

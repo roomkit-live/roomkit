@@ -271,6 +271,7 @@ class BuzzRelaySource(BaseSourceProvider):
         self._kinds = kinds
         self._on_event = on_event
         self._on_owner_command = on_owner_command
+        self._end_listener: Callable[[], None] | None = None
         self._owner_hex: str | None = None  # resolved at start()
         self._started_at: int = 0  # unix seconds, set at start(); the staleness gate
         self._parser = parser or default_message_parser(channel_id, ignore_own=config.ignore_own)
@@ -523,6 +524,15 @@ class BuzzRelaySource(BaseSourceProvider):
             self._channel_id,
         )
         self._set_status(SourceStatus.ERROR, "community deleted (close 1008)")
+        if self._end_listener is not None:
+            self._end_listener()
+
+    def _watch_end(self, listener: Callable[[], None] | None) -> None:
+        """Tell *listener* when ``start()`` ends without ``stop()`` having
+        asked it to, in place of the one before; ``None`` tells no one.
+        BuzzAgent listens: a kit takes such an end for a clean stop, and
+        restarts nothing."""
+        self._end_listener = listener
 
     async def stop(self) -> None:
         """Stop receiving and close the relay connection."""
