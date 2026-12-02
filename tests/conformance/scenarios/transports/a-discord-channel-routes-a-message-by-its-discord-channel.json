@@ -1,0 +1,144 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-discord-channel-routes-a-message-by-its-discord-channel",
+  "title": "A Discord channel built by its type's factory routes a message by the Discord channel it was posted in, read under channel_id, and records that channel as the binding's correspondent and its recipient under discord_channel_id",
+  "rules": [
+    "§5.7",
+    "§10.4"
+  ],
+  "requirements": [
+    "RK-5.7-009",
+    "RK-5.7-013"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Discord channel alone. Its type takes no address of §5.7's table, but its factory declares the chat key channel_id and the recipient key discord_channel_id, as §5.7 lets a declaration do: a message posted in a Discord channel is that channel's, whoever wrote it. Two members writing in one Discord channel share its room; the first of them writing in another Discord channel opens another room. The event's author stays the message's sender.",
+  "setup": {
+    "channels": [
+      {
+        "id": "discord",
+        "type": "discord",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "discord",
+        "sender_id": "2001",
+        "metadata": {
+          "channel_id": "1250000000000000001"
+        },
+        "content": {
+          "type": "text",
+          "body": "one"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r1",
+            "source": {
+              "participant_id": "2001"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "discord",
+        "sender_id": "2002",
+        "metadata": {
+          "channel_id": "1250000000000000001"
+        },
+        "content": {
+          "type": "text",
+          "body": "two"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r1",
+            "source": {
+              "participant_id": "2002"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "discord",
+        "sender_id": "2001",
+        "metadata": {
+          "channel_id": "1250000000000000002"
+        },
+        "content": {
+          "type": "text",
+          "body": "three"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r2",
+            "source": {
+              "participant_id": "2001"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "bindings": {
+      "$r1": {
+        "discord": {
+          "participant_id": "1250000000000000001",
+          "metadata": {
+            "discord_channel_id": "1250000000000000001"
+          }
+        }
+      },
+      "$r2": {
+        "discord": {
+          "participant_id": "1250000000000000002",
+          "metadata": {
+            "discord_channel_id": "1250000000000000002"
+          }
+        }
+      }
+    },
+    "timeline": {
+      "$r1": [
+        {
+          "content": {
+            "body": "one"
+          }
+        },
+        {
+          "content": {
+            "body": "two"
+          }
+        }
+      ],
+      "$r2": [
+        {
+          "content": {
+            "body": "three"
+          }
+        }
+      ]
+    }
+  }
+}

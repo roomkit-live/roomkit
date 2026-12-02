@@ -1,0 +1,58 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-discord-channel-declares-its-type-media-types-and-capabilities",
+  "title": "A Discord channel built by its type's factory declares the type discord, the category transport, the direction bidirectional, the media types text, rich and media, a length limit, threading, reactions, rich text and media",
+  "rules": [
+    "§5.8",
+    "§6.1",
+    "§6.2"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Discord channel alone, a type an implementation MAY ship (§6.2). The channel is the implementation's own, built by its factory with no option; its media types are a set, matched in any order. That it declares a limit is read, not its figure or the documentation that states it. Discord edits and deletes a message, but the channel offers neither, nor buttons, quick replies or read receipts. The appendix has no Discord section yet: the scenario cites the rules only, until the section written from it gives it units.",
+  "setup": {
+    "channels": [
+      {
+        "id": "discord",
+        "type": "discord",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "discord",
+      "expect": {
+        "result": {
+          "channel_type": "discord",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": {
+              "$unordered": [
+                "text",
+                "rich",
+                "media"
+              ]
+            },
+            "max_length": {
+              "$present": true
+            },
+            "supports_threading": true,
+            "supports_reactions": true,
+            "supports_rich_text": true,
+            "supports_media": true,
+            "supports_edit": false,
+            "supports_delete": false,
+            "supports_buttons": false,
+            "max_buttons": null,
+            "supports_quick_replies": false,
+            "supports_read_receipts": false
+          }
+        }
+      }
+    }
+  ]
+}

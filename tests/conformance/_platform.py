@@ -15,6 +15,7 @@ from typing import Any
 
 from roomkit.channels import (
     CLIChannel,
+    DiscordChannel,
     EmailChannel,
     HTTPChannel,
     MessengerChannel,
@@ -26,6 +27,7 @@ from roomkit.channels import (
     WhatsAppPersonalChannel,
 )
 from roomkit.channels.base import Channel
+from roomkit.providers.discord import MockDiscordProvider
 from roomkit.providers.email import MockEmailProvider
 from roomkit.providers.http import MockHTTPProvider
 from roomkit.providers.messenger import MockMessengerProvider
@@ -61,6 +63,7 @@ _TYPES: dict[str, _Type] = {
     "rcs": _Type(RCSChannel, {"fallback": bool}, MockRCSProvider),
     "telegram": _Type(TelegramChannel, mock=MockTelegramProvider),
     "webhook": _Type(HTTPChannel, mock=MockHTTPProvider),
+    "discord": _Type(DiscordChannel, mock=MockDiscordProvider),
 }
 
 

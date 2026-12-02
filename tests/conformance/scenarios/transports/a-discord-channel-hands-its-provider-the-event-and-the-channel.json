@@ -1,0 +1,128 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-discord-channel-hands-its-provider-the-event-and-the-channel",
+  "title": "A Discord channel delivers an event by handing its provider the event and the Discord channel its binding holds under discord_channel_id, an integer handed as a string",
+  "rules": [
+    "§5.7",
+    "§6.7",
+    "§10.2"
+  ],
+  "requirements": [
+    "RK-5.7-015"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Discord channel alone. Its provider posts to a Discord channel, a snowflake the binding names under discord_channel_id: written as a string in one room, as an integer in the other, which §5.7 reads as a recipient and the provider receives written as a string. The snowflake is of Discord's size, past 2^53, so an implementation that reads it through a float hands another channel. The provider is the implementation's public mock of the Discord provider interface; its send is observed, its reactions and the gateway that reads Discord's messages are left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "discord",
+        "type": "discord",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "discord",
+            "metadata": {
+              "discord_channel_id": "1250000000000000001"
+            }
+          }
+        ]
+      },
+      {
+        "id": "room-2",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "discord",
+            "metadata": {
+              "discord_channel_id": 1250000000000000003
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-2",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "discord": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "1250000000000000001"
+          }
+        ]
+      },
+      "room-2": {
+        "discord": [
+          {
+            "event": {
+              "id": "room-2#0",
+              "content": {
+                "type": "text",
+                "body": "Hi"
+              }
+            },
+            "to": "1250000000000000003"
+          }
+        ]
+      }
+    }
+  }
+}
