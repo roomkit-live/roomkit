@@ -195,7 +195,7 @@ class DiscordGatewaySource(BaseSourceProvider):
 
         @client.event
         async def on_message(message: Any) -> None:
-            bot_user_id = client.user.id if client.user else None
+            bot_user_id = _user_id(client)
             parsed = self._parser(message, bot_user_id)
             if parsed is not None:
                 await emit(parsed)
@@ -203,11 +203,11 @@ class DiscordGatewaySource(BaseSourceProvider):
 
         @client.event
         async def on_raw_reaction_add(payload: Any) -> None:
-            await self._dispatch_reaction("add", payload)
+            await self._dispatch_reaction("add", payload, _user_id(client))
 
         @client.event
         async def on_raw_reaction_remove(payload: Any) -> None:
-            await self._dispatch_reaction("remove", payload)
+            await self._dispatch_reaction("remove", payload, _user_id(client))
 
         try:
             await client.start(self._config.bot_token.get_secret_value())
@@ -234,9 +234,12 @@ class DiscordGatewaySource(BaseSourceProvider):
             self._client = None
         logger.info("Discord source stopped")
 
-    async def _dispatch_reaction(self, action: str, payload: Any) -> None:
-        """Forward a raw reaction event to ``on_event`` as a normalised dict."""
+    async def _dispatch_reaction(self, action: str, payload: Any, bot_user_id: int | None) -> None:
+        """Forward a raw reaction event to ``on_event`` as a normalised dict;
+        the bot's own reactions are dropped, as its own messages are."""
         if self._on_event is None:
+            return
+        if bot_user_id is not None and getattr(payload, "user_id", None) == bot_user_id:
             return
         emoji = getattr(payload, "emoji", None)
         normalised = {
@@ -249,3 +252,8 @@ class DiscordGatewaySource(BaseSourceProvider):
         result = self._on_event(normalised)
         if inspect.isawaitable(result):
             await result
+
+
+def _user_id(client: Any) -> int | None:
+    """The id of the bot *client* is logged in as, None before it is."""
+    return client.user.id if client.user else None

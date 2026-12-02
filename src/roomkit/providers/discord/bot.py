@@ -50,9 +50,11 @@ class DiscordBotProvider(DiscordProvider):
         A send Discord cannot take is a failed result: ``invalid_recipient``
         for a ``to`` that is no Discord id, ``channel_not_found`` for a
         channel the bot cannot read, ``channel_not_messageable`` for one that
-        takes no message (a forum, a category), Discord's error for another
-        refusal. A ``channel_data.thread_id`` that is no Discord id is no
-        reply: the message is sent on its own.
+        takes no message (a forum, a category), ``invalid_media`` for a
+        ``data:`` URI that does not decode, Discord's error for another
+        refusal, and the error's text for a request that got no answer.
+        A ``channel_data.thread_id`` that is no Discord id is no reply: the
+        message is sent on its own.
         """
         client = self._connected_client()
         if client is None:
@@ -62,15 +64,19 @@ class DiscordBotProvider(DiscordProvider):
         channel_id = _snowflake(str(to))
         if channel_id is None:
             return ProviderResult(success=False, error="invalid_recipient")
+        if _undecodable_media(event.content):
+            return ProviderResult(success=False, error="invalid_media")
+        import aiohttp
         import discord
 
+        unanswered = (aiohttp.ClientError, TimeoutError)
         try:
             channel = await self._channel(client, channel_id)
         except (discord.NotFound, discord.Forbidden):
             channel = None
-        except discord.DiscordException as exc:
+        except (discord.DiscordException, *unanswered) as exc:
             logger.warning("Discord channel lookup failed: %s", exc)
-            return ProviderResult(success=False, error=str(exc))
+            return ProviderResult(success=False, error=_error_text(exc))
         if channel is None:
             return ProviderResult(success=False, error="channel_not_found")
         if not isinstance(channel, discord.abc.Messageable):
@@ -84,9 +90,9 @@ class DiscordBotProvider(DiscordProvider):
         t0 = time.monotonic()
         try:
             sent = await channel.send(**kwargs)
-        except discord.DiscordException as exc:
+        except (discord.DiscordException, *unanswered) as exc:
             logger.warning("Discord send failed: %s", exc)
-            return ProviderResult(success=False, error=str(exc))
+            return ProviderResult(success=False, error=_error_text(exc))
         self._record_send_ms((time.monotonic() - t0) * 1000)
         return ProviderResult(success=True, provider_message_id=str(sent.id))
 
@@ -203,17 +209,38 @@ def _discord_id(value: str) -> int:
     return snowflake
 
 
+def _error_text(exc: BaseException) -> str:
+    """What a failed send says of *exc*: its text, or its class's name for
+    an error that has none (a ``TimeoutError``)."""
+    return str(exc) or type(exc).__name__
+
+
+def _data_uri_bytes(uri: str) -> bytes | None:
+    """The bytes a ``data:<mime>;base64,<payload>`` URI holds, or None
+    when its payload does not decode."""
+    _, _, payload = uri.partition(",")
+    try:
+        return base64.b64decode(payload)
+    except (binascii.Error, ValueError):
+        return None
+
+
+def _undecodable_media(content: Any) -> bool:
+    """Whether *content* is media whose ``data:`` URI does not decode."""
+    if not isinstance(content, MediaContent) or not content.url.startswith("data:"):
+        return False
+    return _data_uri_bytes(content.url) is None
+
+
 def _decode_data_uri(uri: str, filename: str | None) -> Any:
     """Decode a ``data:<mime>;base64,<payload>`` URI into a ``discord.File``."""
     import discord
 
-    try:
-        header, _, payload = uri.partition(",")
-        raw = base64.b64decode(payload)
-    except (binascii.Error, ValueError):
+    raw = _data_uri_bytes(uri)
+    if raw is None:
         logger.debug("Failed to decode data URI for Discord upload")
         return None
-    name = filename or _default_filename(header)
+    name = filename or _default_filename(uri.partition(",")[0])
     return discord.File(io.BytesIO(raw), filename=name)
 
 

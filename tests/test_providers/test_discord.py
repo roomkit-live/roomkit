@@ -27,13 +27,19 @@ from roomkit.providers.discord import (
     MockDiscordProvider,
 )
 from roomkit.sources.base import SourceStatus
-from roomkit.sources.discord import default_message_parser, parse_discord_message
+from roomkit.sources.discord import (
+    DiscordGatewaySource,
+    default_message_parser,
+    parse_discord_message,
+)
 
 with warnings.catch_warnings():
     # discord.py imports the stdlib audioop, which Python 3.12 deprecates; the
     # source above has imported it already, under the same filter.
     warnings.simplefilter("ignore", DeprecationWarning)
+    import aiohttp
     import discord
+    from aiohttp.client_reqrep import ConnectionKey
 
 # =============================================================================
 # Helpers
@@ -315,6 +321,51 @@ class TestDiscordBotProvider:
         assert result.error == str(source.client.fetch_channel.side_effect)
 
     @pytest.mark.parametrize(
+        ("failure", "error"),
+        [
+            (
+                lambda: aiohttp.ClientConnectorError(
+                    ConnectionKey("127.0.0.1", 1, False, True, None, None, None),
+                    OSError(111, "Connect call failed ('127.0.0.1', 1)"),
+                ),
+                "Cannot connect to host 127.0.0.1:1 ssl:default "
+                "[Connect call failed ('127.0.0.1', 1)]",
+            ),
+            (lambda: aiohttp.ServerDisconnectedError(), "Server disconnected"),
+            (lambda: TimeoutError(), "TimeoutError"),
+        ],
+    )
+    @pytest.mark.parametrize("step", ["lookup", "post"])
+    async def test_transport_failure_is_a_failed_send(
+        self, failure: Any, error: str, step: str
+    ) -> None:
+        """A request that never got Discord's answer is a failed send with
+        the error's text (its class's name where it has none), where
+        aiohttp's exception left ``send``."""
+        source = _make_source()
+        if step == "lookup":
+            source.client.get_channel = MagicMock(return_value=None)
+            source.client.fetch_channel = AsyncMock(side_effect=failure())
+        else:
+            source.client.get_channel.return_value.send = AsyncMock(side_effect=failure())
+        provider = DiscordBotProvider(source)
+        result = await provider.send(_make_event(TextContent(body="hi")), to="999")
+        assert not result.success
+        assert result.error == error
+
+    async def test_data_uri_that_does_not_decode_is_invalid_media(self) -> None:
+        """A ``data:`` URI whose payload does not decode is refused before
+        Discord is asked, where its text was sent as the message."""
+        source = _make_source()
+        provider = DiscordBotProvider(source)
+        content = MediaContent(url="data:image/png;base64,abc", mime_type="image/png")
+        result = await provider.send(_make_event(content), to="999")
+        assert not result.success
+        assert result.error == "invalid_media"
+        source.client.get_channel.assert_not_called()
+        source.client.fetch_channel.assert_not_called()
+
+    @pytest.mark.parametrize(
         "to", ["", "abc", "-5", "+5", " 12", "1_2", "\u0661\u0662", str(2**64), "12.0"]
     )
     async def test_recipient_not_a_snowflake(self, to: str) -> None:
@@ -360,6 +411,29 @@ class TestDiscordBotProvider:
             await provider.send_reaction(ids["channel_id"], ids["message_id"], "🔥")
         source.client.get_channel.assert_not_called()
         source.client.get_channel.return_value.fetch_message.assert_not_called()
+
+
+class TestDiscordReactions:
+    @pytest.mark.parametrize("action", ["add", "remove"])
+    async def test_the_bot_s_own_reaction_is_not_handed_on(self, action: str) -> None:
+        """The bot's own reactions are dropped as its own messages are; a
+        member's reaction reaches ``on_event``."""
+        seen: list[dict[str, str]] = []
+        source = DiscordGatewaySource(
+            DiscordConfig(bot_token="t"), channel_id="discord-main", on_event=seen.append
+        )
+        payload = SimpleNamespace(emoji="🔥", message_id=7, channel_id=9)
+        await source._dispatch_reaction(action, SimpleNamespace(user_id=42, **vars(payload)), 42)
+        await source._dispatch_reaction(action, SimpleNamespace(user_id=5, **vars(payload)), 42)
+        assert seen == [
+            {
+                "action": action,
+                "emoji": "🔥",
+                "user_id": "5",
+                "message_id": "7",
+                "channel_id": "9",
+            }
+        ]
 
 
 # =============================================================================
