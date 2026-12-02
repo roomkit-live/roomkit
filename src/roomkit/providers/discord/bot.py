@@ -49,7 +49,10 @@ class DiscordBotProvider(DiscordProvider):
 
         A send Discord cannot take is a failed result: ``invalid_recipient``
         for a ``to`` that is no Discord id, ``channel_not_found`` for a
-        channel the bot cannot read, Discord's error for another refusal.
+        channel the bot cannot read, ``channel_not_messageable`` for one that
+        takes no message (a forum, a category), Discord's error for another
+        refusal. A ``channel_data.thread_id`` that is no Discord id is no
+        reply: the message is sent on its own.
         """
         client = self._connected_client()
         if client is None:
@@ -70,6 +73,8 @@ class DiscordBotProvider(DiscordProvider):
             return ProviderResult(success=False, error=str(exc))
         if channel is None:
             return ProviderResult(success=False, error="channel_not_found")
+        if not isinstance(channel, discord.abc.Messageable):
+            return ProviderResult(success=False, error="channel_not_messageable")
 
         kwargs = self._build_kwargs(event)
         if kwargs is None:
@@ -86,13 +91,18 @@ class DiscordBotProvider(DiscordProvider):
         return ProviderResult(success=True, provider_message_id=str(sent.id))
 
     async def send_reaction(self, channel_id: str, message_id: str, emoji: str) -> None:
+        """React with ``emoji`` to message ``message_id`` of channel
+        ``channel_id``; an id that is no Discord id raises ``ValueError``
+        before Discord is asked."""
+        channel_snowflake = _discord_id(channel_id)
+        message_snowflake = _discord_id(message_id)
         client = self._connected_client()
         if client is None:
             return
-        channel = await self._channel(client, int(channel_id))
+        channel = await self._channel(client, channel_snowflake)
         if channel is None:
             return
-        message = await channel.fetch_message(int(message_id))
+        message = await channel.fetch_message(message_snowflake)
         await message.add_reaction(emoji)
 
     # -- internals ----------------------------------------------------------
@@ -150,12 +160,13 @@ class DiscordBotProvider(DiscordProvider):
     def _apply_reference(kwargs: dict[str, Any], event: RoomEvent, channel: Any) -> None:
         """Reply to ``channel_data.thread_id`` (a message snowflake) when set."""
         thread_id = event.channel_data.thread_id if event.channel_data else None
-        if not thread_id:
+        message_id = _snowflake(str(thread_id)) if thread_id else None
+        if message_id is None:
             return
         import discord
 
         kwargs["reference"] = discord.MessageReference(
-            message_id=int(thread_id),
+            message_id=message_id,
             channel_id=channel.id,
             fail_if_not_exists=False,
         )
@@ -178,6 +189,18 @@ def _snowflake(text: str) -> int | None:
         return None
     value = int(text)
     return value if value < 2**64 else None
+
+
+def _discord_id(value: str) -> int:
+    """The Discord id *value* writes, read as :func:`_snowflake` reads it.
+
+    Raises:
+        ValueError: *value* is no Discord id.
+    """
+    snowflake = _snowflake(str(value))
+    if snowflake is None:
+        raise ValueError(f"not a Discord id: {value!r}")
+    return snowflake
 
 
 def _decode_data_uri(uri: str, filename: str | None) -> Any:

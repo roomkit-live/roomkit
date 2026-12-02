@@ -70,7 +70,7 @@ def _make_attachment(
 
 
 def _make_channel_mock(channel_id: int = 999, sent_id: int = 555) -> MagicMock:
-    channel = MagicMock()
+    channel = MagicMock(spec=discord.TextChannel)
     channel.id = channel_id
     channel.send = AsyncMock(return_value=SimpleNamespace(id=sent_id))
     reacted = MagicMock()
@@ -255,6 +255,32 @@ class TestDiscordBotProvider:
         _, kwargs = source.client.get_channel.return_value.send.call_args
         assert kwargs["reference"].message_id == 888
 
+    @pytest.mark.parametrize(
+        "thread_id", ["abc", "-5", "+5", " 12", "1_2", "\u0661\u0662", str(2**64), "12.0"]
+    )
+    async def test_thread_not_a_snowflake_sends_without_reply(self, thread_id: str) -> None:
+        """A thread that is not a Discord message id is no reply: the message
+        is sent on its own, where ``int()`` raised or read ``"+5"`` as 5."""
+        source = _make_source()
+        provider = DiscordBotProvider(source)
+        event = _make_event(TextContent(body="re"), thread_id=thread_id)
+        result = await provider.send(event, to="999")
+        assert result.success
+        _, kwargs = source.client.get_channel.return_value.send.call_args
+        assert "reference" not in kwargs
+
+    @pytest.mark.parametrize("kind", [discord.ForumChannel, discord.CategoryChannel])
+    async def test_channel_not_messageable(self, kind: type) -> None:
+        """A channel that takes no message (a forum, a category) is a failed
+        send, where reaching for its ``send`` raised ``AttributeError``."""
+        channel = MagicMock(spec=kind)
+        channel.id = 999
+        source = _make_source(channel=channel)
+        provider = DiscordBotProvider(source)
+        result = await provider.send(_make_event(TextContent(body="hi")), to="999")
+        assert not result.success
+        assert result.error == "channel_not_messageable"
+
     async def test_not_connected_guard(self) -> None:
         source = _make_source(connected=False)
         provider = DiscordBotProvider(source)
@@ -319,6 +345,21 @@ class TestDiscordBotProvider:
         channel = source.client.get_channel.return_value
         channel.fetch_message.assert_awaited_once_with(123)
         channel.fetch_message.return_value.add_reaction.assert_awaited_once_with("🔥")
+
+    @pytest.mark.parametrize(
+        "bad", ["", "abc", "-5", "+5", " 12", "1_2", "\u0661\u0662", str(2**64)]
+    )
+    @pytest.mark.parametrize("which", ["channel_id", "message_id"])
+    async def test_send_reaction_id_not_a_snowflake(self, which: str, bad: str) -> None:
+        """A reaction's ids are read as a recipient is: an id that is not a
+        Discord id raises ``ValueError`` before Discord is asked."""
+        source = _make_source()
+        provider = DiscordBotProvider(source)
+        ids = {"channel_id": "999", "message_id": "123", which: bad}
+        with pytest.raises(ValueError, match="not a Discord id"):
+            await provider.send_reaction(ids["channel_id"], ids["message_id"], "🔥")
+        source.client.get_channel.assert_not_called()
+        source.client.get_channel.return_value.fetch_message.assert_not_called()
 
 
 # =============================================================================
