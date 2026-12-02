@@ -1,0 +1,195 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-regeneration-from-a-hook-on-a-delegated-answer-turns-while-its-body-runs",
+  "title": "A locked BEFORE_BROADCAST hook on a delegated task's answer, committed in a child room that shares a transport, regenerates that room's last answer from its body: the worker's regenerated turn starts while the body still runs",
+  "rules": [
+    "§13.6",
+    "§23.3",
+    "§9.5.1 Other commit paths"
+  ],
+  "requirements": [
+    "RK-13.6-026",
+    "RK-23.3-021",
+    "RK-9.5.1-066"
+  ],
+  "notes": "parent delegates Go. to worker, sharing ws with the task's child room ($r1). The worker's task turn holds at its gate while alice writes hello into $r1 through ws; the worker is asked on hello and answers nothing. Once the task turn is let go, its answer, Task answer, crosses BEFORE_BROADCAST under the child room's lock as a room's response does (RK-23.3-021, RK-9.5.1-066). A SYNC hook on it regenerates the room's last answer, hello (the newest message a transport wrote), then holds at its gate. The task's turn is the delegation's own, run by its caller with no place in the child room's lane, so the hook runs in no set's round: the regeneration's re-broadcast runs in the lane off the lock (§13.6) with nothing ahead of it, and the worker's regenerated turn reaches its gate while the body is held. Python: core/mixins/_child_execution.py _deliver_answer commits the answer through _commit_responses, outside every round of the lane (core/lanes.py _claimed_round, _finish), and _enqueue_regeneration places the plan with no under_lock and no behind_hook. A hook on an answer of a set the lane ran waits for that set's round (regenerate/a-regeneration-from-a-hook-on-an-agent-s-answer-waits-for-the-hook-s-section). No unit says when the regenerated turn starts here: RK-9.5.1-073 covers a hook on an inbound message's own pass and code under a host's lock, not one on a delegated task's answer.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "source_channel_id": "system"
+            },
+            "gate": "task-turn",
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Task answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "hello"
+            }
+          },
+          {
+            "when": {
+              "text": "hello"
+            },
+            "gate": "regenerated-turn"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "parent",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "Task answer"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "$room",
+                "expect": {
+                  "result": {
+                    "event": {
+                      "id": "$r1#1"
+                    },
+                    "blocked": false,
+                    "response_events": []
+                  }
+                }
+              }
+            ],
+            "after_do_gate": "body-held"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "parent",
+      "agent_id": "worker",
+      "task": "Go.",
+      "share_channels": [
+        "ws"
+      ],
+      "as": "task"
+    },
+    {
+      "wait_for": "task-turn"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "$r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 1
+          }
+        }
+      }
+    },
+    {
+      "open": "task-turn"
+    },
+    {
+      "wait_for": "body-held"
+    },
+    {
+      "wait_for": "regenerated-turn"
+    },
+    {
+      "open": "regenerated-turn"
+    },
+    {
+      "open": "body-held"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "$r1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "Go."
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "hello"
+          }
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "Task answer"
+          },
+          "responds_to": "$r1#0"
+        }
+      ]
+    },
+    "turns": {
+      "$r1": {
+        "worker": [
+          {
+            "content": {
+              "body": "Go."
+            }
+          },
+          {
+            "content": {
+              "body": "hello"
+            }
+          },
+          {
+            "content": {
+              "body": "hello"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

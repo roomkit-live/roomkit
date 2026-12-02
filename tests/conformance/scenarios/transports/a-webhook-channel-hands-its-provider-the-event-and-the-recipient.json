@@ -4,7 +4,12 @@
   "title": "A webhook channel delivers an event by handing its provider the event and the recipient its binding holds under recipient_id, or an empty recipient when the binding holds none",
   "rules": [
     "§6.7",
-    "§10.2"
+    "§10.2",
+    "Appendix A.16"
+  ],
+  "requirements": [
+    "RK-A.16-004",
+    "RK-A.16-005"
   ],
   "requires_features": [
     "transport_provider"

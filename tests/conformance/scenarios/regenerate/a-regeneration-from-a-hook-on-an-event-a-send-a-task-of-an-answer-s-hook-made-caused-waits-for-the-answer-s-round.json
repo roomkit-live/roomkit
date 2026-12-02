@@ -1,0 +1,281 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-regeneration-from-a-hook-on-an-event-a-send-a-task-of-an-answer-s-hook-made-caused-waits-for-the-answer-s-round",
+  "title": "A hook on an agent's answer starts a task that sends aside into the room while its body sends beyond, which a slow hook blocks; a hook on aside, which starts once the answer's hook returned, injects notice, and a locked BEFORE_BROADCAST hook on notice regenerates the room's last answer, then a later hook closes the room: the regenerated turn waits for the answer's round, and the closed room refuses it",
+  "rules": [
+    "§13.6",
+    "§9.4 Injected events",
+    "§9.5.1 Reentrance",
+    "§5.1"
+  ],
+  "requirements": [
+    "RK-13.6-028",
+    "RK-9.5.1-022",
+    "RK-9.4-021",
+    "RK-9.4-022",
+    "RK-5.1-012"
+  ],
+  "notes": "A SYNC BEFORE_BROADCAST hook on the agent's answer to second starts a task that sends aside into room-1 from ws 10 ms later, and its body sends beyond, which a hook holds 50 ms and blocks. Both calls are made under the answer's section, adopted there (RK-9.5.1-022): aside, made while the body still waits for beyond, runs once beyond is over, after the answer's hook returned. A hook on aside injects notice, whose pass runs once that section released the lock (RK-9.4-021), its hooks under the lock (RK-9.4-022): in Python a call nested in a section queues what its hooks inject in that section's queue (core/mixins/injected_events.py _queue_of), which _run_reentry_pass (core/mixins/lane_execution.py) runs in the round of the set that answered second (core/lanes.py _finish), whenever the nested call started. On notice a hook regenerates the room's last answer and a later hook waits 100 ms, then closes the room. The regeneration is taken once the round is over: the room is closed by then, so it is refused before any agent runs (RK-13.6-028), and the agent is asked three times in all, on first, second and aside; beyond, blocked, asks no one. Which event the regeneration names, the order of aside and beyond in the timeline, and the order of their framework events against the refusals are not asserted. The same chain from a send the hook's body made itself: regenerate/a-regeneration-from-a-hook-on-an-event-a-send-from-an-answer-s-hook-caused-waits-for-the-answer-s-round. No unit says when the regenerated turn starts here: RK-9.5.1-073 covers a hook on an inbound message's own pass and code under a host's lock, not one on an event an answer's work caused.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Second answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "aside"
+            }
+          },
+          {
+            "when": {
+              "text": "aside"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Regenerated"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "beyond"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Regenerated"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "sends",
+        "trigger": "before_broadcast",
+        "priority": 0,
+        "reactions": [
+          {
+            "when": {
+              "text": "Second answer"
+            },
+            "spawn": {
+              "delay_ms": 10,
+              "do": [
+                {
+                  "call": "send_event",
+                  "room_id": "room-1",
+                  "channel_id": "ws",
+                  "content": {
+                    "type": "text",
+                    "body": "aside"
+                  }
+                }
+              ]
+            },
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "room-1",
+                "channel_id": "ws",
+                "content": {
+                  "type": "text",
+                  "body": "beyond"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "beyond"
+            },
+            "delay_ms": 50,
+            "result": {
+              "action": "block",
+              "reason": "held"
+            }
+          },
+          {
+            "when": {
+              "text": "aside"
+            },
+            "result": {
+              "action": "allow",
+              "injected_events": [
+                {
+                  "event": {
+                    "content": {
+                      "type": "text",
+                      "body": "notice"
+                    }
+                  },
+                  "target_channel_ids": [
+                    "ws"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "priority": 1,
+        "reactions": [
+          {
+            "when": {
+              "text": "notice"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "closes",
+        "trigger": "before_broadcast",
+        "priority": 2,
+        "reactions": [
+          {
+            "when": {
+              "text": "notice"
+            },
+            "delay_ms": 100,
+            "do": [
+              {
+                "call": "close_room",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "second"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 2
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "rooms": {
+      "room-1": {
+        "status": "closed"
+      }
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "content": {
+              "body": "first"
+            }
+          },
+          {
+            "content": {
+              "body": "second"
+            }
+          },
+          {
+            "content": {
+              "body": "aside"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

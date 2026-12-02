@@ -1,0 +1,283 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-regeneration-from-a-hook-on-an-event-an-answer-s-hooks-injected-waits-for-the-answer-s-round",
+  "title": "A hook on an agent's answer injects an event; a locked BEFORE_BROADCAST hook on that event regenerates the room's last answer, then a later hook closes the room: the regenerated turn waits for the answer's round, and the closed room refuses it before any agent runs",
+  "rules": [
+    "§13.6",
+    "§9.4 Injected events",
+    "§5.1",
+    "§9.5.1 Other commit paths"
+  ],
+  "requirements": [
+    "RK-13.6-028",
+    "RK-9.4-021",
+    "RK-9.4-022",
+    "RK-9.5.1-066",
+    "RK-5.1-012"
+  ],
+  "notes": "A SYNC BEFORE_BROADCAST hook on the agent's answer to second injects canned, which names nothing in its responds_to. canned's pass commits once the answer's section released the lock (RK-9.4-021) and runs its hooks under the lock (RK-9.4-022, RK-9.5.1-066), in the round of the set that answered second: Python's lane commits a set's buffered answers in that set's round (core/lanes.py _finish), and _run_reentry_pass (core/mixins/lane_execution.py) runs the passes of what an answer's hooks injected in the same task. There a hook regenerates the room's last answer, second, and a later hook waits 100 ms, then closes the room. The regeneration is taken once the round is over: the room is closed by then, so it is refused before any agent runs (RK-13.6-028, operation regenerate, naming second), and the agent is asked twice in all; canned itself is refused by the room its hooks closed (operation reentry, RK-5.1-012). An event a message's own pass injected runs outside every round, and there the turn starts while the body runs (regenerate/a-regeneration-from-a-hook-on-an-injected-event-turns-while-its-body-runs): what places the turn is the pass the injected event's cause ran in, not the event's responds_to. No unit says when the regenerated turn starts here: RK-9.5.1-073 covers a hook on an inbound message's own pass and code under a host's lock, not one on an injected event's pass.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Second answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Regenerated"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "injects",
+        "trigger": "before_broadcast",
+        "priority": 0,
+        "reactions": [
+          {
+            "when": {
+              "text": "Second answer"
+            },
+            "result": {
+              "action": "allow",
+              "injected_events": [
+                {
+                  "event": {
+                    "content": {
+                      "type": "text",
+                      "body": "canned"
+                    }
+                  },
+                  "target_channel_ids": [
+                    "ws"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "priority": 1,
+        "reactions": [
+          {
+            "when": {
+              "text": "canned"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1",
+                "expect": {
+                  "result": {
+                    "event": {
+                      "id": "room-1#2"
+                    },
+                    "blocked": false,
+                    "response_events": []
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "closes",
+        "trigger": "before_broadcast",
+        "priority": 2,
+        "reactions": [
+          {
+            "when": {
+              "text": "canned"
+            },
+            "delay_ms": 100,
+            "do": [
+              {
+                "call": "close_room",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "second"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 2
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "first"
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "First answer"
+          },
+          "responds_to": "room-1#0"
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "second"
+          }
+        },
+        {
+          "index": 3,
+          "content": {
+            "body": "Second answer"
+          },
+          "responds_to": "room-1#2"
+        }
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "status": "closed"
+      }
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "content": {
+              "body": "first"
+            }
+          },
+          {
+            "content": {
+              "body": "second"
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "event_processed",
+          "event_id": "room-1#0"
+        },
+        {
+          "event": "event_processed",
+          "event_id": "room-1#2"
+        },
+        "room_closed",
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "reentry",
+          "event_type": "message"
+        },
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "regenerate",
+          "event_type": "message",
+          "event_id": "room-1#2"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,229 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-regeneration-the-lane-refuses-behind-a-set-is-reported-before-that-set-s-event-processed",
+  "title": "An agent's turn on second sends third into the room, whose hooks regenerate the room's last answer and close the room: the closed room refuses third, then the regeneration, before second's event_processed",
+  "rules": [
+    "§13.6",
+    "§8.2",
+    "§10.1 step 16",
+    "§5.1"
+  ],
+  "requirements": [
+    "RK-13.6-028",
+    "RK-8.2-020",
+    "RK-10.1-094",
+    "RK-5.1-012"
+  ],
+  "notes": "The agent's turn on second sends third into room-1 from ws. third's SYNC BEFORE_BROADCAST hooks regenerate the room's last answer, second, then close the room: third is refused (operation inbound, RK-5.1-012), and the regeneration, placed in the room's lane behind second's set, reads the room again when the lane takes it and is refused before any agent runs (RK-13.6-028, operation regenerate, naming second). Both refusals come before second's event_processed (RK-8.2-020, RK-10.1-094), and the agent is asked twice in all. Python: core/lanes.py _claimed_round executes every ready entry of a round under the delivery claim, second's set then the regeneration, before it finishes each in turn (_finish: the set's reports, AFTER_BROADCAST and event_processed, then its answers' passes). No unit orders a refusal against the event_processed of a set ahead of it in the lane; this scenario pins the order of the reference implementation.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "do": [
+              {
+                "call": "process_inbound",
+                "room_id": "room-1",
+                "message": {
+                  "channel_id": "ws",
+                  "sender_id": "alice",
+                  "content": {
+                    "type": "text",
+                    "body": "third"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "priority": 0,
+        "reactions": [
+          {
+            "when": {
+              "text": "third"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "closes",
+        "trigger": "before_broadcast",
+        "priority": 1,
+        "reactions": [
+          {
+            "when": {
+              "text": "third"
+            },
+            "do": [
+              {
+                "call": "close_room",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "second"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 2
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "first"
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "First answer"
+          },
+          "responds_to": "room-1#0"
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "second"
+          }
+        }
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "status": "closed"
+      }
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "content": {
+              "body": "first"
+            }
+          },
+          {
+            "content": {
+              "body": "second"
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "event_processed",
+          "event_id": "room-1#0"
+        },
+        "room_closed",
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "inbound"
+        },
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "regenerate",
+          "event_type": "message",
+          "event_id": "room-1#2"
+        },
+        {
+          "event": "event_processed",
+          "event_id": "room-1#2"
+        }
+      ]
+    }
+  }
+}

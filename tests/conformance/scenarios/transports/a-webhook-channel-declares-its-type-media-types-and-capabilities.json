@@ -5,10 +5,13 @@
   "rules": [
     "§5.8",
     "§6.1",
-    "§6.3"
+    "§6.3",
+    "Appendix A.16"
   ],
   "requirements": [
-    "RK-6.3-007"
+    "RK-6.3-007",
+    "RK-A.16-002",
+    "RK-A.16-003"
   ],
   "requires_features": [
     "transport_provider"
