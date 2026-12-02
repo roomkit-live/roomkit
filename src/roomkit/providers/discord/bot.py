@@ -99,14 +99,17 @@ class DiscordBotProvider(DiscordProvider):
     async def send_reaction(self, channel_id: str, message_id: str, emoji: str) -> None:
         """React with ``emoji`` to message ``message_id`` of channel
         ``channel_id``; an id that is no Discord id raises ``ValueError``
-        before Discord is asked."""
+        before Discord is asked. A channel the bot cannot find, or one that
+        takes no message (a forum, a category), drops the reaction."""
         channel_snowflake = _discord_id(channel_id)
         message_snowflake = _discord_id(message_id)
         client = self._connected_client()
         if client is None:
             return
+        import discord
+
         channel = await self._channel(client, channel_snowflake)
-        if channel is None:
+        if channel is None or not isinstance(channel, discord.abc.Messageable):
             return
         message = await channel.fetch_message(message_snowflake)
         await message.add_reaction(emoji)

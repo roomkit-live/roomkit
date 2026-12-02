@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`DiscordBotProvider.send_reaction` drops a reaction to a channel that takes no message** (RMK-2347): a forum or a category holds no message to react to, and the reaction is dropped as for a channel the bot cannot find, where `AttributeError` was raised.
+
 ## [0.118.0] — 2026-12-02
 
 ### Added

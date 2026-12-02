@@ -397,6 +397,15 @@ class TestDiscordBotProvider:
         channel.fetch_message.assert_awaited_once_with(123)
         channel.fetch_message.return_value.add_reaction.assert_awaited_once_with("🔥")
 
+    @pytest.mark.parametrize("kind", [discord.ForumChannel, discord.CategoryChannel])
+    async def test_send_reaction_to_a_channel_not_messageable(self, kind: type) -> None:
+        """A channel that takes no message holds none to react to: the
+        reaction is dropped quietly, as for a channel the bot cannot find."""
+        source = _make_source()
+        source.client.get_channel.return_value = MagicMock(spec=kind)
+        provider = DiscordBotProvider(source)
+        assert await provider.send_reaction("999", "123", "🔥") is None
+
     @pytest.mark.parametrize(
         "bad", ["", "abc", "-5", "+5", " 12", "1_2", "\u0661\u0662", str(2**64)]
     )
