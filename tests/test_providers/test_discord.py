@@ -2,11 +2,11 @@
 
 from __future__ import annotations
 
+import warnings
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-import discord
 import pytest
 
 from roomkit.channels import DiscordChannel
@@ -28,6 +28,12 @@ from roomkit.providers.discord import (
 )
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.discord import default_message_parser, parse_discord_message
+
+with warnings.catch_warnings():
+    # discord.py imports the stdlib audioop, which Python 3.12 deprecates; the
+    # source above has imported it already, under the same filter.
+    warnings.simplefilter("ignore", DeprecationWarning)
+    import discord
 
 # =============================================================================
 # Helpers
