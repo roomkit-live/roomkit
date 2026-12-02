@@ -5,12 +5,17 @@
   "rules": [
     "§5.8",
     "§6.1",
-    "§6.2"
+    "§6.2",
+    "Appendix A.17"
+  ],
+  "requirements": [
+    "RK-A.17-002",
+    "RK-A.17-003"
   ],
   "requires_features": [
     "transport_provider"
   ],
-  "notes": "The Discord channel alone, a type an implementation MAY ship (§6.2). The channel is the implementation's own, built by its factory with no option; its media types are a set, matched in any order. That it declares a limit is read, not its figure or the documentation that states it. Discord edits and deletes a message, but the channel offers neither, nor buttons, quick replies or read receipts. The appendix has no Discord section yet: the scenario cites the rules only, until the section written from it gives it units.",
+  "notes": "The Discord channel alone, a type an implementation MAY ship (§6.2). The channel is the implementation's own, built by its factory with no option; its media types are a set, matched in any order. That it declares a limit is read, not its figure or the documentation that states it. Discord edits and deletes a message, but the channel offers neither, nor buttons, quick replies or read receipts.",
   "setup": {
     "channels": [
       {

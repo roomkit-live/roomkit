@@ -4,15 +4,17 @@
   "title": "A Discord channel keeps the Discord message an inbound reply answers, the message's thread_id, as its event's channel data thread, for the provider to reply under",
   "rules": [
     "§5.12",
-    "§10.1 step 4"
+    "§10.1 step 4",
+    "Appendix A.17"
   ],
   "requirements": [
-    "RK-5.12-004"
+    "RK-5.12-004",
+    "RK-A.17-007"
   ],
   "requires_features": [
     "transport_provider"
   ],
-  "notes": "The Discord channel alone. Discord's gateway names the message a reply answers; the source writes it as the inbound message's thread_id, a provider-native thread reference §5.12 passes through to the provider. The channel keeps it on the event's channel data, where the Discord provider reads it to reply to that message. A message that answers none leaves the thread unset.",
+  "notes": "The Discord channel alone. Discord's gateway names the message a reply answers; the source writes it as the inbound message's thread_id, a provider-native thread reference §5.12 passes through to the provider. The channel keeps it on the event's channel data, where the Discord provider reads it to reply to that message.",
   "setup": {
     "channels": [
       {
