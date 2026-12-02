@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A fresh `roomkit[fastrtc]` install connects again** (RMK-2348): the extra requires `cryptography<51`. cryptography 51.0.0, released on 2026-12-02 with OpenSSL 4.1 wheels, stalls aiortc's DTLS handshake, so no WebRTC peer connection ever reached `connected` and no audio flowed; an install made since that release resolved it, as aiortc sets no upper bound. An environment locked on cryptography 50 was not affected.
+
 - **`DiscordBotProvider.send` returns a failed result where it raised** (RMK-2347): a Discord channel the bot cannot read (`404`, `403`) is `channel_not_found`, where `discord.NotFound` or `discord.Forbidden` left `send`; another failed read is a failed send with Discord's error, as a failed post already was; a recipient that is not a Discord id, ASCII digits within 64 bits (`"abc"`, `"-5"`, `" 12"`), is `invalid_recipient` before Discord is asked, where `int()` raised `ValueError` or read `"1_2"` as 12.
 
 - **A webhook that took a message is a delivery, whatever its answer's body** (RMK-2326): `WebhookHTTPProvider.send` raised when a 2xx answer was JSON but no object (`[1, 2]`, `"ok"`) or when its `message_id` was not a string (`42`), so RoomKit counted a delivered message as failed. The send now succeeds; the id is a string `message_id` as it is, a number as its text (`"42"`), and none otherwise.

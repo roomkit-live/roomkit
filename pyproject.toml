@@ -102,6 +102,9 @@ phonon = ["ptts>=0.4.0"]
 # of the upstream fastrtc package — which forced gradio<6 (CVEs) and pillow<12.
 fastrtc = [
     "aiortc>=1.6",
+    # cryptography 51.0.0 (OpenSSL 4.1 wheels) stalls aiortc's DTLS handshake:
+    # no peer connection ever connects (RMK-2348). Lift once upstream fixes it.
+    "cryptography<51",
     "av>=12.0.0",
     "librosa>=0.10",
     # Numba (via librosa) does not yet support NumPy 2.5.
