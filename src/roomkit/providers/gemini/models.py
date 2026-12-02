@@ -55,11 +55,10 @@ tagged either. Measured on both on 2026-11-20: ``minimal`` answers 400,
 ``xhigh`` is taken, and a budget of 0 is taken too, though the answer still
 reports thought tokens.
 
-``gemini-4-argon`` (read 2026-10-13) and ``gemini-4-carbon`` (read 2026-11-11)
-have no long-context tier and a scheduled increase instead of a discount:
-$2.00/$10.00/$0.10 through November 30, 2026, then $4.00/$20.00/$0.20 from
-December 1, 2026. The current rates are stated, and both entries need a re-read
-in December. Their caching is implicit only. Google's thinking page lists both
+``gemini-4-argon`` and ``gemini-4-carbon`` have no long-context tier. They
+were billed $2.00/$10.00/$0.10 through November 30, 2026; Google's pricing page,
+read again on 2026-12-02, bills both $4.00/$20.00/$0.20 on the Standard tier,
+with no dated change left. Their caching is implicit only. Google's thinking page lists both
 at ``low``/``medium``/``high``; Argon's refusal of ``minimal`` and its taking a
 budget of 0 were measured, Carbon's are assumed from Argon's (its account had
 no credit left to probe on 2026-11-11).
@@ -127,10 +126,10 @@ MODELS: list[ModelInfo] = [
         # As Argon: no ``minimal`` on Google's thinking page (2026-11-11).
         capabilities=["thinking", "audio", "video", *_LEVELS],
         pricing=ModelPricing(
-            input_per_million=2.0,
-            output_per_million=10.0,
-            cache_read_per_million=0.1,
-            verified=date(2026, 11, 11),
+            input_per_million=4.0,
+            output_per_million=20.0,
+            cache_read_per_million=0.2,
+            verified=date(2026, 12, 2),
         ),
     ),
     ModelInfo(
@@ -141,10 +140,10 @@ MODELS: list[ModelInfo] = [
         # Refuses ``minimal`` with a 400 and takes a budget of 0 (2026-10-13).
         capabilities=["thinking", "audio", "video", *_LEVELS],
         pricing=ModelPricing(
-            input_per_million=2.0,
-            output_per_million=10.0,
-            cache_read_per_million=0.1,
-            verified=date(2026, 10, 13),
+            input_per_million=4.0,
+            output_per_million=20.0,
+            cache_read_per_million=0.2,
+            verified=date(2026, 12, 2),
         ),
     ),
     ModelInfo(
