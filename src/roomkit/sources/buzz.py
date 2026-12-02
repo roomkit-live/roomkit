@@ -30,15 +30,17 @@ from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 if TYPE_CHECKING:
     BuzzClient: Any = None
     parse_owner_command: Any = None
+    verify_event: Any = None
     HAS_BUZZKIT = True
 else:
     try:
-        from buzzkit import BuzzClient, parse_owner_command
+        from buzzkit import BuzzClient, parse_owner_command, verify_event
 
         HAS_BUZZKIT = True
     except ImportError:
         BuzzClient = None
         parse_owner_command = None
+        verify_event = None
         HAS_BUZZKIT = False
 
 logger = logging.getLogger("roomkit.sources.buzz")
@@ -216,6 +218,10 @@ class BuzzRelaySource(BaseSourceProvider):
     the paired provider can send through the same identity. Subscribes to a
     single relay channel (``relay_channel_id``); register one source per Buzz
     channel and bind each to its RoomKit room.
+
+    The relay is not trusted: every event it hands over is dropped, with a
+    warning, unless its id and signature verify — before it can be a
+    message, a reaction or an owner command.
     """
 
     def __init__(
@@ -305,6 +311,35 @@ class BuzzRelaySource(BaseSourceProvider):
                 self._relay_channel_id,
                 result.get("message", ""),
             )
+
+    def _verified(self, event: Any) -> dict[str, Any] | None:
+        """``event`` as NIP-01 writes it, if its id and Schnorr signature
+        check out; ``None``, with a warning, if they do not.
+
+        Whoever stands between the agent and its signers — the relay
+        included — could otherwise put words in anyone's mouth, the owner's
+        ``!shutdown`` among them; buzz-acp checks every event the same way.
+        An event that does not parse as a Nostr event does not verify. The
+        check reads hex in either case, so a genuine event's id, author and
+        signature are given back in lowercase, the only form NIP-01 writes:
+        the agent's own event echoed with its author upper-cased is still
+        the agent's own.
+        """
+        try:
+            genuine = isinstance(event, dict) and bool(verify_event(json.dumps(event)))
+        except ValueError:
+            genuine = False
+        if genuine:
+            hexes = {
+                k: v.lower() for k in ("id", "pubkey", "sig") if isinstance(v := event.get(k), str)
+            }
+            return {**event, **hexes}
+        logger.warning(
+            "Buzz source %s: event %s does not verify, dropped",
+            self._channel_id,
+            str(event.get("id", ""))[:16] if isinstance(event, dict) else "",
+        )
+        return None
 
     async def _dispatch_reaction(self, event: dict[str, Any]) -> None:
         """Forward a reaction/deletion to ``on_event`` — never into the pipeline."""
@@ -431,6 +466,9 @@ class BuzzRelaySource(BaseSourceProvider):
                 ):
                     if self._should_stop():
                         break
+                    event = self._verified(event)
+                    if event is None:
+                        continue
                     if event.get("kind") in (KIND_REACTION, KIND_DELETION):
                         await self._dispatch_reaction(event)
                         continue

@@ -8,6 +8,7 @@ without a live relay.
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Callable
 from typing import Any
@@ -379,6 +380,17 @@ def _stand_in_parse_owner_command(event: dict[str, Any], agent_pubkey_hex: str) 
     return content[1:] if mentioned else None
 
 
+def _stand_in_verify_event(event_json: str) -> bool:
+    """Stand-in for ``buzzkit.verify_event`` (tested there). The fakes carry
+    no real signature and pass, except one written "forged", which does not
+    verify, and one written "garbled", which does not parse: buzzkit raises
+    ``ValueError`` for what it cannot read as a Nostr event."""
+    event = json.loads(event_json)
+    if not isinstance(event, dict) or event.get("sig") == "garbled":
+        raise ValueError("parse event: not a Nostr event")
+    return event.get("sig") != "forged"
+
+
 @pytest.fixture
 def buzz_source(monkeypatch):
     """Factory building a BuzzRelaySource wired to a FakeBuzzClient."""
@@ -387,6 +399,7 @@ def buzz_source(monkeypatch):
     monkeypatch.setattr(buzz_module, "HAS_BUZZKIT", True)
     monkeypatch.setattr(buzz_module, "BuzzClient", FakeBuzzClient)
     monkeypatch.setattr(buzz_module, "parse_owner_command", _stand_in_parse_owner_command)
+    monkeypatch.setattr(buzz_module, "verify_event", _stand_in_verify_event)
     monkeypatch.setattr(buzz_module, "_INITIAL_BACKOFF", 0.01)
     monkeypatch.setattr(FakeBuzzClient, "verified_owner", None)
 
@@ -537,6 +550,64 @@ def _owner_event(
         tags=[["p", "bot_pubkey"]],
         created_at=created_at if created_at is not None else int(time.time()) + 5,
     )
+
+
+class TestInboundVerification:
+    """Every event the relay hands over is checked (id and signature) before
+    anything reads it, as buzz-acp does: the relay is not trusted."""
+
+    @pytest.mark.parametrize("sig", ["forged", "garbled"])
+    async def test_an_event_that_does_not_verify_is_dropped(
+        self, buzz_source, sig, caplog
+    ) -> None:
+        seen: list[dict[str, Any]] = []
+        config = BuzzConfig(relay_url="wss://relay", private_key="nsec1x", owner_pubkey=OWNER)
+        source = buzz_source(config=config, on_event=seen.append)
+        source.client.events = [
+            {**_owner_event("!shutdown"), "sig": sig},
+            _event(id="fake_msg", sig=sig),
+            _event(id="fake_react", kind=KIND_REACTION, content="🔥", tags=[["e", "t1"]], sig=sig),
+            [sig, "no object"],
+            _event(id="real_msg"),
+        ]
+        with caplog.at_level("WARNING", logger="roomkit.sources.buzz"):
+            # Returns only once the test stops the source: the forged
+            # !shutdown did not stop it.
+            emitted = await _run_source_once(source)
+        assert [m.external_id for m in emitted] == ["real_msg"]
+        assert seen == []
+        assert caplog.text.count("does not verify") == 4
+
+    async def test_a_signed_event_passes_and_an_altered_one_is_dropped(
+        self, buzz_source, monkeypatch
+    ) -> None:
+        """With buzzkit's own check: a message signed by its author reaches
+        the pipeline; the owner's signed !shutdown, its time moved forward
+        to pass as fresh, no longer verifies and stops nothing; the agent's
+        own message, echoed with its id and author upper-cased (which still
+        verifies), is still the agent's own and is not read."""
+        buzzkit = pytest.importorskip("buzzkit")
+        import roomkit.sources.buzz as buzz_module
+
+        monkeypatch.setattr(buzz_module, "verify_event", buzzkit.verify_event)
+        monkeypatch.setattr(buzz_module, "parse_owner_command", buzzkit.parse_owner_command)
+        owner_secret, _, owner_hex = buzzkit.generate_keypair()
+        author_secret, _, _ = buzzkit.generate_keypair()
+        agent_secret, _, agent_hex = buzzkit.generate_keypair()
+        channel = "6f1c1d0e-8a8e-4c1f-9d3e-0b6f0d6c2a11"
+        signed = json.loads(buzzkit.build_message_event(author_secret, channel, "hello"))
+        command = json.loads(
+            buzzkit.build_message_event(owner_secret, channel, "!shutdown", [agent_hex])
+        )
+        altered = {**command, "created_at": int(time.time()) + 5}
+        own = json.loads(buzzkit.build_message_event(agent_secret, channel, "my own reply"))
+        echoed = {**own, "id": own["id"].upper(), "pubkey": own["pubkey"].upper()}
+        config = BuzzConfig(relay_url="wss://relay", private_key="nsec1x", owner_pubkey=owner_hex)
+        source = buzz_source(config=config)
+        source.client.pubkey_hex = agent_hex
+        source.client.events = [altered, echoed, signed]
+        emitted = await _run_source_once(source)
+        assert [m.external_id for m in emitted] == [signed["id"]]
 
 
 class TestOwnerCommands:
