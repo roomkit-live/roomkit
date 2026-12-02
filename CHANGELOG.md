@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.118.0] — 2026-12-02
+
 ### Added
 
 - **Qwen Audio Live** supports full-duplex speech on `RealtimeVoiceChannel`, direct function calls and Qwen-hosted reasoning. A local microphone example and a headless probe exercise the service through RoomKit. A refused session is reported once, with the cloud's error code and request ID when it gives them, and a GPU memory failure while speech synthesis sets up names QwenCloud as its source. The local example buffers short gaps between audio packets, cancels speaker echo, and ends its voice session on Ctrl+C before it closes the kit.
@@ -26,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **An ACP agent's `TOOL_CALL_END` row keeps the call's output once, and about 10,000 characters of its text** (RFC §21.5, Appendix A.9.1): its `result` is the agent's raw output alone, so a call that sent none keeps its display content once, as `structured_content["acp_content"]`, where `result` carried a second copy; the call's `ON_TOOL_CALL` report and the room's tool-call end still read the display as its result, and the error whole. The display, the raw output and a failed call's `error` share 10,000 characters of text, in that order, where an output of a megabyte was stored whole, twice when no raw output came with it, and a failed call's error carried it once more. A text past what is left is shown within it, or within 256 characters once it is spent: its first and last lines, or the start of a single line, the lines and characters left out stated. A diff block keeps the lines around its change, the unchanged runs on either side replaced by the same marker in both texts, so the change stays readable while what remains fits (past it, each text is cut within an equal part); an error that is the output as text is written again from the output the row keeps, so it stays the text of a value, JSON for a structured output. Every text is counted; one that would lose only its line breaks is kept whole. Values of 256 characters or fewer are kept whole, so a payload of many values passes the 10,000 by those. Images keep their own bound, and an AI channel's tool end is unchanged.
 
 ### Fixed
+
+- **Gemini 4 Argon and Gemini 4 Carbon are priced at $4.00/$20.00/$0.20 per million tokens** (input, output, cache read): Google's rates of $2.00/$10.00/$0.10 ended on November 30, 2026, so a cost the catalog computed for either was half of what Google bills.
 
 - **A fresh `roomkit[fastrtc]` install connects again** (RMK-2348): the extra requires `cryptography<51`. cryptography 51.0.0, released on 2026-12-02 with OpenSSL 4.1 wheels, stalls aiortc's DTLS handshake, so no WebRTC peer connection ever reached `connected` and no audio flowed; an install made since that release resolved it, as aiortc sets no upper bound. An environment locked on cryptography 50 was not affected.
 
@@ -20710,7 +20714,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.117.1...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.118.0...HEAD
+[0.118.0]: https://github.com/roomkit-live/roomkit/compare/v0.117.1...v0.118.0
 [0.117.1]: https://github.com/roomkit-live/roomkit/compare/v0.117.0...v0.117.1
 [0.117.0]: https://github.com/roomkit-live/roomkit/compare/v0.116.0...v0.117.0
 [0.116.0]: https://github.com/roomkit-live/roomkit/compare/v0.115.0...v0.116.0
