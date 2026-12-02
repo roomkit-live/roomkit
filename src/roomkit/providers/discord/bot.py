@@ -45,13 +45,29 @@ class DiscordBotProvider(DiscordProvider):
         return "discord"
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
-        """Send ``event`` to Discord channel ``to`` (a channel snowflake)."""
+        """Send ``event`` to Discord channel ``to`` (a channel snowflake).
+
+        A send Discord cannot take is a failed result: ``invalid_recipient``
+        for a ``to`` that is no Discord id, ``channel_not_found`` for a
+        channel the bot cannot read, Discord's error for another refusal.
+        """
         client = self._connected_client()
         if client is None:
             return ProviderResult(success=False, error="discord_not_connected")
+        # A binding that holds its recipient as an integer, stored without
+        # the attach that writes it as a string, hands it as it is.
+        channel_id = _snowflake(str(to))
+        if channel_id is None:
+            return ProviderResult(success=False, error="invalid_recipient")
         import discord
 
-        channel = await self._channel(client, int(to))
+        try:
+            channel = await self._channel(client, channel_id)
+        except (discord.NotFound, discord.Forbidden):
+            channel = None
+        except discord.DiscordException as exc:
+            logger.warning("Discord channel lookup failed: %s", exc)
+            return ProviderResult(success=False, error=str(exc))
         if channel is None:
             return ProviderResult(success=False, error="channel_not_found")
 
@@ -152,6 +168,16 @@ class DiscordBotProvider(DiscordProvider):
             unit="ms",
             attributes={"provider": "DiscordBotProvider"},
         )
+
+
+def _snowflake(text: str) -> int | None:
+    """The Discord id *text* writes: ASCII digits whose value fits in 64
+    bits, as Discord's ids do; None for anything else (a sign, a blank, a
+    separator, another script's digits), which Python's ``int`` would read."""
+    if not (text.isascii() and text.isdigit()):
+        return None
+    value = int(text)
+    return value if value < 2**64 else None
 
 
 def _decode_data_uri(uri: str, filename: str | None) -> Any:

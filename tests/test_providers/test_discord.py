@@ -6,6 +6,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import discord
 import pytest
 
 from roomkit.channels import DiscordChannel
@@ -82,6 +83,14 @@ def _make_source(*, connected: bool = True, channel: MagicMock | None = None) ->
     source.status = SourceStatus.CONNECTED if connected else SourceStatus.STOPPED
     source.client = client
     return source
+
+
+def _response(status: int) -> SimpleNamespace:
+    """What ``discord.HTTPException`` reads of an aiohttp response."""
+    return SimpleNamespace(
+        status=status,
+        reason={403: "Forbidden", 404: "Not Found"}.get(status, "Internal Server Error"),
+    )
 
 
 def _make_event(content: Any, **channel_data: Any) -> RoomEvent:
@@ -247,14 +256,55 @@ class TestDiscordBotProvider:
         assert not result.success
         assert result.error == "discord_not_connected"
 
-    async def test_channel_not_found(self) -> None:
+    @pytest.mark.parametrize(
+        ("status", "error_class"), [(404, discord.NotFound), (403, discord.Forbidden)]
+    )
+    async def test_channel_not_found(self, status: int, error_class: type) -> None:
+        """A channel the bot cannot read is a failed send, not an exception."""
         source = _make_source()
         source.client.get_channel = MagicMock(return_value=None)
-        source.client.fetch_channel = AsyncMock(return_value=None)
+        source.client.fetch_channel = AsyncMock(
+            side_effect=error_class(_response(status), {"message": "Unknown", "code": 10003})
+        )
         provider = DiscordBotProvider(source)
         result = await provider.send(_make_event(TextContent(body="hi")), to="999")
         assert not result.success
         assert result.error == "channel_not_found"
+
+    async def test_channel_read_failing_otherwise_is_a_failed_send(self) -> None:
+        source = _make_source()
+        source.client.get_channel = MagicMock(return_value=None)
+        source.client.fetch_channel = AsyncMock(
+            side_effect=discord.HTTPException(_response(500), "Internal Server Error")
+        )
+        provider = DiscordBotProvider(source)
+        result = await provider.send(_make_event(TextContent(body="hi")), to="999")
+        assert not result.success
+        assert result.error == str(source.client.fetch_channel.side_effect)
+
+    @pytest.mark.parametrize(
+        "to", ["", "abc", "-5", "+5", " 12", "1_2", "\u0661\u0662", str(2**64), "12.0"]
+    )
+    async def test_recipient_not_a_snowflake(self, to: str) -> None:
+        """A recipient that is not a Discord id (ASCII digits, 64 bits) is
+        refused before Discord is asked."""
+        source = _make_source()
+        provider = DiscordBotProvider(source)
+        result = await provider.send(_make_event(TextContent(body="hi")), to=to)
+        assert not result.success
+        assert result.error == "invalid_recipient"
+        source.client.get_channel.assert_not_called()
+        source.client.fetch_channel.assert_not_called()
+
+    @pytest.mark.parametrize("to", [str(2**64 - 1), 1250000000000000003])
+    async def test_snowflake_is_a_recipient(self, to: Any) -> None:
+        """The largest id is one, and so is an id a binding holds as an
+        integer, which the channel hands as it is."""
+        source = _make_source()
+        provider = DiscordBotProvider(source)
+        result = await provider.send(_make_event(TextContent(body="hi")), to=to)
+        assert result.success
+        source.client.get_channel.assert_called_once_with(int(to))
 
     async def test_send_reaction(self) -> None:
         source = _make_source()
