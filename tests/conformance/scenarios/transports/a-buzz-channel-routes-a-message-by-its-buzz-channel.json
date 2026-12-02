@@ -1,0 +1,144 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-buzz-channel-routes-a-message-by-its-buzz-channel",
+  "title": "A Buzz channel built by its type's factory routes a message by the Buzz channel it was posted in, read under buzz_channel_id, and records that channel as the binding's correspondent and its recipient under buzz_channel_id",
+  "rules": [
+    "§5.7",
+    "§10.4"
+  ],
+  "requirements": [
+    "RK-5.7-009",
+    "RK-5.7-013"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Buzz channel alone. Its type takes no address of §5.7's table, but its factory declares buzz_channel_id both its chat key and its recipient key, as §5.7 lets a declaration do: a message posted in a Buzz channel is that channel's, whoever wrote it. Two members writing in one Buzz channel share its room; the first of them writing in another Buzz channel opens another room. A sender is a Nostr public key, 64 hexadecimal digits, and the event's author stays the message's sender.",
+  "setup": {
+    "channels": [
+      {
+        "id": "buzz",
+        "type": "buzz",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "buzz",
+        "sender_id": "ce80717fe2cda8f88d2a2c98103c8c23129a3ebc846aeec30e802f715d8017fa",
+        "metadata": {
+          "buzz_channel_id": "e0fc39d0-495e-5d89-bd7a-42080c4eddf8"
+        },
+        "content": {
+          "type": "text",
+          "body": "one"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r1",
+            "source": {
+              "participant_id": "ce80717fe2cda8f88d2a2c98103c8c23129a3ebc846aeec30e802f715d8017fa"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "buzz",
+        "sender_id": "ce666cfe456f8b2544eb8c7d4faefa18d7af16c6a32b79162ba62b86f851af84",
+        "metadata": {
+          "buzz_channel_id": "e0fc39d0-495e-5d89-bd7a-42080c4eddf8"
+        },
+        "content": {
+          "type": "text",
+          "body": "two"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r1",
+            "source": {
+              "participant_id": "ce666cfe456f8b2544eb8c7d4faefa18d7af16c6a32b79162ba62b86f851af84"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "buzz",
+        "sender_id": "ce80717fe2cda8f88d2a2c98103c8c23129a3ebc846aeec30e802f715d8017fa",
+        "metadata": {
+          "buzz_channel_id": "9a337619-83eb-5a8d-9aff-354bc492f6f7"
+        },
+        "content": {
+          "type": "text",
+          "body": "three"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r2",
+            "source": {
+              "participant_id": "ce80717fe2cda8f88d2a2c98103c8c23129a3ebc846aeec30e802f715d8017fa"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "bindings": {
+      "$r1": {
+        "buzz": {
+          "participant_id": "e0fc39d0-495e-5d89-bd7a-42080c4eddf8",
+          "metadata": {
+            "buzz_channel_id": "e0fc39d0-495e-5d89-bd7a-42080c4eddf8"
+          }
+        }
+      },
+      "$r2": {
+        "buzz": {
+          "participant_id": "9a337619-83eb-5a8d-9aff-354bc492f6f7",
+          "metadata": {
+            "buzz_channel_id": "9a337619-83eb-5a8d-9aff-354bc492f6f7"
+          }
+        }
+      }
+    },
+    "timeline": {
+      "$r1": [
+        {
+          "content": {
+            "body": "one"
+          }
+        },
+        {
+          "content": {
+            "body": "two"
+          }
+        }
+      ],
+      "$r2": [
+        {
+          "content": {
+            "body": "three"
+          }
+        }
+      ]
+    }
+  }
+}

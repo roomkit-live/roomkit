@@ -1,0 +1,64 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-buzz-channel-keeps-the-message-a-reply-answers-as-its-thread",
+  "title": "A Buzz channel keeps the thread an inbound reply answers, the message's thread_id, as its event's channel data thread, for the provider to reply under",
+  "rules": [
+    "§5.12",
+    "§10.1 step 4"
+  ],
+  "requirements": [
+    "RK-5.12-004"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Buzz channel alone. A Buzz reply names the relay event that roots its thread; the source writes that event's id, 64 hexadecimal digits, as the inbound message's thread_id, a provider-native thread reference §5.12 passes through to the provider. The channel keeps it on the event's channel data, where the Buzz provider reads it to reply in that thread.",
+  "setup": {
+    "channels": [
+      {
+        "id": "buzz",
+        "type": "buzz",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "buzz",
+        "sender_id": "ce80717fe2cda8f88d2a2c98103c8c23129a3ebc846aeec30e802f715d8017fa",
+        "thread_id": "aa63027b16d2c9522d9cb6751670f07c81fa39a6d2b4039e1ea3045f15078747",
+        "metadata": {
+          "buzz_channel_id": "e0fc39d0-495e-5d89-bd7a-42080c4eddf8"
+        },
+        "content": {
+          "type": "text",
+          "body": "In reply"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r1"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "$r1": [
+        {
+          "content": {
+            "body": "In reply"
+          },
+          "channel_data": {
+            "thread_id": "aa63027b16d2c9522d9cb6751670f07c81fa39a6d2b4039e1ea3045f15078747"
+          }
+        }
+      ]
+    }
+  }
+}

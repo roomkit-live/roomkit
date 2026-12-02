@@ -1,0 +1,54 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-buzz-channel-declares-its-type-media-types-and-capabilities",
+  "title": "A Buzz channel built by its type's factory declares the type buzz, the category transport, the direction bidirectional, the media type text alone, a length limit, threading and reactions",
+  "rules": [
+    "§5.8",
+    "§6.1",
+    "§6.2"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Buzz channel alone, a type an implementation MAY ship (§6.2): a channel of a Nostr relay, its messages text. The channel is the implementation's own, built by its factory with no option. That it declares a limit is read, not its figure. It carries text only: no rich text or media, and it offers no edits, deletes, buttons, quick replies or read receipts. The appendix has no Buzz section yet: the scenario cites the rules only, until the section written from it gives it units.",
+  "setup": {
+    "channels": [
+      {
+        "id": "buzz",
+        "type": "buzz",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "buzz",
+      "expect": {
+        "result": {
+          "channel_type": "buzz",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": [
+              "text"
+            ],
+            "max_length": {
+              "$present": true
+            },
+            "supports_threading": true,
+            "supports_reactions": true,
+            "supports_rich_text": false,
+            "supports_media": false,
+            "supports_edit": false,
+            "supports_delete": false,
+            "supports_buttons": false,
+            "max_buttons": null,
+            "supports_quick_replies": false,
+            "supports_read_receipts": false
+          }
+        }
+      }
+    }
+  ]
+}

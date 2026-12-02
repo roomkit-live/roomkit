@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from roomkit.channels import (
+    BuzzChannel,
     CLIChannel,
     DiscordChannel,
     EmailChannel,
@@ -27,6 +28,7 @@ from roomkit.channels import (
     WhatsAppPersonalChannel,
 )
 from roomkit.channels.base import Channel
+from roomkit.providers.buzz import MockBuzzProvider
 from roomkit.providers.discord import MockDiscordProvider
 from roomkit.providers.email import MockEmailProvider
 from roomkit.providers.http import MockHTTPProvider
@@ -64,6 +66,7 @@ _TYPES: dict[str, _Type] = {
     "telegram": _Type(TelegramChannel, mock=MockTelegramProvider),
     "webhook": _Type(HTTPChannel, mock=MockHTTPProvider),
     "discord": _Type(DiscordChannel, mock=MockDiscordProvider),
+    "buzz": _Type(BuzzChannel, mock=MockBuzzProvider),
 }
 
 

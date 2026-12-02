@@ -1,0 +1,128 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/a-buzz-channel-hands-its-provider-the-event-and-the-channel",
+  "title": "A Buzz channel delivers an event by handing its provider the event and the Buzz channel its binding holds under buzz_channel_id",
+  "rules": [
+    "§5.7",
+    "§6.7",
+    "§10.2"
+  ],
+  "requirements": [
+    "RK-5.7-015"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The Buzz channel alone. Its provider posts to a Buzz channel, a relay channel's UUID the binding names under buzz_channel_id, which §5.7 reads as a recipient. Each room hands its own. The provider is the implementation's public mock of the Buzz provider interface; its send is observed, its reactions and the relay connection that reads Buzz's messages are left unobserved.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket"
+      },
+      {
+        "id": "buzz",
+        "type": "buzz",
+        "platform": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "buzz",
+            "metadata": {
+              "buzz_channel_id": "e0fc39d0-495e-5d89-bd7a-42080c4eddf8"
+            }
+          }
+        ]
+      },
+      {
+        "id": "room-2",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "buzz",
+            "metadata": {
+              "buzz_channel_id": "9a337619-83eb-5a8d-9aff-354bc492f6f7"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-2",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "room-1": {
+        "buzz": [
+          {
+            "event": {
+              "id": "room-1#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "e0fc39d0-495e-5d89-bd7a-42080c4eddf8"
+          }
+        ]
+      },
+      "room-2": {
+        "buzz": [
+          {
+            "event": {
+              "id": "room-2#0",
+              "content": {
+                "type": "text",
+                "body": "Hi"
+              }
+            },
+            "to": "9a337619-83eb-5a8d-9aff-354bc492f6f7"
+          }
+        ]
+      }
+    }
+  }
+}
