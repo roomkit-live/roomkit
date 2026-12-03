@@ -7,7 +7,7 @@ import string
 from collections.abc import Iterator
 from typing import Any
 
-from pydantic import BaseModel, SecretStr, field_validator
+from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
 
 from roomkit.providers.utils import without_user_information
 
@@ -20,6 +20,9 @@ class BuzzConfig(BaseModel):
     ``private_key`` is the agent's Nostr secret (``nsec…`` or hex); it signs the
     agent's events and authenticates it to the relay (NIP-42/98).
     """
+
+    # A validation error repeats its input: with the key among the fields, never.
+    model_config = ConfigDict(hide_input_in_errors=True)
 
     relay_url: str
     private_key: SecretStr
