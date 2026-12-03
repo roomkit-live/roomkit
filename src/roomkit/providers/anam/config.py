@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, SecretStr
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 
 class AnamConfig(BaseModel):
     """Configuration for the Anam AI Realtime provider.
@@ -28,6 +30,8 @@ class AnamConfig(BaseModel):
             and send raw PCM audio for transcription externally.
         timeout: Connection timeout in seconds.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     persona_id: str | None = None

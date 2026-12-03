@@ -7,6 +7,7 @@ from typing import Any
 
 from pydantic import BaseModel, SecretStr, field_validator
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 from roomkit.providers.vendor_endpoint import ANTHROPIC_BASE_URL, is_vendor_endpoint
 
 # Claude models that still take ``temperature`` and the ``budget_tokens``
@@ -26,6 +27,8 @@ def _is_modern_claude(model: str) -> bool:
 
 class AnthropicConfig(BaseModel):
     """Anthropic AI provider configuration."""
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     model: str

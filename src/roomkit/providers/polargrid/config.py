@@ -5,6 +5,7 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from roomkit.providers.polargrid.models import region_choices, resolve_region_id
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 
 class PolarGridConfig(BaseModel):
@@ -55,6 +56,8 @@ class PolarGridConfig(BaseModel):
             backoff and fallback.
         debug: Enable verbose logging in the underlying SDK.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     model: str = "qwen-3.8-27b"

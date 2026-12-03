@@ -7,10 +7,13 @@ from typing import Literal
 from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.providers.url_safety import validate_api_base_url
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 
 class SinchConfig(BaseModel):
     """Sinch SMS provider configuration."""
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     service_plan_id: str
     api_token: SecretStr

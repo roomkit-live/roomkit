@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, SecretStr
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 
 class MistralConfig(BaseModel):
     """Mistral AI provider configuration.
@@ -21,6 +23,8 @@ class MistralConfig(BaseModel):
             ``None`` leaves it to the model's default (Magistral models always
             reason). Overridden per-turn by ``AIContext.thinking_budget``.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     model: str = "mistral-large-latest"

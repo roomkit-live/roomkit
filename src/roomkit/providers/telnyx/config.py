@@ -5,10 +5,13 @@ from __future__ import annotations
 from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.providers.url_safety import validate_api_base_url
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 
 class TelnyxConfig(BaseModel):
     """Telnyx SMS provider configuration."""
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     from_number: str

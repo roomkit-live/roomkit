@@ -16,7 +16,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
 
 if TYPE_CHECKING:
     import httpx
@@ -34,6 +34,8 @@ class TelnyxRCSConfig(BaseModel):
             ``timeout`` so a host that no longer accepts connections is given
             up on in seconds rather than after the read budget.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     agent_id: str

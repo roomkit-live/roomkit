@@ -5,10 +5,13 @@ from __future__ import annotations
 from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.providers.url_safety import validate_api_base_url
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 
 class TelegramConfig(BaseModel):
     """Telegram Bot API provider configuration."""
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     bot_token: SecretStr
     webhook_secret: SecretStr | None = None

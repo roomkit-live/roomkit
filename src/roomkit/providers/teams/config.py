@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, SecretStr, model_validator
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 
 class TeamsConfig(BaseModel):
     """Microsoft Teams Bot Framework configuration.
@@ -24,6 +26,8 @@ class TeamsConfig(BaseModel):
 
     Exactly one mode must be provided.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     app_id: str
     app_password: SecretStr | None = None

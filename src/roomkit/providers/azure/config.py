@@ -8,6 +8,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, SecretStr, field_validator
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 # Path suffixes that can never belong to an Azure *base* endpoint, because the
 # SDK is about to append its own copy of them. Azure hands out a different full
 # URL depending on the blade you copied from — the portal's Keys and Endpoint
@@ -70,6 +72,8 @@ class AzureAIConfig(BaseModel):
             ``timeout`` so a host that no longer accepts connections is given
             up on in seconds rather than after the read budget.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     azure_endpoint: str
@@ -166,6 +170,8 @@ class AzureImageConfig(BaseModel):
     No SDK retry: a paid generation is never retried automatically (RFC
     §25.2).
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     azure_endpoint: str

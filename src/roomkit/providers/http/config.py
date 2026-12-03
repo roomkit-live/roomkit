@@ -5,10 +5,13 @@ from __future__ import annotations
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
 from roomkit.providers.url_safety import validate_public_url
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 
 class HTTPProviderConfig(BaseModel):
     """Configuration for the generic HTTP webhook provider."""
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     webhook_url: str
     secret: SecretStr | None = None

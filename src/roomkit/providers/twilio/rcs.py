@@ -16,7 +16,7 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.twilio._signature import verify_twilio_signature
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
 
 if TYPE_CHECKING:
     import httpx
@@ -24,6 +24,8 @@ if TYPE_CHECKING:
 
 class TwilioRCSConfig(BaseModel):
     """Twilio RCS provider configuration."""
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     account_sid: str
     auth_token: SecretStr

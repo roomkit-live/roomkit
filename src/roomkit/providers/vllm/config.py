@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, SecretStr
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 
 class VLLMConfig(BaseModel):
     """Configuration for a local vLLM server.
@@ -57,6 +59,8 @@ class VLLMConfig(BaseModel):
             the served model's chat template; vLLM raises a template error on
             an unknown one.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     model: str
     base_url: str = "http://localhost:8000/v1"

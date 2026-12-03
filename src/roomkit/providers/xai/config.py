@@ -7,6 +7,7 @@ from typing import ClassVar
 from pydantic import BaseModel, SecretStr
 
 from roomkit.providers.openai.config import OpenAIConfig
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 
 class XAIConfig(OpenAIConfig):
@@ -76,6 +77,8 @@ class XAIImageConfig(BaseModel):
     §25.2).
     """
 
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
+
     api_key: SecretStr
     base_url: str = "https://api.x.ai/v1"
     model: str = "grok-imagine-image-2.0"
@@ -95,6 +98,8 @@ class XAIRealtimeConfig(BaseModel):
         voice: Default voice — ``eve``, ``ara``, ``rex``, ``sal``, ``leo``.
         transcription_model: Model used for input audio transcription.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     model: str = "grok-2-audio"

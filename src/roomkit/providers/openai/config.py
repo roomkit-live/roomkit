@@ -6,6 +6,7 @@ from typing import Any, ClassVar
 
 from pydantic import BaseModel, SecretStr, field_validator
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 from roomkit.providers.vendor_endpoint import OPENAI_BASE_URL, is_vendor_endpoint
 
 _MAX_COMPLETION_TOKEN_MODEL_PREFIXES = ("gpt-4.1", "gpt-5", "gpt-6", "o1", "o3", "o4")
@@ -41,6 +42,8 @@ class OpenAIConfig(BaseModel):
             and the endpoint decides. ``AIChannel(max_tokens=...)`` and a
             turn's own cap still set one.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     _vendor_rule_on_tool_turns: ClassVar[bool] = False
     """Whether this config's provider knows what its vendor takes of reasoning
@@ -209,6 +212,8 @@ class OpenAIImageConfig(BaseModel):
     No SDK retry: a paid generation is never retried automatically (RFC
     §25.2).
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     base_url: str | None = None

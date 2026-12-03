@@ -4,15 +4,12 @@ from __future__ import annotations
 
 from typing import ClassVar, Literal
 
-from pydantic import BaseModel, ConfigDict, SecretStr, field_validator
+from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.providers.openai.config import OpenAIConfig
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 MetaImageTool = Literal["web_search", "image_search", "shell"]
-
-
-# A validation error echoes its input: with the key among the fields, never.
-_KEEP_KEY_OUT_OF_ERRORS = ConfigDict(hide_input_in_errors=True)
 
 
 def _header_safe(key: SecretStr) -> SecretStr:
@@ -62,7 +59,7 @@ class MetaImageConfig(BaseModel):
     timeout: float = 120.0
     connect_timeout: float = 5.0
 
-    model_config = _KEEP_KEY_OUT_OF_ERRORS
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
     _check_api_key = field_validator("api_key")(_header_safe)
 
 
@@ -99,5 +96,4 @@ class MetaConfig(OpenAIConfig):
     include_stream_usage: bool = True
     """Meta reports usage on the last streamed chunk, reasoning tokens included."""
 
-    model_config = _KEEP_KEY_OUT_OF_ERRORS
     _check_api_key = field_validator("api_key")(_header_safe)

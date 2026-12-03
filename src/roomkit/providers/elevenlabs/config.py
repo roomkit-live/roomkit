@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 
 class ElevenLabsRealtimeConfig(BaseModel):
     """Configuration for the ElevenLabs Conversational AI realtime provider.
@@ -31,6 +33,8 @@ class ElevenLabsRealtimeConfig(BaseModel):
             from silence on the audio stream.  A tool call in flight holds
             the turn open — the agent keeps speaking once the result lands.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr = Field(min_length=1)
     agent_id: str = Field(min_length=1)

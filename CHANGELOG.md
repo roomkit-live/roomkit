@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A provider config's validation error no longer repeats its secret** (RMK-2369): pydantic's error repeats the input it refused, so a `TwilioConfig` missing its `account_sid` printed its `auth_token` in clear. Every config holding a `SecretStr` now leaves its input out of its errors, as `BuzzConfig` and `MetaImageConfig` already did.
+
 - **`BuzzChannel` declares `max_length=16384`, not 65536** (RMK-2360): `max_length` counts code points (RFC §5.8), while the relay takes 65,536 bytes of UTF-8, so a non-ASCII text over 65,536 bytes, cut or not, failed to send (`content exceeds maximum size of 65536 bytes`). Any text cut to 16,384 code points fits; an ASCII text of 16,385 to 65,536 characters, which the relay took, is now cut and ends with `...`. A stored binding gets the new length when the channel is attached again.
 
 - **`BuzzRelaySource` drops every relay event whose id or signature does not verify** (RMK-2360): an event the relay hands over is checked with buzzkit's `verify_event` before it can be a message, a reaction or an owner command, and one that fails (or does not parse as a Nostr event) is dropped with a warning, as Block's buzz-acp does. Nothing was checked: a relay, or anyone between it and the agent, could stop the agent with a forged owner `!shutdown` or have it read a message in someone else's name.

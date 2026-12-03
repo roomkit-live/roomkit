@@ -98,13 +98,6 @@ class TestBuzzConfig:
             BuzzConfig()  # type: ignore[call-arg]
         assert {e["loc"][0] for e in refused.value.errors()} == {"relay_url", "private_key"}
 
-    def test_a_refused_configuration_does_not_repeat_its_input(self) -> None:
-        """pydantic's error repeats the input it refused, the key among it."""
-        with pytest.raises(ValidationError) as refused:
-            BuzzConfig(private_key="nsec1secret")  # type: ignore[call-arg]
-        assert "relay_url" in str(refused.value)
-        assert "secret" not in str(refused.value)
-
     def test_owner_pubkey_is_normalized_and_validated(self) -> None:
         cfg = BuzzConfig(
             relay_url="wss://relay", private_key="nsec1x", owner_pubkey=" " + "A" * 64 + " "

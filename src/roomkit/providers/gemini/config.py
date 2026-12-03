@@ -4,9 +4,13 @@ from __future__ import annotations
 
 from pydantic import BaseModel, SecretStr
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 
 class GeminiConfig(BaseModel):
     """Google Gemini AI provider configuration."""
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     model: str = "gemini-3.8-flash"
@@ -55,6 +59,8 @@ class GeminiImageConfig(BaseModel):
             ``timeout`` so a host that no longer accepts connections is given
             up on in seconds rather than after the read budget.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr
     model: str = "gemini-nano-banana-2.1"

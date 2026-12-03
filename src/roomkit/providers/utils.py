@@ -8,11 +8,19 @@ import re
 import sys
 from typing import TYPE_CHECKING, Any, Protocol
 
+from pydantic import ConfigDict
+
 if TYPE_CHECKING:
     import httpx
     import httpx2
 
     from roomkit.models.event import RoomEvent
+
+
+# pydantic's ValidationError repeats the input it refused, a whole config's when
+# a field is missing: a config holding a secret sets this, so its error never
+# prints the secret.
+KEEP_SECRETS_OUT_OF_ERRORS = ConfigDict(hide_input_in_errors=True)
 
 
 class HTTPTimeouts(Protocol):

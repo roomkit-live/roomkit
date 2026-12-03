@@ -6,6 +6,8 @@ from typing import Literal
 
 from pydantic import BaseModel, SecretStr, field_validator
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 #: Effort levels accepted by Ollama's ``think`` parameter for reasoning models.
 ThinkEffort = Literal["low", "medium", "high"]
 
@@ -83,6 +85,8 @@ class OllamaConfig(BaseModel):
             precedence over an ``Authorization`` entry supplied here.
             ``None`` (default) sends only the SDK's own headers.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     host: str = "http://localhost:11434"
     model: str = "llama3.2"

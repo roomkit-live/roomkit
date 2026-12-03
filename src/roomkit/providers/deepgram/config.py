@@ -6,6 +6,8 @@ from typing import Any
 
 from pydantic import BaseModel, Field, SecretStr, field_validator
 
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
+
 
 class DeepgramAgentConfig(BaseModel):
     """Configuration for the Deepgram Voice Agent speech-to-speech provider.
@@ -47,6 +49,8 @@ class DeepgramAgentConfig(BaseModel):
             ``None`` disables the warning. Sessions pointing at a bring-your-own
             ``think_endpoint`` are never warned — Deepgram applies no cap there.
     """
+
+    model_config = KEEP_SECRETS_OUT_OF_ERRORS
 
     api_key: SecretStr = Field(min_length=1)
     base_url: str = Field(default="wss://agent.deepgram.com/v1/agent/converse", min_length=1)
