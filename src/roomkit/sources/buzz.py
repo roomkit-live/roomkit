@@ -284,8 +284,9 @@ class BuzzRelaySource(BaseSourceProvider):
         self._on_event = on_event
         self._on_owner_command = on_owner_command
         self._end_listener: Callable[[], None] | None = None
-        # Whether stop() closed the client: a connection start() opens after
-        # that close (a stop during the opening handshake) is start()'s to close.
+        # Set once stop() comes to close the client: a connection start()
+        # opens after that (a stop during the opening handshake) is start()'s
+        # to close.
         self._closed_by_stop = False
         self._owner_hex: str | None = None  # resolved at start()
         self._started_at: int = 0  # unix seconds, set at start(); the staleness gate
@@ -597,9 +598,9 @@ class BuzzRelaySource(BaseSourceProvider):
         try:
             await self._say_goodbye()
         finally:
+            self._closed_by_stop = True
             with contextlib.suppress(Exception):
                 await self._client.close()
-            self._closed_by_stop = True
         logger.info("Buzz source %s stopped", self._channel_id)
 
     async def _say_goodbye(self) -> None:
