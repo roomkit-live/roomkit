@@ -24,6 +24,7 @@ from roomkit.models.event import (
     MediaContent,
     RichContent,
     RoomEvent,
+    SystemContent,
     TextContent,
     VideoContent,
 )
@@ -33,30 +34,46 @@ from roomkit.providers.telegram.mock import MockTelegramProvider
 from roomkit.providers.whatsapp.mock import MockWhatsAppProvider
 from tests.test_framework import SimpleChannel
 
+_TEXT_AND_SYSTEM = [
+    TextContent(body=""),
+    SystemContent(body="", code="room_notice", data={"by": "ops"}),
+]
 
-def _cut(body: str, max_length: int) -> str:
-    cut = _cut_content(TextContent(body=body), max_length)
-    assert isinstance(cut, TextContent)
-    return cut.body
 
-
+@pytest.mark.parametrize("blank", _TEXT_AND_SYSTEM, ids=["text", "system"])
 class TestMaxLength:
-    def test_a_cut_text_ends_with_the_marker_within_the_limit(self) -> None:
-        assert _cut("élèves présents", 6) == "élè..."
+    """RFC §6.6: a text and a system notice's body are cut alike, every
+    other field of the content kept."""
 
-    def test_a_limit_below_four_cuts_without_the_marker(self) -> None:
-        assert _cut("élève!", 3) == "élè"
+    @staticmethod
+    def _cut(blank: TextContent | SystemContent, body: str, max_length: int) -> str:
+        cut = _cut_content(blank.model_copy(update={"body": body}), max_length)
+        assert isinstance(cut, type(blank))
+        assert cut.model_copy(update={"body": ""}) == blank
+        return cut.body
 
-    def test_a_text_within_the_limit_is_the_same_object(self) -> None:
-        text = TextContent(body="short")
-        assert _cut_content(text, 10) is text
+    def test_a_cut_body_ends_with_the_marker_within_the_limit(
+        self, blank: TextContent | SystemContent
+    ) -> None:
+        assert self._cut(blank, "élèves présents", 6) == "élè..."
 
-    def test_each_text_part_of_a_composite_is_cut(self) -> None:
+    def test_a_limit_below_four_cuts_without_the_marker(
+        self, blank: TextContent | SystemContent
+    ) -> None:
+        assert self._cut(blank, "élève!", 3) == "élè"
+
+    def test_a_body_within_the_limit_is_the_same_object(
+        self, blank: TextContent | SystemContent
+    ) -> None:
+        short = blank.model_copy(update={"body": "short"})
+        assert _cut_content(short, 10) is short
+
+    def test_a_composite_s_part_is_cut_alike(self, blank: TextContent | SystemContent) -> None:
         photo = MediaContent(url="https://example.com/a.jpg", mime_type="image/jpeg")
-        composite = CompositeContent(parts=[TextContent(body="Receipt attached"), photo])
-        cut = _cut_content(composite, 7)
+        part = blank.model_copy(update={"body": "Receipt attached"})
+        cut = _cut_content(CompositeContent(parts=[part, photo]), 7)
         assert isinstance(cut, CompositeContent)
-        assert cut.parts == [TextContent(body="Rece..."), photo]
+        assert cut.parts == [blank.model_copy(update={"body": "Rece..."}), photo]
 
 
 def _text_only(channel_id: str) -> ChannelBinding:

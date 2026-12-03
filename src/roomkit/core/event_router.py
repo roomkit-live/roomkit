@@ -51,6 +51,7 @@ from roomkit.models.event import (
     MediaContent,
     RichContent,
     RoomEvent,
+    SystemContent,
     TemplateContent,
     TextContent,
     VideoContent,
@@ -144,10 +145,11 @@ CUT_MARKER = "..."
 the GSM 7-bit alphabet and would turn an SMS into UCS-2."""
 
 
-def _cut_text(text: TextContent, max_length: int) -> TextContent:
-    """*text* cut to *max_length* Unicode code points, never inside one: it
-    ends with :data:`CUT_MARKER` within the limit, except below four code
-    points, where the cut has no marker."""
+def _cut_text[T: TextContent | SystemContent](text: T, max_length: int) -> T:
+    """*text*, a text or a system notice, its body cut to *max_length*
+    Unicode code points, never inside one: it ends with :data:`CUT_MARKER`
+    within the limit, except below four code points, where the cut has no
+    marker. Every other field is kept."""
     if len(text.body) <= max_length:
         return text
     if max_length > len(CUT_MARKER):
@@ -158,9 +160,10 @@ def _cut_text(text: TextContent, max_length: int) -> TextContent:
 
 
 def _cut_content(content: EventContent, max_length: int) -> EventContent:
-    """*content* with its text cut to *max_length*: a text, or each text part
-    of a composite (RFC §6.6). The same object when nothing is cut."""
-    if isinstance(content, TextContent):
+    """*content* with its text cut to *max_length*: a text, a system
+    notice's body, or each such part of a composite (RFC §6.6). The same
+    object when nothing is cut."""
+    if isinstance(content, TextContent | SystemContent):
         return _cut_text(content, max_length)
     if isinstance(content, CompositeContent):
         parts = [_cut_content(part, max_length) for part in content.parts]
@@ -1211,6 +1214,7 @@ class EventRouter:
     @staticmethod
     def _enforce_max_length(event: RoomEvent, max_length: int) -> RoomEvent:
         """Cut the event's text to the channel's ``max_length`` (RFC §6.6):
-        a text, or each text part of a composite the target keeps whole."""
+        a text or a system notice's body, or each such part of a composite
+        the target keeps whole."""
         cut = _cut_content(event.content, max_length)
         return event if cut is event.content else event.model_copy(update={"content": cut})

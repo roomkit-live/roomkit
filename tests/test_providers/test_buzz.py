@@ -25,7 +25,13 @@ import roomkit.sources.buzz as buzz_module
 from roomkit.channels import BuzzChannel, WebSocketChannel
 from roomkit.core.framework import RoomKit
 from roomkit.models.enums import ChannelType
-from roomkit.models.event import ChannelData, EventSource, RoomEvent, TextContent
+from roomkit.models.event import (
+    ChannelData,
+    EventSource,
+    RoomEvent,
+    SystemContent,
+    TextContent,
+)
 from roomkit.providers.buzz import (
     BuzzAgent,
     BuzzAgentStopCause,
@@ -33,6 +39,7 @@ from roomkit.providers.buzz import (
     BuzzProvider,
     MockBuzzProvider,
 )
+from roomkit.providers.utils import extract_event_text
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.buzz import (
     KIND_DELETION,
@@ -506,10 +513,18 @@ class TestBuzzInboundIntegration:
 
 
 class TestBuzzOutboundDelivery:
-    async def test_a_long_text_reaches_the_provider_within_the_relay_s_limit(self) -> None:
-        """The relay takes 65,536 bytes of UTF-8: a text the kit cuts to the
-        channel's max_length (code points, RFC §5.8) fits it, whatever its
-        characters. Each emoji here is four bytes."""
+    @pytest.mark.parametrize(
+        "blank",
+        [TextContent(body=""), SystemContent(body="", code="notice", data={"n": 1})],
+        ids=["text", "system"],
+    )
+    async def test_a_long_body_reaches_the_provider_within_the_relay_s_limit(
+        self, blank: TextContent | SystemContent
+    ) -> None:
+        """The relay takes 65,536 bytes of UTF-8: a text or a system notice
+        the kit cuts to the channel's max_length (code points, RFC §5.8,
+        §6.6) fits it, whatever its characters, the notice's other fields
+        kept. Each emoji here is four bytes."""
         provider = MockBuzzProvider()
         kit = RoomKit()
         kit.register_channel(BuzzChannel("buzz-main", provider=provider))
@@ -520,12 +535,14 @@ class TestBuzzOutboundDelivery:
             "r1", "buzz-main", metadata={"buzz_channel_id": "11111111-1111-4111-8111-111111111111"}
         )
 
-        await kit.send_event("r1", "bank", TextContent(body="\N{GRINNING FACE}" * 70_000))
+        content = blank.model_copy(update={"body": "\N{GRINNING FACE}" * 70_000})
+        await kit.send_event("r1", "bank", content)
         await until(lambda: bool(provider.sent))
 
-        body = provider.sent[0]["event"].content.body
-        assert len(body) == 16_384 and body.endswith("...")
-        assert len(body.encode()) <= 65_536
+        sent = provider.sent[0]["event"].content
+        assert sent.model_copy(update={"body": ""}) == blank
+        assert len(sent.body) == 16_384 and sent.body.endswith("...")
+        assert len(extract_event_text(provider.sent[0]["event"]).encode()) <= 65_536
         await kit.close()
 
 
