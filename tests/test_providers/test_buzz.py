@@ -732,12 +732,12 @@ class TestBuzzRelaySourceLifecycle:
 
     @pytest.mark.parametrize("stopped_during", ["the_auth", "the_auth_s_answer", "the_join"])
     async def test_a_stop_during_the_connection_says_no_status_after_it(
-        self, buzz_source, stopped_during
+        self, buzz_source, caplog, stopped_during
     ) -> None:
         """A stop that comes while the connection is made ends the source with
-        no status after it: not the error of the AUTH the stop's close cut,
-        nor the connection the AUTH's answer completes, nor the join's answer,
-        no longer waited for. Nothing is subscribed to."""
+        no status after it, and nothing in the log: not the error of the AUTH
+        the stop's close cut, nor the connection the AUTH's answer completes,
+        nor the join the stop's close failed. Nothing is subscribed to."""
         source = buzz_source()
         client = source.client
         statuses: list[SourceStatus] = []
@@ -756,8 +756,8 @@ class TestBuzzRelaySourceLifecycle:
 
         async def join_channel(channel_id: str) -> dict[str, Any]:
             reached.set()
-            await asyncio.Event().wait()  # the relay never answers
-            return {}
+            await client.released.wait()  # unanswered, until the stop's close
+            raise RuntimeError("connection closed before the relay answered (code None)")
 
         async def emit(message: Any) -> Any: ...
 
@@ -765,17 +765,104 @@ class TestBuzzRelaySourceLifecycle:
         client.join_channel = join_channel
         task = asyncio.create_task(source.start(emit))
         await asyncio.wait_for(reached.wait(), timeout=2)
-        stopping = asyncio.create_task(source.stop())
-        await until(source._should_stop, timeout=2)
-        stop_asked.set()
-        await asyncio.wait_for(stopping, timeout=2)
-        await asyncio.wait_for(task, timeout=2)
+        with caplog.at_level("INFO", logger="roomkit.sources.buzz"):
+            stopping = asyncio.create_task(source.stop())
+            await asyncio.wait_for(source._stop_event.wait(), timeout=2)
+            stop_asked.set()
+            await asyncio.wait_for(stopping, timeout=2)
+            await asyncio.wait_for(task, timeout=2)
+        assert [r.getMessage() for r in caplog.records] == ["Buzz source buzz-main stopped"]
         connected = [SourceStatus.CONNECTED] if stopped_during == "the_join" else []
         assert statuses == [SourceStatus.CONNECTING, *connected]
         health = await source.healthcheck()
         assert (health.status, health.error) == (SourceStatus.STOPPED, None)
         assert client.subscribe_kinds == "unset"
         assert client.presence == ["offline"]
+
+    async def test_a_stop_during_the_opening_handshake_closes_what_it_opens(
+        self, buzz_source
+    ) -> None:
+        """A stop during the opening handshake has no socket to close yet: the
+        connection the handshake opens after it is closed by the starting
+        loop, which neither joins nor subscribes."""
+        source = buzz_source()
+        client = source.client
+        calls: list[str] = []
+        opening = asyncio.Event()
+        stopped = asyncio.Event()
+
+        async def connect() -> None:
+            opening.set()
+            await stopped.wait()  # the handshake ends once the stop returned
+            calls.append("open")
+
+        async def closing() -> None:
+            calls.append("close")
+
+        async def emit(message: Any) -> Any: ...
+
+        client.connect = connect
+        client.close = closing
+        task = asyncio.create_task(source.start(emit))
+        await asyncio.wait_for(opening.wait(), timeout=2)
+        await source.stop()
+        stopped.set()
+        await asyncio.wait_for(task, timeout=2)
+        assert calls == ["close", "open", "close"]
+        assert (client.joined, client.subscribe_kinds) == ([], "unset")
+
+    async def test_a_start_cancelled_twice_during_the_join_ends_the_join(
+        self, buzz_source
+    ) -> None:
+        """A second cancellation of the source's run, while the first is
+        tearing the join down, still ends the join: none is left waiting for
+        its answer, read by no one."""
+        source = buzz_source()
+        client = source.client
+        joining = asyncio.Event()
+        ended: list[str] = []
+
+        async def join_channel(channel_id: str) -> dict[str, Any]:
+            joining.set()
+            try:
+                await asyncio.Event().wait()  # the relay never answers
+            finally:
+                ended.append("join")
+            return {}
+
+        async def emit(message: Any) -> Any: ...
+
+        client.join_channel = join_channel
+        task = asyncio.create_task(source.start(emit))
+        await asyncio.wait_for(joining.wait(), timeout=2)
+        task.cancel()
+        await asyncio.sleep(0)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        assert ended == ["join"]
+
+    async def test_a_deleted_community_after_a_stop_is_the_stop_s_end(self, buzz_source) -> None:
+        """A relay that closes with 1008 once a stop is asked ends the source as
+        the stop does: its end listener is not told, which tells only of an
+        end no stop asked for."""
+        source = buzz_source()
+        client = source.client
+        ended: list[int] = []
+        source._watch_end(lambda: ended.append(1))
+
+        async def subscribe_channel(channel_id: str, *, kinds: Any = None) -> Any:
+            await source.stop()
+            client.close_code = 1008
+            return
+            yield
+
+        async def emit(message: Any) -> Any: ...
+
+        client.subscribe_channel = subscribe_channel
+        await asyncio.wait_for(source.start(emit), timeout=2)
+        health = await source.healthcheck()
+        assert (ended, health.status, health.error) == ([], SourceStatus.STOPPED, None)
 
     async def test_leave_on_stop_opt_in(self, buzz_source) -> None:
         source = buzz_source()

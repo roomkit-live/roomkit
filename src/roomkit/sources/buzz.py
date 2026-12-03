@@ -282,6 +282,9 @@ class BuzzRelaySource(BaseSourceProvider):
         self._on_event = on_event
         self._on_owner_command = on_owner_command
         self._end_listener: Callable[[], None] | None = None
+        # Whether stop() closed the client: a connection start() opens after
+        # that close (a stop during the opening handshake) is start()'s to close.
+        self._closed_by_stop = False
         self._owner_hex: str | None = None  # resolved at start()
         self._started_at: int = 0  # unix seconds, set at start(); the staleness gate
         self._parser = parser or default_message_parser(channel_id, ignore_own=config.ignore_own)
@@ -331,10 +334,11 @@ class BuzzRelaySource(BaseSourceProvider):
         try:
             await asyncio.wait({joining, stopping}, return_when=asyncio.FIRST_COMPLETED)
         finally:
-            await cancel_and_wait(stopping)
-            if not joining.done():
-                await cancel_and_wait(joining, log_errors_to=logger)
-        if joining.cancelled():
+            # One teardown for both: a second cancellation of the caller
+            # still waits for the join, which no one would read otherwise.
+            await cancel_and_wait(stopping, joining, log_errors_to=logger)
+        if self._should_stop() or joining.cancelled():
+            # A join the stop's close failed is no failure to report.
             return
         try:
             result = joining.result()
@@ -477,6 +481,7 @@ class BuzzRelaySource(BaseSourceProvider):
 
     async def start(self, emit: EmitCallback) -> None:
         self._reset_stop()
+        self._closed_by_stop = False
         self._set_status(SourceStatus.CONNECTING)
         self._started_at = int(time.time())
         self._owner_hex = self._resolve_owner()
@@ -492,6 +497,8 @@ class BuzzRelaySource(BaseSourceProvider):
             connected_at: float | None = None
             try:
                 await self._client.connect()
+                if self._should_stop():
+                    break
                 self._set_status(SourceStatus.CONNECTED)
                 connected_at = time.monotonic()
                 if self._config.auto_join:
@@ -522,15 +529,17 @@ class BuzzRelaySource(BaseSourceProvider):
             finally:
                 await cancel_and_wait(presence_task)
                 close_code = getattr(self._client, "close_code", None)
-                if not self._should_stop():
-                    # A stop closes the client itself, once its goodbye is said.
+                if not self._should_stop() or self._closed_by_stop:
+                    # A stop closes the client itself, once its goodbye is
+                    # said; a connection opened after that close is this
+                    # loop's to close.
                     with contextlib.suppress(Exception):
                         await self._client.close()
+            if self._should_stop():
+                break
             if close_code == _CLOSE_COMMUNITY_DELETED:
                 self._end_for_deleted_community()
                 return
-            if self._should_stop():
-                break
             self._set_status(SourceStatus.RECONNECTING)
             if close_code == _CLOSE_GRACEFUL_RESTART or _lasted(connected_at):
                 backoff = _INITIAL_BACKOFF
@@ -588,6 +597,7 @@ class BuzzRelaySource(BaseSourceProvider):
         finally:
             with contextlib.suppress(Exception):
                 await self._client.close()
+            self._closed_by_stop = True
         logger.info("Buzz source %s stopped", self._channel_id)
 
     async def _say_goodbye(self) -> None:
