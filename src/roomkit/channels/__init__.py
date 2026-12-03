@@ -219,7 +219,9 @@ DISCORD_CAPABILITIES = ChannelCapabilities(
 
 BUZZ_CAPABILITIES = ChannelCapabilities(
     media_types=[ChannelMediaType.TEXT],
-    max_length=65536,
+    # The relay takes 65,536 bytes of UTF-8 and max_length counts code points
+    # (RFC §5.8): at four bytes a code point at most, any text cut to 16,384 fits.
+    max_length=16384,
     supports_threading=True,
     supports_reactions=True,
 )

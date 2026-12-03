@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`BuzzChannel` declares `max_length=16384`, not 65536** (RMK-2360): `max_length` counts code points (RFC §5.8), while the relay takes 65,536 bytes of UTF-8, so a non-ASCII text over 65,536 bytes, cut or not, failed to send (`content exceeds maximum size of 65536 bytes`). Any text cut to 16,384 code points fits; an ASCII text of 16,385 to 65,536 characters, which the relay took, is now cut and ends with `...`. A stored binding gets the new length when the channel is attached again.
+
 - **`BuzzRelaySource` drops every relay event whose id or signature does not verify** (RMK-2360): an event the relay hands over is checked with buzzkit's `verify_event` before it can be a message, a reaction or an owner command, and one that fails (or does not parse as a Nostr event) is dropped with a warning, as Block's buzz-acp does. Nothing was checked: a relay, or anyone between it and the agent, could stop the agent with a forged owner `!shutdown` or have it read a message in someone else's name.
 
 - **`BuzzRelaySource` starts its reconnection backoff again only after a connection that lasted 30 s** (RMK-2360): the backoff went back to 1 s as soon as a connection opened, so a relay that accepts the AUTH and then closes was retried every second, for ever; it was throttled to one try in ~21 s only while buzzkit waited 20 s for an answer the closed socket never brought, a wait buzzkit is dropping (sboily/buzzkit#4). A connection that ends within 30 s now keeps the backoff doubling, up to 30 s; one that lasted, or a graceful restart (1012), starts again from 1 s; a refused connection still doubles it.
