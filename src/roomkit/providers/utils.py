@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import re
 import sys
 from typing import TYPE_CHECKING, Any, Protocol
 
@@ -26,6 +27,29 @@ async def _aclose_stream(stream: Any) -> None:
     close = getattr(stream, "aclose", None)
     if close is not None:
         await close()
+
+
+# A URI scheme (RFC 3986 §3.1): what may come before "://".
+_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
+# A URL's scheme and user information, as a text may write one.
+_URL_USER_INFORMATION = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#@]*@")
+
+
+def without_user_information(url: str) -> str:
+    """*url* as written, without its user information: its scheme and
+    ``://`` when they come first, then what follows its last ``@``. Whatever
+    form it is written in (no scheme, a ``/`` or a tab in the password),
+    nothing before its host is kept but a scheme."""
+    head, at, host = url.rpartition("@")
+    if not at:
+        return url
+    scheme, separator, _ = head.partition("://")
+    return f"{scheme}://{host}" if separator and _URI_SCHEME.fullmatch(scheme) else host
+
+
+def without_urls_user_information(text: str) -> str:
+    """*text* with the user information of each URL it writes left out."""
+    return _URL_USER_INFORMATION.sub(r"\1", text)
 
 
 def exception_text(exc: BaseException) -> str:

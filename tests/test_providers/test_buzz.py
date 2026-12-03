@@ -17,7 +17,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
-from websockets.exceptions import InvalidProxy
+from websockets.exceptions import InvalidProxy, InvalidURI, SecurityError
 
 import roomkit.sources.buzz as buzz_module
 from roomkit.channels import BuzzChannel
@@ -106,6 +106,16 @@ class TestBuzzConfig:
         for bad in ("a" * 63, "z" * 64, "npub1abc"):
             with pytest.raises(ValueError):
                 BuzzConfig(relay_url="wss://relay", private_key="nsec1x", owner_pubkey=bad)
+
+    def test_its_repr_shows_the_relay_without_its_credentials(self) -> None:
+        """A relay URL may carry a user and a password, which websockets sends
+        as Basic auth: the configuration's repr, which a host may log, shows
+        neither."""
+        cfg = BuzzConfig(relay_url="wss://user:secret@relay.example/r", private_key="nsec1x")
+        assert "relay_url='wss://relay.example/r'" in repr(cfg)
+        assert "secret" not in repr(cfg)
+        assert "secret" not in str(cfg)
+        assert cfg.relay_url == "wss://user:secret@relay.example/r"
 
 
 # =============================================================================
@@ -712,6 +722,16 @@ class TestBuzzRelaySourceLifecycle:
                 InvalidProxy("user:secret://x@proxy.local:3128", "scheme user isn't supported"),
                 "proxy.local:3128 isn't a valid proxy: scheme user isn't supported",
             ),
+            (
+                InvalidURI(
+                    "ws://user:secret@relay.local/#f", "fragment identifier is meaningless"
+                ),
+                "ws://relay.local/#f isn't a valid URI: fragment identifier is meaningless",
+            ),
+            (
+                SecurityError("cannot follow redirect to non-secure URI ws://user:secret@h/x"),
+                "cannot follow redirect to non-secure URI ws://h/x",
+            ),
         ],
         ids=[
             "an_unanswered_auth",
@@ -721,15 +741,17 @@ class TestBuzzRelaySourceLifecycle:
             "a_proxy_with_a_slash_in_its_password",
             "a_proxy_with_a_tab_in_its_password",
             "a_proxy_with_no_scheme_and_a_colon_slash_slash",
+            "a_relay_with_credentials",
+            "a_redirect_with_credentials",
         ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(
         self, buzz_source, caplog, failure, words
     ) -> None:
         """A failure with no words (buzzkit's TimeoutError) is named by its
-        type; a proxy websockets refuses is named without its user
-        information, its password among it: the error is logged, and a host
-        may show it."""
+        type; a proxy or a relay URL websockets refuses, or a redirect it will
+        not follow, is named without its user information, its password among
+        it: the error is logged, and a host may show it."""
         source = buzz_source()
         client = source.client
         connects: list[int] = []

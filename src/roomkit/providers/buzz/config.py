@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import os
 import string
+from collections.abc import Iterator
 from typing import Any
 
 from pydantic import BaseModel, SecretStr, field_validator
+
+from roomkit.providers.utils import without_user_information
 
 _HEX_LOWER = set(string.digits + "abcdef")
 
@@ -58,6 +61,15 @@ class BuzzConfig(BaseModel):
     # then remain regular messages, as does any command from a non-owner.
     # Requires buzzkit>=0.3.0.
     obey_owner_commands: bool = True
+
+    def __repr_args__(self) -> Iterator[tuple[str | None, Any]]:
+        """The fields a repr shows: the relay URL without its user
+        information, which websockets sends as Basic auth, as the key is shown
+        masked."""
+        for name, value in super().__repr_args__():
+            if name == "relay_url":
+                value = without_user_information(value)
+            yield name, value
 
     @classmethod
     def from_env(cls, **overrides: Any) -> BuzzConfig:

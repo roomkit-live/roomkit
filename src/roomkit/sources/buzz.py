@@ -13,7 +13,6 @@ import contextlib
 import inspect
 import json
 import logging
-import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
@@ -22,7 +21,11 @@ from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
 from roomkit.providers.buzz.config import BuzzConfig
-from roomkit.providers.utils import exception_text
+from roomkit.providers.utils import (
+    exception_text,
+    without_urls_user_information,
+    without_user_information,
+)
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 
 # Optional dependency --------------------------------------------------------
@@ -46,9 +49,10 @@ else:
         HAS_BUZZKIT = False
 
 try:
-    from websockets.exceptions import InvalidProxy
-except ImportError:  # websockets comes with buzzkit: without it, no proxy is refused
+    from websockets.exceptions import InvalidProxy, InvalidURI
+except ImportError:  # websockets comes with buzzkit: without it, neither is raised
     InvalidProxy = None
+    InvalidURI = None
 
 logger = logging.getLogger("roomkit.sources.buzz")
 
@@ -90,8 +94,6 @@ _CLOSE_GRACEFUL_RESTART = 1012
 # Close code Block's relay sends only when the community is deleted (policy
 # violation, reason "community deleted"): there is nothing to reconnect to.
 _CLOSE_COMMUNITY_DELETED = 1008
-# A URI scheme (RFC 3986 §3.1): what may come before "://".
-_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
 
 
 def parse_buzz_event(
@@ -627,21 +629,12 @@ def _lasted(connected_at: float | None) -> bool:
 
 
 def _failure_text(exc: Exception) -> str:
-    """The words of a failure, a refused proxy's user information left out:
-    websockets repeats the proxy it refuses, its password among the rest,
-    and the source's error is logged, and a host may show it."""
+    """The words of a failure, the user information of a URL left out:
+    websockets repeats a proxy or a relay URL it refuses, and a redirect it
+    will not follow, as written, a password among the rest; the source's
+    error is logged, and a host may show it."""
     if InvalidProxy is not None and isinstance(exc, InvalidProxy):
-        return f"{_without_user_information(exc.proxy)} isn't a valid proxy: {exc.msg}"
-    return exception_text(exc)
-
-
-def _without_user_information(proxy: str) -> str:
-    """*proxy* as written, without its user information: its scheme and
-    ``://`` when they come first, then what follows its last ``@``. Whatever
-    form the proxy is written in (no scheme, a ``/`` or a tab in the
-    password), nothing before its host is kept but a scheme."""
-    head, at, host = proxy.rpartition("@")
-    if not at:
-        return proxy
-    scheme, separator, _ = head.partition("://")
-    return f"{scheme}://{host}" if separator and _URI_SCHEME.fullmatch(scheme) else host
+        return f"{without_user_information(exc.proxy)} isn't a valid proxy: {exc.msg}"
+    if InvalidURI is not None and isinstance(exc, InvalidURI):
+        return f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
+    return without_urls_user_information(exception_text(exc))
