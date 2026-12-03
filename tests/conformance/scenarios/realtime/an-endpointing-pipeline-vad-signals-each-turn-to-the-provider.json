@@ -10,7 +10,8 @@
     "RK-12.4-123"
   ],
   "requires_features": [
-    "realtime"
+    "realtime",
+    "realtime_pipeline"
   ],
   "setup": {
     "channels": [

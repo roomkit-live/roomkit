@@ -10,7 +10,8 @@
     "RK-12.4-127"
   ],
   "requires_features": [
-    "realtime"
+    "realtime",
+    "realtime_pipeline"
   ],
   "notes": "No resampler is scripted: the transport's rate is the provider's.",
   "setup": {

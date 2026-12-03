@@ -13,7 +13,8 @@
     "RK-12.4.1-029"
   ],
   "requires_features": [
-    "realtime"
+    "realtime",
+    "realtime_pipeline"
   ],
   "notes": "RK-12.4-018: what the VAD feeds besides the speech hooks (diarization, level metering, metrics) is not read. RK-12.4.1-025: the sensor here is the pipeline VAD; a transport-level barge-in is not scripted. A flush the channel would ask through a client message of its own, outside the transport's interface, is not read.",
   "setup": {
