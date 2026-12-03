@@ -38,6 +38,7 @@ PROVIDED_FEATURES = {
     "message_session",
     "protocol_trace",
     "realtime",
+    "realtime_pipeline",
     "recording",
     "scoring",
     "serving_arguments",
