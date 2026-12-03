@@ -63,13 +63,6 @@ def test_the_vendors_hosts_stay_the_default() -> None:
     assert telegram.file_base_url == "https://api.telegram.org/file/bot111:AAA"
 
 
-def test_a_config_refuses_a_host_its_token_would_reach_in_clear() -> None:
-    with pytest.raises(ValidationError):
-        TwilioConfig(**TWILIO, api_base_url="http://twilio.example.com")
-    with pytest.raises(ValidationError):
-        TelegramConfig(bot_token="111:AAA", api_base_url="http://bots.example.com")
-
-
 async def test_twilio_sends_to_the_configured_host() -> None:
     seen: list[httpx.Request] = []
 
@@ -137,26 +130,44 @@ def test_every_messaging_provider_takes_another_host() -> None:
     assert ElasticEmailConfig(api_key="k", from_email="a@x.test", base_url=local).base_url == local
 
 
-@pytest.mark.parametrize(
-    "build",
-    [
-        lambda url: MessengerConfig(page_access_token="t", api_base_url=url),
-        lambda url: SinchConfig(
-            service_plan_id="P", api_token="t", from_number="+1", api_base_url=url
-        ),
-        lambda url: VoiceMeUpConfig(
-            username="u", auth_token="t", from_number="+1", api_base_url=url
-        ),
-        lambda url: TelnyxConfig(api_key="k", from_number="+1", api_base_url=url),
-        lambda url: TelnyxRCSConfig(api_key="k", agent_id="a", api_base_url=url),
-        lambda url: SendGridConfig(api_key="k", from_email="a@x.test", base_url=url),
-        lambda url: ElasticEmailConfig(api_key="k", from_email="a@x.test", base_url=url),
-    ],
-    ids=["messenger", "sinch", "voicemeup", "telnyx", "telnyx-rcs", "sendgrid", "elasticemail"],
+_CONFIGS_TAKING_A_HOST: dict[str, Any] = {
+    "twilio": lambda url: TwilioConfig(**TWILIO, api_base_url=url),
+    "twilio-rcs": lambda url: TwilioRCSConfig(
+        account_sid="AC1", auth_token="t", messaging_service_sid="MG1", api_base_url=url
+    ),
+    "telegram": lambda url: TelegramConfig(bot_token="111:AAA", api_base_url=url),
+    "messenger": lambda url: MessengerConfig(page_access_token="t", api_base_url=url),
+    "sinch": lambda url: SinchConfig(
+        service_plan_id="P", api_token="t", from_number="+1", api_base_url=url
+    ),
+    "voicemeup": lambda url: VoiceMeUpConfig(
+        username="u", auth_token="t", from_number="+1", api_base_url=url
+    ),
+    "telnyx": lambda url: TelnyxConfig(api_key="k", from_number="+1", api_base_url=url),
+    "telnyx-rcs": lambda url: TelnyxRCSConfig(api_key="k", agent_id="a", api_base_url=url),
+    "sendgrid": lambda url: SendGridConfig(api_key="k", from_email="a@x.test", base_url=url),
+    "elasticemail": lambda url: ElasticEmailConfig(
+        api_key="k", from_email="a@x.test", base_url=url
+    ),
+}
+_EVERY_CONFIG_TAKING_A_HOST = pytest.mark.parametrize(
+    "build", _CONFIGS_TAKING_A_HOST.values(), ids=_CONFIGS_TAKING_A_HOST.keys()
 )
+
+
+@_EVERY_CONFIG_TAKING_A_HOST
 def test_no_messaging_provider_sends_its_credentials_in_clear(build: Any) -> None:
     with pytest.raises(ValidationError):
         build("http://api.example.com")
+
+
+@_EVERY_CONFIG_TAKING_A_HOST
+def test_a_refused_host_does_not_repeat_its_password(build: Any) -> None:
+    # A fullwidth at sign NFKC turns into a delimiter makes urllib name the
+    # whole authority, a quote in it.
+    with pytest.raises(ValidationError, match="NFKC") as refused:
+        build("https://user:s3'cr\uff20et@api.example.com")
+    assert "s3" not in str(refused.value)
 
 
 async def test_telnyx_sends_to_the_configured_host() -> None:

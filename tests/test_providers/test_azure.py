@@ -357,6 +357,13 @@ class TestAzureEndpointNormalization:
     def test_a_legitimate_base_is_left_alone(self, endpoint: str) -> None:
         assert _config(azure_endpoint=endpoint).azure_endpoint == endpoint
 
+    def test_a_refused_endpoint_does_not_repeat_its_password(self) -> None:
+        # A fullwidth at sign NFKC turns into a delimiter makes urllib name the
+        # whole authority.
+        with pytest.raises(ValidationError, match="NFKC") as refused:
+            _config(azure_endpoint="https://user:s3'cr\uff20et@res.openai.azure.com")
+        assert "s3" not in str(refused.value)
+
     def test_a_value_that_is_not_a_url_is_not_mangled(self) -> None:
         # Half-typed input reaches this validator on every keystroke of a form
         # preview. Refusing here would replace a clear downstream error with a

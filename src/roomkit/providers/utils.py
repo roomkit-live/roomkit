@@ -6,6 +6,8 @@ import base64
 import binascii
 import re
 import sys
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import ConfigDict
@@ -108,6 +110,17 @@ def without_refused_url_pieces(text: str) -> str:
 def _proxy_without_user_information(refusal: re.Match[str]) -> str:
     quote, url = refusal[2][0], refusal[2][1:-1]
     return f"{refusal[1]}{quote}{without_user_information(url)}{quote})"
+
+
+@contextmanager
+def masking_url_refusals() -> Generator[None]:
+    """Raise the refusal of a URL a parser meets in the block with
+    :func:`without_refused_url_pieces` applied, not chained to the refusal
+    it replaces: a traceback would print that one."""
+    try:
+        yield
+    except ValueError as refusal:
+        raise ValueError(without_refused_url_pieces(str(refusal))) from None
 
 
 def exception_text(exc: BaseException) -> str:

@@ -33,6 +33,8 @@ import re
 import socket
 from urllib.parse import urlparse
 
+from roomkit.providers.utils import masking_url_refusals
+
 _LOCALHOST_NAMES = frozenset(
     {
         "localhost",
@@ -182,9 +184,10 @@ def validate_api_base_url(url: str) -> str:
         *url* without its trailing slash.
 
     Raises:
-        ValueError: Naming what was refused.
+        ValueError: Naming what was refused, nothing of a password in it.
     """
-    parsed = urlparse(url)
+    with masking_url_refusals():
+        parsed = urlparse(url)
     if not parsed.scheme or not parsed.hostname:
         raise ValueError("API base URL must have a scheme and host")
     if parsed.username or parsed.password:
@@ -249,10 +252,12 @@ def validate_public_url(
 
     Raises:
         ValueError: With a human-readable reason describing what was
-            rejected (scheme, IP class, DNS resolution).
+            rejected (scheme, IP class, DNS resolution), nothing of a
+            password in it.
     """
     _check_public_authority(url)
-    parsed = urlparse(url)
+    with masking_url_refusals():
+        parsed = urlparse(url)
     if not parsed.scheme or not parsed.hostname:
         raise ValueError("URL must have a scheme and host")
 
@@ -261,7 +266,8 @@ def validate_public_url(
 
     # Read the property even for literals and offline checks: urllib validates
     # the port lazily, and callers can reuse the URL without resolving here.
-    port = parsed.port or (443 if parsed.scheme == "https" else 80)
+    with masking_url_refusals():
+        port = parsed.port or (443 if parsed.scheme == "https" else 80)
     hostname = parsed.hostname
     # Strip the trailing-dot DNS form: ``localhost.`` resolves identically
     # to ``localhost`` but bypasses literal-string blocklists.

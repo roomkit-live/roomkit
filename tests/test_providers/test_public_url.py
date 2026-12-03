@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import socket
 
 import pytest
@@ -177,6 +178,38 @@ def test_a_name_that_resolves_off_the_public_internet_is_refused(
 def test_a_webhook_configured_off_the_public_internet_is_refused(host: str) -> None:
     with pytest.raises(ValidationError, match="webhook_url rejected.*non-public address"):
         HTTPProviderConfig(webhook_url=f"https://{host}/hook")
+
+
+# An unencoded "/" in a password makes urllib read its head as the port; a
+# fullwidth at sign NFKC turns into a delimiter makes it name the authority.
+_REFUSED_WITH_A_PASSWORD = pytest.mark.parametrize(
+    ("url", "refusal"),
+    [
+        (
+            "https://user:s3cr/et@service.example/",
+            "Port could not be cast to integer value as '***'",
+        ),
+        (
+            "https://user:s3'cr\uff20et@service.example/",
+            "netloc '***' contains invalid characters under NFKC normalization",
+        ),
+    ],
+    ids=["port", "nfkc"],
+)
+
+
+@_REFUSED_WITH_A_PASSWORD
+def test_a_refused_url_does_not_repeat_its_password(url: str, refusal: str) -> None:
+    with pytest.raises(ValueError) as refused:
+        validate_public_url(url, resolve_dns=False)
+    assert str(refused.value) == refusal
+
+
+@_REFUSED_WITH_A_PASSWORD
+def test_a_refused_webhook_does_not_repeat_its_password(url: str, refusal: str) -> None:
+    with pytest.raises(ValidationError, match=f"webhook_url rejected: {re.escape(refusal)}") as e:
+        HTTPProviderConfig(webhook_url=url)
+    assert "s3" not in str(e.value)
 
 
 @pytest.mark.parametrize("prefix", [" ", "\t", "\r", "\n", "\u00a0"])
