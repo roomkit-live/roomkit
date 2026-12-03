@@ -13,10 +13,10 @@ import contextlib
 import inspect
 import json
 import logging
+import re
 import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.delivery import InboundMessage
@@ -90,6 +90,8 @@ _CLOSE_GRACEFUL_RESTART = 1012
 # Close code Block's relay sends only when the community is deleted (policy
 # violation, reason "community deleted"): there is nothing to reconnect to.
 _CLOSE_COMMUNITY_DELETED = 1008
+# A URI scheme (RFC 3986 §3.1): what may come before "://".
+_URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
 
 
 def parse_buzz_event(
@@ -632,7 +634,13 @@ def _failure_text(exc: Exception) -> str:
     return exception_text(exc)
 
 
-def _without_user_information(url: str) -> str:
-    """*url* without the user information of its network location."""
-    information, at, _ = urlsplit(url).netloc.rpartition("@")
-    return url.replace(f"{information}@", "", 1) if at else url
+def _without_user_information(proxy: str) -> str:
+    """*proxy* as written, without its user information: its scheme and
+    ``://`` when they come first, then what follows its last ``@``. Whatever
+    form the proxy is written in (no scheme, a ``/`` or a tab in the
+    password), nothing before its host is kept but a scheme."""
+    head, at, host = proxy.rpartition("@")
+    if not at:
+        return proxy
+    scheme, separator, _ = head.partition("://")
+    return f"{scheme}://{host}" if separator and _URI_SCHEME.fullmatch(scheme) else host

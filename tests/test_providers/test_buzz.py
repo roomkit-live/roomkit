@@ -693,11 +693,35 @@ class TestBuzzRelaySourceLifecycle:
                 "http://127.0.0.1:9/path isn't a valid proxy: path is meaningless",
             ),
             (
-                InvalidProxy("http://user@127.0.0.1:9", "username provided without password"),
+                InvalidProxy("http://secret@127.0.0.1:9", "username provided without password"),
                 "http://127.0.0.1:9 isn't a valid proxy: username provided without password",
             ),
+            (
+                InvalidProxy("user:secret@proxy.local:3128", "scheme user isn't supported"),
+                "proxy.local:3128 isn't a valid proxy: scheme user isn't supported",
+            ),
+            (
+                InvalidProxy("http://user:se/secret@proxy.local:3128", "path is meaningless"),
+                "http://proxy.local:3128 isn't a valid proxy: path is meaningless",
+            ),
+            (
+                InvalidProxy("http://user:se\tcret@proxy.local:3128/p", "path is meaningless"),
+                "http://proxy.local:3128/p isn't a valid proxy: path is meaningless",
+            ),
+            (
+                InvalidProxy("user:secret://x@proxy.local:3128", "scheme user isn't supported"),
+                "proxy.local:3128 isn't a valid proxy: scheme user isn't supported",
+            ),
         ],
-        ids=["an_unanswered_auth", "a_proxy_with_credentials", "a_proxy_with_a_user"],
+        ids=[
+            "an_unanswered_auth",
+            "a_proxy_with_credentials",
+            "a_proxy_with_a_user",
+            "a_proxy_with_no_scheme",
+            "a_proxy_with_a_slash_in_its_password",
+            "a_proxy_with_a_tab_in_its_password",
+            "a_proxy_with_no_scheme_and_a_colon_slash_slash",
+        ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(
         self, buzz_source, caplog, failure, words
@@ -727,8 +751,8 @@ class TestBuzzRelaySourceLifecycle:
             await _run_source_once(source)
         assert errors[0] == words
         assert f"Buzz source buzz-main error: {words}" in caplog.text
-        assert "user@" not in caplog.text
-        assert "user:" not in caplog.text
+        assert "secret" not in caplog.text
+        assert "cret" not in words
 
     @pytest.mark.parametrize("stopped_during", ["the_auth", "the_auth_s_answer", "the_join"])
     async def test_a_stop_during_the_connection_says_no_status_after_it(
