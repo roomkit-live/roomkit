@@ -547,6 +547,30 @@ async def _run_source_once(
     return emitted
 
 
+async def _first_failure(source, failure: Exception, caplog) -> str | None:
+    """The error a source's health names when its first connection fails on
+    *failure*, the log captured from WARNING."""
+    client = source.client
+    connects: list[int] = []
+    errors: list[str | None] = []
+    close = client.close
+
+    async def connect() -> None:
+        connects.append(1)
+        if len(connects) == 1:
+            raise failure
+
+    async def closing() -> None:
+        errors.append((await source.healthcheck()).error)
+        await close()
+
+    client.connect = connect
+    client.close = closing
+    with caplog.at_level("WARNING", logger="roomkit.sources.buzz"):
+        await _run_source_once(source)
+    return errors[0]
+
+
 class TestBuzzRelaySourceLifecycle:
     def test_on_event_widens_default_kinds(self, buzz_source) -> None:
         assert buzz_source()._kinds is None
@@ -729,7 +753,17 @@ class TestBuzzRelaySourceLifecycle:
                 "ws://relay.local/#f isn't a valid URI: fragment identifier is meaningless",
             ),
             (
+                InvalidURI(
+                    "wss://user:se#secret@relay.local", "fragment identifier is meaningless"
+                ),
+                "wss://relay.local isn't a valid URI: fragment identifier is meaningless",
+            ),
+            (
                 SecurityError("cannot follow redirect to non-secure URI ws://user:secret@h/x"),
+                "cannot follow redirect to non-secure URI ws://h/x",
+            ),
+            (
+                SecurityError("cannot follow redirect to non-secure URI ws://u:a@secret@h/x"),
                 "cannot follow redirect to non-secure URI ws://h/x",
             ),
         ],
@@ -742,7 +776,9 @@ class TestBuzzRelaySourceLifecycle:
             "a_proxy_with_a_tab_in_its_password",
             "a_proxy_with_no_scheme_and_a_colon_slash_slash",
             "a_relay_with_credentials",
+            "a_relay_with_a_hash_in_its_password",
             "a_redirect_with_credentials",
+            "a_redirect_with_an_at_in_its_password",
         ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(
@@ -752,29 +788,23 @@ class TestBuzzRelaySourceLifecycle:
         type; a proxy or a relay URL websockets refuses, or a redirect it will
         not follow, is named without its user information, its password among
         it: the error is logged, and a host may show it."""
-        source = buzz_source()
-        client = source.client
-        connects: list[int] = []
-        errors: list[str | None] = []
-        close = client.close
-
-        async def connect() -> None:
-            connects.append(1)
-            if len(connects) == 1:
-                raise failure
-
-        async def closing() -> None:
-            errors.append((await source.healthcheck()).error)
-            await close()
-
-        client.connect = connect
-        client.close = closing
-        with caplog.at_level("WARNING", logger="roomkit.sources.buzz"):
-            await _run_source_once(source)
-        assert errors[0] == words
+        error = await _first_failure(buzz_source(), failure, caplog)
+        assert error == words
         assert f"Buzz source buzz-main error: {words}" in caplog.text
         assert "secret" not in caplog.text
         assert "cret" not in words
+
+    async def test_a_relay_url_s_password_is_left_out_of_a_failure(
+        self, buzz_source, caplog
+    ) -> None:
+        """An unencoded ``/`` in the relay URL's password ends its authority
+        for urllib, which names the piece before it as the port: each piece of
+        the configured password is left out of the failure's words."""
+        config = BuzzConfig(relay_url="wss://user:se/s3cret@relay.local", private_key="nsec1x")
+        failure = ValueError("Port could not be cast to integer value as 'se'")
+        error = await _first_failure(buzz_source(config=config), failure, caplog)
+        assert error == "Port could not be cast to integer value as '***'"
+        assert "'se'" not in caplog.text
 
     @pytest.mark.parametrize("stopped_during", ["the_auth", "the_auth_s_answer", "the_join"])
     async def test_a_stop_during_the_connection_says_no_status_after_it(

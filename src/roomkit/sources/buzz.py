@@ -23,6 +23,7 @@ from roomkit.models.event import TextContent
 from roomkit.providers.buzz.config import BuzzConfig
 from roomkit.providers.utils import (
     exception_text,
+    without_password,
     without_urls_user_information,
     without_user_information,
 )
@@ -566,7 +567,7 @@ class BuzzRelaySource(BaseSourceProvider):
                 self._channel_id,
             )
             return
-        text = _failure_text(exc)
+        text = _failure_text(exc, self._config.relay_url)
         self._set_status(SourceStatus.ERROR, text)
         logger.warning("Buzz source %s error: %s", self._channel_id, text)
 
@@ -628,13 +629,16 @@ def _lasted(connected_at: float | None) -> bool:
     return connected_at is not None and time.monotonic() - connected_at >= _LASTING_CONNECTION
 
 
-def _failure_text(exc: Exception) -> str:
+def _failure_text(exc: Exception, relay_url: str) -> str:
     """The words of a failure, the user information of a URL left out:
     websockets repeats a proxy or a relay URL it refuses, and a redirect it
-    will not follow, as written, a password among the rest; the source's
+    will not follow, as written, a password among the rest, and urllib names
+    the piece of the relay URL's password it reads as a port; the source's
     error is logged, and a host may show it."""
     if InvalidProxy is not None and isinstance(exc, InvalidProxy):
-        return f"{without_user_information(exc.proxy)} isn't a valid proxy: {exc.msg}"
-    if InvalidURI is not None and isinstance(exc, InvalidURI):
-        return f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
-    return without_urls_user_information(exception_text(exc))
+        text = f"{without_user_information(exc.proxy)} isn't a valid proxy: {exc.msg}"
+    elif InvalidURI is not None and isinstance(exc, InvalidURI):
+        text = f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
+    else:
+        text = without_urls_user_information(exception_text(exc))
+    return without_password(text, relay_url)
