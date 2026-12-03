@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import json
 from collections.abc import AsyncIterator, Mapping
 from typing import TYPE_CHECKING, Any
@@ -52,7 +53,7 @@ if TYPE_CHECKING:
     from tests.conformance._script import Gates
 
 # The members of a channel's ``realtime`` spec this module reads.
-STATE_MEMBERS = {"reconnects_on_reconfigure"}
+STATE_MEMBERS = {"reconnects_on_reconfigure", "accepts_images"}
 
 
 class _Provider(IOProvider):
@@ -60,6 +61,8 @@ class _Provider(IOProvider):
 
     def __init__(self, spec: Mapping[str, Any], gates: Gates) -> None:
         super().__init__(spec, gates)
+        self.accepts_images = bool(spec.get("accepts_images", False))
+        self.image: dict[str, Any] | None = None
         self.injections: list[dict[str, Any]] = []
         self.outstanding: set[str] = set()
         self.declared: list[dict[str, int]] = []
@@ -74,6 +77,27 @@ class _Provider(IOProvider):
     async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
         self._declare(kwargs.get("tools"))
         await super().connect(session, **kwargs)
+
+    async def inject_image(
+        self,
+        session: VoiceSession,
+        image_data: bytes,
+        mime_type: str = "image/png",
+        *,
+        prompt: str = "",
+        silent: bool = False,
+    ) -> None:
+        if not self.accepts_images:
+            await super().inject_image(
+                session, image_data, mime_type, prompt=prompt, silent=silent
+            )
+            return
+        self.image = {
+            "image": base64.b64encode(image_data).decode("ascii"),
+            "mime_type": mime_type,
+            "prompt": prompt,
+            "silent": silent,
+        }
 
     async def inject_text(
         self, session: VoiceSession, text: str, *, role: str = "user", silent: bool = False
@@ -339,6 +363,7 @@ REALTIME_ARGUMENTS = {
     | set(CONFIGURATION),
     "realtime.end": {"channel_id", "session_id"},
     "realtime.read": {"channel_id"} | READ_MEMBERS,
+    "realtime.image": {"channel_id", "image", "mime_type", "prompt", "silent"},
     "realtime.inject": {"channel_id", "text", "role"},
     "realtime.tool_call": {
         "channel_id",
@@ -371,6 +396,13 @@ async def realtime_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any])
             await fixture.end(spec.get("session_id"))
         case "realtime.read":
             return fixture.read(spec)
+        case "realtime.image":
+            options = {key: spec[key] for key in ("mime_type", "prompt", "silent") if key in spec}
+            fixture.provider.image = None
+            await fixture.channel.inject_image(
+                fixture.session, base64.b64decode(spec["image"], validate=True), **options
+            )
+            return fixture.provider.image
         case "realtime.inject":
             await fixture.channel.inject_text(fixture.session, spec["text"], role=spec["role"])
         case "realtime.tool_call":
