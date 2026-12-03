@@ -60,6 +60,10 @@ _REFUSED_URL_PIECE = re.compile(
 # a closing backslash): up to the words that end it.
 _NFKC_REFUSED = " contains invalid characters under NFKC normalization"
 _NFKC_REFUSED_NETLOC = re.compile(f"netloc '.*'{_NFKC_REFUSED}")
+# httpx's refusal of a proxy whose scheme it does not take writes the proxy's
+# repr(): it masks a password it read as one, not the rest of a password an
+# unencoded "/", "?" or "#" cut the authority on.
+_UNKNOWN_PROXY_SCHEME = re.compile(rf"(Unknown scheme for proxy URL URL\()({_REPR})\)")
 
 
 def without_user_information(url: str) -> str:
@@ -89,10 +93,21 @@ def without_refused_url_pieces(text: str) -> str:
     its password read as the port, and a character NFKC turns into a
     delimiter (a fullwidth at sign, U+FF20) makes urllib name the whole
     authority. Every such refusal is masked, whatever URL it names: nothing
-    is guessed about what is a secret.
+    is guessed about what is a secret. A proxy whose scheme httpx refuses is
+    named without its user information.
+
+    Run it before :func:`without_urls_user_information`, on the parser's own
+    words: a password holding ``://`` reads as a scheme to that one, which
+    would leave the password's head before it.
     """
     text = _REFUSED_URL_PIECE.sub(r"\1'***'", text)
-    return _NFKC_REFUSED_NETLOC.sub(f"netloc '***'{_NFKC_REFUSED}", text)
+    text = _NFKC_REFUSED_NETLOC.sub(f"netloc '***'{_NFKC_REFUSED}", text)
+    return _UNKNOWN_PROXY_SCHEME.sub(_proxy_without_user_information, text)
+
+
+def _proxy_without_user_information(refusal: re.Match[str]) -> str:
+    quote, url = refusal[2][0], refusal[2][1:-1]
+    return f"{refusal[1]}{quote}{without_user_information(url)}{quote})"
 
 
 def exception_text(exc: BaseException) -> str:

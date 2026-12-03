@@ -360,8 +360,47 @@ class TestBuzzProvider:
                 "Unknown scheme for proxy URL URL('ftp://proxy.example:3128')",
                 "user",
             ),
+            # httpx cuts the authority before the "@": its repr has no user
+            # information to mask, and the password stays in its path.
+            *(
+                (
+                    f"ftp://user:12{cut}cr3t@proxy.example:3128",
+                    "Unknown scheme for proxy URL URL('ftp://proxy.example:3128')",
+                    "cr3t",
+                )
+                for cut in "/#?"
+            ),
+            (
+                "ftp://user:/cr3t@proxy.example:3128",
+                "Unknown scheme for proxy URL URL('ftp://proxy.example:3128')",
+                "cr3t",
+            ),
+            (
+                "user:pa://cr3t@proxy.example:3128",
+                "Unknown scheme for proxy URL URL('proxy.example:3128')",
+                "pa:",
+            ),
+            (
+                "ftp://us'er:12/cr3t@proxy.example:3128",
+                """Unknown scheme for proxy URL URL("ftp://proxy.example:3128")""",
+                "cr3t",
+            ),
         ],
-        ids=["port", "port_with_a_quote", "ipv4", "ipv6", "idna", "nonprintable", "scheme"],
+        ids=[
+            "port",
+            "port_with_a_quote",
+            "ipv4",
+            "ipv6",
+            "idna",
+            "nonprintable",
+            "scheme",
+            "scheme_with_a_slash_in_the_password",
+            "scheme_with_a_hash_in_the_password",
+            "scheme_with_a_question_mark_in_the_password",
+            "scheme_with_a_password_opening_on_a_slash",
+            "scheme_with_no_scheme_and_a_colon_slash_slash",
+            "scheme_with_a_quote_in_the_user",
+        ],
     )
     async def test_a_proxy_httpx_refuses_is_not_repeated(
         self, call, refused, words, piece, caplog

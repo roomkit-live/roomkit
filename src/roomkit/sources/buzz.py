@@ -640,5 +640,5 @@ def _failure_text(exc: Exception) -> str:
     elif InvalidURI is not None and isinstance(exc, InvalidURI):
         text = f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
     else:
-        text = without_urls_user_information(exception_text(exc))
-    return without_refused_url_pieces(text)
+        text = exception_text(exc)
+    return without_urls_user_information(without_refused_url_pieces(text))

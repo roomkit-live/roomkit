@@ -105,9 +105,10 @@ class BuzzProvider(BuzzRelayProvider):
 def _failure_text(exc: Exception) -> str:
     """The words of a failed post, nothing of a URL's credentials in them:
     buzzkit builds an httpx client for each post, and httpx repeats a piece
-    of a proxy (or of the relay URL) it cannot read, and the user of one whose
-    scheme it refuses. The error is logged, and a host may show it."""
-    return without_refused_url_pieces(without_urls_user_information(exception_text(exc)))
+    of a proxy (or of the relay URL) it cannot read, and the user information
+    of one whose scheme it refuses. The error is logged, and a host may show
+    it."""
+    return without_urls_user_information(without_refused_url_pieces(exception_text(exc)))
 
 
 def _reply_root(event: RoomEvent) -> str | None:
