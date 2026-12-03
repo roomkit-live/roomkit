@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- **`roomkit[buzz]` requires buzzkit 0.3.2** (RMK-2360): `buzzkit>=0.3.0` becomes `buzzkit>=0.3.2`. With 0.3.1 and before, a publish pending when the relay's socket closed waited out its 20 s timeout and failed with a wordless `TimeoutError`, and closing the client after its reader failed on a frame raised that error and left the socket open. buzzkit 0.3.2 fails the publish at once (`connection closed before the relay answered (code …)`) and closes the socket.
+
 ### Fixed
 
 - **`BuzzRelaySource` drops every relay event whose id or signature does not verify** (RMK-2360): an event the relay hands over is checked with buzzkit's `verify_event` before it can be a message, a reaction or an owner command, and one that fails (or does not parse as a Nostr event) is dropped with a warning, as Block's buzz-acp does. Nothing was checked: a relay, or anyone between it and the agent, could stop the agent with a forged owner `!shutdown` or have it read a message in someone else's name.
