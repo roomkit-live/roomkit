@@ -16,6 +16,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.delivery import InboundMessage
@@ -43,6 +44,11 @@ else:
         parse_owner_command = None
         verify_event = None
         HAS_BUZZKIT = False
+
+try:
+    from websockets.exceptions import InvalidProxy
+except ImportError:  # websockets comes with buzzkit: without it, no proxy is refused
+    InvalidProxy = None
 
 logger = logging.getLogger("roomkit.sources.buzz")
 
@@ -546,7 +552,7 @@ class BuzzRelaySource(BaseSourceProvider):
                 self._channel_id,
             )
             return
-        text = exception_text(exc)
+        text = _failure_text(exc)
         self._set_status(SourceStatus.ERROR, text)
         logger.warning("Buzz source %s error: %s", self._channel_id, text)
 
@@ -605,3 +611,18 @@ def _lasted(connected_at: float | None) -> bool:
     """Whether a connection made at ``connected_at`` (``None``: none was
     made) lasted long enough to start the backoff again."""
     return connected_at is not None and time.monotonic() - connected_at >= _LASTING_CONNECTION
+
+
+def _failure_text(exc: Exception) -> str:
+    """The words of a failure, a refused proxy's user information left out:
+    websockets repeats the proxy it refuses, its password among the rest,
+    and the source's error is logged, and a host may show it."""
+    if InvalidProxy is not None and isinstance(exc, InvalidProxy):
+        return f"{_without_user_information(exc.proxy)} isn't a valid proxy: {exc.msg}"
+    return exception_text(exc)
+
+
+def _without_user_information(url: str) -> str:
+    """*url* without the user information of its network location."""
+    information, at, _ = urlsplit(url).netloc.rpartition("@")
+    return url.replace(f"{information}@", "", 1) if at else url

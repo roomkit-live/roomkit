@@ -17,6 +17,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 from pydantic import ValidationError
+from websockets.exceptions import InvalidProxy
 
 import roomkit.sources.buzz as buzz_module
 from roomkit.channels import BuzzChannel
@@ -683,9 +684,28 @@ class TestBuzzRelaySourceLifecycle:
         )
         assert len(connects) == 1
 
-    async def test_an_unanswered_auth_names_its_error(self, buzz_source, caplog) -> None:
+    @pytest.mark.parametrize(
+        ("failure", "words"),
+        [
+            (TimeoutError(), "TimeoutError"),
+            (
+                InvalidProxy("http://user:secret@127.0.0.1:9/path", "path is meaningless"),
+                "http://127.0.0.1:9/path isn't a valid proxy: path is meaningless",
+            ),
+            (
+                InvalidProxy("http://user@127.0.0.1:9", "username provided without password"),
+                "http://127.0.0.1:9 isn't a valid proxy: username provided without password",
+            ),
+        ],
+        ids=["an_unanswered_auth", "a_proxy_with_credentials", "a_proxy_with_a_user"],
+    )
+    async def test_a_failure_is_named_in_the_health_and_the_log(
+        self, buzz_source, caplog, failure, words
+    ) -> None:
         """A failure with no words (buzzkit's TimeoutError) is named by its
-        type, in the source's health while it is in error and in the log."""
+        type; a proxy websockets refuses is named without its user
+        information, its password among it: the error is logged, and a host
+        may show it."""
         source = buzz_source()
         client = source.client
         connects: list[int] = []
@@ -695,7 +715,7 @@ class TestBuzzRelaySourceLifecycle:
         async def connect() -> None:
             connects.append(1)
             if len(connects) == 1:
-                raise TimeoutError
+                raise failure
 
         async def closing() -> None:
             errors.append((await source.healthcheck()).error)
@@ -705,8 +725,10 @@ class TestBuzzRelaySourceLifecycle:
         client.close = closing
         with caplog.at_level("WARNING", logger="roomkit.sources.buzz"):
             await _run_source_once(source)
-        assert errors[0] == "TimeoutError"
-        assert "Buzz source buzz-main error: TimeoutError" in caplog.text
+        assert errors[0] == words
+        assert f"Buzz source buzz-main error: {words}" in caplog.text
+        assert "user@" not in caplog.text
+        assert "user:" not in caplog.text
 
     @pytest.mark.parametrize("stopped_during", ["the_auth", "the_auth_s_answer", "the_join"])
     async def test_a_stop_during_the_connection_says_no_status_after_it(
