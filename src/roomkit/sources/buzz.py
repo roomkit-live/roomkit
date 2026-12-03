@@ -16,7 +16,6 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
-from urllib.parse import urlsplit
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.delivery import InboundMessage
@@ -572,7 +571,7 @@ class BuzzRelaySource(BaseSourceProvider):
                 self._channel_id,
             )
             return
-        text = _failure_text(exc, self._config.relay_url)
+        text = _failure_text(exc)
         self._set_status(SourceStatus.ERROR, text)
         logger.warning("Buzz source %s error: %s", self._channel_id, text)
 
@@ -634,39 +633,35 @@ def _lasted(connected_at: float | None) -> bool:
     return connected_at is not None and time.monotonic() - connected_at >= _LASTING_CONNECTION
 
 
-def _failure_text(exc: Exception, relay_url: str) -> str:
+def _failure_text(exc: Exception) -> str:
     """The words of a failure, the user information of a URL left out:
     websockets repeats a proxy or a relay URL it refuses, and a redirect it
     will not follow, as written, a password among the rest, and urllib names
-    the piece of the relay URL's password it reads as a port; the source's
-    error is logged, and a host may show it."""
+    part of a relay URL or a proxy it cannot read; the source's error is
+    logged, and a host may show it."""
     if InvalidProxy is not None and isinstance(exc, InvalidProxy):
         text = f"{without_user_information(exc.proxy)} isn't a valid proxy: {exc.msg}"
     elif InvalidURI is not None and isinstance(exc, InvalidURI):
         text = f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
     else:
         text = without_urls_user_information(exception_text(exc))
-    return _without_urllib_refusal(text, relay_url)
+    return _without_urllib_refusal(text)
 
 
-def _without_urllib_refusal(text: str, relay_url: str) -> str:
-    """*text* without the part of the relay URL urllib names when it
-    refuses it.
+def _without_urllib_refusal(text: str) -> str:
+    """*text* without the part of a URL urllib names when it cannot read it.
 
-    An unencoded ``/``, ``?`` or ``#`` in the password ends the URL's
-    authority there for urllib, which then reads the piece of the password
-    after its ``:`` as the port, and names it when it is no number: ``Port
-    could not be cast to integer value as 'se'``. A character NFKC turns
-    into a delimiter (a fullwidth at sign, U+FF20) makes it name the whole authority,
-    the password with it. Only those messages, for the configured URL, are
-    rewritten; a URL urllib reads is left alone.
+    The relay URL and a proxy are read by urllib. An unencoded ``/``, ``?``
+    or ``#`` in a password ends the URL's authority there, and a proxy
+    written with no host reads its password as the port: urllib names that
+    piece when it is no number (``Port could not be cast to integer value
+    as 'se'``). A character NFKC turns into a delimiter (a fullwidth at
+    sign, U+FF20) makes it name the whole authority, the password with it.
+    Those two messages are rewritten, whichever URL they name; any other
+    text is left alone.
     """
-    try:
-        _ = urlsplit(relay_url).port
-    except ValueError as refused:
-        named = str(refused)
-        if named.startswith(_PORT_NOT_A_NUMBER):
-            return text.replace(named, f"{_PORT_NOT_A_NUMBER} '***'")
-        if named.startswith("netloc ") and named.endswith(_NFKC_REFUSED):
-            return text.replace(named, f"netloc '***'{_NFKC_REFUSED}")
+    if text.startswith(_PORT_NOT_A_NUMBER):
+        return f"{_PORT_NOT_A_NUMBER} '***'"
+    if text.startswith("netloc ") and text.endswith(_NFKC_REFUSED):
+        return f"netloc '***'{_NFKC_REFUSED}"
     return text

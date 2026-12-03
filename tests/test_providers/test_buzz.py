@@ -773,6 +773,17 @@ class TestBuzzRelaySourceLifecycle:
                 SecurityError("cannot follow redirect to non-secure URI ws://u:a@secret@h/x"),
                 "cannot follow redirect to non-secure URI ws://h/x",
             ),
+            (
+                ValueError("Port could not be cast to integer value as 'secret'"),
+                "Port could not be cast to integer value as '***'",
+            ),
+            (
+                ValueError(
+                    "netloc 'user:se\uff20cret@proxy.local:3128' contains invalid characters "
+                    "under NFKC normalization"
+                ),
+                "netloc '***' contains invalid characters under NFKC normalization",
+            ),
         ],
         ids=[
             "an_unanswered_auth",
@@ -786,6 +797,8 @@ class TestBuzzRelaySourceLifecycle:
             "a_relay_with_a_hash_in_its_password",
             "a_redirect_with_credentials",
             "a_redirect_with_an_at_in_its_password",
+            "a_proxy_with_no_host",
+            "a_proxy_with_a_fullwidth_at_in_its_password",
         ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(
@@ -800,44 +813,6 @@ class TestBuzzRelaySourceLifecycle:
         assert f"Buzz source buzz-main error: {words}" in caplog.text
         assert "secret" not in caplog.text
         assert "cret" not in words
-
-    @pytest.mark.parametrize(
-        ("relay_url", "failure", "words"),
-        [
-            (
-                "wss://user:se/s3cret@relay.local",
-                ValueError("Port could not be cast to integer value as 'se'"),
-                "Port could not be cast to integer value as '***'",
-            ),
-            (
-                "wss://relay.local:443/a@b",
-                OSError("Connect call failed ('127.0.0.1', 443)"),
-                "Connect call failed ('127.0.0.1', 443)",
-            ),
-            (
-                "wss://user:s3\uff20cret@relay.local",
-                ValueError(
-                    "netloc 'user:s3\uff20cret@relay.local' contains invalid characters "
-                    "under NFKC normalization"
-                ),
-                "netloc '***' contains invalid characters under NFKC normalization",
-            ),
-        ],
-        ids=["a_slash_in_its_password", "an_at_in_its_path", "a_fullwidth_at_in_its_password"],
-    )
-    async def test_a_relay_url_s_password_is_left_out_of_a_failure(
-        self, buzz_source, caplog, relay_url, failure, words
-    ) -> None:
-        """urllib names part of a relay URL it refuses: the piece of the
-        password after the ``:`` it reads as the port, when an unencoded ``/``
-        ends the authority there, or the whole authority, when NFKC turns one
-        of its characters into a delimiter. That part is left out of the
-        failure's words. A relay URL whose port reads, an ``@`` in its path,
-        keeps its failure's words."""
-        config = BuzzConfig(relay_url=relay_url, private_key="nsec1x")
-        error = await _first_failure(buzz_source(config=config), failure, caplog)
-        assert error == words
-        assert f"Buzz source buzz-main error: {words}" in caplog.text
 
     @pytest.mark.parametrize("stopped_during", ["the_auth", "the_auth_s_answer", "the_join"])
     async def test_a_stop_during_the_connection_says_no_status_after_it(
