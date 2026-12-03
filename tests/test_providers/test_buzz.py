@@ -814,16 +814,26 @@ class TestBuzzRelaySourceLifecycle:
                 OSError("Connect call failed ('127.0.0.1', 443)"),
                 "Connect call failed ('127.0.0.1', 443)",
             ),
+            (
+                "wss://user:s3\uff20cret@relay.local",
+                ValueError(
+                    "netloc 'user:s3\uff20cret@relay.local' contains invalid characters "
+                    "under NFKC normalization"
+                ),
+                "netloc '***' contains invalid characters under NFKC normalization",
+            ),
         ],
-        ids=["a_slash_in_its_password", "an_at_in_its_path"],
+        ids=["a_slash_in_its_password", "an_at_in_its_path", "a_fullwidth_at_in_its_password"],
     )
     async def test_a_relay_url_s_password_is_left_out_of_a_failure(
         self, buzz_source, caplog, relay_url, failure, words
     ) -> None:
-        """An unencoded ``/`` in the relay URL's password ends its authority
-        for urllib, which names the piece after the ``:`` as the port: that
-        piece is left out of the failure's words. A relay URL whose port
-        reads, an ``@`` in its path, keeps its failure's words."""
+        """urllib names part of a relay URL it refuses: the piece of the
+        password after the ``:`` it reads as the port, when an unencoded ``/``
+        ends the authority there, or the whole authority, when NFKC turns one
+        of its characters into a delimiter. That part is left out of the
+        failure's words. A relay URL whose port reads, an ``@`` in its path,
+        keeps its failure's words."""
         config = BuzzConfig(relay_url=relay_url, private_key="nsec1x")
         error = await _first_failure(buzz_source(config=config), failure, caplog)
         assert error == words

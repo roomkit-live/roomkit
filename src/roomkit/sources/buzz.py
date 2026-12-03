@@ -97,6 +97,9 @@ _CLOSE_GRACEFUL_RESTART = 1012
 _CLOSE_COMMUNITY_DELETED = 1008
 # urllib's words for a port that is no number, which it follows with the port.
 _PORT_NOT_A_NUMBER = "Port could not be cast to integer value as"
+# urllib's words for an authority NFKC turns a character of into a delimiter,
+# which come after the authority itself.
+_NFKC_REFUSED = " contains invalid characters under NFKC normalization"
 
 
 def parse_buzz_event(
@@ -643,18 +646,20 @@ def _failure_text(exc: Exception, relay_url: str) -> str:
         text = f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
     else:
         text = without_urls_user_information(exception_text(exc))
-    return _without_port_piece(text, relay_url)
+    return _without_urllib_refusal(text, relay_url)
 
 
-def _without_port_piece(text: str, relay_url: str) -> str:
-    """*text* without the piece of the relay URL's password urllib names as
-    its port.
+def _without_urllib_refusal(text: str, relay_url: str) -> str:
+    """*text* without the part of the relay URL urllib names when it
+    refuses it.
 
     An unencoded ``/``, ``?`` or ``#`` in the password ends the URL's
     authority there for urllib, which then reads the piece of the password
     after its ``:`` as the port, and names it when it is no number: ``Port
-    could not be cast to integer value as 'se'``. Only that message, for the
-    configured URL, is rewritten; a URL whose port reads is left alone.
+    could not be cast to integer value as 'se'``. A character NFKC turns
+    into a delimiter (a fullwidth at sign, U+FF20) makes it name the whole authority,
+    the password with it. Only those messages, for the configured URL, are
+    rewritten; a URL urllib reads is left alone.
     """
     try:
         _ = urlsplit(relay_url).port
@@ -662,4 +667,6 @@ def _without_port_piece(text: str, relay_url: str) -> str:
         named = str(refused)
         if named.startswith(_PORT_NOT_A_NUMBER):
             return text.replace(named, f"{_PORT_NOT_A_NUMBER} '***'")
+        if named.startswith("netloc ") and named.endswith(_NFKC_REFUSED):
+            return text.replace(named, f"netloc '***'{_NFKC_REFUSED}")
     return text
