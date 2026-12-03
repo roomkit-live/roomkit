@@ -14,6 +14,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
+from urllib.parse import urlsplit
 
 import httpx
 import pytest
@@ -86,6 +87,15 @@ def _make_event(content: Any) -> RoomEvent:
         source=EventSource(channel_id="buzz-main", channel_type=ChannelType.BUZZ),
         content=content,
     )
+
+
+def _urllib_refusal(url: str) -> ValueError:
+    """urllib's own refusal of *url*, as websockets meets it."""
+    try:
+        urlsplit(url)
+    except ValueError as refusal:
+        return refusal
+    raise AssertionError(f"urllib took {url!r}")
 
 
 # =============================================================================
@@ -863,6 +873,18 @@ class TestBuzzRelaySourceLifecycle:
                 ),
                 "netloc '***' contains invalid characters under NFKC normalization",
             ),
+            (
+                _urllib_refusal("wss://user:se'cret\uff20x@relay.local"),
+                "netloc '***' contains invalid characters under NFKC normalization",
+            ),
+            (
+                _urllib_refusal("http://user:se'c\uff1aret@proxy.local:3128"),
+                "netloc '***' contains invalid characters under NFKC normalization",
+            ),
+            (
+                _urllib_refusal("wss://user:se\uff20cret@relay.local\\"),
+                "netloc '***' contains invalid characters under NFKC normalization",
+            ),
         ],
         ids=[
             "an_unanswered_auth",
@@ -878,6 +900,9 @@ class TestBuzzRelaySourceLifecycle:
             "a_redirect_with_an_at_in_its_password",
             "a_proxy_with_no_host",
             "a_proxy_with_a_fullwidth_at_in_its_password",
+            "a_relay_with_a_quote_and_a_fullwidth_at_in_its_password",
+            "a_proxy_with_a_quote_and_a_fullwidth_colon_in_its_password",
+            "a_relay_whose_authority_ends_in_a_backslash",
         ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(

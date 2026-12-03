@@ -45,18 +45,21 @@ _URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
 _URL_USER_INFORMATION = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@")
 # A string as repr() writes it, in either quote.
 _REPR = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
-# A URL parser's refusals that repeat the piece of the URL they cannot read,
-# up to that piece: urllib's, for a URL websockets reads (a port that is no
-# number; an authority NFKC turns a character of into a delimiter), and
+# A URL parser's refusals that repeat, as repr() writes it, the piece of the
+# URL they cannot read, up to that piece: urllib's port that is no number, and
 # httpx's 0.27 to 0.29 (``httpx._urlparse``: a port, a host, a non-printable
 # character).
 _REFUSED_URL_PIECE = re.compile(
-    r"(?P<head>Port could not be cast to integer value as |Invalid port: "
+    r"(Port could not be cast to integer value as |Invalid port: "
     r"|Invalid IPv[46] address: |Invalid IDNA hostname: "
     r"|Invalid non-printable ASCII character in URL(?: \w+ component)?, )"
     rf"(?:{_REPR})"
-    rf"|(?P<netloc>netloc )(?:{_REPR})(?= contains invalid characters under NFKC normalization)"
 )
+# urllib's refusal of an authority NFKC turns a character of into a delimiter,
+# which writes the authority between bare quotes, whatever it holds (a quote,
+# a closing backslash): up to the words that end it.
+_NFKC_REFUSED = " contains invalid characters under NFKC normalization"
+_NFKC_REFUSED_NETLOC = re.compile(f"netloc '.*'{_NFKC_REFUSED}")
 
 
 def without_user_information(url: str) -> str:
@@ -88,7 +91,8 @@ def without_refused_url_pieces(text: str) -> str:
     authority. Every such refusal is masked, whatever URL it names: nothing
     is guessed about what is a secret.
     """
-    return _REFUSED_URL_PIECE.sub(lambda m: f"{m['head'] or m['netloc']}'***'", text)
+    text = _REFUSED_URL_PIECE.sub(r"\1'***'", text)
+    return _NFKC_REFUSED_NETLOC.sub(f"netloc '***'{_NFKC_REFUSED}", text)
 
 
 def exception_text(exc: BaseException) -> str:
