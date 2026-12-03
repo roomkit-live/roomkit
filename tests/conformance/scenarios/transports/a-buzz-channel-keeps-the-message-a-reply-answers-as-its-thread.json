@@ -4,10 +4,12 @@
   "title": "A Buzz channel keeps the thread an inbound reply answers, the message's thread_id, as its event's channel data thread, for the provider to reply under",
   "rules": [
     "§5.12",
-    "§10.1 step 4"
+    "§10.1 step 4",
+    "Appendix A.18"
   ],
   "requirements": [
-    "RK-5.12-004"
+    "RK-5.12-004",
+    "RK-A.18-007"
   ],
   "requires_features": [
     "transport_provider"

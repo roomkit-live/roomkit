@@ -4,11 +4,14 @@
   "title": "A Buzz channel built by its type's factory routes a message by the Buzz channel it was posted in, read under buzz_channel_id, and records that channel as the binding's correspondent and its recipient under buzz_channel_id",
   "rules": [
     "§5.7",
-    "§10.4"
+    "§10.4",
+    "Appendix A.18"
   ],
   "requirements": [
     "RK-5.7-009",
-    "RK-5.7-013"
+    "RK-5.7-013",
+    "RK-A.18-005",
+    "RK-A.18-006"
   ],
   "requires_features": [
     "transport_provider"

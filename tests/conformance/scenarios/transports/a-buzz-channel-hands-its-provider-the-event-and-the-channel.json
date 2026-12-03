@@ -5,10 +5,13 @@
   "rules": [
     "§5.7",
     "§6.7",
-    "§10.2"
+    "§10.2",
+    "Appendix A.18"
   ],
   "requirements": [
-    "RK-5.7-015"
+    "RK-5.7-015",
+    "RK-A.18-004",
+    "RK-A.18-005"
   ],
   "requires_features": [
     "transport_provider"
