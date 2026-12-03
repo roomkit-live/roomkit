@@ -8,7 +8,7 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, SecretStr, field_validator
 
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, masking_url_refusals
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, masking_url_refusal
 
 # Path suffixes that can never belong to an Azure *base* endpoint, because the
 # SDK is about to append its own copy of them. Azure hands out a different full
@@ -38,8 +38,7 @@ def normalize_azure_endpoint(value: str) -> str:
     raw = value.strip()
     if not raw:
         return raw
-    with masking_url_refusals():
-        parts = urlsplit(raw)
+    parts = masking_url_refusal(lambda: urlsplit(raw))
     if not parts.scheme or not parts.netloc:
         # Not a URL we can reason about (a bare host, a half-typed value).
         # Leave it alone: refusing here would be a second, worse failure.

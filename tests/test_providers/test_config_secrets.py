@@ -5,26 +5,26 @@ input when a field is missing, a field's when its value is refused. A config
 holding a secret would print it in clear in a log or a traceback, so each one
 sets ``hide_input_in_errors``.
 
-The configs are found, not listed: every roomkit package and the names of its
-``__all__`` are imported, then every pydantic model of roomkit's holding a
-secret is checked: a ``SecretStr``, ``SecretBytes`` or ``Secret[T]`` field, or
-a field holding a model that holds one. A config added later is covered
-without a line here.
+The configs are found, not listed: every roomkit module is imported, but one
+whose optional dependency is absent, then every pydantic model of roomkit's
+holding a secret is checked: a ``SecretStr``, ``SecretBytes`` or ``Secret[T]``
+field, or a field holding a model that holds one. A config added later is
+covered without a line here.
 """
 
 from __future__ import annotations
 
 import importlib
+import pkgutil
+import sys
 import typing
 from collections.abc import Iterator
-from pathlib import Path
 
 import pytest
 from pydantic import BaseModel, Secret, SecretBytes, SecretStr, ValidationError
 
 import roomkit
 
-_PACKAGE_ROOT = Path(roomkit.__file__).parent
 _SECRET = "sk-never-printed"
 _SECRET_TYPES = (SecretStr, SecretBytes, Secret)
 
@@ -46,26 +46,29 @@ def _secret_fields(model: type[BaseModel]) -> list[str]:
     return [n for n, f in model.model_fields.items() if _holds_a_secret(f.annotation)]
 
 
-def _exported(module: object, name: str) -> object:
-    try:
-        return getattr(module, name)
-    except ImportError:  # a lazily imported name whose optional dependency is absent
-        return None
+def _an_absent_dependency(error: BaseException | None) -> bool:
+    """A module missing that is not roomkit's: an optional dependency."""
+    if not isinstance(error, ModuleNotFoundError):
+        return False
+    return not (error.name or "").startswith("roomkit")
 
 
-def _import_the_packages() -> None:
-    """Every roomkit package, and each name of its ``__all__``: a lazily
-    exported name imports its module only when it is read."""
-    for init in sorted(_PACKAGE_ROOT.rglob("__init__.py")):
-        package = ".".join(("roomkit", *init.parent.relative_to(_PACKAGE_ROOT).parts))
+def _skip_a_package_missing_a_dependency(package: str) -> None:
+    """``walk_packages`` calls this while the import of *package* fails."""
+    error = sys.exc_info()[1]
+    if not _an_absent_dependency(error):
+        raise ImportError(f"{package} does not import") from error
+
+
+def _import_every_module() -> None:
+    for module in pkgutil.walk_packages(
+        roomkit.__path__, "roomkit.", onerror=_skip_a_package_missing_a_dependency
+    ):
         try:
-            module = importlib.import_module(package)
+            importlib.import_module(module.name)
         except ModuleNotFoundError as missing:
-            if (missing.name or "").startswith("roomkit"):
+            if not _an_absent_dependency(missing):
                 raise
-            continue  # a package whose optional dependency is absent
-        for name in getattr(module, "__all__", ()):
-            _exported(module, name)
 
 
 def _models(base: type[BaseModel] = BaseModel) -> Iterator[type[BaseModel]]:
@@ -75,7 +78,7 @@ def _models(base: type[BaseModel] = BaseModel) -> Iterator[type[BaseModel]]:
 
 
 def _configs_holding_a_secret() -> list[type[BaseModel]]:
-    _import_the_packages()
+    _import_every_module()
     found = {
         f"{model.__module__}.{model.__qualname__}": model
         for model in _models()

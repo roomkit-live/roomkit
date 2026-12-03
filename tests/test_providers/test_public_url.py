@@ -203,6 +203,9 @@ def test_a_refused_url_does_not_repeat_its_password(url: str, refusal: str) -> N
     with pytest.raises(ValueError) as refused:
         validate_public_url(url, resolve_dns=False)
     assert str(refused.value) == refusal
+    # Nor does the refusal it replaces, which code reading the error could reach.
+    assert refused.value.__cause__ is None
+    assert refused.value.__context__ is None
 
 
 @_REFUSED_WITH_A_PASSWORD

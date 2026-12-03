@@ -6,8 +6,7 @@ import base64
 import binascii
 import re
 import sys
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 from pydantic import ConfigDict
@@ -112,15 +111,16 @@ def _proxy_without_user_information(refusal: re.Match[str]) -> str:
     return f"{refusal[1]}{quote}{without_user_information(url)}{quote})"
 
 
-@contextmanager
-def masking_url_refusals() -> Generator[None]:
-    """Raise the refusal of a URL a parser meets in the block with
-    :func:`without_refused_url_pieces` applied, not chained to the refusal
-    it replaces: a traceback would print that one."""
+def masking_url_refusal[T](read: Callable[[], T]) -> T:
+    """``read()``, a URL parser's refusal raised again with
+    :func:`without_refused_url_pieces` applied. It is raised once the
+    refusal is no longer handled, so neither its ``__cause__`` nor its
+    ``__context__`` holds the refusal it replaces."""
     try:
-        yield
+        return read()
     except ValueError as refusal:
-        raise ValueError(without_refused_url_pieces(str(refusal))) from None
+        masked = without_refused_url_pieces(str(refusal))
+    raise ValueError(masked)
 
 
 def exception_text(exc: BaseException) -> str:
