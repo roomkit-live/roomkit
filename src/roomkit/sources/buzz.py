@@ -70,6 +70,10 @@ KIND_DELETION = 5
 
 _INITIAL_BACKOFF = 1.0
 _MAX_BACKOFF = 30.0
+# A connection that lasted this long earns the first backoff step again;
+# one that ends sooner (a relay that accepts the AUTH, then closes) keeps
+# the backoff doubling, instead of being retried every second.
+_LASTING_CONNECTION = _MAX_BACKOFF
 # Presence heartbeat cadence. Relays at buzz >= 0.5.x hold presence for a 180 s
 # TTL and expect a beat every 60 s; older relays used 90 s / 30 s. 30 s is the
 # cadence buzzkit documents as safe on both when the relay version is unknown.
@@ -459,10 +463,11 @@ class BuzzRelaySource(BaseSourceProvider):
         backoff = _INITIAL_BACKOFF
         while not self._should_stop():
             presence_task: asyncio.Task | None = None
+            connected_at: float | None = None
             try:
                 await self._client.connect()
                 self._set_status(SourceStatus.CONNECTED)
-                backoff = _INITIAL_BACKOFF
+                connected_at = time.monotonic()
                 if self._config.auto_join:
                     await self._join_channel()
                 if self._config.announce_presence:
@@ -508,7 +513,7 @@ class BuzzRelaySource(BaseSourceProvider):
             if self._should_stop():
                 break
             self._set_status(SourceStatus.RECONNECTING)
-            if close_code == _CLOSE_GRACEFUL_RESTART:
+            if close_code == _CLOSE_GRACEFUL_RESTART or _lasted(connected_at):
                 backoff = _INITIAL_BACKOFF
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)
@@ -552,3 +557,9 @@ class BuzzRelaySource(BaseSourceProvider):
         with contextlib.suppress(Exception):
             await self._client.close()
         logger.info("Buzz source %s stopped", self._channel_id)
+
+
+def _lasted(connected_at: float | None) -> bool:
+    """Whether a connection made at ``connected_at`` (``None``: none was
+    made) lasted long enough to start the backoff again."""
+    return connected_at is not None and time.monotonic() - connected_at >= _LASTING_CONNECTION

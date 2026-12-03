@@ -18,6 +18,7 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 from pydantic import ValidationError
 
+import roomkit.sources.buzz as buzz_module
 from roomkit.channels import BuzzChannel
 from roomkit.core.framework import RoomKit
 from roomkit.models.enums import ChannelType
@@ -468,8 +469,6 @@ def _stand_in_verify_event(event_json: str) -> bool:
 @pytest.fixture
 def buzz_source(monkeypatch):
     """Factory building a BuzzRelaySource wired to a FakeBuzzClient."""
-    import roomkit.sources.buzz as buzz_module
-
     monkeypatch.setattr(buzz_module, "HAS_BUZZKIT", True)
     monkeypatch.setattr(buzz_module, "BuzzClient", FakeBuzzClient)
     monkeypatch.setattr(buzz_module, "parse_owner_command", _stand_in_parse_owner_command)
@@ -486,6 +485,37 @@ def buzz_source(monkeypatch):
         )
 
     return factory
+
+
+class _Clock:
+    """The ``time`` module as the source reads it, at a time a test sets."""
+
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def time(self) -> float:
+        return self.now
+
+    def monotonic(self) -> float:
+        return self.now
+
+
+class _Waits:
+    """The ``asyncio`` module as the source reads it: its sleeps recorded
+    and not taken; the source stopped at the ``stop_after``-th."""
+
+    def __init__(self, stop_after: int, stop: Callable[[], Any]) -> None:
+        self.slept: list[float] = []
+        self._stop_after = stop_after
+        self._stop = stop
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(asyncio, name)
+
+    async def sleep(self, delay: float) -> None:
+        self.slept.append(delay)
+        if len(self.slept) == self._stop_after:
+            await self._stop()
 
 
 async def _run_source_once(
@@ -569,6 +599,52 @@ class TestBuzzRelaySourceLifecycle:
             await _run_source_once(source)
         assert "Buzz source buzz-main error" in caplog.text
 
+    async def test_the_backoff_starts_again_only_after_a_lasting_connection(
+        self, buzz_source, monkeypatch
+    ) -> None:
+        """A connection that ends within 30 s keeps the backoff doubling: a
+        relay that accepts the AUTH and then closes is not retried every
+        second. One that lasted 30 s, or a graceful restart (1012), starts
+        again from the first step; a refused connection doubles it."""
+        monkeypatch.setattr(buzz_module, "_INITIAL_BACKOFF", 1.0)
+        source = buzz_source(
+            config=BuzzConfig(
+                relay_url="wss://relay",
+                private_key="nsec1secret",
+                auto_join=False,
+                announce_presence=False,
+            )
+        )
+        client = source.client
+        clock = _Clock()
+        # Each connection: how long it lasted and its close code, or refused.
+        plan = iter([(5.0, None), (5.0, None), (40.0, None), "refused", (5.0, 1012), (5.0, None)])
+        connection: Any = None
+
+        async def connect() -> None:
+            nonlocal connection
+            connection = next(plan)
+            client.close_code = None
+            if connection == "refused":
+                raise ConnectionRefusedError("nothing listens")
+
+        async def subscribe_channel(channel_id: str, *, kinds: Any = None) -> Any:
+            lasted, client.close_code = connection
+            clock.now += lasted
+            raise ConnectionError("gone")
+            yield
+
+        client.connect = connect
+        client.subscribe_channel = subscribe_channel
+        waits = _Waits(stop_after=6, stop=source.stop)
+        monkeypatch.setattr(buzz_module, "time", clock)
+        monkeypatch.setattr(buzz_module, "asyncio", waits)
+
+        async def emit(message: Any) -> Any: ...
+
+        await asyncio.wait_for(source.start(emit), timeout=2)
+        assert waits.slept == [1.0, 2.0, 1.0, 2.0, 1.0, 2.0]
+
     @pytest.mark.parametrize("closed", ["before_auth", "once_connected", "subscription_ended"])
     async def test_a_deleted_community_stops_the_source(self, buzz_source, closed) -> None:
         """Block's relay closes with 1008 only when the community is deleted:
@@ -645,8 +721,6 @@ class TestBuzzRelaySourceLifecycle:
         self, buzz_source, monkeypatch, caplog
     ) -> None:
         """One failed heartbeat must not silently kill the presence loop."""
-        import roomkit.sources.buzz as buzz_module
-
         monkeypatch.setattr(buzz_module, "_PRESENCE_INTERVAL", 0.01)
         source = buzz_source()
         source.client.presence_error = ConnectionError("beat lost")
@@ -724,8 +798,6 @@ class TestInboundVerification:
         own message, echoed with its id and author upper-cased (which still
         verifies), is still the agent's own and is not read."""
         buzzkit = pytest.importorskip("buzzkit")
-        import roomkit.sources.buzz as buzz_module
-
         monkeypatch.setattr(buzz_module, "verify_event", buzzkit.verify_event)
         monkeypatch.setattr(buzz_module, "parse_owner_command", buzzkit.parse_owner_command)
         owner_secret, _, owner_hex = buzzkit.generate_keypair()
