@@ -308,10 +308,30 @@ class BuzzRelaySource(BaseSourceProvider):
     def name(self) -> str:
         return f"buzz:{self._channel_id}"
 
+    def _set_status(self, status: SourceStatus, error: str | None = None) -> None:
+        """Set the status, unless a stop was asked: the stop's STOPPED is the
+        last status a stopped source says, whatever its connection was doing
+        (the AUTH, the join) when the stop came."""
+        if self._should_stop() and status != SourceStatus.STOPPED:
+            return
+        super()._set_status(status, error)
+
     async def _join_channel(self) -> None:
-        """Best-effort NIP-29 self-join so the agent is a channel member."""
+        """Best-effort NIP-29 self-join so the agent is a channel member. A
+        stop ends the wait for the relay's answer: the stop closes the
+        socket, on which none comes."""
+        joining = asyncio.ensure_future(self._client.join_channel(self._relay_channel_id))
+        stopping = asyncio.ensure_future(self._stop_event.wait())
         try:
-            result = await self._client.join_channel(self._relay_channel_id)
+            await asyncio.wait({joining, stopping}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            await cancel_and_wait(stopping)
+            if not joining.done():
+                await cancel_and_wait(joining, log_errors_to=logger)
+        if joining.cancelled():
+            return
+        try:
+            result = joining.result()
         except Exception as exc:
             logger.warning("Buzz auto-join failed for %s: %s", self._relay_channel_id, exc)
             return
@@ -470,6 +490,8 @@ class BuzzRelaySource(BaseSourceProvider):
                 connected_at = time.monotonic()
                 if self._config.auto_join:
                     await self._join_channel()
+                if self._should_stop():
+                    break
                 if self._config.announce_presence:
                     presence_task = asyncio.create_task(self._presence_loop())
                 async for event in self._client.subscribe_channel(
@@ -490,23 +512,14 @@ class BuzzRelaySource(BaseSourceProvider):
                         await emit(parsed)
                         self._record_message()
             except Exception as exc:
-                if getattr(self._client, "close_code", None) == _CLOSE_GRACEFUL_RESTART:
-                    # Deliberate relay restart — replayed events are deduped by
-                    # id (idempotency_key), so reconnect promptly and quietly.
-                    logger.info(
-                        "Buzz source %s: relay restarting (close code 1012), reconnecting",
-                        self._channel_id,
-                    )
-                else:
-                    self._set_status(SourceStatus.ERROR, exception_text(exc))
-                    logger.warning(
-                        "Buzz source %s error: %s", self._channel_id, exception_text(exc)
-                    )
+                self._report_failure(exc)
             finally:
                 await cancel_and_wait(presence_task)
                 close_code = getattr(self._client, "close_code", None)
-                with contextlib.suppress(Exception):
-                    await self._client.close()
+                if not self._should_stop():
+                    # A stop closes the client itself, once its goodbye is said.
+                    with contextlib.suppress(Exception):
+                        await self._client.close()
             if close_code == _CLOSE_COMMUNITY_DELETED:
                 self._end_for_deleted_community()
                 return
@@ -518,6 +531,24 @@ class BuzzRelaySource(BaseSourceProvider):
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)
         self._set_status(SourceStatus.STOPPED)
+
+    def _report_failure(self, exc: Exception) -> None:
+        """Say why the connection ended, in the status and the log: nothing
+        once a stop was asked, the stop having closed it; quietly on the
+        relay's restart (close 1012); an error otherwise."""
+        if self._should_stop():
+            return
+        if getattr(self._client, "close_code", None) == _CLOSE_GRACEFUL_RESTART:
+            # Deliberate relay restart — replayed events are deduped by
+            # id (idempotency_key), so reconnect promptly and quietly.
+            logger.info(
+                "Buzz source %s: relay restarting (close code 1012), reconnecting",
+                self._channel_id,
+            )
+            return
+        text = exception_text(exc)
+        self._set_status(SourceStatus.ERROR, text)
+        logger.warning("Buzz source %s error: %s", self._channel_id, text)
 
     def _end_for_deleted_community(self) -> None:
         """End the source, in error, when the relay closed with 1008: Block's
@@ -540,23 +571,34 @@ class BuzzRelaySource(BaseSourceProvider):
         self._end_listener = listener
 
     async def stop(self) -> None:
-        """Stop receiving and close the relay connection."""
+        """Stop receiving and close the relay connection.
+
+        The connection is closed here alone, once the goodbye is said, even
+        when the stop is cancelled during it: ``start()`` leaves it to the
+        stop, so as not to close it under the goodbye."""
         await super().stop()
+        try:
+            await self._say_goodbye()
+        finally:
+            with contextlib.suppress(Exception):
+                await self._client.close()
+        logger.info("Buzz source %s stopped", self._channel_id)
+
+    async def _say_goodbye(self) -> None:
+        """Say the agent is offline, and leave the channel where configured,
+        while the socket may still be up."""
         if self._config.announce_presence:
-            # Published while the socket may still be up: a deliberate stop
-            # flips the agent's dot to offline at once instead of leaving it
-            # "online" until the relay-side presence TTL lapses.
+            # A deliberate stop flips the agent's dot to offline at once
+            # instead of leaving it "online" until the relay-side presence
+            # TTL lapses.
             with contextlib.suppress(Exception):
                 await self._client.publish_presence("offline")
         if self._config.leave_on_stop:
-            # Best-effort NIP-29 leave (kind 9022) while the socket may still
-            # be up. Opt-in: see ``BuzzConfig.leave_on_stop`` for the private-
-            # channel lockout caveat.
+            # Best-effort NIP-29 leave (kind 9022). Opt-in: see
+            # ``BuzzConfig.leave_on_stop`` for the private-channel lockout
+            # caveat.
             with contextlib.suppress(Exception):
                 await self._client.leave_channel(self._relay_channel_id)
-        with contextlib.suppress(Exception):
-            await self._client.close()
-        logger.info("Buzz source %s stopped", self._channel_id)
 
 
 def _lasted(connected_at: float | None) -> bool:

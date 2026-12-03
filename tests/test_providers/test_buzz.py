@@ -708,6 +708,53 @@ class TestBuzzRelaySourceLifecycle:
         assert errors[0] == "TimeoutError"
         assert "Buzz source buzz-main error: TimeoutError" in caplog.text
 
+    @pytest.mark.parametrize("stopped_during", ["the_auth", "the_auth_s_answer", "the_join"])
+    async def test_a_stop_during_the_connection_says_no_status_after_it(
+        self, buzz_source, stopped_during
+    ) -> None:
+        """A stop that comes while the connection is made ends the source with
+        no status after it: not the error of the AUTH the stop's close cut,
+        nor the connection the AUTH's answer completes, nor the join's answer,
+        no longer waited for. Nothing is subscribed to."""
+        source = buzz_source()
+        client = source.client
+        statuses: list[SourceStatus] = []
+        source._watch_status(statuses.append)
+        reached = asyncio.Event()
+        stop_asked = asyncio.Event()
+
+        async def connect() -> None:
+            if stopped_during == "the_join":
+                return
+            reached.set()
+            if stopped_during == "the_auth":
+                await client.released.wait()  # the stop's close
+                raise RuntimeError("connection closed before NIP-42 auth completed (code None)")
+            await stop_asked.wait()
+
+        async def join_channel(channel_id: str) -> dict[str, Any]:
+            reached.set()
+            await asyncio.Event().wait()  # the relay never answers
+            return {}
+
+        async def emit(message: Any) -> Any: ...
+
+        client.connect = connect
+        client.join_channel = join_channel
+        task = asyncio.create_task(source.start(emit))
+        await asyncio.wait_for(reached.wait(), timeout=2)
+        stopping = asyncio.create_task(source.stop())
+        await until(source._should_stop, timeout=2)
+        stop_asked.set()
+        await asyncio.wait_for(stopping, timeout=2)
+        await asyncio.wait_for(task, timeout=2)
+        connected = [SourceStatus.CONNECTED] if stopped_during == "the_join" else []
+        assert statuses == [SourceStatus.CONNECTING, *connected]
+        health = await source.healthcheck()
+        assert (health.status, health.error) == (SourceStatus.STOPPED, None)
+        assert client.subscribe_kinds == "unset"
+        assert client.presence == ["offline"]
+
     async def test_leave_on_stop_opt_in(self, buzz_source) -> None:
         source = buzz_source()
         await source.stop()
@@ -737,6 +784,70 @@ class TestBuzzRelaySourceLifecycle:
         await _run_source_once(source, lambda client: bool(client.presence))
         assert source.client.presence[0] == "online"
         assert source.client.presence[-1] == "offline"
+
+    async def test_a_stop_during_the_join_closes_the_connection_after_its_goodbye(
+        self, buzz_source
+    ) -> None:
+        """The starting loop, which the stop cuts out of the join, leaves the
+        connection to the stop: it is closed once the goodbye is said, not
+        under it."""
+        source = buzz_source()
+        client = source.client
+        calls: list[str] = []
+        joining = asyncio.Event()
+        answered = asyncio.Event()
+        close = client.close
+
+        async def join_channel(channel_id: str) -> dict[str, Any]:
+            joining.set()
+            await asyncio.Event().wait()  # the relay never answers
+            return {}
+
+        async def publish_presence(status: str = "online") -> dict[str, Any]:
+            calls.append(status)
+            await answered.wait()
+            calls.append(f"{status} answered")
+            return {}
+
+        async def closing() -> None:
+            calls.append("close")
+            await close()
+
+        async def emit(message: Any) -> Any: ...
+
+        client.join_channel = join_channel
+        client.publish_presence = publish_presence
+        client.close = closing
+        task = asyncio.create_task(source.start(emit))
+        await asyncio.wait_for(joining.wait(), timeout=2)
+        stopping = asyncio.create_task(source.stop())
+        await asyncio.wait_for(task, timeout=2)
+        answered.set()
+        await asyncio.wait_for(stopping, timeout=2)
+        assert calls == ["offline", "offline answered", "close"]
+
+    async def test_a_stop_cancelled_during_its_goodbye_closes_the_connection(
+        self, buzz_source
+    ) -> None:
+        """The connection is the stop's to close, the starting loop leaving it
+        alone once a stop is asked: a stop cancelled while it says goodbye
+        still closes it."""
+        source = buzz_source()
+        client = source.client
+        saying = asyncio.Event()
+
+        async def publish_presence(status: str = "online") -> dict[str, Any]:
+            saying.set()
+            await asyncio.Event().wait()  # the relay never answers
+            return {}
+
+        client.publish_presence = publish_presence
+        stopping = asyncio.create_task(source.stop())
+        await asyncio.wait_for(saying.wait(), timeout=2)
+        stopping.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await stopping
+        assert client.released.is_set()
 
     async def test_no_offline_when_presence_disabled(self, buzz_source) -> None:
         config = BuzzConfig(relay_url="wss://relay", private_key="nsec1x", announce_presence=False)
