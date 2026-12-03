@@ -15,6 +15,7 @@ from collections.abc import Callable
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
+import httpx
 import pytest
 from pydantic import ValidationError
 from websockets.exceptions import InvalidProxy, InvalidURI, SecurityError
@@ -323,6 +324,67 @@ class TestBuzzProvider:
         setattr(source.client, _CALLS[call][0], AsyncMock(side_effect=failure))
         result = await _CALLS[call][1](BuzzProvider(source))
         assert (result.success, result.error) == (False, error)
+
+    @pytest.mark.parametrize("call", list(_CALLS))
+    @pytest.mark.parametrize(
+        ("refused", "words", "piece"),
+        [
+            # An unencoded "/" ends the authority: httpx reads the password's
+            # head as the port.
+            ("http://user:s3cr/et@proxy.example:3128", "Invalid port: '***'", "s3cr"),
+            ("http://proxy.example:s3'cr", "Invalid port: '***'", "s3"),
+            ("http://user:pw@1.2.3.999:3128", "Invalid IPv4 address: '***'", "999"),
+            ("http://user:pw@[s3cr::zz]:3128", "Invalid IPv6 address: '***'", "s3cr"),
+            (
+                "http://user:pw@s3crét‍́.example:3128",
+                "Invalid IDNA hostname: '***'",
+                "s3cr",
+            ),
+            (
+                "http://user:s3cr\tet@proxy.example:3128",
+                "Invalid non-printable ASCII character in URL, '***' at position 16.",
+                "\\t",
+            ),
+            (
+                "ftp://user:s3cr@proxy.example:3128",
+                "Unknown scheme for proxy URL URL('ftp://proxy.example:3128')",
+                "user",
+            ),
+        ],
+        ids=["port", "port_with_a_quote", "ipv4", "ipv6", "idna", "nonprintable", "scheme"],
+    )
+    async def test_a_proxy_httpx_refuses_is_not_repeated(
+        self, call, refused, words, piece, caplog
+    ) -> None:
+        """buzzkit builds an httpx client for each post, with the proxy the
+        environment names; httpx's refusal of a proxy (or a relay URL) repeats
+        the piece it cannot read, a piece of the password among them. The
+        result's error and the log keep httpx's words, that piece written
+        ``***`` and the user information left out."""
+        source = _make_source()
+
+        async def post(*_: Any, **__: Any) -> dict[str, Any]:
+            httpx.AsyncClient(proxy=refused)
+            raise AssertionError(f"httpx took {refused!r}")
+
+        setattr(source.client, _CALLS[call][0], post)
+        result = await _CALLS[call][1](BuzzProvider(source))
+        assert (result.success, result.error) == (False, words)
+        assert words in caplog.text
+        assert piece not in caplog.text
+
+    async def test_a_url_component_httpx_refuses_is_not_repeated(self, caplog) -> None:
+        """httpx's other words for a non-printable character, naming the URL
+        component it is in."""
+        source = _make_source()
+        source.client.send_message = AsyncMock(
+            side_effect=lambda *_: httpx.URL("http://proxy.example", host="s3cr\tet")
+        )
+        result = await _CALLS["send"][1](BuzzProvider(source))
+        assert result.error == (
+            "Invalid non-printable ASCII character in URL host component, '***' at position 4."
+        )
+        assert "\\t" not in caplog.text
 
     @pytest.mark.parametrize("root", [ROOT, ROOT.upper()])
     async def test_threaded_send_passes_reply_to(self, root) -> None:

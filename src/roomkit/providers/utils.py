@@ -43,6 +43,20 @@ _URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
 # Greedy up to the last "@" before the authority ends, as without_user_information
 # takes the last "@".
 _URL_USER_INFORMATION = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@")
+# A string as repr() writes it, in either quote.
+_REPR = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
+# A URL parser's refusals that repeat the piece of the URL they cannot read,
+# up to that piece: urllib's, for a URL websockets reads (a port that is no
+# number; an authority NFKC turns a character of into a delimiter), and
+# httpx's 0.27 to 0.29 (``httpx._urlparse``: a port, a host, a non-printable
+# character).
+_REFUSED_URL_PIECE = re.compile(
+    r"(?P<head>Port could not be cast to integer value as |Invalid port: "
+    r"|Invalid IPv[46] address: |Invalid IDNA hostname: "
+    r"|Invalid non-printable ASCII character in URL(?: \w+ component)?, )"
+    rf"(?:{_REPR})"
+    rf"|(?P<netloc>netloc )(?:{_REPR})(?= contains invalid characters under NFKC normalization)"
+)
 
 
 def without_user_information(url: str) -> str:
@@ -60,6 +74,21 @@ def without_user_information(url: str) -> str:
 def without_urls_user_information(text: str) -> str:
     """*text* with the user information of each URL it writes left out."""
     return _URL_USER_INFORMATION.sub(r"\1", text)
+
+
+def without_refused_url_pieces(text: str) -> str:
+    """*text* with the piece of a URL that urllib or httpx repeats when it
+    cannot read it written ``'***'``, their words kept.
+
+    An unencoded ``/``, ``?``, ``#`` or ``@`` in a password moves where the
+    parser cuts the URL, and the piece it then refuses (``Invalid port:
+    's3cr'``) may be part of the password; a proxy written with no host has
+    its password read as the port, and a character NFKC turns into a
+    delimiter (a fullwidth at sign, U+FF20) makes urllib name the whole
+    authority. Every such refusal is masked, whatever URL it names: nothing
+    is guessed about what is a secret.
+    """
+    return _REFUSED_URL_PIECE.sub(lambda m: f"{m['head'] or m['netloc']}'***'", text)
 
 
 def exception_text(exc: BaseException) -> str:

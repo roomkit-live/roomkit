@@ -23,6 +23,7 @@ from roomkit.models.event import TextContent
 from roomkit.providers.buzz.config import BuzzConfig
 from roomkit.providers.utils import (
     exception_text,
+    without_refused_url_pieces,
     without_urls_user_information,
     without_user_information,
 )
@@ -94,11 +95,6 @@ _CLOSE_GRACEFUL_RESTART = 1012
 # Close code Block's relay sends only when the community is deleted (policy
 # violation, reason "community deleted"): there is nothing to reconnect to.
 _CLOSE_COMMUNITY_DELETED = 1008
-# urllib's words for a port that is no number, which it follows with the port.
-_PORT_NOT_A_NUMBER = "Port could not be cast to integer value as"
-# urllib's words for an authority NFKC turns a character of into a delimiter,
-# which come after the authority itself.
-_NFKC_REFUSED = " contains invalid characters under NFKC normalization"
 
 
 def parse_buzz_event(
@@ -645,23 +641,4 @@ def _failure_text(exc: Exception) -> str:
         text = f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
     else:
         text = without_urls_user_information(exception_text(exc))
-    return _without_urllib_refusal(text)
-
-
-def _without_urllib_refusal(text: str) -> str:
-    """*text* without the part of a URL urllib names when it cannot read it.
-
-    The relay URL and a proxy are read by urllib. An unencoded ``/``, ``?``
-    or ``#`` in a password ends the URL's authority there, and a proxy
-    written with no host reads its password as the port: urllib names that
-    piece when it is no number (``Port could not be cast to integer value
-    as 'se'``). A character NFKC turns into a delimiter (a fullwidth at
-    sign, U+FF20) makes it name the whole authority, the password with it.
-    Those two messages are rewritten, whichever URL they name; any other
-    text is left alone.
-    """
-    if text.startswith(_PORT_NOT_A_NUMBER):
-        return f"{_PORT_NOT_A_NUMBER} '***'"
-    if text.startswith("netloc ") and text.endswith(_NFKC_REFUSED):
-        return f"netloc '***'{_NFKC_REFUSED}"
-    return text
+    return without_refused_url_pieces(text)

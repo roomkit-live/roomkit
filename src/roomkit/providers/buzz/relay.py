@@ -15,7 +15,12 @@ from typing import TYPE_CHECKING, Any
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers.buzz.base import BuzzRelayProvider
-from roomkit.providers.utils import exception_text, extract_event_text
+from roomkit.providers.utils import (
+    exception_text,
+    extract_event_text,
+    without_refused_url_pieces,
+    without_urls_user_information,
+)
 
 if TYPE_CHECKING:
     from roomkit.sources.buzz import BuzzRelaySource
@@ -65,8 +70,9 @@ class BuzzProvider(BuzzRelayProvider):
             else:
                 result = await client.send_message(to, text)
         except Exception as exc:
-            logger.warning("Buzz send failed: %s", exc)
-            return ProviderResult(success=False, error=exception_text(exc))
+            error = _failure_text(exc)
+            logger.warning("Buzz send failed: %s", error)
+            return ProviderResult(success=False, error=error)
         return _answered(result)
 
     async def send_reaction(self, target_event_id: str, emoji: str) -> ProviderResult:
@@ -77,8 +83,9 @@ class BuzzProvider(BuzzRelayProvider):
         try:
             result = await client.react(target_event_id, emoji)
         except Exception as exc:
-            logger.warning("Buzz reaction failed: %s", exc)
-            return ProviderResult(success=False, error=exception_text(exc))
+            error = _failure_text(exc)
+            logger.warning("Buzz reaction failed: %s", error)
+            return ProviderResult(success=False, error=error)
         return _answered(result)
 
     async def remove_reaction(self, reaction_event_id: str) -> ProviderResult:
@@ -89,9 +96,18 @@ class BuzzProvider(BuzzRelayProvider):
         try:
             result = await client.remove_reaction(reaction_event_id)
         except Exception as exc:
-            logger.warning("Buzz reaction removal failed: %s", exc)
-            return ProviderResult(success=False, error=exception_text(exc))
+            error = _failure_text(exc)
+            logger.warning("Buzz reaction removal failed: %s", error)
+            return ProviderResult(success=False, error=error)
         return _answered(result)
+
+
+def _failure_text(exc: Exception) -> str:
+    """The words of a failed post, nothing of a URL's credentials in them:
+    buzzkit builds an httpx client for each post, and httpx repeats a piece
+    of a proxy (or of the relay URL) it cannot read, and the user of one whose
+    scheme it refuses. The error is logged, and a host may show it."""
+    return without_refused_url_pieces(without_urls_user_information(exception_text(exc)))
 
 
 def _reply_root(event: RoomEvent) -> str | None:
