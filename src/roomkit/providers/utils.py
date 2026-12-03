@@ -49,28 +49,6 @@ def without_user_information(url: str) -> str:
     return f"{scheme}://{host}" if separator and _URI_SCHEME.fullmatch(scheme) else host
 
 
-def without_password(text: str, url: str) -> str:
-    """*text* with each piece of *url*'s password written ``***``.
-
-    A password with an unencoded ``/``, ``?`` or ``#`` ends the URL's
-    authority there for a parser, which may then name the piece before it:
-    urllib reads it as the port (``Port could not be cast to integer value
-    as 'se'``). Each piece the password is cut into at those characters is
-    left out, the longest first; a password without them is one piece.
-    """
-    head, at, _ = url.rpartition("@")
-    if not at:
-        return text
-    scheme, separator, rest = head.partition("://")
-    user_information = rest if separator and _URI_SCHEME.fullmatch(scheme) else head
-    _, colon, password = user_information.partition(":")
-    if not colon:
-        return text
-    for piece in sorted(filter(None, re.split(r"[/?#]", password)), key=len, reverse=True):
-        text = text.replace(piece, "***")
-    return text
-
-
 def without_urls_user_information(text: str) -> str:
     """*text* with the user information of each URL it writes left out."""
     return _URL_USER_INFORMATION.sub(r"\1", text)

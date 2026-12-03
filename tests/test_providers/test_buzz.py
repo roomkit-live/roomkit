@@ -801,17 +801,33 @@ class TestBuzzRelaySourceLifecycle:
         assert "secret" not in caplog.text
         assert "cret" not in words
 
+    @pytest.mark.parametrize(
+        ("relay_url", "failure", "words"),
+        [
+            (
+                "wss://user:se/s3cret@relay.local",
+                ValueError("Port could not be cast to integer value as 'se'"),
+                "Port could not be cast to integer value as '***'",
+            ),
+            (
+                "wss://relay.local:443/a@b",
+                OSError("Connect call failed ('127.0.0.1', 443)"),
+                "Connect call failed ('127.0.0.1', 443)",
+            ),
+        ],
+        ids=["a_slash_in_its_password", "an_at_in_its_path"],
+    )
     async def test_a_relay_url_s_password_is_left_out_of_a_failure(
-        self, buzz_source, caplog
+        self, buzz_source, caplog, relay_url, failure, words
     ) -> None:
         """An unencoded ``/`` in the relay URL's password ends its authority
-        for urllib, which names the piece before it as the port: each piece of
-        the configured password is left out of the failure's words."""
-        config = BuzzConfig(relay_url="wss://user:se/s3cret@relay.local", private_key="nsec1x")
-        failure = ValueError("Port could not be cast to integer value as 'se'")
+        for urllib, which names the piece after the ``:`` as the port: that
+        piece is left out of the failure's words. A relay URL whose port
+        reads, an ``@`` in its path, keeps its failure's words."""
+        config = BuzzConfig(relay_url=relay_url, private_key="nsec1x")
         error = await _first_failure(buzz_source(config=config), failure, caplog)
-        assert error == "Port could not be cast to integer value as '***'"
-        assert "'se'" not in caplog.text
+        assert error == words
+        assert f"Buzz source buzz-main error: {words}" in caplog.text
 
     @pytest.mark.parametrize("stopped_during", ["the_auth", "the_auth_s_answer", "the_join"])
     async def test_a_stop_during_the_connection_says_no_status_after_it(

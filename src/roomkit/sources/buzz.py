@@ -16,6 +16,7 @@ import logging
 import time
 from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
+from urllib.parse import urlsplit
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.delivery import InboundMessage
@@ -23,7 +24,6 @@ from roomkit.models.event import TextContent
 from roomkit.providers.buzz.config import BuzzConfig
 from roomkit.providers.utils import (
     exception_text,
-    without_password,
     without_urls_user_information,
     without_user_information,
 )
@@ -95,6 +95,8 @@ _CLOSE_GRACEFUL_RESTART = 1012
 # Close code Block's relay sends only when the community is deleted (policy
 # violation, reason "community deleted"): there is nothing to reconnect to.
 _CLOSE_COMMUNITY_DELETED = 1008
+# urllib's words for a port that is no number, which it follows with the port.
+_PORT_NOT_A_NUMBER = "Port could not be cast to integer value as"
 
 
 def parse_buzz_event(
@@ -641,4 +643,23 @@ def _failure_text(exc: Exception, relay_url: str) -> str:
         text = f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
     else:
         text = without_urls_user_information(exception_text(exc))
-    return without_password(text, relay_url)
+    return _without_port_piece(text, relay_url)
+
+
+def _without_port_piece(text: str, relay_url: str) -> str:
+    """*text* without the piece of the relay URL's password urllib names as
+    its port.
+
+    An unencoded ``/``, ``?`` or ``#`` in the password ends the URL's
+    authority there for urllib, which then reads the piece of the password
+    after its ``:`` as the port, and names it when it is no number: ``Port
+    could not be cast to integer value as 'se'``. Only that message, for the
+    configured URL, is rewritten; a URL whose port reads is left alone.
+    """
+    try:
+        _ = urlsplit(relay_url).port
+    except ValueError as refused:
+        named = str(refused)
+        if named.startswith(_PORT_NOT_A_NUMBER):
+            return text.replace(named, f"{_PORT_NOT_A_NUMBER} '***'")
+    return text
