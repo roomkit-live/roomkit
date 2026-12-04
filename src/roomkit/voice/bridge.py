@@ -358,17 +358,22 @@ class AudioBridge:
         gives each leg a frame of slack against arrival jitter. A stall of
         the loop restarts the count from now rather than catch up in a burst
         of windows; the backlog it leaves is the legs' to cut (Leg).
+
+        Deadlines are counted in nanoseconds: counted in float seconds, a
+        window's deadline can round past the end of that window once a float
+        second no longer resolves a nanosecond (RMK-2411).
         """
-        start = _clock.monotonic()
+        window_ns = WINDOW_MS * 1_000_000
+        start = _clock.monotonic_ns()
         windows = idle = 0
         while True:
             windows += 1
-            deadline = start + windows * WINDOW_MS / 1000
-            delay = deadline - _clock.monotonic()
+            deadline = start + windows * window_ns
+            delay = deadline - _clock.monotonic_ns()
             if delay > 0:
-                await _clock.sleep(delay)
-            if _clock.monotonic() - deadline >= WINDOW_MS / 1000:
-                start, windows = _clock.monotonic(), 0
+                await _clock.sleep(delay / 1_000_000_000)
+            if _clock.monotonic_ns() - deadline >= window_ns:
+                start, windows = _clock.monotonic_ns(), 0
             with self._lock:
                 if self._mix_buffers.get(room_id) is not buf:
                     return

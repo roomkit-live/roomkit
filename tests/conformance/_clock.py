@@ -53,6 +53,9 @@ class VirtualClock:
     def monotonic(self) -> float:
         return self._now_ns / 1_000_000_000
 
+    def monotonic_ns(self) -> int:
+        return self._now_ns
+
     async def sleep(self, seconds: float) -> None:
         if seconds <= 0:
             await asyncio.sleep(0)

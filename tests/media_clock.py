@@ -21,6 +21,9 @@ class SetClock:
     def monotonic(self) -> float:
         return self.now
 
+    def monotonic_ns(self) -> int:
+        return round(self.now * 1_000_000_000)
+
     async def sleep(self, seconds: float) -> None:
         self.slept.append(seconds)
 

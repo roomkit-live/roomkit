@@ -74,6 +74,9 @@ class _Clock:
     def monotonic(self) -> float:
         return time.monotonic() + self.offset
 
+    def monotonic_ns(self) -> int:
+        return time.monotonic_ns() + round(self.offset * 1_000_000_000)
+
     async def sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
 

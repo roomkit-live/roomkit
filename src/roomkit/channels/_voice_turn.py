@@ -36,6 +36,7 @@ _MAX_PENDING_AUDIO_BYTES = 1_048_576
 # way (RFC §12): beyond the STT stream's own 5 s and a batch fallback, it is lost.
 _TRANSCRIPT_WAIT_MAX_S = 10.0
 _TRANSCRIPT_POLL_S = 0.05
+_NS_PER_S = 1_000_000_000
 
 
 class DueTranscript:
@@ -83,8 +84,8 @@ class VoiceTurnHost(Protocol):
         _pending_turns: Accumulated turn entries per session, awaiting turn completion.
         _pending_audio: Accumulated raw audio per session for audio-native turn detectors.
         _turn_speech_state: Per session, whether the user is speaking and the
-            ``_clock.monotonic()`` of the last speech onset or end, written from VAD
-            events, so a wait for an incomplete turn measures silence, not time.
+            ``_clock.monotonic_ns()`` of the last speech onset or end, written from
+            VAD events, so a wait for an incomplete turn measures silence, not time.
         _turn_transcripts_due: Per session, how many ended segments' transcripts
             have not reached the turn yet (see :class:`DueTranscript`).
         _turn_wait_tasks: The pending wait per session, cancelled when replaced.
@@ -103,7 +104,7 @@ class VoiceTurnHost(Protocol):
     _pending_turn_speakers: dict[str, SpeakerAttribution]
     _transcript_locks: dict[str, asyncio.Lock]
     _pending_audio: dict[str, bytearray]
-    _turn_speech_state: dict[str, tuple[bool, float]]
+    _turn_speech_state: dict[str, tuple[bool, int]]
     _turn_transcripts_due: dict[str, int]
     _turn_wait_tasks: dict[str, asyncio.Task[None]]
     _scheduled_tasks: set[asyncio.Task[Any]]
@@ -128,7 +129,7 @@ class VoiceTurnMixin:
     _pending_turn_speakers: dict[str, SpeakerAttribution]
     _transcript_locks: dict[str, asyncio.Lock]
     _pending_audio: dict[str, bytearray]
-    _turn_speech_state: dict[str, tuple[bool, float]]
+    _turn_speech_state: dict[str, tuple[bool, int]]
     _turn_transcripts_due: dict[str, int]
     _turn_wait_tasks: dict[str, asyncio.Task[None]]
     _scheduled_tasks: set[asyncio.Task[Any]]
@@ -339,28 +340,32 @@ class VoiceTurnMixin:
         it continues it. Its evaluation then completes the turn or arms a new
         wait; one that is lost holds it no longer than ``_TRANSCRIPT_WAIT_MAX_S``.
         """
-        silence_since = _clock.monotonic()
+        # In nanoseconds: in float seconds, what is left once the silence has
+        # lasted wait_s can come out an ulp above zero, and waiting that ulp
+        # outlasts the wait (RMK-2411).
+        wait_ns = round(wait_s * _NS_PER_S)
+        silence_since = _clock.monotonic_ns()
         while True:
             with self._state_lock:
-                speaking, changed_at = self._turn_speech_state.get(session_id, (False, 0.0))
+                speaking, changed_at = self._turn_speech_state.get(session_id, (False, 0))
                 transcript_due = session_id in self._turn_transcripts_due
             if speaking:
                 # The user is talking: the turn goes on, and silence restarts when they stop.
                 await _clock.sleep(wait_s)
                 continue
             silence_since = max(silence_since, changed_at)
-            overdue = _clock.monotonic() - (silence_since + wait_s)
+            overdue = _clock.monotonic_ns() - (silence_since + wait_ns)
             if overdue < 0:
-                await _clock.sleep(-overdue)
+                await _clock.sleep(-overdue / _NS_PER_S)
             elif not transcript_due:
                 return
-            elif overdue < _TRANSCRIPT_WAIT_MAX_S:
+            elif overdue < _TRANSCRIPT_WAIT_MAX_S * _NS_PER_S:
                 await _clock.sleep(_TRANSCRIPT_POLL_S)
             else:
                 logger.warning(
                     "Transcript of %s still due %.0f s after the turn's wait: routing without it",
                     session_id,
-                    overdue,
+                    overdue / _NS_PER_S,
                 )
                 return
 
@@ -389,13 +394,13 @@ class VoiceTurnMixin:
     def _user_speaking_again(self, session_id: str) -> bool:
         """Whether the VAD hears speech that started after the segment being judged."""
         with self._state_lock:
-            speaking, _ = self._turn_speech_state.get(session_id, (False, 0.0))
+            speaking, _ = self._turn_speech_state.get(session_id, (False, 0))
         return speaking
 
     def _note_turn_speech(self, session_id: str, speaking: bool) -> None:
         """Record a VAD speech onset or end for the turn wait. Safe from the audio thread."""
         with self._state_lock:
-            self._turn_speech_state[session_id] = (speaking, _clock.monotonic())
+            self._turn_speech_state[session_id] = (speaking, _clock.monotonic_ns())
 
     def _cancel_turn_wait(self, session_id: str) -> None:
         """Drop the session's wait and speech state (session unbound)."""
@@ -464,9 +469,10 @@ class VoiceTurnMixin:
         if handle is None:
             return
         with self._state_lock:
-            speaking, since = self._turn_speech_state.get(session.id, (False, 0.0))
+            speaking, since = self._turn_speech_state.get(session.id, (False, 0))
+        # In seconds, the reading the unheard turn measures resumed speech on.
         self._unheard_turns.register(
-            session.id, handle, speaking_since=since if speaking else None
+            session.id, handle, speaking_since=since / _NS_PER_S if speaking else None
         )
         if await_delivery:
             await self._await_delivery(session, handle)

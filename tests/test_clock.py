@@ -23,6 +23,9 @@ def test_the_real_clock_is_read_by_default() -> None:
     before = time.monotonic()
     reading = _clock.monotonic()
     assert before <= reading <= time.monotonic()
+    before_ns = time.monotonic_ns()
+    reading_ns = _clock.monotonic_ns()
+    assert before_ns <= reading_ns <= time.monotonic_ns()
 
 
 async def test_an_installed_clock_is_read_and_waited_on_until_its_block_ends() -> None:

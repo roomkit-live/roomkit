@@ -14,10 +14,15 @@ default is the real clock, so nothing changes for an integrator; a test
 installs a clock of its own with :func:`installed` to drive those paths without
 waiting real time.
 
-Only the paths that read :func:`monotonic`, :func:`sleep` and :func:`wait_for`
-follow an installed clock. Work handed to another thread (an inbound DSP
-thread, a recorder's writer) still runs on real time: the clock decides when a
-wait on the event loop ends, never how long a thread takes.
+Only the paths that read :func:`monotonic`, :func:`monotonic_ns`, :func:`sleep`
+and :func:`wait_for` follow an installed clock. Work handed to another thread
+(an inbound DSP thread, a recorder's writer) still runs on real time: the clock
+decides when a wait on the event loop ends, never how long a thread takes.
+
+A path that waits out what is left of a duration counts its deadline in
+:func:`monotonic_ns`. Counted in float seconds, the deadline can round past
+the moment the duration ends, and the wait for what is left then outlasts the
+duration on a clock that counts in nanoseconds.
 """
 
 from __future__ import annotations
@@ -30,10 +35,15 @@ from typing import Protocol
 
 
 class Clock(Protocol):
-    """What a clock gives the timed paths: a reading and two waits."""
+    """What a clock gives the timed paths: a reading, in seconds and in
+    nanoseconds, and two waits."""
 
     def monotonic(self) -> float:
         """Seconds on a clock that never goes back, as ``time.monotonic``."""
+        ...
+
+    def monotonic_ns(self) -> int:
+        """The same clock in whole nanoseconds, as ``time.monotonic_ns``."""
         ...
 
     async def sleep(self, seconds: float) -> None:
@@ -52,6 +62,9 @@ class _RealClock:
     def monotonic(self) -> float:
         return time.monotonic()
 
+    def monotonic_ns(self) -> int:
+        return time.monotonic_ns()
+
     async def sleep(self, seconds: float) -> None:
         await asyncio.sleep(seconds)
 
@@ -65,6 +78,12 @@ _current: Clock = _RealClock()
 def monotonic() -> float:
     """The installed clock's reading, ``time.monotonic()`` by default."""
     return _current.monotonic()
+
+
+def monotonic_ns() -> int:
+    """The installed clock's reading in nanoseconds, ``time.monotonic_ns()`` by
+    default: what a deadline is counted in."""
+    return _current.monotonic_ns()
 
 
 async def sleep(seconds: float) -> None:

@@ -4,7 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import threading
+import time
 
+import pytest
+
+from roomkit import _clock
 from roomkit.channels.voice import VoiceChannel
 from roomkit.models.enums import HookTrigger
 from roomkit.voice.audio_frame import AudioFrame
@@ -13,6 +17,7 @@ from roomkit.voice.pipeline.turn.base import TurnDecision
 from roomkit.voice.pipeline.turn.mock import MockTurnDetector
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
+from tests.conformance._clock import VirtualClock
 
 
 class _MockSTT:
@@ -419,6 +424,30 @@ class TestIncompleteTurnWait:
             if c.args[1] == HookTrigger.ON_TURN_COMPLETE
         ]
         assert len(complete) == 1
+
+    async def test_the_wait_ends_as_its_silence_passes_on_the_media_clock(self):
+        # A start at which a deadline taken in float seconds outlasts the wait:
+        # 3000.001234567 + 0.8 rounds one ulp above 3000.801234567, the
+        # clock's reading once the 800 ms have passed (RMK-2411).
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(time, "monotonic_ns", lambda: 3_000_001_234_567)
+            clock = VirtualClock()
+        with _clock.installed(clock):
+            channel, backend, session, fw = _wired_channel(
+                MockTurnDetector(decisions=[_INCOMPLETE]),
+                [VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio1")],
+                ["Combien de boards je vois,"],
+                turn_incomplete_wait_ms=800,
+            )
+            await backend.simulate_audio(session, AudioFrame(data=b"\x00\x00"))
+            await _judged_incomplete(fw)
+            await _until(lambda: clock.pending() == 1)
+            await clock.advance(799)
+            assert _routed_texts(fw) == []
+
+            await clock.advance(1)
+            await _routed(fw, ["Combien de boards je vois,"])
+            await channel.close()
 
     async def test_speech_during_the_wait_cancels_it_and_joins_the_turn(self):
         channel, backend, session, fw = _wired_channel(

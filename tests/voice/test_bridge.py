@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import struct
+import time
 from collections.abc import Iterator
 
 import numpy as np
@@ -738,8 +739,14 @@ class TestMixerProviders:
 
 @pytest.fixture
 def mixing_clock() -> Iterator[VirtualClock]:
-    """The bridge's mixing windows on a clock the test moves (RMK-2051)."""
-    clock = VirtualClock()
+    """The bridge's mixing windows on a clock the test moves (RMK-2051).
+
+    Started at 8,400,000 s, where a float second no longer resolves a
+    nanosecond: window deadlines counted in float seconds fell due a
+    nanosecond past their window there, the third one first (RMK-2411)."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setattr(time, "monotonic_ns", lambda: 8_400_000_000_000_000)
+        clock = VirtualClock()
     with _clock.installed(clock):
         yield clock
 

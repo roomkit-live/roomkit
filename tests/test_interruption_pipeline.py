@@ -11,9 +11,12 @@ discarding it.
 from __future__ import annotations
 
 import asyncio
+import time
 from datetime import UTC, datetime, timedelta
 
-from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
+import pytest
+
+from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, _clock
 from roomkit.channels.voice import TTSPlaybackState
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelType
@@ -22,6 +25,7 @@ from roomkit.voice.base import VoiceSession
 from roomkit.voice.interruption import InterruptionConfig, InterruptionStrategy
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from tests.channel_tasks import settled
+from tests.conformance._clock import VirtualClock
 
 
 async def _voice_room(
@@ -87,6 +91,39 @@ class TestConfirmedStrategyInterrupts:
         assert session.id not in channel._playing_sessions
 
         await kit.close()
+
+    async def test_speech_sustained_for_the_minimum_on_the_media_clock_confirms(self) -> None:
+        """The second look comes once ``min_speech_ms`` has passed on the media
+        clock, and the speech it measures has lasted that long: it confirms."""
+        # A start at which 300 ms measured off float seconds comes out short of
+        # 300: 3000.301234567 - 3000.001234567 is 299.9999999997 ms (RMK-2411).
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(time, "monotonic_ns", lambda: 3_000_001_234_567)
+            clock = VirtualClock()
+        with _clock.installed(clock):
+            kit, channel, session = await _voice_room(
+                InterruptionConfig(strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300)
+            )
+            barge_ins: list[object] = []
+
+            @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+            async def on_barge_in(event, context):
+                barge_ins.append(event)
+
+            _playing(channel, session.id)
+            channel._on_pipeline_vad_event(session, VADEvent(type=VADEventType.SPEECH_START))
+            async with asyncio.timeout(5):
+                while clock.pending() != 1:
+                    await asyncio.sleep(0.001)
+            await clock.advance(299)
+            assert barge_ins == []
+            assert clock.pending() == 1, "the second look came before min_speech_ms"
+
+            await clock.advance(1)
+            async with asyncio.timeout(5):
+                while not barge_ins:
+                    await asyncio.sleep(0.001)
+            await kit.close()
 
     async def test_speech_shorter_than_minimum_does_not_interrupt(self) -> None:
         """A blip during playback stays a blip — and stays suppressed."""

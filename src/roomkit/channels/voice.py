@@ -420,7 +420,7 @@ class VoiceChannel(
         self._transcript_locks: dict[str, asyncio.Lock] = {}
         # Pending audio for audio-native turn detectors (session_id -> accumulated PCM)
         self._pending_audio: dict[str, bytearray] = {}
-        self._turn_speech_state: dict[str, tuple[bool, float]] = {}
+        self._turn_speech_state: dict[str, tuple[bool, int]] = {}
         self._turn_transcripts_due: dict[str, int] = {}
         self._turn_wait_tasks: dict[str, asyncio.Task[None]] = {}
         # The routed turn per session whose response is not heard yet (RFC §12.3.12)
@@ -1746,7 +1746,7 @@ class VoiceChannel(
         self._cancel_barge_in_confirmation(session.id)
         self._schedule(
             self._confirm_barge_in(
-                session, room_id, delay_ms, onset=_clock.monotonic(), from_vad=from_vad
+                session, room_id, delay_ms, onset=_clock.monotonic_ns(), from_vad=from_vad
             ),
             name=f"barge_in_confirm:{session.id}",
         )
@@ -1932,10 +1932,16 @@ class VoiceChannel(
         room_id: str,
         delay_ms: int,
         *,
-        onset: float,
+        onset: int,
         from_vad: bool,
     ) -> None:
-        """Re-evaluate a pending interruption once the speech has sustained."""
+        """Re-evaluate a pending interruption once the speech has sustained.
+
+        *onset* is ``_clock.monotonic_ns()`` at the arming. The duration is
+        counted in nanoseconds: measured off float seconds, speech that lasted
+        exactly the strategy's minimum can come out a millisecond short of it,
+        and the second look then waits that millisecond more (RMK-2411).
+        """
         task = asyncio.current_task()
         if task is not None:
             with self._state_lock:
@@ -1947,7 +1953,7 @@ class VoiceChannel(
                 if playback is None:
                     return
                 words, transcript_expected = self._barge_in_words(session.id)
-                speech_duration_ms = int((_clock.monotonic() - onset) * 1000)
+                speech_duration_ms = (_clock.monotonic_ns() - onset) // 1_000_000
                 # The words of speech still under way: its last may be cut.
                 decision = self._judge_barge_in(
                     session.id,
