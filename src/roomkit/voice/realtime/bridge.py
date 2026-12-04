@@ -350,32 +350,27 @@ class RealtimeAVBridge:
                 disconnect's error, logged instead once connect() is
                 cancelled.
         """
+        state = _new_call(backend_session, participant_id)
+        await self._connect(state)
+        return state.provider_session
+
+    async def _connect(self, state: _CallState) -> None:
+        """Connect *state*'s call as :meth:`connect` does, *state* built by
+        the caller, who can then tell a call refused from one hung up
+        meanwhile (``state.closed``)."""
         if self._closed:
             raise RuntimeError("RealtimeAVBridge is closed")
-        caller = participant_id or backend_session.participant_id or "unknown"
-        provider_session = VoiceSession(
-            id=backend_session.id,
-            room_id=backend_session.room_id or backend_session.id,
-            participant_id=caller,
-            channel_id="realtime-av-bridge",
-            state=VoiceSessionState.CONNECTING,
-        )
-        state = _CallState(
-            backend_session=backend_session,
-            provider_session=provider_session,
-        )
         async with self._turn(state):
             if self._closed:
                 raise RuntimeError("RealtimeAVBridge closed while the call connected")
             if state.closed:
-                return provider_session
-            self._calls[backend_session.id] = state
+                return
+            self._calls[state.backend_session.id] = state
             try:
-                await self._connect_call(state, caller)
+                await self._connect_call(state, state.provider_session.participant_id)
             except BaseException:
                 self._drop_call(state)
                 raise
-        return provider_session
 
     @contextlib.asynccontextmanager
     async def _turn(self, state: _CallState) -> AsyncIterator[None]:
@@ -625,16 +620,23 @@ class RealtimeAVBridge:
         """Handle incoming call from SIP's backend: connect it, then hand
         it to ``on_call``. The backend answered the call before this runs:
         one the bridge refuses, closed or its connect failed, is declined
-        (RMK-2412); one hung up as it connected is not handed on."""
+        (RMK-2412); one hung up as it connected is neither declined nor
+        handed on (RMK-2449). Its caller is gone, and a backend finds a call
+        by its session id, which a new call of the caller may hold already:
+        a decline would hang that call up."""
         caller = sip_session.metadata.get("caller", "unknown")
         logger.info("Incoming call from %s", caller)
 
+        state = _new_call(sip_session, caller)
         try:
-            provider_session = await self.connect(sip_session, participant_id=caller)
+            await self._connect(state)
         except Exception as exc:
+            if state.closed:
+                logger.info("Call ended as it connected, not declined: %s", sip_session.id[:8])
+                return
             await self._decline(sip_session, caller, exc)
             return
-        if not self._is_up(provider_session):
+        if not self._is_up(state):
             logger.info("Call ended as it connected: %s", sip_session.id[:8])
             return
 
@@ -658,11 +660,10 @@ class RealtimeAVBridge:
                 exc_info=True,
             )
 
-    def _is_up(self, provider_session: VoiceSession) -> bool:
-        """Whether the call of *provider_session* is still the bridge's: not
-        hung up, nor disconnected, while it connected."""
-        state = self._calls.get(provider_session.id)
-        return state is not None and state.provider_session is provider_session
+    def _is_up(self, state: _CallState) -> bool:
+        """Whether *state*'s call is still the bridge's: not hung up, nor
+        disconnected, while it connected."""
+        return self._calls.get(state.backend_session.id) is state and not state.closed
 
     def _on_backend_disconnect(self, session: object) -> None:
         sid = getattr(session, "id", None)
@@ -897,6 +898,21 @@ class RealtimeAVBridge:
     ) -> None:
         if self._on_transcription is not None and is_final:
             self._on_transcription(role, text, is_final)
+
+
+def _new_call(backend_session: VoiceSession, participant_id: str | None) -> _CallState:
+    """The state of a call of *backend_session* to connect, with the
+    provider session it is connected as; *participant_id*, its caller,
+    else the backend session's."""
+    caller = participant_id or backend_session.participant_id or "unknown"
+    provider_session = VoiceSession(
+        id=backend_session.id,
+        room_id=backend_session.room_id or backend_session.id,
+        participant_id=caller,
+        channel_id="realtime-av-bridge",
+        state=VoiceSessionState.CONNECTING,
+    )
+    return _CallState(backend_session=backend_session, provider_session=provider_session)
 
 
 def _cancel_requests() -> int:

@@ -1189,6 +1189,33 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         assert ended == ["call-1"] * len(handlers)
         assert provider.opened == provider.closed == ["conn1"]
 
+    async def test_a_hung_up_call_refused_hangs_up_no_new_call_of_its_session(self) -> None:
+        """A caller hangs up while the provider connects their call, calls
+        again on the same session id, then the first call's connect fails.
+        The first call is not declined: its caller is gone, and a backend
+        hangs up a call by its session id, the new call's too. Before, the
+        decline hung up the new call, which then connected all the same:
+        handed to ``on_call``, its connection left open with no caller."""
+        provider = _IdKeyedProvider(connect_error=ConnectionError("handshake refused"))
+        backend = _CallsById()
+        handed: list[str] = []
+        bridge = RealtimeAVBridge(provider, backend, on_call=lambda s: handed.append(s.id))
+        handshake = provider.hold()
+        first = backend.answer(_call())
+        await asyncio.wait_for(provider.connecting.wait(), 1)
+        await backend.caller_hangs_up(_call())
+        second = backend.answer(_call())
+        await _loop_turns()
+
+        handshake.set()
+        await asyncio.wait_for(asyncio.gather(first, second), 1)
+
+        assert backend.hung_up_by_the_bridge == []
+        assert backend.live == {"call-1": 2}
+        assert handed == ["call-1"]
+        assert provider.connections == {"call-1": "conn2"}
+        await bridge.close()
+
     async def test_a_connect_cancelled_while_it_waits_connects_nothing(self) -> None:
         """Cancelled while it waits for the connect under way on its session
         id, a connect() ends cancelled without waiting further: it connects
@@ -1311,6 +1338,34 @@ class _AnsweringBackend(MockVoiceBackend):
         await super().disconnect(session)
         if self._hang_up_error is not None:
             raise self._hang_up_error
+
+
+class _CallsById(_AnsweringBackend):
+    """An answering backend that finds a call by its session id, as SIP's
+    finds its dialog: disconnect() hangs up the live call of that id,
+    which ``hung_up_by_the_bridge`` records by its number, the first call
+    answered 1."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.live: dict[str, int] = {}
+        self.hung_up_by_the_bridge: list[int] = []
+        self._answered = 0
+
+    def answer(self, session: VoiceSession) -> asyncio.Task[Any]:
+        self._answered += 1
+        self.live[session.id] = self._answered
+        return super().answer(session)
+
+    async def caller_hangs_up(self, session: VoiceSession) -> None:
+        self.live.pop(session.id, None)
+        await self.simulate_client_disconnected(session)
+
+    async def disconnect(self, session: VoiceSession) -> None:
+        call = self.live.pop(session.id, None)
+        if call is not None:
+            self.hung_up_by_the_bridge.append(call)
+        await super().disconnect(session)
 
 
 class TestRealtimeAVBridgeIncomingCall:
