@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import sys
+import threading
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
 from typing import Any
@@ -15,6 +16,7 @@ import roomkit.providers.anam.avatar as anam_avatar
 from roomkit.providers.anam.avatar import AnamAvatarProvider
 from roomkit.providers.anam.config import AnamConfig
 from tests.private_module import load_private_copy
+from tests.unawaited import never_awaited
 
 
 def _build_mock_anam() -> MagicMock:
@@ -73,6 +75,7 @@ class _AudioInput:
 
     async def end_sequence(self) -> None:
         self._sessions.audio.append((self._session, "end"))
+        self._sessions.turn_ended.set()
 
 
 class _AnamSessions:
@@ -84,7 +87,7 @@ class _AnamSessions:
     connection, until ``release()``; ``held`` is set once one is held.
     ``fail_close`` makes the next exit raise, its session left open.
     ``audio`` keeps the audio each session received; ``audio_sent`` is set
-    once a chunk is."""
+    once a chunk is, ``turn_ended`` once the end of a turn is."""
 
     def __init__(self) -> None:
         self.opened = 0
@@ -92,6 +95,7 @@ class _AnamSessions:
         self.exits = 0
         self.audio: list[tuple[int, str]] = []
         self.audio_sent = asyncio.Event()
+        self.turn_ended = asyncio.Event()
         self.fail_close = False
         self.reading = 0
         self.personas: list[dict[str, Any]] = []
@@ -249,6 +253,61 @@ class TestAnamAvatarProvider:
         assert sessions.opened == sessions.closed == 2
         assert sessions.reading == 0
         assert sessions.audio == [(2, "chunk")]
+
+    async def test_audio_fed_from_a_worker_thread_reaches_the_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Audio and the end of a turn fed from a worker thread, as an
+        AudioVideoChannel's avatar worker feeds them, reach the session
+        (RMK-2420): the thread runs no event loop, and both were dropped."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+
+        assert await asyncio.to_thread(provider.feed_audio, b"\x01\x00") == []
+        await asyncio.to_thread(provider.end_turn)
+        await asyncio.wait_for(sessions.turn_ended.wait(), 1)
+        await provider.stop()
+
+        assert sessions.audio == [(1, "chunk"), (1, "end")]
+
+    async def test_audio_a_worker_thread_feeds_as_stop_begins_reaches_no_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Audio a worker thread feeds while started, which the loop takes
+        once stop() has begun, reaches no session: it is being closed."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+
+        worker = threading.Thread(
+            target=lambda: (provider.feed_audio(b"\x01\x00"), provider.end_turn())
+        )
+        worker.start()
+        worker.join()  # the loop is held: what the worker handed it waits
+        await provider.stop()  # begins before the loop takes it
+
+        assert sessions.audio == []
+        assert sessions.opened == sessions.closed == 1
+
+    def test_audio_fed_once_its_loop_has_closed_is_dropped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Audio fed once the loop the avatar started on has closed is
+        dropped, nothing raised and nothing left unawaited (RMK-909)."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        asyncio.run(provider.start(b""))
+
+        with never_awaited() as unawaited:
+            assert provider.feed_audio(b"\x01\x00") == []
+            provider.end_turn()
+
+        assert unawaited == []
+        assert sessions.audio == []
 
     async def test_a_failed_close_is_logged_without_the_key(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture

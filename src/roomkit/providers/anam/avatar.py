@@ -25,11 +25,12 @@ Requirements:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Coroutine
 from typing import Any
 
-from roomkit.core.task_utils import cancel_and_wait, close_unstarted, log_task_exception
+from roomkit.core.task_utils import cancel_and_wait, log_task_exception
 from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.anam.config import AnamConfig
 from roomkit.video.avatar.base import AvatarProvider
@@ -116,6 +117,9 @@ class AnamAvatarProvider(AvatarProvider):
         # or closes, and a call between would open a second session or
         # leave one open.
         self._lifecycle = asyncio.Lock()
+        # The loop start() ran on, which the session's SDK objects belong to:
+        # audio fed from another thread is handed to it.
+        self._home_loop: asyncio.AbstractEventLoop | None = None
 
     # -- AvatarProvider ABC implementation -------------------------------------
 
@@ -156,6 +160,7 @@ class AnamAvatarProvider(AvatarProvider):
         if self._started:
             return
         _ensure_deps()
+        self._home_loop = asyncio.get_running_loop()
         # A session a cancelled stop() left open is closed before another opens.
         await self._close_session()
         self._closed = False
@@ -210,21 +215,21 @@ class AnamAvatarProvider(AvatarProvider):
             pcm_data: Raw PCM int16 LE audio bytes.
             sample_rate: Ignored (uses constructor's ``audio_sample_rate``).
 
-        Nothing is sent once stop() has begun, even one cut short: its
-        session is being closed.
+        From any thread, as AudioVideoChannel's avatar worker feeds it: the
+        send runs on the loop start() ran on. Nothing is sent once stop() has
+        begun, even one cut short: its session is being closed.
         """
-        if self._started and self._audio_stream is not None:
-            self._schedule_async(self._audio_stream.send_audio_chunk(pcm_data))
+        self._send_to_session(lambda stream: stream.send_audio_chunk(pcm_data))
         return []
 
     def end_turn(self) -> None:
         """Signal end of a TTS response turn.
 
         Must be called when TTS finishes, otherwise the avatar
-        freezes waiting for more audio.
+        freezes waiting for more audio. From any thread, as
+        :meth:`feed_audio`.
         """
-        if self._started and self._audio_stream is not None:
-            self._schedule_async(self._audio_stream.end_sequence())
+        self._send_to_session(lambda stream: stream.end_sequence())
 
     def flush(self) -> list[Any]:
         """Signal end of turn and return empty (frames arrive async)."""
@@ -261,18 +266,32 @@ class AnamAvatarProvider(AvatarProvider):
         self._session = None
         self._audio_stream = None
 
-    # -- Async scheduling ------------------------------------------------------
+    # -- Audio hand-off --------------------------------------------------------
 
-    @staticmethod
-    def _schedule_async(coro: Any) -> None:
-        """Schedule an async coroutine from sync context; where no loop runs
-        it is closed, never left unawaited."""
-        try:
-            loop = asyncio.get_running_loop()
-        except RuntimeError:
-            close_unstarted(coro)
+    def _send_to_session(self, send: Callable[[Any], Coroutine[Any, Any, Any]]) -> None:
+        """Start *send* on the session's audio input, on the home loop. A
+        caller on another thread hands it over, as pipeline callbacks go to
+        their home loop (RMK-392): its thread runs no loop. The send is built
+        on the loop, so a loop closed meanwhile leaves nothing unawaited."""
+        loop = self._home_loop
+        if not self._started or loop is None:
             return
-        task = loop.create_task(coro)
+        try:
+            on_home_loop = asyncio.get_running_loop() is loop
+        except RuntimeError:
+            on_home_loop = False
+        if on_home_loop:
+            self._start_send(send)
+            return
+        with contextlib.suppress(RuntimeError):  # the loop has closed
+            loop.call_soon_threadsafe(self._start_send, send)
+
+    def _start_send(self, send: Callable[[Any], Coroutine[Any, Any, Any]]) -> None:
+        """On the home loop: start *send*, unless stop() has begun since."""
+        stream = self._audio_stream
+        if not self._started or stream is None:
+            return
+        task = asyncio.get_running_loop().create_task(send(stream))
         task.add_done_callback(log_task_exception)
 
     # -- Video callbacks -------------------------------------------------------

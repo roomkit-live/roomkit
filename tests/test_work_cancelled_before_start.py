@@ -23,7 +23,6 @@ from roomkit.core.task_utils import held_runs
 from roomkit.models.delivery import InboundResult
 from roomkit.models.enums import ChannelType, EventType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
-from roomkit.providers.anam.avatar import AnamAvatarProvider
 from roomkit.turns import TurnExecutor
 from roomkit.turns.base import ExecutorLink
 from roomkit.voice.backends.mock import MockVoiceBackend
@@ -376,18 +375,11 @@ async def test_a_session_start_refused_closes_its_connection() -> None:
 
 
 async def _sent(*_: Any) -> None:
-    """A host's callback work, or an avatar's send."""
+    """A host's callback work."""
 
 
 def test_a_trace_callback_s_coroutine_returned_where_no_loop_runs_is_closed() -> None:
     with never_awaited() as unawaited:
         _safe_invoke(_sent, cast(Any, None))
-
-    assert unawaited == []
-
-
-def test_an_avatar_s_send_scheduled_where_no_loop_runs_is_closed() -> None:
-    with never_awaited() as unawaited:
-        AnamAvatarProvider._schedule_async(_sent())
 
     assert unawaited == []
