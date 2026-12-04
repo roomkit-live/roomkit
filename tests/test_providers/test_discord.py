@@ -448,13 +448,15 @@ class TestDiscordBotProvider:
     ) -> None:
         """Each part of a composite is a message of its own, sent as that
         part alone is, in order, where nothing was sent
-        (``empty_message``); the result names the first message."""
+        (``empty_message``); the result names the first message, and lists
+        every message's id."""
         channel = _make_channel_mock()
         _numbering(channel)
         provider = DiscordBotProvider(_make_source(channel=channel))
         result = await provider.send(_make_event(CompositeContent(parts=parts)), to="999")
         assert result.success
         assert result.provider_message_id == "1"
+        assert result.metadata == {"sent_message_ids": [str(n + 1) for n in range(len(messages))]}
         assert _sent(channel) == messages
 
     async def test_a_composite_s_reply_is_its_first_message(self) -> None:

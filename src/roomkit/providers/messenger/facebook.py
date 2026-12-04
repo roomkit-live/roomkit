@@ -34,6 +34,7 @@ from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.http_errors import (
     RETRYABLE_STATUS_CODES,
     final_refusal,
+    fully_sent,
     partly_sent,
     refused_with_status,
 )
@@ -83,7 +84,6 @@ class FacebookMessengerProvider(MessengerProvider):
             return final_refusal("invalid_media", result_cls=ProviderResult)
         if not messages:
             return final_refusal("empty_message", result_cls=ProviderResult)
-        anchor: str | None = None
         sent: list[ProviderResult] = []
         for message in messages:
             result = await self._send_message(message, to)
@@ -91,8 +91,7 @@ class FacebookMessengerProvider(MessengerProvider):
                 # A retry would send the messages before it again.
                 return partly_sent(result, sent)
             sent.append(result)
-            anchor = anchor or result.provider_message_id
-        return ProviderResult(success=True, provider_message_id=anchor)
+        return fully_sent(sent)
 
     async def _send_message(self, message: _Message, to: str) -> ProviderResult:
         """Send one message to *to*."""

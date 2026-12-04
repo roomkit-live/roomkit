@@ -430,3 +430,5 @@ async def track_delivery(status: DeliveryStatus) -> None:
 # Process status webhooks from providers
 await kit.process_delivery_status(status)
 ```
+
+A send that can go out as several messages answers with its first message's id as `provider_message_id`, and every id sent, in order, in `metadata["sent_message_ids"]`: when it goes out whole, one message or many, and when it fails after a message went out. These are a Telegram text around a large code block, or a composite; a VoiceMeUp SMS in segments; a Messenger media and its caption, or a composite; a Discord composite; and a WhatsApp personal composite. A status webhook names each message by its own id.

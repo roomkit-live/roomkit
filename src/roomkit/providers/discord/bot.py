@@ -23,7 +23,12 @@ from roomkit.models.event import (
     RoomEvent,
 )
 from roomkit.providers.discord.base import DiscordProvider
-from roomkit.providers.http_errors import final_refusal, partly_sent, refused_with_status
+from roomkit.providers.http_errors import (
+    final_refusal,
+    fully_sent,
+    partly_sent,
+    refused_with_status,
+)
 from roomkit.providers.utils import exception_text, parse_data_uri
 from roomkit.sources.base import SourceStatus
 from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -112,7 +117,8 @@ class DiscordBotProvider(DiscordProvider):
     async def _send_all(self, channel: Any, messages: list[dict[str, Any]]) -> ProviderResult:
         """Send each of *messages* (``channel.send`` keyword arguments) to
         *channel*, in order; the first Discord refuses ends the send, final
-        once a message went out. The result names the first message."""
+        once a message went out. The result names the first message, and
+        lists every one (``fully_sent``)."""
         import aiohttp
         import discord
 
@@ -126,8 +132,7 @@ class DiscordBotProvider(DiscordProvider):
                 return partly_sent(_failed(exc, discord), sent)
             self._record_send_ms((time.monotonic() - t0) * 1000)
             sent.append(ProviderResult(success=True, provider_message_id=str(message.id)))
-        # send() hands at least one message.
-        return sent[0]
+        return fully_sent(sent)
 
     async def send_reaction(self, channel_id: str, message_id: str, emoji: str) -> None:
         """React with ``emoji`` to message ``message_id`` of channel

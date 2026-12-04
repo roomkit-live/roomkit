@@ -97,17 +97,36 @@ def partly_sent[R: ProviderResult](failure: R, sent: Sequence[ProviderResult]) -
 
     A retry sends the whole event again, so the chat would get those messages
     twice: once one went out, *failure* is declared not retryable, and carries
-    what went out, the first message's id as ``provider_message_id`` and
-    every id in ``metadata["sent_message_ids"]``. With nothing sent it is
-    returned as is.
+    what went out as :func:`fully_sent` names it: the first message's id as
+    ``provider_message_id`` and every id in ``metadata["sent_message_ids"]``.
+    With nothing sent it is returned as is.
     """
     if not sent:
         return failure
-    ids = [result.provider_message_id for result in sent if result.provider_message_id]
+    ids = _ids_of(sent)
     metadata = {**failure.metadata, "retryable": False, "sent_message_ids": ids}
     return failure.model_copy(
         update={"provider_message_id": ids[0] if ids else None, "metadata": metadata}
     )
+
+
+def fully_sent(sent: Sequence[ProviderResult]) -> ProviderResult:
+    """The result of a send that went out whole as the messages of *sent*,
+    in order: its first message's id as ``provider_message_id``, and every id
+    in ``metadata["sent_message_ids"]``, as :func:`partly_sent` names the
+    messages a failure leaves sent. A provider that can send an event as
+    several messages answers every success so, one message or many."""
+    ids = _ids_of(sent)
+    return ProviderResult(
+        success=True,
+        provider_message_id=ids[0] if ids else None,
+        metadata={"sent_message_ids": ids},
+    )
+
+
+def _ids_of(sent: Sequence[ProviderResult]) -> list[str]:
+    """The ids of the messages of *sent* that have one, in order."""
+    return [result.provider_message_id for result in sent if result.provider_message_id]
 
 
 def handle_http_error(

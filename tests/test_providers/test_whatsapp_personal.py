@@ -531,11 +531,12 @@ class TestWhatsAppPersonalProvider:
 
         assert heard == [(event.id, message_id) for message_id in reported]
 
-    async def test_a_composite_sent_whole_answers_with_its_last_message(
+    async def test_a_composite_sent_whole_answers_with_its_first_message(
         self, _mock_jid: MagicMock
     ) -> None:
-        """A composite sent whole answers with its last message's id, as
-        before on_sent heard of each (RMK-2414)."""
+        """A composite sent whole answers with its first message's id, and
+        lists every message's, as a failure after one went out does
+        (RMK-2404)."""
         source = _make_source()
         source.client.send_image = AsyncMock(
             side_effect=[MagicMock(ID=f"wa-{n}") for n in (1, 2, 3)]
@@ -549,7 +550,8 @@ class TestWhatsAppPersonalProvider:
 
         result = await provider.send(event, "1234567890")
 
-        assert (result.success, result.provider_message_id) == (True, "wa-3")
+        assert (result.success, result.provider_message_id) == (True, "wa-1")
+        assert result.metadata == {"sent_message_ids": ["wa-1", "wa-2", "wa-3"]}
 
     async def test_close_is_noop(self, _mock_jid: MagicMock) -> None:
         source = _make_source()

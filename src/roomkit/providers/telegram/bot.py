@@ -26,7 +26,7 @@ from roomkit.models.event import (
     RoomEvent,
     VideoContent,
 )
-from roomkit.providers.http_errors import final_refusal, partly_sent
+from roomkit.providers.http_errors import final_refusal, fully_sent, partly_sent
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.base import TelegramProvider
 
@@ -46,7 +46,8 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
 
         Once one message went out, a failure is final and names the messages
         sent (``partly_sent``), as a retry would send them again. The result
-        names the first message. Nothing to send is refused with
+        names the first message, and lists every one (``fully_sent``).
+        Nothing to send is refused with
         ``empty_message``, and a media Telegram cannot fetch, a ``data:`` URI
         or a reference (RFC §6.4), with ``invalid_media``, before any message.
         """
@@ -60,7 +61,7 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             failure = await self._send_part(to, part, sent)
             if failure is not None:
                 return partly_sent(failure, sent)
-        return ProviderResult(success=True, provider_message_id=_first_id(sent))
+        return fully_sent(sent)
 
     async def _send_part(
         self, to: str, content: EventContent, sent: list[ProviderResult]
@@ -356,10 +357,3 @@ def _kept(result: ProviderResult, sent: list[ProviderResult]) -> ProviderResult 
         return result
     sent.append(result)
     return None
-
-
-def _first_id(sent: list[ProviderResult]) -> str | None:
-    """The id a send split into *sent* answers with: its first message's."""
-    return next(
-        (result.provider_message_id for result in sent if result.provider_message_id), None
-    )

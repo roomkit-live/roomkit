@@ -203,14 +203,15 @@ class TestFacebookMessengerProvider:
         """A message carries a text or an attachment, never both: each part
         of a composite is a message, in order, a composite's own parts
         included, and a media's caption the text after its attachment. The
-        result names the first message."""
-        transport = _Graph((200, _success_response("mid.1")), (200, _success_response("mid.2")))
+        result names the first message, and lists every message's id."""
+        transport = _Graph(*[(200, _success_response(f"mid.{n}")) for n in (1, 2, 3)])
         media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
         parts: list[EventContent] = [TextContent(body="Here it is"), media]
         content = CompositeContent(parts=[CompositeContent(parts=parts)] if nested else parts)
         result = await _provider(transport).send(_event(content), to="user-1")
         assert result.success
         assert result.provider_message_id == "mid.1"
+        assert result.metadata == {"sent_message_ids": ["mid.1", "mid.2", "mid.3"]}
         assert _messages(transport) == [
             {"text": "Here it is"},
             _attachment("image", PICTURE),

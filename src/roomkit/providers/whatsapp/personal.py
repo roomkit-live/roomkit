@@ -26,7 +26,7 @@ from roomkit.models.event import (
     TextContent,
     VideoContent,
 )
-from roomkit.providers.http_errors import final_refusal, partly_sent
+from roomkit.providers.http_errors import final_refusal, fully_sent, partly_sent
 from roomkit.providers.utils import parse_data_uri
 from roomkit.providers.whatsapp.base import WhatsAppProvider
 from roomkit.sources.base import SourceStatus
@@ -166,7 +166,7 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
             )
 
             await self._report_sent(event.id, sent)
-            return sent[-1]
+            return fully_sent(sent)
 
         except Exception as exc:
             logger.error("Failed to send WhatsApp personal message: %s", exc)

@@ -735,7 +735,8 @@ class TestTelegramSplitSends:
 
         assert len(transport.requests) > 1
         assert (result.success, result.provider_message_id) == (True, "70")
-        assert result.metadata == {}
+        sent = [str(70 + n) for n in range(len(transport.requests))]
+        assert result.metadata == {"sent_message_ids": sent}
 
     @pytest.mark.parametrize(
         ("content", "failing", "methods"),
@@ -868,7 +869,8 @@ class TestTelegramComposites:
         self, parts: list[EventContent], calls: list[tuple[str, dict[str, Any]]]
     ) -> None:
         """A text before a picture is a message of its own, never the
-        picture's caption: a text takes 4096 characters, a caption 1024."""
+        picture's caption: a text takes 4096 characters, a caption 1024. The
+        result names the first message, and lists every one."""
         transport = _MethodTransport()
         provider = TelegramBotProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
@@ -877,7 +879,7 @@ class TestTelegramComposites:
         await provider.close()
 
         assert (result.success, result.provider_message_id) == (True, "70")
-        assert result.metadata == {}
+        assert result.metadata == {"sent_message_ids": [str(70 + n) for n in range(len(calls))]}
         assert _sent(transport) == calls
 
     @pytest.mark.parametrize(
