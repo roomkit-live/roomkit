@@ -340,10 +340,12 @@ class OpenAILiveProvider(
                 on_open=lambda: self._user_turn_opened(session),
                 on_close=lambda text: self._user_turn_closed(session, text),
             ),
+            # The assistant's turn tells its own connection, which ``state``
+            # names once built: the one under the session id may be newer.
             assistant_turn=TurnGrouper(
                 self._turn_gap_s,
-                on_open=lambda: self._assistant_turn_opened(session),
-                on_close=lambda text: self._assistant_turn_closed(session, text),
+                on_open=lambda: self._assistant_turn_opened(state),
+                on_close=lambda text: self._assistant_turn_closed(state, text),
             ),
         )
         await self._abandon_previous_connection(session)
@@ -405,15 +407,23 @@ class OpenAILiveProvider(
         await self._discard(state, error_message=message)
 
     async def _discard(self, state: _LiveSession, *, error_message: str | None = None) -> None:
-        """Remove one exact connection from the ownership map and close it."""
+        """Remove one exact connection from the ownership map and close it.
+
+        The calls it leaves are reported to the application's callbacks,
+        which may await while the session connects again under its id: a
+        session connected again meanwhile is neither ended nor reported
+        lost (RMK-2494)."""
         session = state.session
         if self._states.get(session.id) is state:
             del self._states[session.id]
         state.user_turn.cancel()
         state.assistant_turn.cancel()
         await self._abandon_open_calls(state)
-        was_active = session.state == VoiceSessionState.ACTIVE
-        session.state = VoiceSessionState.ENDED
+        current = self._states.get(session.id)
+        reconnected = current is not None and current.session is session
+        was_active = session.state == VoiceSessionState.ACTIVE and not reconnected
+        if not reconnected:
+            session.state = VoiceSessionState.ENDED
         if not state.started.is_set():
             state.start_error = state.start_error or (
                 error_message or "connection closed before session.started"

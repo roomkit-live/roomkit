@@ -25,6 +25,7 @@ import asyncio
 import contextlib
 import logging
 import time
+from collections.abc import Callable
 from functools import partial
 from typing import Any, NoReturn, cast
 
@@ -250,7 +251,9 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
             callback_agent_response_correction=self._make_correction_cb(session),
             callback_user_transcript=self._make_user_transcript_cb(session),
             callback_latency_measurement=self._make_latency_cb(session),
-            callback_end_session=self._make_end_session_cb(session),
+            # The end told is this conversation's, which ``conversation``
+            # names once built: the one under the session id may be newer.
+            callback_end_session=self._make_end_session_cb(session, lambda: conversation),
         )
 
         await self._abandon_previous_connection(session)
@@ -514,14 +517,16 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
 
         return cb
 
-    def _make_end_session_cb(self, session: VoiceSession) -> Any:
-        """The SDK ended the conversation — surface it unless we asked for it."""
+    def _make_end_session_cb(self, session: VoiceSession, conversation: Callable[[], Any]) -> Any:
+        """The SDK ended the conversation — surface it unless we asked for it.
+        *conversation* names the one that ended (:meth:`_fail_session`)."""
 
         async def cb() -> None:
             if session.id in self._closing:
                 return
             await self._fail_session(
                 session,
+                conversation(),
                 "session_ended",
                 "The ElevenLabs conversation was closed by the service",
             )
@@ -701,18 +706,30 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         except Exception as exc:
             if session.id in self._closing:
                 return
-            await self._fail_session(session, "connection_failed", str(exc))
+            await self._fail_session(session, conversation, "connection_failed", str(exc))
         else:
             if session.id not in self._closing and session.id in self._sessions:
                 await self._fail_session(
                     session,
+                    conversation,
                     "session_ended",
                     "The ElevenLabs conversation ended before RoomKit disconnected it",
                 )
 
-    async def _fail_session(self, session: VoiceSession, code: str, message: str) -> None:
-        """Report a session lost from under us, exactly once."""
-        if session.id not in self._sessions:
+    async def _fail_session(
+        self, session: VoiceSession, conversation: Any, code: str, message: str
+    ) -> None:
+        """Report *session* lost with *conversation*, exactly once.
+
+        Only while *conversation* is the one under the session id: the
+        application's callbacks may await while a new connection of the id
+        registers, whose records are then under it (RMK-2494). The session
+        is ended, and its loss reported, unless it connected again
+        meanwhile."""
+        if (
+            self._sessions.get(session.id) is not session
+            or self._conversations.get(session.id) is not conversation
+        ):
             return
 
         logger.error("ElevenLabs session %s failed (%s): %s", session.id, code, message)
@@ -720,9 +737,12 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         if ready is not None and not ready.done():
             ready.set_exception(RuntimeError(message))
         await self._end_response(session)
-        abandoned = self._reject_pending_tools(session, message)
-        self._forget_session(session.id)
-        await self._abandon_tool_calls(session, abandoned)
+        if self._conversations.get(session.id) is conversation:
+            abandoned = self._reject_pending_tools(session, message)
+            self._forget_session(session.id)
+            await self._abandon_tool_calls(session, abandoned)
+        if self._sessions.get(session.id) is session:
+            return
 
         session.state = VoiceSessionState.ENDED
         await self._fire(self._error_callbacks, session, code, message, label="error")

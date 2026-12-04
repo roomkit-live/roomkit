@@ -191,7 +191,7 @@ async def _elevenlabs_disconnects() -> tuple[Told, list[str]]:
 async def _elevenlabs_conversation_fails() -> tuple[Told, list[str]]:
     provider, session, told = _elevenlabs_waiting_on("c1")
 
-    await provider._fail_session(session, "session_ended", "ended by the service")
+    await provider._fail_session(session, None, "session_ended", "ended by the service")
 
     return told, ["c1"]
 

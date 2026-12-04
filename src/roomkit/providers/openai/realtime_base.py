@@ -475,17 +475,32 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         *,
         error_message: str | None = None,
     ) -> None:
-        """Remove one exact socket from every ownership map and close it."""
+        """Remove one exact socket from every ownership map and close it.
+
+        Its records go before the first await: the calls it leaves are
+        reported to the application's callbacks, which may await while a
+        new connection of the session id registers, and the records under
+        the id are then the new connection's (RMK-2494). The session is
+        ended, and its loss reported, unless it connected again meanwhile."""
         if self._connections.get(session.id) is not ws:
             return
         self._connections.pop(session.id, None)
         self._sessions.pop(session.id, None)
         self._receive_tasks.pop(session.id, None)
-        await self._abandon_open_calls(session)
         self._forget_session(session.id)
+        await self._abandon_open_calls(session)
+        if self._sessions.get(session.id) is not session:
+            await self._end_discarded_session(session, error_message)
+        with contextlib.suppress(Exception):
+            await asyncio.wait_for(ws.close(), timeout=_CLOSE_TIMEOUT)
+
+    async def _end_discarded_session(
+        self, session: VoiceSession, error_message: str | None
+    ) -> None:
+        """End *session*, whose socket was discarded, and report its loss
+        with *error_message* when it was active."""
         was_active = session.state == VoiceSessionState.ACTIVE
         session.state = VoiceSessionState.ENDED
-
         if error_message is not None and was_active:
             logger.warning("%s %s", self._log_tag, error_message)
             await self._fire(
@@ -495,8 +510,6 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
                 error_message,
                 label="error",
             )
-        with contextlib.suppress(Exception):
-            await asyncio.wait_for(ws.close(), timeout=_CLOSE_TIMEOUT)
 
     async def _retire_lost_connection(self, session: VoiceSession, ws: Any, message: str) -> None:
         """Handle exceptional and clean peer closes with identical teardown."""

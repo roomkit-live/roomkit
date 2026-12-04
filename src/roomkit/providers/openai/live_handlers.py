@@ -152,14 +152,17 @@ class OpenAILiveEventHandlersMixin(RealtimeVoiceProvider):
             label="transcription",
         )
 
-    async def _assistant_turn_opened(self, session: VoiceSession) -> None:
-        state = self._states.get(session.id)
-        if state is not None:
-            state.responding = True
+    async def _assistant_turn_opened(self, state: _LiveSession) -> None:
+        session = state.session
+        state.responding = True
         logger.info("[%s] response_start (synthesized, session %s)", _LOG_TAG, session.id)
         await self._fire(self._response_start_callbacks, session, label="response_start")
 
-    async def _assistant_turn_closed(self, session: VoiceSession, text: str) -> None:
+    async def _assistant_turn_closed(self, state: _LiveSession, text: str) -> None:
+        """The turn of *state*'s connection closed: its own flag is cleared,
+        not that of the connection under its session id once the callbacks
+        awaited, which may be a newer one (RMK-2494)."""
+        session = state.session
         if text.strip():
             await self._fire(
                 self._transcription_callbacks,
@@ -169,9 +172,7 @@ class OpenAILiveEventHandlersMixin(RealtimeVoiceProvider):
                 True,
                 label="transcription",
             )
-        state = self._states.get(session.id)
-        if state is not None:
-            state.responding = False
+        state.responding = False
         logger.info("[%s] response_end (synthesized, session %s)", _LOG_TAG, session.id)
         await self._fire(self._response_end_callbacks, session, label="response_end")
 

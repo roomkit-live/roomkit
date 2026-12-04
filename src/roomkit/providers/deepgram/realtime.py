@@ -74,6 +74,8 @@ class _SessionState:
     max_prompt_chars: int | None
     receive_task: asyncio.Task[None] | None = None
     keepalive_task: asyncio.Task[None] | None = None
+    # Set by the first ``_finalize_session``: a state is retired once.
+    finalized: bool = False
     responding: bool = False
     # Whether response_start has already fired for the turn being spoken.
     # Reset by AgentAudioDone, which closes the turn.
@@ -854,21 +856,35 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         await state.ws.send(json.dumps(event))
 
     async def _finalize_session(self, session_id: str, state: _SessionState) -> None:
-        """Atomically retire one live state and all resources it owns."""
-        if self._states.get(session_id) is not state:
+        """Retire one state and all resources it owns, once.
+
+        Its calls are taken off the book before the first await: the
+        application's callbacks may await while a new connection of the
+        session id registers and books its own calls under the id
+        (RMK-2494). The session is ended unless it connected again
+        meanwhile. A state a new connection of its id replaced before it was
+        retired, its loss told to a callback that connected again, leaves
+        the records under the id to that connection; its own socket and
+        tasks still close."""
+        if state.finalized:
             return
-        self._states.pop(session_id, None)
-        with contextlib.suppress(Exception):
-            # A session dying mid-response still owes its consumers the
-            # final for whatever the agent managed to say.
-            await self._flush_assistant_transcript(state)
-        state.responding = False
-        state.audio_started = False
-        # The agent will not read these calls' results (RFC §12.4).
-        await self._abandon_open_tool_calls(state.session)
-        state.deferred_messages.clear()
-        state.deferred_bytes = 0
-        state.session.state = VoiceSessionState.ENDED
+        state.finalized = True
+        if self._states.get(session_id) is state:
+            self._states.pop(session_id, None)
+            # The agent will not read these calls' results (RFC §12.4).
+            abandoned = list(self._take_tool_calls(state.session))
+            with contextlib.suppress(Exception):
+                # A session dying mid-response still owes its consumers the
+                # final for whatever the agent managed to say.
+                await self._flush_assistant_transcript(state)
+            state.responding = False
+            state.audio_started = False
+            await self._abandon_tool_calls(state.session, abandoned)
+            state.deferred_messages.clear()
+            state.deferred_bytes = 0
+        current = self._states.get(session_id)
+        if current is None or current.session is not state.session:
+            state.session.state = VoiceSessionState.ENDED
 
         await cancel_and_wait(state.receive_task, state.keepalive_task, log_errors_to=logger)
         with contextlib.suppress(Exception):

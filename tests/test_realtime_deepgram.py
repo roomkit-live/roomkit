@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+from dataclasses import replace
 from typing import Any
 from unittest.mock import AsyncMock, patch
 
@@ -17,6 +18,7 @@ from roomkit.providers.deepgram.config import DeepgramAgentConfig
 from roomkit.providers.deepgram.realtime import DeepgramAgentProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.mock import MockRealtimeTransport
+from tests.conference.test_conference_realtime import until
 
 _WELCOME = json.dumps({"type": "Welcome", "request_id": "dg-request"})
 _SETTINGS_APPLIED = json.dumps({"type": "SettingsApplied"})
@@ -133,6 +135,11 @@ def session() -> VoiceSession:
         channel_id="voice-1",
         state=VoiceSessionState.CONNECTING,
     )
+
+
+def _function(call_id: str) -> dict[str, Any]:
+    """A client-side function the agent asks the application to run."""
+    return {"id": call_id, "name": "lookup", "arguments": "{}", "client_side": True}
 
 
 async def _connect(
@@ -1362,6 +1369,128 @@ class TestLifecycle:
         assert provider._states == {}
         assert state.keepalive_task is not None and state.keepalive_task.done()
         assert ws.closed is True
+
+    @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+    @pytest.mark.parametrize("ending", ["lost", "disconnected"])
+    async def test_a_teardown_spares_a_newer_connection_of_its_id(
+        self,
+        provider: DeepgramAgentProvider,
+        session: VoiceSession,
+        same_session: bool,
+        ending: str,
+    ) -> None:
+        """RMK-2494: while the application hears the last words of the
+        connection lost or disconnected, the session connects again under its
+        id. The call the new connection issues stays its own, answered on its
+        socket; the old session, if another, is ended."""
+        cancelled = _Recorder()
+        provider.on_tool_call_cancelled(cancelled)
+        reported, release = asyncio.Event(), asyncio.Event()
+
+        async def application_hears_the_last_words(
+            s: VoiceSession, text: str, role: str, final: bool
+        ) -> None:
+            if final:
+                reported.set()
+                await release.wait()
+
+        provider.on_transcription(application_hears_the_last_words)
+        first = await _connect(provider, session)
+        first.push(json.dumps({"type": "FunctionCallRequest", "functions": [_function("c1")]}))
+        first.push(
+            json.dumps({"type": "ConversationText", "role": "assistant", "content": "One moment."})
+        )
+        await until(lambda: provider._holds_tool_call(session, "c1"))
+        if ending == "lost":
+            first.finish()
+        else:
+            teardown = asyncio.create_task(provider.disconnect(session))
+        await reported.wait()
+
+        if same_session:
+            new = session
+            new.renegotiate()
+        else:
+            new = replace(session, state=VoiceSessionState.CONNECTING)
+        second = await _connect(provider, new)
+        second.push(json.dumps({"type": "FunctionCallRequest", "functions": [_function("c2")]}))
+        await until(lambda: provider._holds_tool_call(new, "c2"))
+        release.set()
+        if ending == "disconnected":
+            await teardown
+        await until(lambda: first.closed)
+
+        assert [ids for _, ids in cancelled.calls] == [["c1"]]
+        await provider.submit_tool_result(new, "c2", '{"ok": true}')
+        assert second.last_of_type("FunctionCallResponse")["id"] == "c2"
+        assert new.state == VoiceSessionState.ACTIVE
+        if not same_session:
+            assert session.state == VoiceSessionState.ENDED
+        await provider.disconnect(new)
+
+    async def test_a_failed_keepalive_ends_the_session_once(self, session: VoiceSession) -> None:
+        """The keepalive's failure ends the session, told once, and closes
+        the socket: the receive loop it stops does not retire it again."""
+        provider = DeepgramAgentProvider(
+            DeepgramAgentConfig(api_key=SecretStr("dg"), keepalive_interval=0.001)
+        )
+        errors = _Recorder()
+        provider.on_error(errors)
+        ws = await _connect(provider, session)
+        ws.send = AsyncMock(side_effect=ConnectionError("socket gone"))  # type: ignore[method-assign]
+
+        await until(lambda: ws.closed)
+
+        assert session.state == VoiceSessionState.ENDED
+        assert [code for _, code, _ in errors.calls] == ["connection_error"]
+
+    @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+    @pytest.mark.parametrize("loss", ["closed", "error", "keepalive"])
+    async def test_a_lost_connection_still_closes_once_its_id_connected_again(
+        self, session: VoiceSession, same_session: bool, loss: str
+    ) -> None:
+        """RMK-2494: while the application hears of the lost connection, the
+        session connects again under its id. The lost socket still closes
+        and its keepalive stops; the new connection keeps its own."""
+        provider = DeepgramAgentProvider(
+            DeepgramAgentConfig(api_key=SecretStr("dg"), keepalive_interval=0.001)
+        )
+        errors: list[VoiceSession] = []
+        told, release = asyncio.Event(), asyncio.Event()
+
+        async def application_hears_the_loss(s: VoiceSession, code: str, message: str) -> None:
+            errors.append(s)
+            told.set()
+            await release.wait()
+
+        provider.on_error(application_hears_the_loss)
+        first = await _connect(provider, session)
+        if loss == "closed":
+            first.finish()
+        elif loss == "error":
+            first.push(json.dumps({"type": "Error", "code": "E1", "description": "gone"}))
+        else:
+            first.send = AsyncMock(side_effect=ConnectionError("gone"))  # type: ignore[method-assign]
+        await told.wait()
+
+        if same_session:
+            new = session
+            new.renegotiate()
+        else:
+            new = replace(session, state=VoiceSessionState.CONNECTING)
+        second = await _connect(provider, new)
+        release.set()
+        await until(lambda: first.closed)
+
+        def keepalives(ws: _FakeWS) -> int:
+            return sum(1 for kind in ws.timeline if kind == ("send", "KeepAlive"))
+
+        stopped_at = keepalives(first)
+        await until(lambda: keepalives(second) >= 3)
+        assert keepalives(first) == stopped_at, "the lost connection's keepalive still runs"
+        assert new.state == VoiceSessionState.ACTIVE and not second.closed
+        assert len(errors) == 1 and errors[0] is session
+        await provider.disconnect(new)
 
 
 class TestChannelIntegration:

@@ -97,6 +97,20 @@ def _install_fake_sdk(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "elevenlabs.conversational_ai.conversation", conversation)
 
 
+async def _connect_through_the_sdk(
+    provider: ElevenLabsRealtimeProvider, session: VoiceSession
+) -> _FakeAsyncConversation:
+    """Connect *session* through the fake SDK, its audio bridge started."""
+    count = len(_FakeAsyncConversation.instances)
+    connecting = asyncio.create_task(provider.connect(session))
+    await until(lambda: len(_FakeAsyncConversation.instances) > count)
+    conversation = _FakeAsyncConversation.instances[count]
+    await conversation.started.wait()
+    await conversation.audio_interface.start(AsyncMock())
+    await connecting
+    return conversation
+
+
 @pytest.fixture
 def config() -> ElevenLabsRealtimeConfig:
     return ElevenLabsRealtimeConfig(api_key="xi-test-key", agent_id="agent-123")
@@ -327,7 +341,9 @@ class TestConnectReadiness:
 
         # Complete teardown in this task before connect() can resume from the
         # readiness future, reproducing the narrow SDK-end/connect race.
-        await provider._fail_session(session, "session_ended", "ended during connect")
+        await provider._fail_session(
+            session, conversation, "session_ended", "ended during connect"
+        )
 
         with pytest.raises(RuntimeError, match="ended while connecting"):
             await connect_task
@@ -886,6 +902,7 @@ class TestSessionSupervision:
 
         conversation = AsyncMock()
         conversation.wait_for_session_end.side_effect = RuntimeError("401 Unauthorized")
+        provider._conversations[session.id] = conversation
 
         await provider._supervise_session(session, conversation)
 
@@ -900,7 +917,7 @@ class TestSessionSupervision:
         provider.on_error(err_cb)
         provider._sessions[session.id] = session
 
-        await provider._make_end_session_cb(session)()
+        await provider._make_end_session_cb(session, lambda: None)()
 
         err_cb.assert_awaited_once()
         assert err_cb.await_args is not None
@@ -914,7 +931,7 @@ class TestSessionSupervision:
         provider._sessions[session.id] = session
         provider._closing.add(session.id)
 
-        await provider._make_end_session_cb(session)()
+        await provider._make_end_session_cb(session, lambda: None)()
 
         err_cb.assert_not_awaited()
 
@@ -925,7 +942,82 @@ class TestSessionSupervision:
         provider.on_error(err_cb)
         provider._sessions[session.id] = session
 
-        await provider._fail_session(session, "session_ended", "gone")
-        await provider._fail_session(session, "connection_failed", "gone again")
+        await provider._fail_session(session, None, "session_ended", "gone")
+        await provider._fail_session(session, None, "connection_failed", "gone again")
 
         assert err_cb.await_count == 1
+
+    async def test_a_late_end_of_a_replaced_conversation_spares_the_new_one(
+        self,
+        provider: ElevenLabsRealtimeProvider,
+        session: VoiceSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """RMK-2494: the SDK tells the end of the conversation RoomKit closed
+        after the session connected again; the new conversation goes on."""
+        _install_fake_sdk(monkeypatch)
+        errors: list[str] = []
+        provider.on_error(lambda s, code, message: errors.append(code))
+        first = await _connect_through_the_sdk(provider, session)
+        await provider.disconnect(session)
+        session.renegotiate()
+        second = await _connect_through_the_sdk(provider, session)
+
+        await first.callback_end_session()
+
+        assert errors == []
+        assert session.state == VoiceSessionState.ACTIVE and not second.ended.is_set()
+        await provider.disconnect(session)
+
+    @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+    async def test_a_failure_spares_a_newer_connection_of_its_id(
+        self,
+        provider: ElevenLabsRealtimeProvider,
+        session: VoiceSession,
+        monkeypatch: pytest.MonkeyPatch,
+        same_session: bool,
+    ) -> None:
+        """RMK-2494: while the application hears the lost conversation's
+        response end, the session connects again under its id. The new
+        conversation keeps its readiness, its audio and its supervision."""
+        _install_fake_sdk(monkeypatch)
+        errors: list[VoiceSession] = []
+        provider.on_error(lambda s, code, message: errors.append(s))
+        reported, release = asyncio.Event(), asyncio.Event()
+
+        async def application_hears_the_response_end(s: VoiceSession) -> None:
+            reported.set()
+            await release.wait()
+
+        provider.on_response_end(application_hears_the_response_end)
+        connecting = asyncio.create_task(provider.connect(session))
+        await until(lambda: bool(_FakeAsyncConversation.instances))
+        first = _FakeAsyncConversation.instances[0]
+        await first.started.wait()
+        await first.audio_interface.start(AsyncMock())
+        await connecting
+        first_supervisor = provider._supervisors[session.id]
+        await first.audio_interface.output(b"agent audio")
+        failing = asyncio.create_task(first.callback_end_session())
+        await reported.wait()
+
+        new = session if same_session else replace(session, state=VoiceSessionState.CONNECTING)
+        connecting = asyncio.create_task(provider.connect(new))
+        await until(lambda: len(_FakeAsyncConversation.instances) == 2)
+        second = _FakeAsyncConversation.instances[1]
+        await second.started.wait()
+        release.set()
+        await failing
+        first.ended.set()  # the SDK's task ends after its end callback
+        await asyncio.wait([first_supervisor])
+        heard = AsyncMock()
+        await second.audio_interface.start(heard)
+        await asyncio.wait([connecting])
+
+        assert not connecting.cancelled() and connecting.exception() is None
+        await provider.send_audio(new, b"caller audio")
+        heard.assert_awaited_once_with(b"caller audio")
+        second.ended.set()  # the service ends the new conversation
+        await until(lambda: new.state == VoiceSessionState.ENDED)
+        # Each loss is told once, of its own session.
+        assert [s is new for s in errors] == ([True] if same_session else [False, True])

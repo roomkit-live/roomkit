@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, Mock, patch
@@ -444,6 +445,49 @@ class TestSynthesizedBoundaries:
         assert rec.transcripts[-1] == ("Hello world", "assistant", True)
         assert provider.is_responding(session.id) is False
         assert gap.delays[-1] == 0.05  # turn_gap_ms, the quiet that closed it
+
+    @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+    async def test_a_turn_closing_late_spares_a_newer_connection_s_response(
+        self, session: VoiceSession, gap: _Gap, same_session: bool
+    ) -> None:
+        """RMK-2494: while the application hears a lost connection's last
+        words, the session connects again and its agent starts answering. The
+        old turn's end leaves the new response open."""
+        provider = _provider()
+        rec = _Recorder(provider)
+        reported, release = asyncio.Event(), asyncio.Event()
+
+        async def application_hears_the_last_words(
+            s: VoiceSession, text: str, role: str, final: bool
+        ) -> None:
+            if final:
+                reported.set()
+                await release.wait()
+
+        provider.on_transcription(application_hears_the_last_words)
+        first, _ = await _connect(provider, session)
+        first.push({"type": "session.output_transcript.delta", "delta": "Hello"})
+        await until(lambda: provider.is_responding(session.id))
+        gap.passed.set()
+        await reported.wait()
+        gap.passed.clear()
+        first.end()
+        await until(lambda: session.state == VoiceSessionState.ENDED)
+
+        if same_session:
+            new = session
+            new.renegotiate()
+        else:
+            new = replace(session, state=VoiceSessionState.CONNECTING)
+        second, _ = await _connect(provider, new)
+        second.push({"type": "session.output_transcript.delta", "delta": "Sure"})
+        await until(lambda: rec.responses == ["start", "start"])
+        release.set()
+        await until(lambda: rec.responses == ["start", "start", "end"])
+
+        assert provider.is_responding(new.id) is True
+        gap.passed.set()
+        await provider.disconnect(new)
 
     async def test_audio_only_response_has_both_boundaries(
         self, session: VoiceSession, gap: _Gap
@@ -968,6 +1012,41 @@ class TestLifecycle:
         assert rec.errors and rec.errors[0][0] == "connection_closed"
         assert session.state == VoiceSessionState.ENDED
         assert provider._states == {}
+
+    @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+    async def test_a_loss_spares_the_session_connected_again_meanwhile(
+        self, session: VoiceSession, same_session: bool
+    ) -> None:
+        """RMK-2494: while the application hears the lost connection's call
+        cancelled, the session connects again under its id. The new
+        connection stays active; only another session object, the lost one,
+        is ended and reported lost."""
+        provider = _provider(delegation=HostedReasoning(model="gpt-5.6-terra"))
+        rec = _Recorder(provider)
+        reported, release = asyncio.Event(), asyncio.Event()
+
+        async def application_hears_the_call_cancelled(s: VoiceSession, ids: Any) -> None:
+            reported.set()
+            await release.wait()
+
+        provider.on_tool_call_cancelled(application_hears_the_call_cancelled)
+        first, _ = await _connect(provider, session, tools=[TOOL])
+        first.push(_function_call("call_1", "get_weather", "{}"))
+        await until(lambda: bool(rec.tools))
+        first.end()
+        await reported.wait()
+        new = session if same_session else replace(session, state=VoiceSessionState.CONNECTING)
+        await _connect(provider, new, tools=[TOOL])
+        release.set()
+        await until(lambda: first.closed)
+
+        assert new.state == VoiceSessionState.ACTIVE
+        if same_session:
+            assert rec.errors == []
+        else:
+            assert session.state == VoiceSessionState.ENDED
+            assert [code for code, _ in rec.errors] == ["connection_closed"]
+        await provider.disconnect(new)
 
     async def test_graceful_close_waits_for_session_closed(self, session: VoiceSession) -> None:
         provider = _provider(close_timeout_s=1.0)
