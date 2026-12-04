@@ -915,8 +915,18 @@ class TestBuzzRelaySourceLifecycle:
                 "*** isn't a valid proxy: scheme user isn't supported",
             ),
             (
+                InvalidProxy("user:12?secret", "scheme user isn't supported"),
+                "*** isn't a valid proxy: scheme user isn't supported",
+            ),
+            (
                 InvalidProxy("proxy.local:3128", "scheme proxy.local isn't supported"),
                 "proxy.local:3128 isn't a valid proxy: scheme proxy.local isn't supported",
+            ),
+            (
+                InvalidProxy(
+                    proxy="http://user:secret@127.0.0.1:9/path", msg="path is meaningless"
+                ),
+                "http://127.0.0.1:9/path isn't a valid proxy: path is meaningless",
             ),
             (
                 InvalidURI(
@@ -933,6 +943,10 @@ class TestBuzzRelaySourceLifecycle:
             (
                 InvalidURI("wss://user:secret#f", "fragment identifier is meaningless"),
                 "wss://*** isn't a valid URI: fragment identifier is meaningless",
+            ),
+            (
+                InvalidURI("wss://relay.local#f", "fragment identifier is meaningless"),
+                "wss://relay.local#f isn't a valid URI: fragment identifier is meaningless",
             ),
             (
                 SecurityError("cannot follow redirect to non-secure URI ws://user:secret@h/x"),
@@ -978,10 +992,13 @@ class TestBuzzRelaySourceLifecycle:
             "a_proxy_with_no_scheme_and_no_host",
             "a_proxy_with_no_host_and_a_colon_slash_slash",
             "a_proxy_with_no_host_and_a_password_whose_head_reads_as_a_port",
+            "a_proxy_with_no_scheme_and_a_question_mark_in_its_password",
             "a_proxy_with_no_scheme_and_no_credentials",
+            "a_proxy_refused_with_keywords",
             "a_relay_with_credentials",
             "a_relay_with_a_hash_in_its_password",
             "a_relay_with_no_host_and_a_hash_in_its_password",
+            "a_relay_with_no_credentials_and_a_fragment",
             "a_redirect_with_credentials",
             "a_redirect_with_an_at_in_its_password",
             "a_proxy_with_no_host",

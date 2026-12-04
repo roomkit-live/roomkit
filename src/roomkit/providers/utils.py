@@ -182,10 +182,12 @@ def masked_url_refusal(failure: Exception) -> Exception | None:
     would hold *failure*, as :func:`masking_url_refusal` does.
     """
     refusal = type(failure)
+    websockets_fields = _websockets_refusals().get(refusal)
     if refusal in _url_refusals():
         masked = refusal(without_refused_url_pieces(str(failure)))
-    elif refusal in _websockets_refusals():
-        url, words = failure.args  # how websockets builds both
+    elif websockets_fields is not None:
+        # Read by name: one built with keywords has no args.
+        url, words = (getattr(failure, field) for field in websockets_fields)
         masked = refusal(without_unread_user_information(url), words)
     else:
         return None
@@ -201,13 +203,20 @@ def _url_refusals() -> tuple[type[Exception], ...]:
     return refusals if legacy is None else (*refusals, legacy)
 
 
-def _websockets_refusals() -> tuple[type[Exception], ...]:
-    """websockets' refusals of a proxy and of a URI, each built from the URL
-    it refuses and its words: looked up only once websockets is imported,
-    as httpx's is."""
+# websockets' refusals of a proxy and of a URI, each built from the URL it
+# refuses and its words: the attributes that hold them.
+_WEBSOCKETS_REFUSALS = {"InvalidProxy": ("proxy", "msg"), "InvalidURI": ("uri", "msg")}
+
+
+def _websockets_refusals() -> dict[type[Exception], tuple[str, str]]:
+    """websockets' refusals, each with the attributes that hold the URL it
+    refuses and its words: looked up only once websockets is imported, as
+    httpx's is."""
     exceptions = sys.modules.get("websockets.exceptions")
-    found = (getattr(exceptions, name, None) for name in ("InvalidProxy", "InvalidURI"))
-    return tuple(refusal for refusal in found if refusal is not None)
+    found = (
+        (getattr(exceptions, name, None), fields) for name, fields in _WEBSOCKETS_REFUSALS.items()
+    )
+    return {refusal: fields for refusal, fields in found if refusal is not None}
 
 
 def without_unread_user_information(url: str) -> str:

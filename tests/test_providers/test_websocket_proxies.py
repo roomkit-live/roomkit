@@ -38,6 +38,7 @@ from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRea
 from roomkit.providers.gemini import GeminiLiveProvider
 from roomkit.providers.openai import OpenAILiveProvider, OpenAIRealtimeProvider
 from roomkit.providers.personaplex import PersonaPlexRealtimeProvider
+from roomkit.providers.utils import masking_url_refusal_on_entry
 from roomkit.sources import WebSocketSource
 from roomkit.sources.base import SourceStatus
 from roomkit.video.avatar import WebSocketAvatarProvider
@@ -382,3 +383,23 @@ async def test_a_reconnecting_websocket_source_reports_an_unreadable_proxy_witho
     assert health.error == refusal
     assert f"WebSocket connection lost ({refusal})" in caplog.text
     assert "s3c" not in caplog.text
+
+
+async def test_what_a_websocket_s_body_raises_reaches_its_exit() -> None:
+    """The mask covers the opening alone: what the body of a WebSocket
+    opened through it raises reaches the WebSocket's exit, which closes it
+    as a failure, and is raised unchanged."""
+    exits: list[type[BaseException] | None] = []
+
+    class Socket:
+        async def __aenter__(self) -> Socket:
+            return self
+
+        async def __aexit__(self, kind: type[BaseException] | None, *rest: object) -> None:
+            exits.append(kind)
+
+    with pytest.raises(LookupError, match="in the body"):
+        async with masking_url_refusal_on_entry(Socket()):
+            raise LookupError("in the body")
+
+    assert exits == [LookupError]
