@@ -24,6 +24,7 @@ Usage::
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import contextlib
 import logging
@@ -91,6 +92,9 @@ class WebSocketAvatarProvider(AvatarProvider):
         self._http: httpx2.Client | None = None
         self._ws: ClientConnection | None = None
         self._started = False
+        # start() and stop() one at a time: each awaits the service between
+        # its checks and its changes.
+        self._lifecycle = asyncio.Lock()
         self._width = 512
         self._height = 512
         self._idle_frame_cache: VideoFrame | None = None
@@ -120,6 +124,10 @@ class WebSocketAvatarProvider(AvatarProvider):
         width: int = 512,
         height: int = 512,
     ) -> None:
+        async with self._lifecycle:
+            await self._start(reference_image, width, height)
+
+    async def _start(self, reference_image: bytes, width: int, height: int) -> None:
         self._width = width
         self._height = height
         self._reference_image = reference_image
@@ -311,7 +319,17 @@ class WebSocketAvatarProvider(AvatarProvider):
             return []
 
     async def stop(self) -> None:
-        self._close_ws()
+        """Stop the avatar, once a start() under way has ended."""
+        async with self._lifecycle:
+            await self._stop()
+
+    async def _stop(self) -> None:
+        ws, self._ws = self._ws, None
+        if ws is not None:
+            # A sync close waits up to its close_timeout for the server's
+            # answer: off the loop.
+            with contextlib.suppress(Exception):
+                await asyncio.to_thread(ws.close)
         if self._http is not None:
             with contextlib.suppress(Exception):
                 async with httpx2.AsyncClient(timeout=self._http_timeout()) as client:

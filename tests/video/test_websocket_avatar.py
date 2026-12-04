@@ -7,6 +7,7 @@ import importlib
 import json
 import struct
 import sys
+import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -16,6 +17,7 @@ from unittest.mock import MagicMock, patch
 
 import httpx2
 import pytest
+import websockets.sync.client
 
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from tests.environment_proxies import set_proxy_environment
@@ -181,11 +183,22 @@ async def test_an_idle_frame_without_an_answer_is_none(
 
 @dataclass
 class _Service:
-    """An avatar service's URL, and the connections to it still open."""
+    """An avatar service's URL, and the connections to it still open.
+    ``hold(path)`` holds the next answer to *path* until ``release()``;
+    ``held`` is set once one is held."""
 
     url: str
     open: int = 0
     none_open: asyncio.Event = field(default_factory=asyncio.Event)
+    held: asyncio.Event = field(default_factory=asyncio.Event)
+    released: asyncio.Event = field(default_factory=asyncio.Event)
+    holding: str | None = None
+
+    def hold(self, path: str) -> None:
+        self.holding = path
+
+    def release(self) -> None:
+        self.released.set()
 
 
 _BODIES = {"/start": json.dumps({"fps": 25}).encode(), "/idle_frame": _FRAME, "/stop": b"{}"}
@@ -216,7 +229,12 @@ async def _avatar_service() -> AsyncIterator[_Service]:
             while True:
                 head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
                 await reader.readexactly(_content_length(head))
-                body = _BODIES[head.split(" ", 2)[1]]
+                path = head.split(" ", 2)[1]
+                if path == service.holding:
+                    service.holding = None
+                    service.held.set()
+                    await service.released.wait()
+                body = _BODIES[path]
                 writer.write(
                     b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
                 )
@@ -262,3 +280,73 @@ async def test_an_idle_frame_is_read_and_stop_closes_every_connection(
         del kept
 
     assert frame is not None and (frame.width, frame.height) == (2, 2)
+
+
+@pytest.mark.parametrize("story", ["two-stops", "stop-during-start"])
+async def test_a_stop_racing_a_start_or_a_stop_ends_stopped(
+    story: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """start() and stop() run one at a time (RMK-2390): two stops at once
+    raised AttributeError, and a stop during a start left the avatar
+    started."""
+    set_proxy_environment(monkeypatch)
+    async with _avatar_service() as service:
+        avatar = WebSocketAvatarProvider(service.url)
+        if story == "two-stops":
+            await avatar.start(b"png")
+            service.hold("/stop")
+            first = avatar.stop()
+        else:
+            service.hold("/start")
+            first = avatar.start(b"png")
+        running = asyncio.create_task(first)
+        await asyncio.wait_for(service.held.wait(), 1)
+        following = asyncio.create_task(avatar.stop())
+        await asyncio.sleep(0)
+        service.release()
+        await asyncio.wait_for(asyncio.gather(running, following), 1)
+
+        assert avatar.is_started is False
+        await asyncio.wait_for(service.none_open.wait(), 1)
+
+
+class _SlowToCloseSocket:
+    """A sync WebSocket whose close() waits, as a close waits for the
+    server's answer, until the event loop lets it end."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        self._loop = loop
+        self.closing = asyncio.Event()
+        self.may_end = threading.Event()
+        self.ended_when_let: bool | None = None
+
+    def send(self, data: bytes) -> None:
+        pass
+
+    def recv(self, timeout: float | None = None) -> bytes:
+        return b""  # the end of a turn's frames
+
+    def close(self) -> None:
+        self._loop.call_soon_threadsafe(self.closing.set)
+        # On the loop, nothing lets it end: it waits out the bound.
+        self.ended_when_let = self.may_end.wait(timeout=0.5)
+
+
+async def test_stop_closes_the_audio_socket_off_the_loop(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The close of the sync audio socket runs in a thread (RMK-2390): on
+    the loop it held every other task for up to its 2 s close timeout."""
+    _serve(monkeypatch, _answered, on="/start")
+    socket = _SlowToCloseSocket(asyncio.get_running_loop())
+    monkeypatch.setattr(websockets.sync.client, "connect", lambda url, **_: socket)
+    avatar = WebSocketAvatarProvider("http://avatar.test")
+    await avatar.start(b"png")
+    assert avatar.feed_audio(b"\x00\x00") == []
+
+    stopping = asyncio.create_task(avatar.stop())
+    await asyncio.wait_for(socket.closing.wait(), 1)
+    socket.may_end.set()
+    await asyncio.wait_for(stopping, 1)
+
+    assert socket.ended_when_let is True

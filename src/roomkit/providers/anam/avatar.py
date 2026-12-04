@@ -113,6 +113,10 @@ class AnamAvatarProvider(AvatarProvider):
         self._video_callbacks: list[Callable[..., Any]] = []
         self._started = False
         self._closed = False
+        # start() and stop() one at a time: each awaits the session it opens
+        # or closes, and a call between would open a second session or
+        # leave one open.
+        self._lifecycle = asyncio.Lock()
 
     # -- AvatarProvider ABC implementation -------------------------------------
 
@@ -143,8 +147,13 @@ class AnamAvatarProvider(AvatarProvider):
 
         The ``reference_image`` parameter is ignored — Anam uses the
         configured ``avatar_id`` for the face model. A call while started
-        keeps the session: nothing it is given would change it.
+        keeps the session: nothing it is given would change it. A call
+        while another start() or a stop() runs waits for it to end.
         """
+        async with self._lifecycle:
+            await self._start()
+
+    async def _start(self) -> None:
         if self._started:
             return
         _ensure_deps()
@@ -219,7 +228,11 @@ class AnamAvatarProvider(AvatarProvider):
         return []
 
     async def stop(self) -> None:
-        """Disconnect from Anam."""
+        """Disconnect from Anam, once a start() under way has ended."""
+        async with self._lifecycle:
+            await self._stop()
+
+    async def _stop(self) -> None:
         self._closed = True
         self._started = False
         await cancel_and_wait(self._video_task)
