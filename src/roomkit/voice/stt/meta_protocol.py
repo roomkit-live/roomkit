@@ -211,11 +211,12 @@ def stream_error(exc: Exception) -> MetaSTTError:
 
 
 def http_error(response: Any) -> MetaSTTError:
-    """A REST error body, ``{"error": {"code", "type", "message"}}``, as an exception."""
-    try:
-        error = response.json().get("error") or {}
-    except ValueError:
-        error = {}
+    """A REST error body, ``{"error": {"code", "type", "message"}}``, as an exception.
+
+    A body of another shape, such as ``{"error": "text"}`` from a gateway in
+    front of the service, still makes this error, with the text it carries.
+    """
+    error = _error_object(response)
     status = response.status_code
     return MetaSTTError(
         f"Meta STT request failed ({status}): {error.get('message') or response.text[:200]}",
@@ -224,6 +225,18 @@ def http_error(response: Any) -> MetaSTTError:
         retryable=status == 429 or status >= 500,
         status_code=status,
     )
+
+
+def _error_object(response: Any) -> dict[str, Any]:
+    """The body's ``error`` object; ``{"message": text}`` for a bare text, else empty."""
+    try:
+        body = response.json()
+    except ValueError:
+        return {}
+    error = body.get("error") if isinstance(body, dict) else None
+    if isinstance(error, str):
+        return {"message": error}
+    return error if isinstance(error, dict) else {}
 
 
 def read_wav(data: bytes) -> tuple[bytes, int, int, int]:

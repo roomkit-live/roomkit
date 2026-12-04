@@ -569,6 +569,16 @@ def _rest(respond: Callable[[Any], Any]) -> Any:
         yield seen
 
 
+# The REST error body Meta documents.
+_BILLING = {
+    "error": {
+        "code": "billing_not_configured",
+        "type": "billing_error",
+        "message": "Billing is off.",
+    }
+}
+
+
 class TestBatch:
     async def test_transcribe_uploads_a_wav_and_returns_the_transcript(self) -> None:
         answer = {"sessionId": "s", "transcript": " Bonjour. ", "turns": []}
@@ -638,9 +648,23 @@ class TestBatch:
 
         assert result.segments == [SpeakerSegment(None, "Bonjour.")]
 
-    @pytest.mark.parametrize(("status", "retryable"), [(402, False), (429, True), (503, True)])
-    async def test_transcribe_maps_error_bodies(self, status: int, retryable: bool) -> None:
-        body = {"error": {"code": "billing_not_configured", "type": "billing_error"}}
+    @pytest.mark.parametrize(
+        ("status", "body", "code", "text", "retryable"),
+        [
+            (402, _BILLING, "billing_not_configured", "(402): Billing is off.", False),
+            (429, _BILLING, "billing_not_configured", "(429): Billing is off.", True),
+            (503, _BILLING, "billing_not_configured", "(503): Billing is off.", True),
+            # Bodies of other shapes, as a gateway in front of the service may
+            # send: the caller still gets this error, with the body's text.
+            (400, {"error": "nope"}, None, "(400): nope", False),
+            (400, {"error": ["nope"]}, None, "nope", False),
+            (400, ["nope"], None, "nope", False),
+        ],
+        ids=["402", "429", "503", "error-text", "error-list", "body-list"],
+    )
+    async def test_transcribe_maps_error_bodies(
+        self, status: int, body: Any, code: str | None, text: str, retryable: bool
+    ) -> None:
         with _rest(lambda _: httpx2.Response(status, json=body)):
             provider = _provider("ws://unused")
             with pytest.raises(MetaSTTError) as info:
@@ -648,7 +672,8 @@ class TestBatch:
             await provider.close()
 
         assert info.value.status_code == status
-        assert info.value.code == "billing_not_configured"
+        assert info.value.code == code
+        assert text in str(info.value)
         assert info.value.retryable is retryable
 
     async def test_transcribe_decodes_a_wav_data_uri_locally(self) -> None:
