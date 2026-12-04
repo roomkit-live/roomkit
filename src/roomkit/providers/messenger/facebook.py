@@ -6,7 +6,8 @@ attachment of the type its MIME type names, its caption the text after it;
 a ``CompositeContent`` part by part. A media linked by URL is fetched by
 Meta; a ``data:`` URI's bytes are uploaded with the message (``filedata``).
 A media Meta cannot be sent, a reference (RFC §6.4) among them, fails the
-whole event with ``invalid_media`` before any message is sent.
+whole event with ``invalid_media`` before any message is sent. A message
+refused once another went out fails the event, final, with the ids sent.
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from roomkit._media import is_link
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import CompositeContent, EventContent, MediaContent, RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
-from roomkit.providers.http_errors import final_refusal
+from roomkit.providers.http_errors import final_refusal, partly_sent
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.config import MessengerConfig
 from roomkit.providers.utils import http_timeout, parse_data_uri
@@ -65,10 +66,13 @@ class FacebookMessengerProvider(MessengerProvider):
         if not messages:
             return final_refusal("empty_message", result_cls=ProviderResult)
         anchor: str | None = None
+        sent: list[ProviderResult] = []
         for message in messages:
             result = await self._send_message(message, to)
             if not result.success:
-                return result
+                # A retry would send the messages before it again.
+                return partly_sent(result, sent)
+            sent.append(result)
             anchor = anchor or result.provider_message_id
         return ProviderResult(success=True, provider_message_id=anchor)
 

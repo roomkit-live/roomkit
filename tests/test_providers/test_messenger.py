@@ -241,15 +241,25 @@ class TestFacebookMessengerProvider:
         assert result.success
         assert _messages(transport) == [_attachment("image", PICTURE)]
 
-    async def test_a_message_refused_ends_the_send_with_its_failure(self) -> None:
-        """A message the Send API refuses ends the send: its failure is the
-        result, and no message after it is sent."""
+    @pytest.mark.parametrize("more", [False, True], ids=["captioned-media", "composite"])
+    async def test_a_message_refused_after_another_went_out_ends_the_send_final(
+        self, more: bool
+    ) -> None:
+        """A message the Send API refuses ends the send, no message after it
+        sent. Once one went out its failure is final, naming the ones sent: a
+        retry sends the whole event again (RMK-2404)."""
         transport = _Graph((200, _success_response()), (400, _error_response(100, "Bad")))
         media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
-        content = CompositeContent(parts=[media, TextContent(body="And more")])
+        content = CompositeContent(parts=[media, TextContent(body="And more")]) if more else media
         result = await _provider(transport).send(_event(content), to="user-1")
         assert result.success is False
         assert result.error == "graph_100"
+        assert result.provider_message_id == "mid.123"
+        assert result.metadata == {
+            "message": "Bad",
+            "retryable": False,
+            "sent_message_ids": ["mid.123"],
+        }
         assert _messages(transport) == [_attachment("image", PICTURE), {"text": "Look"}]
 
     @pytest.mark.parametrize(
@@ -310,6 +320,8 @@ class TestFacebookMessengerProvider:
         result = await _provider(transport).send(_event(content), to="user-1")
         assert result.success is False
         assert result.error == "invalid_media"
+        # A retry would meet the same media (RMK-2402).
+        assert result.metadata == {"retryable": False}
         assert transport.requests == []
 
     async def test_a_captioned_picture_reaches_messenger_through_the_kit(self) -> None:
