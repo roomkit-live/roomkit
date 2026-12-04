@@ -602,19 +602,26 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         changes on the wire."""
 
     async def disconnect(self, session: VoiceSession) -> None:
-        # Cancel receive task
-        await cancel_and_wait(self._receive_tasks.pop(session.id, None), log_errors_to=logger)
-
-        # Close WebSocket (short timeout to avoid blocking on close handshake)
+        # Every record under the id goes before the first await, the calls
+        # the connection leaves among them: they are reported to the
+        # application's callbacks, which may await while the session connects
+        # again under its id, and the records under the id are then the new
+        # connection's (RMK-2499).
+        receive_task = self._receive_tasks.pop(session.id, None)
         ws = self._connections.pop(session.id, None)
         self._sessions.pop(session.id, None)
-        await self._abandon_open_calls(session)
         self._forget_session(session.id)
+        abandoned = list(self._take_tool_calls(session))
+
+        await cancel_and_wait(receive_task, log_errors_to=logger)
+        await self._abandon_tool_calls(session, abandoned)
+        # Close WebSocket (short timeout to avoid blocking on close handshake)
         if ws is not None:
             with contextlib.suppress(Exception):
                 await asyncio.wait_for(ws.close(), timeout=_CLOSE_TIMEOUT)
 
-        session.state = VoiceSessionState.ENDED
+        if self._sessions.get(session.id) is not session:
+            session.state = VoiceSessionState.ENDED
 
     async def close(self) -> None:
         for session_id in list(self._sessions.keys()):

@@ -217,8 +217,18 @@ class GeminiLiveToolsMixin(RealtimeVoiceProvider):
     async def _abandon_open_calls(self, state: _GeminiSessionState) -> None:
         """Forget every tool call the connection issued and report them: no
         other connection will read their results (RFC §12.4)."""
+        await self._report_orphaned_calls(state, self._take_open_calls(state))
+
+    def _take_open_calls(self, state: _GeminiSessionState) -> list[str]:
+        """Take every call the connection issued off the book, the blocking
+        ones with them: the ids :meth:`_report_orphaned_calls` reports."""
         state.blocking_call_ids.clear()
-        orphaned = sorted(self._take_tool_calls(state.session))
+        return sorted(self._take_tool_calls(state.session))
+
+    async def _report_orphaned_calls(
+        self, state: _GeminiSessionState, orphaned: list[str]
+    ) -> None:
+        """Report *orphaned*, the calls taken off the connection's book."""
         if not orphaned:
             return
         logger.info(

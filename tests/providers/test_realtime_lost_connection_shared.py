@@ -1,9 +1,10 @@
-"""The lost-connection teardown shared by OpenAI and xAI (RMK-2494).
+"""The teardown of a connection, lost or disconnected, shared by OpenAI and
+xAI (RMK-2494, RMK-2499).
 
-A lost connection reports the calls it leaves to the application, whose
-callback may await while the session connects again under the same id. The
-teardown then leaves the new connection's records alone: its G.711 codec and
-the response it holds open stay its own.
+A connection going away reports the calls it leaves to the application,
+whose callback may await while the session connects again under the same id.
+The teardown then leaves the new connection's records alone: its G.711 codec
+and the response it holds open stay its own.
 """
 
 from __future__ import annotations
@@ -48,8 +49,9 @@ def _call(call_id: str) -> dict[str, Any]:
 
 @pytest.mark.parametrize(("make", "config"), _PROVIDERS)
 @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
-async def test_a_lost_connection_spares_a_newer_connection_of_its_id(
-    make: Any, config: dict[str, Any], same_session: bool
+@pytest.mark.parametrize("ending", ["lost", "disconnected"])
+async def test_a_teardown_spares_a_newer_connection_of_its_id(
+    make: Any, config: dict[str, Any], same_session: bool, ending: str
 ) -> None:
     provider = make()
     first, second = _FakeWS(), _FakeWS()
@@ -68,7 +70,12 @@ async def test_a_lost_connection_spares_a_newer_connection_of_its_id(
     old = _session()
     await provider.connect(old, provider_config=config, **rates)
     first.push(_call("c1"))
-    first.end()
+    await until(lambda: provider._holds_tool_call(old, "c1"))
+    if ending == "lost":
+        first.end()
+        teardown = None
+    else:
+        teardown = asyncio.create_task(provider.disconnect(old))
     await reported.wait()
 
     # The application connects the session again while it hears of c1.
@@ -78,6 +85,8 @@ async def test_a_lost_connection_spares_a_newer_connection_of_its_id(
     second.push(_call("c2"))
     await until(lambda: provider._holds_tool_call(new, "c2"))
     release.set()
+    if teardown is not None:
+        await teardown
     await until(lambda: first.closed)
 
     await provider.send_audio(new, b"\x00\x00" * 160)
@@ -89,9 +98,12 @@ async def test_a_lost_connection_spares_a_newer_connection_of_its_id(
     await until(lambda: bool(second.of_type("response.create")))
 
     assert new.state == VoiceSessionState.ACTIVE
-    if same_session:
-        assert errors == []
-    else:
+    if not same_session:
         assert old.state == VoiceSessionState.ENDED
+    # Only a connection lost under a session that did not connect again is
+    # reported lost.
+    if ending == "lost" and not same_session:
         assert len(errors) == 1 and errors[0] is old
+    else:
+        assert errors == []
     await provider.disconnect(new)

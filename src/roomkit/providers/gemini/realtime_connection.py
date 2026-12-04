@@ -20,6 +20,7 @@ from typing import Any
 from roomkit.core.task_utils import _finish_cleanup
 from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.gemini.realtime_state import _GeminiSessionState, _GoAwayError
+from roomkit.telemetry.noop import NoopTelemetryProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
@@ -92,20 +93,77 @@ class GeminiLiveConnectionMixin(RealtimeVoiceProvider):
     async def _end_preserved_context(
         self, session: VoiceSession, state: _GeminiSessionState
     ) -> None:
-        state.audio_buffer.clear()
         state.queued_text_injections.clear()
         state.queued_injections.clear()
-        await self._abandon_open_calls(state)
-        session.state = VoiceSessionState.ENDED
-        await self._fire(
-            self._error_callbacks,
+        await self._end_lost_session(
             session,
+            state,
             "context_preservation_ended",
             "Voice session ended because its full instruction context could not be "
             "preserved across a connection change. Start a new session; pending "
             "operations have not been replayed.",
-            label="error",
         )
+
+    async def _end_lost_session(
+        self, session: VoiceSession, state: _GeminiSessionState, code: str, message: str
+    ) -> None:
+        """End *session*, its connection lost for good, and report it as *code*.
+
+        The id is given up before the first await: the calls the connection
+        leaves are reported to the application, whose callbacks may await
+        while the session connects again under its id, and what is under the
+        id is then the new connection's (RMK-2499). The connection closes;
+        the session is ended, and its loss reported, unless it connected
+        again meanwhile.
+        """
+        if self._sessions.get(session.id) is state:
+            del self._sessions[session.id]
+            self._clear_transcription_buffers(session.id)
+        state.audio_buffer.clear()
+        await self._abandon_open_calls(state)
+        await self._close_connection(state)
+        if self._connected_again(session):
+            return
+        session.state = VoiceSessionState.ENDED
+        await self._fire(self._error_callbacks, session, code, message, label="error")
+
+    def _connected_again(self, session: VoiceSession) -> bool:
+        """Whether *session* holds its id again, through a new connection,
+        once its old connection's state was dropped."""
+        current = self._sessions.get(session.id)
+        return current is not None and current.session is session
+
+    async def _close_connection(self, state: _GeminiSessionState) -> None:
+        """Record the metrics of *state*'s connection and close it."""
+        session_id = state.session.id
+        telemetry = getattr(self, "_telemetry", None) or NoopTelemetryProvider()
+        if state.started_at:
+            uptime_s = time.monotonic() - state.started_at
+            telemetry.record_metric(
+                "roomkit.realtime.uptime_s",
+                uptime_s,
+                unit="s",
+                attributes={"provider": "gemini", "session_id": session_id},
+            )
+        telemetry.record_metric(
+            "roomkit.realtime.turn_count",
+            float(state.turn_count),
+            attributes={"provider": "gemini", "session_id": session_id},
+        )
+        if state.tool_result_bytes:
+            telemetry.record_metric(
+                "roomkit.realtime.tool_result_bytes",
+                float(state.tool_result_bytes),
+                attributes={"provider": "gemini", "session_id": session_id},
+            )
+
+        # Close live session via context manager exit
+        if state.ctxmgr is not None:
+            with contextlib.suppress(Exception):
+                await state.ctxmgr.__aexit__(None, None, None)
+        elif state.live_session is not None:
+            with contextlib.suppress(Exception):
+                await state.live_session.close()
 
     async def _receive_loop(self, session: VoiceSession) -> None:
         """Process server events from Gemini Live API.
@@ -137,15 +195,11 @@ class GeminiLiveConnectionMixin(RealtimeVoiceProvider):
                         session.id,
                         self._MAX_RECONNECTS,
                     )
-                    state.audio_buffer.clear()
-                    await self._abandon_open_calls(state)
-                    session.state = VoiceSessionState.ENDED
-                    await self._fire(
-                        self._error_callbacks,
+                    await self._end_lost_session(
                         session,
+                        state,
                         "max_reconnects",
                         f"Connection lost after {self._MAX_RECONNECTS} reconnect attempts",
-                        label="error",
                     )
                     return
 
@@ -224,16 +278,7 @@ class GeminiLiveConnectionMixin(RealtimeVoiceProvider):
                 # close code so the embedder can show the user a precise reason
                 # instead of a silent disconnect after 5 useless retries.
                 if close_code in self._NON_RETRYABLE_CLOSE_CODES:
-                    state.audio_buffer.clear()
-                    await self._abandon_open_calls(state)
-                    session.state = VoiceSessionState.ENDED
-                    await self._fire(
-                        self._error_callbacks,
-                        session,
-                        f"ws_{close_code}",
-                        str(exc),
-                        label="error",
-                    )
+                    await self._end_lost_session(session, state, f"ws_{close_code}", str(exc))
                     return
 
                 # Suppress duplicate send_audio_failed errors during reconnect

@@ -2351,6 +2351,34 @@ class TestFatalProviderCleanup:
         assert channel.get_room_sessions(room_id) == []
         assert [c.method for c in transport.calls].count("disconnect") == 1
 
+    async def test_a_session_connected_again_as_its_loss_is_told_is_kept(
+        self,
+        channel: RealtimeVoiceChannel,
+        provider: MockRealtimeProvider,
+        transport: MockRealtimeTransport,
+        room_id: str,
+        advance,
+    ) -> None:
+        """RMK-2499: the provider ends the session and reports its connection
+        lost, and a callback told of it connects the session again under its
+        id. The channel keeps the session and its new connection."""
+        session = await channel.start_session(room_id, "user-1", "fake-ws")
+
+        async def connects_again(s: VoiceSession, code: str, message: str) -> None:
+            s.renegotiate()
+            await provider.connect(s)
+
+        provider.on_error(connects_again)
+        session.state = VoiceSessionState.ENDED
+        await provider.simulate_error(session, "connection_closed", "peer closed")
+        await advance()
+
+        assert session.state == VoiceSessionState.ACTIVE
+        assert channel.get_room_sessions(room_id) == [session]
+        assert [c.method for c in provider.calls].count("disconnect") == 0
+        assert [c.method for c in transport.calls].count("disconnect") == 0
+        await channel.end_session(session)
+
     async def test_recoverable_provider_error_keeps_active_session(
         self,
         channel: RealtimeVoiceChannel,

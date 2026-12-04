@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import logging
 import time
 from copy import deepcopy
@@ -33,7 +32,6 @@ from roomkit.providers.gemini.realtime_tools import GeminiLiveToolsMixin
 from roomkit.providers.gemini.realtime_transcription import GeminiLiveTranscriptionMixin
 from roomkit.providers.gemini.sdk import DEVELOPER_API_VERSION
 from roomkit.providers.gemini.voices import VOICES as _VOICES
-from roomkit.telemetry.noop import NoopTelemetryProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
 
@@ -255,52 +253,24 @@ class GeminiLiveProvider(
             session.state = VoiceSessionState.ENDED
             return
 
-        await self._abandon_open_calls(state)
-        session.state = VoiceSessionState.ENDED
-        state.audio_buffer.clear()
-
-        # Cancel receive task
-        await cancel_and_wait(state.receive_task, log_errors_to=logger)
-
-        # Clean up transcription buffers
+        # What is under the id goes before the first await, and the receive
+        # loop stops before the calls are reported: the application's
+        # callbacks may await while the session connects again under its id,
+        # and what is under the id is then the new connection's (RMK-2499).
         self._clear_transcription_buffers(session.id)
-
-        # Record session metrics before cleanup
-        telemetry = getattr(self, "_telemetry", None) or NoopTelemetryProvider()
-        if state.started_at:
-            uptime_s = time.monotonic() - state.started_at
-            telemetry.record_metric(
-                "roomkit.realtime.uptime_s",
-                uptime_s,
-                unit="s",
-                attributes={"provider": "gemini", "session_id": session.id},
-            )
-        telemetry.record_metric(
-            "roomkit.realtime.turn_count",
-            float(state.turn_count),
-            attributes={"provider": "gemini", "session_id": session.id},
-        )
-        if state.tool_result_bytes:
-            telemetry.record_metric(
-                "roomkit.realtime.tool_result_bytes",
-                float(state.tool_result_bytes),
-                attributes={"provider": "gemini", "session_id": session.id},
-            )
-
-        # Close live session via context manager exit
-        if state.ctxmgr is not None:
-            with contextlib.suppress(Exception):
-                await state.ctxmgr.__aexit__(None, None, None)
-        elif state.live_session is not None:
-            with contextlib.suppress(Exception):
-                await state.live_session.close()
+        state.audio_buffer.clear()
+        orphaned = self._take_open_calls(state)
+        await cancel_and_wait(state.receive_task, log_errors_to=logger)
+        await self._report_orphaned_calls(state, orphaned)
+        await self._close_connection(state)
 
         logger.info(
             "Gemini session %s disconnected: received=%d audio chunks",
             session.id,
             state.audio_chunk_count,
         )
-        session.state = VoiceSessionState.ENDED
+        if not self._connected_again(session):
+            session.state = VoiceSessionState.ENDED
 
     async def reconfigure(
         self,

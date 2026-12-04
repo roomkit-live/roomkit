@@ -376,6 +376,11 @@ class RealtimeResponseMixin:
         """Release channel and transport state after a fatal provider loss."""
         # Yield once so the provider can finish its own map/socket retirement.
         await asyncio.sleep(0)
+        if session.state != VoiceSessionState.ENDED:
+            # A callback told of the loss connected the session again under
+            # its id: the connection is a new one, not this loss's to end
+            # (RMK-2499).
+            return
         with self._state_lock:
             active = session.id in getattr(self, "_sessions", {})
         if active:

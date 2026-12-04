@@ -83,7 +83,6 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         self._readiness: dict[str, asyncio.Future[None]] = {}
         self._pending_audio: dict[str, bytearray] = {}
         self._audio_locks: dict[str, asyncio.Lock] = {}
-        self._closing: set[str] = set()
 
         # Track active responses
         self._responding: set[str] = set()
@@ -264,7 +263,6 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         self._readiness[session.id] = ready
         self._pending_audio[session.id] = bytearray()
         self._audio_locks[session.id] = asyncio.Lock()
-        self._closing.discard(session.id)
 
         # The SDK creates the session's receive task inside start_session:
         # started from a fresh context, it inherits nothing from the caller,
@@ -274,7 +272,8 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
                 conversation.start_session(), name=f"elevenlabs_start:{session.id}"
             )
         except Exception:
-            self._forget_session(session.id)
+            if self._conversations.get(session.id) is conversation:
+                self._forget_session(session.id)
             raise
 
         # ``start_session`` only spawns the task that opens the WebSocket, so
@@ -299,16 +298,12 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
             if self._sessions.get(session.id) is not session:
                 raise RuntimeError(f"ElevenLabs session {session.id} ended while connecting")
         except TimeoutError as exc:
-            if session.id in self._sessions:
-                with contextlib.suppress(Exception):
-                    await self.disconnect(session)
+            await self._roll_back_connect(session, conversation)
             raise TimeoutError(
                 f"ElevenLabs session {session.id} was not ready within {_CONNECT_TIMEOUT:g}s"
             ) from exc
         except BaseException:
-            if session.id in self._sessions:
-                with contextlib.suppress(Exception):
-                    await self.disconnect(session)
+            await self._roll_back_connect(session, conversation)
             raise
         finally:
             if self._readiness.get(session.id) is ready:
@@ -318,6 +313,15 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         session.provider_session_id = session.id
 
         logger.info("ElevenLabs Realtime session connected: %s", session.id)
+
+    async def _roll_back_connect(self, session: VoiceSession, conversation: Any) -> None:
+        """Disconnect a connect that failed, while *conversation* is still
+        the one under the session id: an error callback may have connected
+        the id again meanwhile, and that connection is not this rollback's
+        to end (RMK-2499)."""
+        if self._conversations.get(session.id) is conversation:
+            with contextlib.suppress(Exception):
+                await self.disconnect(session)
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
         lock = self._audio_locks.get(session.id)
@@ -420,25 +424,29 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         )
 
     async def disconnect(self, session: VoiceSession) -> None:
-        # Mark first: the teardown below trips the SDK's end-session callback
-        # and completes the supervisor, and neither is an error when we are
-        # the ones closing.
-        self._closing.add(session.id)
-
-        await self._end_response(session)
+        # Every record under the id goes before the first await: the
+        # callbacks told below may await while the session connects again
+        # under its id, whose records are then the new connection's
+        # (RMK-2499). With them gone, neither the SDK's end-session callback
+        # nor the supervisor, both tripped by the teardown, reports an error.
+        conversation = self._conversations.get(session.id)
+        responding = session.id in self._responding
         # A handoff reconnects through here too (the base reconfigure): the
         # new conversation never issued these calls (RFC §12.4).
-        await self._abandon_pending_tools(session, "the voice session ended")
+        abandoned = self._reject_pending_tools(session, "the voice session ended")
+        self._forget_session(session.id)
 
-        conversation = self._conversations.pop(session.id, None)
+        if responding:
+            await self._fire(self._response_end_callbacks, session, label="response_end")
+        await self._abandon_tool_calls(session, abandoned)
         try:
             if conversation is not None:
                 await conversation.end_session()
                 with contextlib.suppress(asyncio.TimeoutError, Exception):
                     await asyncio.wait_for(conversation.wait_for_session_end(), timeout=5.0)
         finally:
-            self._forget_session(session.id)
-            session.state = VoiceSessionState.ENDED
+            if self._sessions.get(session.id) is not session:
+                session.state = VoiceSessionState.ENDED
         logger.info("ElevenLabs session disconnected: %s", session.id)
 
     async def close(self) -> None:
@@ -518,12 +526,11 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         return cb
 
     def _make_end_session_cb(self, session: VoiceSession, conversation: Callable[[], Any]) -> Any:
-        """The SDK ended the conversation — surface it unless we asked for it.
+        """The SDK ended the conversation — surface it unless we asked for it,
+        which :meth:`disconnect` tells by the records it dropped first.
         *conversation* names the one that ended (:meth:`_fail_session`)."""
 
         async def cb() -> None:
-            if session.id in self._closing:
-                return
             await self._fail_session(
                 session,
                 conversation(),
@@ -638,8 +645,8 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
 
     async def _abandon_pending_tools(self, session: VoiceSession, reason: str) -> None:
         """Fail each pending call's SDK handler with *reason*, then abandon
-        and report the calls. ``_fail_session`` keeps the two steps apart: it
-        forgets the session in between, its once-only guard."""
+        and report the calls. ``_fail_session`` and ``disconnect`` keep the
+        two steps apart: they forget the session in between."""
         abandoned = self._reject_pending_tools(session, reason)
         await self._abandon_tool_calls(session, abandoned)
 
@@ -704,17 +711,14 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         except asyncio.CancelledError:
             raise
         except Exception as exc:
-            if session.id in self._closing:
-                return
             await self._fail_session(session, conversation, "connection_failed", str(exc))
         else:
-            if session.id not in self._closing and session.id in self._sessions:
-                await self._fail_session(
-                    session,
-                    conversation,
-                    "session_ended",
-                    "The ElevenLabs conversation ended before RoomKit disconnected it",
-                )
+            await self._fail_session(
+                session,
+                conversation,
+                "session_ended",
+                "The ElevenLabs conversation ended before RoomKit disconnected it",
+            )
 
     async def _fail_session(
         self, session: VoiceSession, conversation: Any, code: str, message: str
@@ -756,7 +760,6 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         if watchdog is not None and watchdog is not asyncio.current_task():
             watchdog.cancel()
 
-        self._closing.discard(session_id)
         self._sessions.pop(session_id, None)
         self._conversations.pop(session_id, None)
         self._input_callbacks.pop(session_id, None)
@@ -820,7 +823,7 @@ class _AsyncBridgeAudioInterface:
         # The SDK can have an already-queued output callback when a remote
         # close or RoomKit disconnect tears the session down.  Do not reopen
         # response state or emit audio for an ended session.
-        if provider._sessions.get(session.id) is not session or session.id in provider._closing:
+        if provider._sessions.get(session.id) is not session:
             return
 
         provider._last_audio_at[session.id] = time.monotonic()

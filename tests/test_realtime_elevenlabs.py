@@ -926,13 +926,19 @@ class TestSessionSupervision:
     async def test_our_own_disconnect_is_not_an_error(
         self, provider: ElevenLabsRealtimeProvider, session: VoiceSession
     ) -> None:
+        """The SDK tells the end of the conversation the disconnect closes."""
         err_cb = AsyncMock()
         provider.on_error(err_cb)
+        conversation = AsyncMock()
+        conversation.end_session.side_effect = provider._make_end_session_cb(
+            session, lambda: conversation
+        )
         provider._sessions[session.id] = session
-        provider._closing.add(session.id)
+        provider._conversations[session.id] = conversation
 
-        await provider._make_end_session_cb(session, lambda: None)()
+        await provider.disconnect(session)
 
+        conversation.end_session.assert_awaited_once()
         err_cb.assert_not_awaited()
 
     async def test_failure_is_reported_once(
@@ -970,16 +976,73 @@ class TestSessionSupervision:
         await provider.disconnect(session)
 
     @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
-    async def test_a_failure_spares_a_newer_connection_of_its_id(
+    @pytest.mark.parametrize("failing", ["in-start", "before-ready"])
+    async def test_a_failed_connect_spares_the_connection_its_error_callback_made(
         self,
         provider: ElevenLabsRealtimeProvider,
         session: VoiceSession,
         monkeypatch: pytest.MonkeyPatch,
         same_session: bool,
+        failing: str,
     ) -> None:
-        """RMK-2494: while the application hears the lost conversation's
-        response end, the session connects again under its id. The new
-        conversation keeps its readiness, its audio and its supervision."""
+        """RMK-2499: the SDK fails the conversation while it connects, and the
+        application's error callback connects the session again. The first
+        connect's rollback leaves the new connection alone."""
+        _install_fake_sdk(monkeypatch)
+        new = session if same_session else replace(session)
+
+        async def application_connects_again(s: VoiceSession, code: str, message: str) -> None:
+            if same_session:
+                s.renegotiate()
+            await provider.connect(new)
+
+        provider.on_error(application_connects_again)
+        if failing == "in-start":
+            start = _FakeAsyncConversation.start_session
+
+            async def start_then_fail(conversation: _FakeAsyncConversation) -> None:
+                await start(conversation)
+                if conversation is _FakeAsyncConversation.instances[0]:
+                    await conversation.callback_end_session()
+                    raise ConnectionError("the conversation failed to start")
+
+            monkeypatch.setattr(_FakeAsyncConversation, "start_session", start_then_fail)
+        first_connect = asyncio.create_task(provider.connect(session))
+        await until(lambda: bool(_FakeAsyncConversation.instances))
+        first = _FakeAsyncConversation.instances[0]
+        await first.started.wait()
+        if failing == "before-ready":
+            failing_task = asyncio.create_task(first.callback_end_session())
+        await until(lambda: len(_FakeAsyncConversation.instances) == 2)
+        second = _FakeAsyncConversation.instances[1]
+        await second.started.wait()
+        heard = AsyncMock()
+        await second.audio_interface.start(heard)
+        await until(lambda: new.state == VoiceSessionState.ACTIVE)
+        await asyncio.wait([first_connect])
+        if failing == "before-ready":
+            await failing_task
+
+        assert first_connect.exception() is not None
+        await provider.send_audio(new, b"caller audio")
+        heard.assert_awaited_once_with(b"caller audio")
+        assert not second.ended.is_set()
+        await provider.disconnect(new)
+
+    @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+    @pytest.mark.parametrize("ending", ["lost", "disconnected"])
+    async def test_a_teardown_spares_a_newer_connection_of_its_id(
+        self,
+        provider: ElevenLabsRealtimeProvider,
+        session: VoiceSession,
+        monkeypatch: pytest.MonkeyPatch,
+        same_session: bool,
+        ending: str,
+    ) -> None:
+        """RMK-2494, RMK-2499: while the application hears the response end
+        of the conversation lost or disconnected, the session connects again
+        under its id. The new conversation keeps its readiness, its audio and
+        its supervision."""
         _install_fake_sdk(monkeypatch)
         errors: list[VoiceSession] = []
         provider.on_error(lambda s, code, message: errors.append(s))
@@ -998,7 +1061,10 @@ class TestSessionSupervision:
         await connecting
         first_supervisor = provider._supervisors[session.id]
         await first.audio_interface.output(b"agent audio")
-        failing = asyncio.create_task(first.callback_end_session())
+        if ending == "lost":
+            teardown = asyncio.create_task(first.callback_end_session())
+        else:
+            teardown = asyncio.create_task(provider.disconnect(session))
         await reported.wait()
 
         new = session if same_session else replace(session, state=VoiceSessionState.CONNECTING)
@@ -1007,7 +1073,7 @@ class TestSessionSupervision:
         second = _FakeAsyncConversation.instances[1]
         await second.started.wait()
         release.set()
-        await failing
+        await teardown
         first.ended.set()  # the SDK's task ends after its end callback
         await asyncio.wait([first_supervisor])
         heard = AsyncMock()
@@ -1019,5 +1085,6 @@ class TestSessionSupervision:
         heard.assert_awaited_once_with(b"caller audio")
         second.ended.set()  # the service ends the new conversation
         await until(lambda: new.state == VoiceSessionState.ENDED)
-        # Each loss is told once, of its own session.
-        assert [s is new for s in errors] == ([True] if same_session else [False, True])
+        # Each loss is told once, of its own session; a disconnect is none.
+        told_old = ending == "lost" and not same_session
+        assert [s is new for s in errors] == ([False, True] if told_old else [True])
