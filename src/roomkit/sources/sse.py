@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import logging
 from collections.abc import AsyncIterable, Callable
-from typing import Any
 
 import httpx2
 
@@ -155,7 +155,7 @@ class SSESource(BaseSourceProvider):
         self._timeout = timeout
         self._connect_timeout = connect_timeout
         self._last_event_id = last_event_id
-        self._client: Any = None
+        self._client: httpx2.AsyncClient | None = None
         self._rate_limit = rate_limit
         if rate_limit is not None:
             from roomkit.core.rate_limiter import TokenBucketRateLimiter
@@ -169,19 +169,17 @@ class SSESource(BaseSourceProvider):
         return f"sse:{safe_url(self._url)}"
 
     async def start(self, emit: EmitCallback) -> None:
-        """Connect and start receiving SSE events."""
+        """Connect and start receiving SSE events.
+
+        Returns when the stream ends and ``reconnect`` is off, or once
+        :meth:`stop` has closed the connection: a stop is no error, leaves
+        the status ``STOPPED`` and is never followed by a reconnection.
+        """
         self._reset_stop()
         self._set_status(SourceStatus.CONNECTING)
 
         backoff = 1.0
-        while True:
-            # Build headers with Last-Event-ID for resumption. The stream is
-            # asked for events whatever the caller's headers say, as
-            # httpx-sse did; httpx2's own defaults yield to the caller's.
-            headers = {**self._headers, "Accept": "text/event-stream", "Cache-Control": "no-store"}
-            if self._last_event_id:
-                headers["Last-Event-ID"] = self._last_event_id
-
+        while not self._should_stop():
             try:
                 # ``read=None`` keeps the stream open through idle periods
                 # between events; the connect is bounded on its own so a dead
@@ -194,7 +192,7 @@ class SSESource(BaseSourceProvider):
                     # one over 1 MiB, which httpx-sse never did.
                     async with client.sse(
                         self._url,
-                        headers=headers,
+                        headers=self._request_headers(),
                         params=self._params,
                         max_event_size=None,
                     ) as event_source:
@@ -203,27 +201,45 @@ class SSESource(BaseSourceProvider):
                         backoff = 1.0  # Reset on successful connection
 
                         await self._receive_loop(event_source, emit)
-                        # Normal exit (stop signaled)
-                        if self._should_stop() or not self._reconnect:
+                        if self._should_stop():
+                            break
+                        if not self._reconnect:
                             return
 
             except asyncio.CancelledError:
                 raise
             except Exception as e:
-                if not self._reconnect or self._should_stop():
-                    self._set_status(SourceStatus.ERROR, str(e))
-                    raise
+                if self._should_stop():
+                    # stop() closed the connection under the read.
+                    break
                 self._set_status(SourceStatus.ERROR, str(e))
-                logger.warning(
-                    "SSE connection lost (%s), reconnecting in %.1fs",
-                    e,
-                    backoff,
-                )
-                await asyncio.sleep(backoff)
-                backoff = min(backoff * 2, self._max_reconnect_backoff)
-                self._set_status(SourceStatus.CONNECTING)
+                if not self._reconnect:
+                    raise
+                backoff = await self._wait_to_reconnect(e, backoff)
             finally:
                 self._client = None
+
+        # A stop may have raced the connection's own CONNECTED.
+        self._set_status(SourceStatus.STOPPED)
+
+    def _request_headers(self) -> dict[str, str]:
+        """The caller's headers, with Last-Event-ID for resumption. The
+        stream is asked for events whatever the caller's headers say, as
+        httpx-sse did; httpx2's own defaults yield to the caller's."""
+        headers = {**self._headers, "Accept": "text/event-stream", "Cache-Control": "no-store"}
+        if self._last_event_id:
+            headers["Last-Event-ID"] = self._last_event_id
+        return headers
+
+    async def _wait_to_reconnect(self, error: Exception, backoff: float) -> float:
+        """Wait *backoff* seconds before connecting again, or until
+        :meth:`stop`, and return the next wait."""
+        logger.warning("SSE connection lost (%s), reconnecting in %.1fs", error, backoff)
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._stop_event.wait(), backoff)
+        if not self._should_stop():
+            self._set_status(SourceStatus.CONNECTING)
+        return min(backoff * 2, self._max_reconnect_backoff)
 
     async def _receive_loop(
         self, event_source: AsyncIterable[httpx2.ServerSentEvent], emit: EmitCallback
@@ -254,8 +270,15 @@ class SSESource(BaseSourceProvider):
                     logger.debug("Message blocked: %s", result.reason)
 
     async def stop(self) -> None:
-        """Stop receiving and close the connection."""
+        """Stop receiving and close the connection.
+
+        Closing the client ends the read :meth:`start` is waiting on, so it
+        returns at once, however quiet the stream.
+        """
         await super().stop()
+        client = self._client
+        if client is not None:
+            await client.aclose()
         logger.info("SSE source stopped")
 
     @property

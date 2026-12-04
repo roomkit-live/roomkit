@@ -42,6 +42,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`SSESource.stop()` closes the connection, so `start()` returns at once on a quiet stream** (RMK-2380): `stop()` only set a flag, which `start()` read at the next event, so on a stream that sent nothing more, or only comments, `start()` waited for an event that might never come. It now returns as soon as `stop()` closes the client, with the status `STOPPED`, and connects no more, also when the stop comes during a reconnect's wait. `kit.detach_source()` and `kit.close()` still end the source by cancelling its task.
+
 - Deepgram STT honors redaction and model-improvement opt-out for both prerecorded and streaming audio. It declares the input channel count, mixes stereo into one batch transcript, and rejects unsupported sample formats before sending them.
 
 - **A system notice's body is cut to the channel's `max_length`, as a text is** (RMK-2375): a `SystemContent` reached every channel whole, and the transports send its body, so `kit.send_event(..., SystemContent(body=...))` with 70,000 emoji reached a `BuzzChannel` at 280,000 bytes, which the relay refuses, and an SMS or a Telegram channel past its limit the same way. Its body is now cut like a text's (RFC §6.6: within the limit in code points, ending with `...` from four code points), alone or as a part of a composite, its `code` and `data` kept.

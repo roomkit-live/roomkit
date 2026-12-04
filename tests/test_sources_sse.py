@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -244,7 +245,7 @@ class TestSSESourceInit:
 
 
 # =============================================================================
-# Test SSESource with mocked httpx
+# Test the receive loop on events handed to it
 # =============================================================================
 
 
@@ -416,6 +417,67 @@ def _event(event_id: str, text: str) -> bytes:
     )
 
 
+def _chunk(data: bytes) -> bytes:
+    return b"%x\r\n%s\r\n" % (len(data), data)
+
+
+@dataclass
+class _QuietStream:
+    """A server's URL, how many requests it took, and whether the client
+    closed the stream."""
+
+    url: str
+    requests: int = 0
+    closed: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+@asynccontextmanager
+async def _quiet_stream(*, heartbeats: bool) -> AsyncIterator[_QuietStream]:
+    """A server on loopback that sends one event, then a comment every 10 ms
+    (*heartbeats*) or nothing at all, and holds the stream open until the
+    client closes it."""
+    stream = _QuietStream("")
+    writers: list[asyncio.StreamWriter] = []
+
+    async def ping(writer: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(ConnectionError):
+            while True:
+                await asyncio.sleep(0.01)
+                writer.write(_chunk(b": ping\n\n"))
+                await writer.drain()
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.append(writer)
+        pinging: asyncio.Task[None] | None = None
+        try:
+            await reader.readuntil(b"\r\n\r\n")
+            stream.requests += 1
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                b"Transfer-Encoding: chunked\r\n\r\n" + _chunk(_event("e1", "hi"))
+            )
+            await writer.drain()
+            if heartbeats:
+                pinging = asyncio.create_task(ping(writer))
+            await reader.read()  # b"" once the client closes
+            stream.closed.set()
+        finally:
+            if pinging is not None:
+                pinging.cancel()
+                await asyncio.gather(pinging, return_exceptions=True)
+            writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    try:
+        stream.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/events"
+        yield stream
+    finally:
+        for writer in writers:
+            writer.close()
+        server.close()
+        await server.wait_closed()
+
+
 @pytest.mark.usefixtures("no_proxy")
 class TestSSESourceOnTheWire:
     """What an SSE server sends reaches the parser as the stream wrote it."""
@@ -480,6 +542,64 @@ class TestSSESourceOnTheWire:
             "no-store",
             "k",
         )
+
+    @pytest.mark.parametrize("reconnect", [True, False], ids=["reconnect", "once"])
+    @pytest.mark.parametrize("heartbeats", [True, False], ids=["heartbeats", "silent"])
+    async def test_stop_ends_start_on_a_quiet_stream(
+        self, heartbeats: bool, reconnect: bool
+    ) -> None:
+        """stop() closes the connection: start() returns however quiet the
+        stream, with no error, and connects no more."""
+        seen: list[SourceStatus] = []
+        first = asyncio.Event()
+
+        async def emit(message: InboundMessage) -> InboundResult:
+            first.set()
+            return InboundResult()
+
+        async with _quiet_stream(heartbeats=heartbeats) as stream:
+            source = SSESource(stream.url, "sse", reconnect=reconnect)
+            source._watch_status(seen.append)
+            starting = asyncio.create_task(source.start(emit))
+            try:
+                await asyncio.wait_for(first.wait(), 1)
+                await source.stop()
+                await asyncio.wait_for(starting, 1)
+                await asyncio.wait_for(stream.closed.wait(), 1)
+            finally:
+                starting.cancel()
+                await asyncio.gather(starting, return_exceptions=True)
+
+        assert seen == [SourceStatus.CONNECTING, SourceStatus.CONNECTED]
+        assert source.status is SourceStatus.STOPPED
+        assert stream.requests == 1
+
+    async def test_stop_ends_the_wait_before_a_reconnect(self) -> None:
+        """A stop while the source waits to connect again ends start() at
+        once, without another attempt."""
+        seen: list[SourceStatus] = []
+        failed = asyncio.Event()
+
+        def watch(status: SourceStatus) -> None:
+            seen.append(status)
+            if status is SourceStatus.ERROR:
+                failed.set()
+
+        with refusing_url() as url:
+            source = SSESource(f"{url}/events", "sse", reconnect=True)
+            source._watch_status(watch)
+            starting = asyncio.create_task(source.start(_emit))
+            try:
+                await asyncio.wait_for(failed.wait(), 1)
+                await source.stop()
+                # Well within the first wait, which is a second long.
+                await asyncio.wait_for(starting, 0.5)
+            finally:
+                starting.cancel()
+                await asyncio.gather(starting, return_exceptions=True)
+
+        assert seen == [SourceStatus.CONNECTING, SourceStatus.ERROR]
+        assert source.status is SourceStatus.STOPPED
 
 
 async def _emit(message: InboundMessage) -> InboundResult:
@@ -563,3 +683,25 @@ class TestSSESourceIntegration:
 
         assert "sse-channel" not in kit._sources
         await kit.close()
+
+    @pytest.mark.parametrize("end", ["detach", "close"])
+    async def test_detach_or_close_ends_a_live_stream(self, end: str) -> None:
+        seen = asyncio.Event()
+
+        def parser(event: str, data: str, event_id: str | None) -> InboundMessage | None:
+            seen.set()
+            return None
+
+        kit = RoomKit()
+        async with _quiet_stream(heartbeats=False) as stream:
+            source = SSESource(stream.url, "sse-channel", parser=parser, reconnect=True)
+            await kit.attach_source("sse-channel", source)
+            await asyncio.wait_for(seen.wait(), 1)
+            if end == "detach":
+                await asyncio.wait_for(kit.detach_source("sse-channel"), 1)
+            await asyncio.wait_for(kit.close(), 1)
+            await asyncio.wait_for(stream.closed.wait(), 1)
+
+        assert "sse-channel" not in kit._sources
+        assert source.status is SourceStatus.STOPPED
+        assert stream.requests == 1
