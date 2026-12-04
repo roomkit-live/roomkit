@@ -248,11 +248,14 @@ class SSESource(BaseSourceProvider):
         timeout = httpx2.Timeout(self._timeout, connect=self._connect_timeout, read=None)
         return masking_url_refusal(lambda: httpx2.AsyncClient(timeout=timeout))
 
-    def _request_headers(self) -> dict[str, str]:
+    def _request_headers(self) -> httpx2.Headers:
         """The caller's headers, with Last-Event-ID for resumption. The
         stream is asked for events whatever the caller's headers say, as
-        httpx-sse did; httpx2's own defaults yield to the caller's."""
-        headers = {**self._headers, "Accept": "text/event-stream", "Cache-Control": "no-store"}
+        httpx-sse did; httpx2's own defaults yield to the caller's. Each
+        header set here replaces the caller's of any case."""
+        headers = httpx2.Headers(self._headers)
+        headers["Accept"] = "text/event-stream"
+        headers["Cache-Control"] = "no-store"
         if self._last_event_id:
             headers["Last-Event-ID"] = self._last_event_id
         return headers

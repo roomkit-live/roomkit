@@ -587,15 +587,30 @@ class TestSSESourceOnTheWire:
 
         assert received == [text]
 
-    async def test_the_stream_is_asked_for_events_whatever_the_callers_headers(self) -> None:
-        headers = {"Accept": "application/json", "Cache-Control": "max-age=60", "X-Key": "k"}
+    @pytest.mark.parametrize(
+        "names",
+        [
+            ("Accept", "Cache-Control", "Last-Event-ID"),
+            ("accept", "cache-control", "last-event-id"),
+        ],
+        ids=["title-case", "lowercase"],
+    )
+    async def test_the_stream_is_asked_for_events_whatever_the_callers_headers(
+        self, names: tuple[str, str, str]
+    ) -> None:
+        """The source's Accept, Cache-Control and Last-Event-ID replace the
+        caller's, whatever their case: one of each is sent (RMK-2389)."""
+        values = ("application/json", "max-age=60", "e9")
+        headers = {**dict(zip(names, values, strict=True)), "X-Key": "k"}
         async with _event_stream(_event("e1", "hi")) as stream:
-            await asyncio.wait_for(SSESource(stream.url, "sse", headers=headers).start(_emit), 1)
+            source = SSESource(stream.url, "sse", headers=headers, last_event_id="e0")
+            await asyncio.wait_for(source.start(_emit), 1)
 
         [sent] = stream.requests
-        assert (sent["accept"], sent["cache-control"], sent["x-key"]) == (
+        assert (sent["accept"], sent["cache-control"], sent["last-event-id"], sent["x-key"]) == (
             "text/event-stream",
             "no-store",
+            "e0",
             "k",
         )
 
