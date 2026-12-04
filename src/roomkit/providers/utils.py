@@ -304,7 +304,7 @@ def http_timeout_from(timeout: float, connect_timeout: float) -> httpx2.Timeout:
     on once the kernel exhausts its SYN retries (about two minutes), whatever
     the configured value.
 
-    For a client on httpx2. One on ``httpx`` takes :func:`httpx_timeout_from`:
+    For a client on httpx2. One on ``httpx`` takes :func:`httpx_timeout`:
     each package takes its own ``Timeout`` alone. httpx2 refuses httpx's with
     ``TypeError`` when the client is built; httpx builds with httpx2's, then
     fails every request with ``TypeError`` (``unsupported operand type(s) for
@@ -314,23 +314,18 @@ def http_timeout_from(timeout: float, connect_timeout: float) -> httpx2.Timeout:
 
 
 def httpx_timeout(config: HTTPTimeouts) -> httpx.Timeout:
-    """:func:`http_timeout` for a client on ``httpx``: one an SDK still built
-    on httpx builds (ollama, polargrid-sdk), or one RoomKit builds there."""
-    return httpx_timeout_from(config.timeout, config.connect_timeout)
+    """:func:`http_timeout` for a client on ``httpx``: the one an SDK still
+    built on httpx builds (ollama, polargrid-sdk).
 
-
-def httpx_timeout_from(timeout: float, connect_timeout: float) -> httpx.Timeout:
-    """:func:`http_timeout_from` for a client on ``httpx``.
-
-    httpx is an optional dependency, so it is imported here rather than at
-    module level; every caller has already imported it, or an SDK that
-    depends on it, before reaching this function.
+    httpx is no dependency of RoomKit, so it is imported here rather than at
+    module level; the SDK that calls for it depends on it, and its provider
+    has imported the SDK before reaching this function.
     """
     try:
         import httpx
     except ImportError as exc:
         raise ImportError(
-            "httpx is required to build a provider's HTTP timeout. "
-            "Install it with: pip install roomkit[httpx]"
+            "httpx is required to build a provider's HTTP timeout; the SDK that "
+            "needs it (ollama, polargrid-sdk) installs it"
         ) from exc
-    return httpx.Timeout(timeout, connect=connect_timeout)
+    return httpx.Timeout(config.timeout, connect=config.connect_timeout)

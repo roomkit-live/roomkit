@@ -10,7 +10,7 @@ when the first audio arrived), renders another whole with ``abraham``, and
 writes both to ``fluxions.wav`` in a fresh temporary directory.
 
 Requires:
-    pip install roomkit[fluxions]
+    pip install roomkit
 
 Environment variables:
     FLUXIONS_API_KEY  Fluxions API key

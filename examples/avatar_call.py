@@ -19,7 +19,7 @@ neither, a solid blue placeholder is used.
 
 Prerequisites:
     pip install roomkit[sip,video,video-overlay,local-video,webrtc-aec,deepgram,elevenlabs,anthropic]
-    # --avatar-url also needs: pip install roomkit[httpx,websocket]
+    # --avatar-url also needs: pip install roomkit[websocket]
 
 Environment variables:
     DEEPGRAM_API_KEY     (required) Deepgram API key

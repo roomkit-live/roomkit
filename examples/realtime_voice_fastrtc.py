@@ -14,7 +14,7 @@ default WebRTC mode (endpoint /rtc-realtime). This module is an ASGI app,
 not a script: start it with uvicorn.
 
 Requirements:
-    pip install roomkit[realtime-gemini,fastrtc,httpx]
+    pip install roomkit[realtime-gemini,fastrtc]
 
 Run with:
     GEMINI_API_KEY=... uv run uvicorn examples.realtime_voice_fastrtc:app
@@ -33,7 +33,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
-import httpx
+import httpx2
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
@@ -108,7 +108,7 @@ async def authenticate_connection(ctx: object) -> dict[str, object] | None:
 # --- FastAPI app ---
 async def rtc_configuration() -> dict[str, Any]:
     """Fetch short-lived credentials when a peer connects, never at startup."""
-    async with httpx.AsyncClient(timeout=5.0) as client:
+    async with httpx2.AsyncClient(timeout=5.0) as client:
         response = await client.get(os.environ["TURN_CREDENTIALS_URL"])
         response.raise_for_status()
         return response.json()

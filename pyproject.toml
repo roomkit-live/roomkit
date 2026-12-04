@@ -35,7 +35,10 @@ classifiers = [
 dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 
 [project.optional-dependencies]
-httpx = ["httpx>=0.27"]
+# Empty: every client RoomKit builds runs on httpx2, a base dependency. The
+# SDKs still on httpx (ollama, polargrid-sdk) install it themselves. Kept so
+# an install line naming it still resolves (RMK-2376).
+httpx = []
 # Capped below 2.0: the 0.x -> 1.x move (httpx2, no sampling kwargs on
 # `messages.stream()`) broke the provider without a test noticing (RMK-236).
 anthropic = ["anthropic>=1.8,<2"]

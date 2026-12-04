@@ -30,7 +30,7 @@ def lazy_exports(package: str, exports: Mapping[str, str]) -> Callable[[str], ob
     ``exports`` maps a public name to its defining module, or to
     ``"module:attribute"`` when the package exports the attribute under
     another name. A missing optional dependency raises the module's own
-    ``ModuleNotFoundError`` (``No module named 'httpx'``).
+    ``ModuleNotFoundError`` (``No module named 'websockets'``).
     """
 
     def resolve(name: str) -> object:

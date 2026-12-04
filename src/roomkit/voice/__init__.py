@@ -355,7 +355,7 @@ def get_gradium_stt_config() -> type:
 
 
 def get_meta_stt_provider() -> type:
-    """Get MetaSTTProvider class (requires websockets, httpx)."""
+    """Get MetaSTTProvider class (requires websockets)."""
     from roomkit.voice.stt.meta import MetaSTTProvider
 
     return MetaSTTProvider
@@ -369,7 +369,7 @@ def get_meta_stt_config() -> type:
 
 
 def get_voxtral_stt_provider() -> type:
-    """Get VoxtralSTTProvider class for Mistral Voxtral 3 (requires websockets, httpx)."""
+    """Get VoxtralSTTProvider class for Mistral Voxtral 3 (requires websockets)."""
     from roomkit.voice.stt.voxtral import VoxtralSTTProvider
 
     return VoxtralSTTProvider
@@ -551,7 +551,7 @@ def get_vui_voice() -> type:
 
 
 def get_fluxions_tts_provider() -> type:
-    """Get FluxionsTTSProvider class for Vui hosted by fluxions.ai (requires httpx)."""
+    """Get FluxionsTTSProvider class for Vui hosted by fluxions.ai."""
     from roomkit.voice.tts.fluxions import FluxionsTTSProvider
 
     return FluxionsTTSProvider
@@ -565,7 +565,7 @@ def get_fluxions_tts_config() -> type:
 
 
 def get_azure_speech_tts_provider() -> type:
-    """Get AzureSpeechTTSProvider class for MAI-Voice and Azure voices (requires httpx)."""
+    """Get AzureSpeechTTSProvider class for MAI-Voice and Azure voices."""
     from roomkit.voice.tts.azure_speech import AzureSpeechTTSProvider
 
     return AzureSpeechTTSProvider
@@ -607,7 +607,7 @@ def get_pocket_tts_config() -> type:
 
 
 def get_voxtral_tts_provider() -> type:
-    """Get VoxtralTTSProvider class for Mistral Voxtral Speech 3 (requires httpx)."""
+    """Get VoxtralTTSProvider class for Mistral Voxtral Speech 3."""
     from roomkit.voice.tts.voxtral import VoxtralTTSProvider
 
     return VoxtralTTSProvider
@@ -635,7 +635,7 @@ def get_phonon_tts_config() -> type:
 
 
 def get_grok_tts_provider() -> type:
-    """Get GrokTTSProvider class (requires httpx, websockets)."""
+    """Get GrokTTSProvider class (requires websockets)."""
     from roomkit.voice.tts.grok import GrokTTSProvider
 
     return GrokTTSProvider

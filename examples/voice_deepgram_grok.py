@@ -6,7 +6,7 @@ and xAI Grok for text-to-speech:
   Mic -> [Pipeline] -> Deepgram STT -> Claude Haiku -> Grok TTS -> Speaker
 
 Requirements:
-    pip install roomkit[local-audio,anthropic,deepgram,httpx,websocket,webrtc-aec]
+    pip install roomkit[local-audio,anthropic,deepgram,websocket,webrtc-aec]
     Optional, for RECORDING_DIR as MP4: pip install roomkit[video]
 
 Environment variables:
