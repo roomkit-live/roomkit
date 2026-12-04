@@ -52,8 +52,10 @@ _HEADER_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 # The Graph error codes Meta says to wait and retry on: a temporary failure
 # (1, 2, 341, 368; Graph API error handling guide) and a rate limit reached
 # (4, 17, 32, 613, and the Business Use Case limits of a Page token's calls,
-# 80001, and of Messenger's, 80006; Graph API rate limiting guide).
-_TRANSIENT_GRAPH_CODES = frozenset({1, 2, 4, 17, 32, 341, 368, 613, 80001, 80006})
+# 80001, and of Messenger's, 80006; Graph API rate limiting guide; and 9, a
+# user performing too many actions, subcode 2018352; Messenger Platform
+# error codes).
+_TRANSIENT_GRAPH_CODES = frozenset({1, 2, 4, 9, 17, 32, 341, 368, 613, 80001, 80006})
 
 
 @dataclass(frozen=True)

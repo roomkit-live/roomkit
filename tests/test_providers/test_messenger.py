@@ -349,9 +349,11 @@ class TestFacebookMessengerProvider:
 
 
 # The Graph error codes Meta documents as a temporary failure (1, 2, 341,
-# 368) or a rate limit (4, 17, 32, 613, 80001, 80006): Meta sends them under
-# a 400 as well.
-_TRANSIENT_GRAPH_CODES = (1, 2, 4, 17, 32, 341, 368, 613, 80001, 80006)
+# 368) or a rate limit (4, 17, 32, 613, 80001, 80006; and 9, "User is
+# performing too many actions", subcode 2018352, a rate limit on the
+# Messenger Platform's error codes page): Meta sends them under a 400 as
+# well.
+_TRANSIENT_GRAPH_CODES = (1, 2, 4, 9, 17, 32, 341, 368, 613, 80001, 80006)
 
 
 class TestMessengerRefusals:
