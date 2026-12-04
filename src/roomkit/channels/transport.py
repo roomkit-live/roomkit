@@ -271,7 +271,9 @@ class TransportChannel(Channel):
             # blank string), which a lenient one would acknowledge (RFC §5.7,
             # §10.2 step 3d).
             raise NoRecipientError(self.channel_id, key or "")
-        to = "" if recipient is None else recipient
+        # A provider's `to` is text: an integer recipient (a chat id) is
+        # handed as its digits (RFC §5.7).
+        to = "" if recipient is None else str(recipient)
         kwargs: dict[str, Any] = {}
         for key, value in self._defaults.items():
             kwargs[key] = binding.metadata.get(key, value) if value is None else value

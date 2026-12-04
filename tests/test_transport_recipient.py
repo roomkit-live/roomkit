@@ -344,7 +344,7 @@ async def test_a_room_the_host_opened_for_a_chat_id_is_the_chat_s(held: int | st
     binding = await kit.store.get_binding("chat-room", "tg")
     assert binding is not None and binding.participant_id == "7"
     await _eventually(lambda: telegram.sent)
-    assert [str(m["to"]) for m in telegram.sent] == ["7"]
+    assert [m["to"] for m in telegram.sent] == ["7"]
     await kit.close()
 
 

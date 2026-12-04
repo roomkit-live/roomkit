@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import pytest
+
 from roomkit.channels import HTTPChannel
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
@@ -26,20 +28,24 @@ class TestHTTPChannel:
         assert event.room_id == "r1"
         assert event.source.channel_type == ChannelType.WEBHOOK
 
-    async def test_deliver_with_provider(self) -> None:
+    @pytest.mark.parametrize(
+        ("held", "to"), [("user-456", "user-456"), (42, "42")], ids=["string", "integer"]
+    )
+    async def test_deliver_with_provider(self, held: str | int, to: str) -> None:
+        """The provider is handed the recipient as text, an integer as its
+        digits, as ``send(event, to: str)`` says (RFC §5.7)."""
         provider = MockHTTPProvider()
         ch = HTTPChannel("http1", provider=provider)
         binding = ChannelBinding(
             channel_id="http1",
             room_id="r1",
             channel_type=ChannelType.WEBHOOK,
-            metadata={"recipient_id": "user-456"},
+            metadata={"recipient_id": held},
         )
         ctx = RoomContext(room=Room(id="r1"))
         event = make_event(channel_id="http1", channel_type=ChannelType.WEBHOOK)
         await ch.deliver(event, binding, ctx)
-        assert len(provider.sent) == 1
-        assert provider.sent[0]["to"] == "user-456"
+        assert [sent["to"] for sent in provider.sent] == [to]
 
     async def test_capabilities(self) -> None:
         ch = HTTPChannel("http1")
