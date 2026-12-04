@@ -185,12 +185,22 @@ def read_event(frame: str | bytes) -> dict[str, Any]:
 
 
 def event_error(event: dict[str, Any]) -> MetaSTTError:
-    """The error frame the service sends before closing a refused stream."""
+    """The error frame the service sends before closing a refused stream.
+
+    Its texts are cut to 200 characters, as any frame's: a frame may be
+    megabytes long.
+    """
+    message = str(event.get("message") or "unknown error")[:200]
     return MetaSTTError(
-        f"Meta STT error: {event.get('message') or 'unknown error'}",
-        code=event.get("errorCode"),
-        error_type=event.get("errorType"),
+        f"Meta STT error: {message}",
+        code=_cut(event.get("errorCode")),
+        error_type=_cut(event.get("errorType")),
     )
+
+
+def _cut(value: Any) -> Any:
+    """A text the service sent, cut to 200 characters; another value as it is."""
+    return value[:200] if isinstance(value, str) else value
 
 
 def stream_error(exc: Exception) -> MetaSTTError:

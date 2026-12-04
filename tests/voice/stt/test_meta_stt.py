@@ -415,6 +415,36 @@ class TestStreaming:
         assert info.value.code == "billing_not_configured"
         assert info.value.retryable is False
 
+    @pytest.mark.parametrize("at", ["handshake", "stream"])
+    async def test_an_error_frame_s_long_texts_are_cut(self, at: str) -> None:
+        """An error frame's message, code and type are cut to 200 characters,
+        as any frame's text is (RMK-2390): a 3 MB message came whole."""
+        error = {
+            "type": "error",
+            "message": "m" * 5000,
+            "errorCode": "c" * 5000,
+            "errorType": "t" * 5000,
+        }
+        closed = asyncio.Event()
+
+        async def handler(ws: ServerConnection) -> None:
+            await ws.recv()
+            if at == "stream":
+                await ws.send(json.dumps(_ACK))
+                await ws.recv()
+            await ws.send(json.dumps(error))
+            await ws.wait_closed()
+            closed.set()
+
+        async with _server(handler) as url:
+            with pytest.raises(MetaSTTError) as info:
+                await _collect(_provider(url), AudioChunk(data=_PCM_16K, sample_rate=16000))
+            await asyncio.wait_for(closed.wait(), timeout=1)
+
+        assert str(info.value).endswith("Meta STT error: " + "m" * 200)
+        assert len(str(info.value)) < 300
+        assert (info.value.code, info.value.error_type) == ("c" * 200, "t" * 200)
+
     async def test_handshake_closed_1008_without_error_frame(self) -> None:
         async def handler(ws: ServerConnection) -> None:
             await ws.recv()
