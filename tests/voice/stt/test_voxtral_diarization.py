@@ -6,6 +6,7 @@ Frames and answers are shaped as the live service sent them on 2026-10-21.
 from __future__ import annotations
 
 import base64
+import json
 from typing import Any
 
 import httpx2
@@ -43,6 +44,11 @@ def _segment(speaker: str | None, text: str) -> dict[str, Any]:
         "end": None,
         "speaker_id": speaker,
     }
+
+
+def _answer(body: dict[str, Any]) -> bytes:
+    """A file answer's body, as the service sends it."""
+    return json.dumps(body).encode()
 
 
 def _diarizing(url: str = "ws://unused", **config: Any) -> VoxtralSTTProvider:
@@ -182,7 +188,7 @@ class TestFile:
                 {"text": " Yes.", "start": 3.1, "end": 3.4, "speaker_id": "speaker_2"},
             ],
         }
-        result = rest_result(body, diarized=True)
+        result = rest_result(_answer(body), diarized=True)
         assert result.segments == [
             SpeakerSegment("1", "Hi, Julie. Did you read it?", 0, 2300),
             SpeakerSegment("2", "Yes.", 3100, 3400),
@@ -196,7 +202,7 @@ class TestFile:
                 {"text": "Yes.", "start": 0.6, "end": None, "speaker_id": "speaker_1"},
             ],
         }
-        assert rest_result(body, diarized=True).segments == [
+        assert rest_result(_answer(body), diarized=True).segments == [
             SpeakerSegment("1", "Hi. Yes.", 0, 400)
         ]
 
@@ -204,15 +210,22 @@ class TestFile:
     def test_a_segment_labelled_nobody_is_nobodys(self, spelling: str) -> None:
         """The spellings of nobody are Voxtral's adapter's to name (RFC §12.2.3)."""
         body = {"text": "Hmm.", "segments": [{"text": "Hmm.", "speaker_id": spelling}]}
-        assert rest_result(body, diarized=True).segments == [SpeakerSegment(None, "Hmm.")]
+        assert rest_result(_answer(body), diarized=True).segments == [SpeakerSegment(None, "Hmm.")]
 
-    def test_text_without_segments_is_nobodys(self) -> None:
-        result = rest_result({"text": "Hello.", "segments": []}, diarized=True)
+    @pytest.mark.parametrize(
+        "segments", [{"segments": []}, {"segments": None}, {}], ids=["empty", "null", "absent"]
+    )
+    def test_text_without_segments_is_nobodys(self, segments: dict[str, Any]) -> None:
+        result = rest_result(_answer({"text": "Hello.", **segments}), diarized=True)
         assert result.segments == [SpeakerSegment(None, "Hello.")]
 
-    def test_without_diarize_no_segment_is_given(self) -> None:
-        body = {"text": "Hi.", "segments": [{"text": "Hi.", "speaker_id": "speaker_1"}]}
-        assert rest_result(body).segments == []
+    # Outside diarization the segments are not read, whatever their shape.
+    @pytest.mark.parametrize(
+        "segments", [[{"text": "Hi.", "speaker_id": "speaker_1"}], 5], ids=["labelled", "number"]
+    )
+    def test_without_diarize_no_segment_is_given(self, segments: Any) -> None:
+        body = {"text": "Hi.", "segments": segments}
+        assert rest_result(_answer(body)).segments == []
 
     async def test_the_request_asks_for_labelled_segments(self) -> None:
         answer = {"text": "Hi.", "segments": [{"text": "Hi.", "speaker_id": "speaker_1"}]}

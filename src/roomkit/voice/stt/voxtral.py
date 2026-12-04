@@ -146,7 +146,8 @@ class VoxtralSTTProvider(STTProvider):
 
         Raises:
             ValueError: ``language`` is not a language code.
-            VoxtralSTTError: The service refused or failed the request.
+            VoxtralSTTError: The service refused or failed the request, or
+                answered something that is not of the documented shape.
         """
         code = language_code(language if language is not None else self._config.language)
         fields: dict[str, Any] = {"model": self._config.model}
@@ -168,7 +169,7 @@ class VoxtralSTTProvider(STTProvider):
         )
         if response.status_code >= 400:
             raise http_error(response)
-        return rest_result(response.json(), diarized=self._config.diarize)
+        return rest_result(response.content, diarized=self._config.diarize)
 
     def _clip_part(self, audio: AudioContent | AudioChunk | AudioFrame) -> tuple[str, Any]:
         """The multipart part carrying *audio*: the file, or the URL Mistral fetches."""
@@ -227,8 +228,10 @@ class VoxtralSTTProvider(STTProvider):
 
         Raises:
             ValueError: ``language`` is not a language code.
-            VoxtralSTTError: The service refused or failed the stream;
-                ``retryable`` says whether a new stream may work.
+            VoxtralSTTError: The service refused or failed the stream, or
+                sent a frame that is no JSON object, a transcript that is no
+                text or a speaker that is no label; ``retryable`` says whether
+                a new stream may work.
         """
         code = language_code(language if language is not None else self._config.language)
         first = await first_audio(audio_stream)

@@ -25,6 +25,8 @@ from roomkit.voice.stt.voxtral_protocol import (
     VoxtralSTTError,
     event_error,
     is_done,
+    read_event,
+    session_of,
     stream_error,
 )
 from roomkit.voice.stt.voxtral_transcript import SpeakerTurns, Transcript
@@ -131,7 +133,7 @@ class RealtimeSession:
                     )
                 )
                 try:
-                    created = await _await_event(ws, "session.created")
+                    session = session_of(await _await_event(ws, "session.created"))
                     await ws.send(
                         json.dumps({"type": "session.update", "session": setup.settings})
                     )
@@ -143,7 +145,6 @@ class RealtimeSession:
             raise
         except Exception as exc:
             raise stream_error(exc) from exc
-        session = created.get("session") or {}
         logger.debug(
             "Voxtral STT session %s open (%s, %d Hz, language %s)",
             session.get("request_id"),
@@ -208,7 +209,7 @@ class RealtimeSession:
                 raise self._ended_early(exc) from exc
             if not isinstance(message, str):
                 continue
-            event = json.loads(message)
+            event = read_event(message)
             for result in transcript.feed(event):
                 yield result
             if late := transcript.take_late():
@@ -277,9 +278,10 @@ class RealtimeSession:
 
 
 async def _await_event(ws: Any, kind: str) -> dict[str, Any]:
-    """Read until the service sends ``kind``; an error event raises."""
+    """Read until the service sends ``kind``; an error event, or a frame that
+    is no JSON object, raises."""
     while True:
-        event = json.loads(await ws.recv())
+        event = read_event(await ws.recv())
         if event.get("type") == "error":
             raise event_error(event)
         if event.get("type") == kind:

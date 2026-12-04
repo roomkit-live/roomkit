@@ -11,8 +11,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from roomkit.voice.base import SpeakerSegment, TranscriptionResult, speaker_label
-from roomkit.voice.stt.voxtral_protocol import UNATTRIBUTED_LABELS, event_error
+from roomkit.voice.base import SpeakerSegment, TranscriptionResult
+from roomkit.voice.stt.voxtral_protocol import event_error, label_of, text_of
 
 _DELTA = "transcription.text.delta"
 _SEGMENT = "transcription.segment"
@@ -69,16 +69,17 @@ class Transcript:
         """The results one server event gives, in order.
 
         Raises:
-            VoxtralSTTError: The event reports an error.
+            VoxtralSTTError: The event reports an error, or its transcript is no
+                text.
         """
         kind = event.get("type")
         if kind == "error":
             raise event_error(event)
         if kind == _DELTA:
-            return self._delta(str(event.get("text") or ""))
+            return self._delta(text_of(event.get("text")))
         if not self._turns:
             if kind == _DONE:
-                return _final(str(event.get("text") or self._text))
+                return _final(text_of(event.get("text")) or self._text)
             return []
         if kind == _DONE:
             return self.close()
@@ -172,7 +173,9 @@ class SpeakerTurns:
         """The results one server event gives, in order.
 
         Raises:
-            VoxtralSTTError: The event reports an error.
+            VoxtralSTTError: The event reports an error, its transcript is no
+                text, or its speaker no label; a segment without words is checked
+                too.
         """
         kind = event.get("type")
         self._words_came = False
@@ -182,10 +185,10 @@ class SpeakerTurns:
             return self.close()
         if kind != _SEGMENT:
             return []
-        text = str(event.get("text") or "")
+        text = text_of(event.get("text"))
+        speaker = label_of(event.get("speaker_id"))
         if not text.strip():
             return []
-        speaker = speaker_label(event.get("speaker_id"), unattributed=UNATTRIBUTED_LABELS)
         results = self.close() if self._text and speaker != self._speaker else []
         if not self._text:
             self._speaker = speaker

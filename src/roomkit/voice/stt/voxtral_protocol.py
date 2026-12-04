@@ -10,6 +10,9 @@ WebSocket endpoints. The realtime text is cut into results by
 
 from __future__ import annotations
 
+import json
+import math
+import reprlib
 from typing import Any
 
 from roomkit.providers.ai.base import ProviderError
@@ -29,6 +32,12 @@ _DONE = "transcription.done"
 
 # 1011 is a server fault and 1013 a rate limit: both are worth a new stream.
 _RETRYABLE_CLOSE_CODES = frozenset({1011, 1013})
+
+# A value the service sent of another kind than the protocol's, rendered within
+# bounds for its error: on an 8 MB stack, Python 3.14's parser reads a list
+# nested 65,000 deep, and str() overflows the stack from 52,000; str() of a
+# list 2 million long builds megabytes to keep 200 characters.
+_BOUNDED = reprlib.Repr(maxlevel=6, maxlist=4, maxdict=4, maxstring=200, maxlong=200, maxother=200)
 
 
 class VoxtralSTTError(ProviderError):
@@ -89,18 +98,29 @@ def is_done(event: dict[str, Any]) -> bool:
     return event.get("type") == _DONE
 
 
-def rest_result(body: dict[str, Any], *, diarized: bool = False) -> TranscriptionResult:
+def rest_result(content: bytes, *, diarized: bool = False) -> TranscriptionResult:
     """The file endpoint's answer ``{text, language, segments, usage}``.
 
     ``language`` is ``null`` in every answer measured, pinned or detected
     (2026-10-21); it is passed on as the service reports it. A diarized
     answer's segments, a sentence or so each with its speaker and times in
     seconds, become one speaker segment per run of consecutive segments of
-    one speaker (RFC §12.2.3); text with no segment is nobody's.
+    one speaker (RFC §12.2.3); text with no segment is nobody's. Outside
+    diarization the segments are not read.
+
+    Raises:
+        VoxtralSTTError: The answer is not of that shape: no JSON object,
+            segments that are no list, a segment that is no object, or a
+            value in it of another kind. The service broke its protocol, and
+            no result can be told from the answer.
     """
+    body = _json_object(content)
+    if body is None:
+        shown = content[:200].decode("utf-8", "replace")
+        raise VoxtralSTTError(f"VoxtralSTT answered no JSON object: {_shown(shown)}")
     language = body.get("language")
-    text = str(body.get("text") or "").strip()
-    segments = _speaker_runs(body.get("segments") or []) if diarized else []
+    text = text_of(body.get("text")).strip()
+    segments = _speaker_runs(body.get("segments")) if diarized else []
     if diarized and text and not segments:
         segments = [SpeakerSegment(None, text)]
     return TranscriptionResult(
@@ -110,25 +130,129 @@ def rest_result(body: dict[str, Any], *, diarized: bool = False) -> Transcriptio
     )
 
 
-def _speaker_runs(items: list[Any]) -> list[SpeakerSegment]:
+def _speaker_runs(items: Any) -> list[SpeakerSegment]:
+    """The answer's segments that carry words, one per run of a speaker.
+
+    Each segment is checked whole, so one without words is dropped only once
+    it is of the documented shape.
+    """
+    if items is None:
+        return []
+    if not isinstance(items, list):
+        raise VoxtralSTTError(f"VoxtralSTT sent segments that are no list: {_shown(items)}")
     runs: list[SpeakerSegment] = []
     for item in items:
-        if not isinstance(item, dict) or not str(item.get("text") or "").strip():
+        segment = _segment(item)
+        if not segment.text:
             continue
-        speaker = speaker_label(item.get("speaker_id"), unattributed=UNATTRIBUTED_LABELS)
-        text = str(item["text"]).strip()
-        start, end = _ms(item.get("start")), _ms(item.get("end"))
-        if runs and runs[-1].speaker == speaker:
+        if runs and runs[-1].speaker == segment.speaker:
             last = runs[-1]
-            joined = f"{last.text} {text}"
-            runs[-1] = SpeakerSegment(speaker, joined, last.start_ms, end or last.end_ms)
+            joined = f"{last.text} {segment.text}"
+            end = segment.end_ms or last.end_ms
+            runs[-1] = SpeakerSegment(segment.speaker, joined, last.start_ms, end)
         else:
-            runs.append(SpeakerSegment(speaker, text, start, end))
+            runs.append(segment)
     return runs
 
 
+def _segment(item: Any) -> SpeakerSegment:
+    """One segment of the answer, ``{text, speaker_id, start, end}``, as it reads."""
+    if not isinstance(item, dict):
+        raise VoxtralSTTError(f"VoxtralSTT sent a segment that is no object: {_shown(item)}")
+    return SpeakerSegment(
+        label_of(item.get("speaker_id")),
+        text_of(item.get("text")).strip(),
+        _ms(item.get("start")),
+        _ms(item.get("end")),
+    )
+
+
 def _ms(seconds: Any) -> int | None:
-    return round(seconds * 1000) if isinstance(seconds, int | float) else None
+    """An offset the service sent in seconds, in milliseconds; ``None`` for none.
+
+    Raises:
+        VoxtralSTTError: It is no finite number of seconds (a text, a bool,
+            ``NaN``, or so large its milliseconds overflow a float).
+    """
+    if seconds is None:
+        return None
+    if isinstance(seconds, int) and not isinstance(seconds, bool):
+        return seconds * 1000
+    if isinstance(seconds, float) and math.isfinite(seconds * 1000):
+        return round(seconds * 1000)
+    raise VoxtralSTTError(
+        f"VoxtralSTT sent an offset that is no number of seconds: {_shown(seconds)}"
+    )
+
+
+def text_of(value: Any) -> str:
+    """A text the service sent, as it came; ``""`` for none (missing or null).
+
+    Raises:
+        VoxtralSTTError: It is no text (a number, a list): the service broke
+            its protocol, and no text can be told from it.
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise VoxtralSTTError(f"VoxtralSTT sent a transcript that is no text: {_shown(value)}")
+    return value
+
+
+def label_of(value: Any) -> str | None:
+    """Voxtral's speaker label as RoomKit carries it (RFC §12.2.3).
+
+    Raises:
+        VoxtralSTTError: It is neither text nor a whole number (a list, an
+            object): no label can be told from it, and the text of one nested
+            deep enough overflows the stack.
+    """
+    if value is not None and (isinstance(value, bool) or not isinstance(value, str | int)):
+        raise VoxtralSTTError(f"VoxtralSTT sent a speaker that is no label: {_shown(value)}")
+    return speaker_label(value, unattributed=UNATTRIBUTED_LABELS)
+
+
+def read_event(frame: str | bytes) -> dict[str, Any]:
+    """A frame of the realtime session as the event it carries.
+
+    Raises:
+        VoxtralSTTError: The frame is no JSON object.
+    """
+    event = _json_object(frame)
+    if event is None:
+        shown = _shown(frame[:200])
+        raise VoxtralSTTError(f"VoxtralSTT sent a frame that is no JSON object: {shown}")
+    return event
+
+
+def session_of(created: dict[str, Any]) -> dict[str, Any]:
+    """The ``session`` object of a ``session.created`` event; empty for none.
+
+    Raises:
+        VoxtralSTTError: It is no object.
+    """
+    session = created.get("session")
+    if session is None:
+        return {}
+    if not isinstance(session, dict):
+        raise VoxtralSTTError(f"VoxtralSTT sent a session that is no object: {_shown(session)}")
+    return session
+
+
+def _json_object(text: str | bytes) -> dict[str, Any] | None:
+    """*text* read as a JSON object; ``None`` for anything else, a value
+    nested deeper than the parser recurses included."""
+    try:
+        value = json.loads(text)
+    except (ValueError, RecursionError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _shown(value: Any) -> str:
+    """A value the service sent, as a text of at most 200 characters: a text
+    cut, any other value (a number, a list) rendered within bounds, then cut."""
+    return (value if isinstance(value, str) else _BOUNDED.repr(value))[:200]
 
 
 def event_error(event: dict[str, Any]) -> VoxtralSTTError:
@@ -186,11 +310,7 @@ def http_error(response: Any) -> VoxtralSTTError:
     rejected key ``{"detail": "Invalid API Key"}``, and a refused field
     ``{"detail": [{"msg", "loc"}]}``.
     """
-    try:
-        body = response.json()
-    except ValueError:
-        body = {}
-    body = body if isinstance(body, dict) else {}
+    body = _json_object(response.content) or {}
     detail = body.get("detail")
     if isinstance(detail, list):
         detail = "; ".join(str(item.get("msg")) for item in detail if isinstance(item, dict))

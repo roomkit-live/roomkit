@@ -228,6 +228,13 @@ def _finals(results: list[TranscriptionResult]) -> list[str]:
 _PCM_16K = b"\x01\x00" * 1600  # 100 ms of 16 kHz mono
 _SPEECH_START = TranscriptionResult(text="", is_final=False, is_speech_start=True)
 
+# A value nested 58,000 deep, as JSON text: on an 8 MB stack, Python 3.14's
+# parser reads it and str() overflows the stack (RecursionError); 3.12's and
+# 3.13's parser stop at about 10,000 levels, with RecursionError.
+_DEEP = "[" * 58_000 + "]" * 58_000
+# A diarized file answer with the one segment given.
+_ONE_SEGMENT = b'{"text": "Hi.", "segments": [%s]}'
+
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -654,6 +661,76 @@ class TestStreaming:
         assert record.appends == []
 
     @pytest.mark.parametrize(
+        ("at", "frame"),
+        [
+            ("created", '{"type": "session.created", "session": ["ws-test"]}'),
+            ("turns", "nope"),
+            ("turns", "[]"),
+            ("turns", _DEEP),
+            ("turns", '{"type": "transcription.text.delta", "text": 123}'),
+            ("single", '{"type": "transcription.done", "text": ["Hi."]}'),
+            (
+                "diarized",
+                '{"type": "transcription.segment", "text": 5, "speaker_id": "speaker_1"}',
+            ),
+            # A segment without words is still read whole.
+            ("diarized", '{"type": "transcription.segment", "text": " ", "speaker_id": ["A"]}'),
+            ("diarized", '{"type": "transcription.segment", "text": "Hi.", "speaker_id": true}'),
+            (
+                "diarized",
+                f'{{"type": "transcription.segment", "text": "Hi.", "speaker_id": {_DEEP}}}',
+            ),
+        ],
+        ids=[
+            "session-list",
+            "no-json",
+            "list",
+            "nested-deep",
+            "delta-number",
+            "done-list",
+            "segment-number",
+            "speaker-list",
+            "speaker-bool",
+            "speaker-deep",
+        ],
+    )
+    async def test_a_frame_not_of_the_documented_shape_raises_the_provider_error(
+        self, at: str, frame: str
+    ) -> None:
+        """A frame that is no JSON object, a transcript that is no text or a
+        speaker that is no label breaks the protocol: the provider's error, not
+        retryable, its text bounded, and the socket closed (RMK-2437). It
+        raised the JSON, attribute or recursion error it hit, a session that
+        is no object leaving the socket open, or came as its str() ("123")."""
+        closed = asyncio.Event()
+
+        async def handler(ws: ServerConnection) -> None:
+            if at == "created":
+                await ws.send(frame)
+            else:
+                await ws.send(json.dumps(_CREATED))
+                await ws.recv()
+                await ws.send(json.dumps({"type": "session.updated", "session": {}}))
+                await ws.recv()  # the first append
+                await ws.send(frame)
+            await ws.wait_closed()
+            closed.set()
+
+        config: dict[str, Any] = {
+            "single": {"turn_detection": None},
+            "diarized": {"diarize": True, "turn_detection": None},
+        }.get(at, {})
+        async with _server(handler) as url:
+            with pytest.raises(VoxtralSTTError) as info:
+                await _collect(
+                    _provider(url, **config), AudioChunk(data=_PCM_16K, sample_rate=16000)
+                )
+            await asyncio.wait_for(closed.wait(), timeout=1)
+
+        assert info.value.retryable is False
+        assert len(str(info.value)) < 300
+
+    @pytest.mark.parametrize(
         ("status", "retryable", "hint"),
         [
             (HTTPStatus.UNAUTHORIZED, False, ""),
@@ -930,17 +1007,26 @@ class TestFile:
             ),
             (429, {"object": "error", "message": "Rate limit exceeded"}, "Rate limit", None, True),
             (503, {}, "", None, True),
+            # A gateway's body nested past the parser's recursion (RMK-2437):
+            # it raised RecursionError on Python 3.12 and 3.13.
+            (502, _DEEP.encode(), "", None, True),
         ],
+        ids=["invalid-model", "invalid-key", "refused-field", "rate-limit", "unavailable", "deep"],
     )
     async def test_error_bodies_are_mapped(
         self,
         status: int,
-        body: dict[str, Any],
+        body: dict[str, Any] | bytes,
         message: str,
         code: str | None,
         retryable: bool,
     ) -> None:
-        with _rest(lambda _: httpx2.Response(status, json=body)):
+        def respond(_: Any) -> httpx2.Response:
+            if isinstance(body, bytes):
+                return httpx2.Response(status, content=body)
+            return httpx2.Response(status, json=body)
+
+        with _rest(respond):
             provider = VoxtralSTTProvider(VoxtralSTTConfig(api_key="k"))
             with pytest.raises(VoxtralSTTError, match=message or None) as info:
                 await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
@@ -949,6 +1035,72 @@ class TestFile:
         assert info.value.status_code == status
         assert info.value.code == code
         assert info.value.retryable is retryable
+
+    @pytest.mark.parametrize(
+        ("diarize", "content"),
+        [
+            (False, b"<html>Bad gateway</html>"),
+            (False, b"[]"),
+            (False, b"null"),
+            (False, b'"Hi."'),
+            (False, _DEEP.encode()),
+            (False, b'{"text": 123}'),
+            (False, b'{"text": ["Hi."]}'),
+            # Nothing said is an empty text or null, never 0.
+            (False, b'{"text": 0}'),
+            # Rendered within bounds, then cut to 200 characters.
+            (False, json.dumps({"text": ["x" * 1000] * 4}).encode()),
+            (True, b'{"text": "Hi.", "segments": 5}'),
+            (True, b'{"text": "Hi.", "segments": ["Hi."]}'),
+            # A segment without words is still read whole.
+            (True, _ONE_SEGMENT % b'{"text": "", "speaker_id": ["A"]}'),
+            (True, _ONE_SEGMENT % b'{"text": "Hi.", "speaker_id": true}'),
+            (True, _ONE_SEGMENT % b'{"text": "Hi.", "speaker_id": %s}' % _DEEP.encode()),
+            (True, _ONE_SEGMENT % b'{"text": "Hi.", "start": "0.0"}'),
+            (True, _ONE_SEGMENT % b'{"text": "Hi.", "end": true}'),
+            (True, _ONE_SEGMENT % b'{"text": "Hi.", "start": NaN}'),
+            # A number of seconds whose milliseconds overflow a float.
+            (True, _ONE_SEGMENT % b'{"text": "Hi.", "end": 1e308}'),
+        ],
+        ids=[
+            "not-json",
+            "list",
+            "null",
+            "text",
+            "nested-deep",
+            "text-number",
+            "text-list",
+            "text-zero",
+            "text-long-list",
+            "segments-number",
+            "segment-text",
+            "speaker-list",
+            "speaker-bool",
+            "speaker-deep",
+            "start-text",
+            "end-bool",
+            "start-nan",
+            "end-overflow",
+        ],
+    )
+    async def test_transcribe_refuses_an_answer_not_of_the_documented_shape(
+        self, diarize: bool, content: bytes
+    ) -> None:
+        """A 200 whose body is not ``{text, segments: [{text, speaker_id,
+        start, end}]}`` breaks the protocol: the provider's error, not
+        retryable, its text bounded (RMK-2437). Reading it raised what it hit
+        (a JSON, attribute, type, value, overflow or recursion error), or
+        passed a value of another kind on as its str() or as no offset."""
+        with _rest(lambda _: httpx2.Response(200, content=content)):
+            provider = VoxtralSTTProvider(
+                VoxtralSTTConfig(api_key="k", diarize=diarize, turn_detection=None)
+            )
+            with pytest.raises(VoxtralSTTError) as info:
+                await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
+            await provider.close()
+
+        assert info.value.retryable is False
+        assert len(str(info.value)) < 300
 
 
 # ---------------------------------------------------------------------------
