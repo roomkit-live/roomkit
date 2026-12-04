@@ -458,12 +458,12 @@ def _status_reports(source: SourceProvider) -> int:
 
 def _list_failed_run(source: SourceProvider, error: Exception, reports: int) -> None:
     """*source*'s ``start()`` raised *error*: unless the run told its own
-    ERROR (it told statuses since *reports*, the last one ERROR), the kit
-    sets the source in ERROR with the failure's text, so that its listed
-    status follows the end of its connection and its ``source_error``,
-    through the restart wait and once it is given up; its next run tells
-    its own (RFC §6.5, RMK-2474). A source on the bare interface keeps the
-    status it tells."""
+    ERROR (it told statuses since *reports*, and its status, the one
+    listed, is ERROR), the kit sets the source in ERROR with the failure's
+    text, so that its listed status follows the end of its connection and
+    its ``source_error``, through the restart wait and once it is given
+    up; its next run tells its own (RFC §6.5, RMK-2474). A source on the
+    bare interface keeps the status it tells."""
     if not isinstance(source, BaseSourceProvider):
         return
     if source.status is SourceStatus.ERROR and source._status_reports > reports:
