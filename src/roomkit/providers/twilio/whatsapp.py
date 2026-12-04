@@ -32,7 +32,9 @@ class TwilioWhatsAppProvider(WhatsAppProvider):
     without ``whatsapp:``); a ``messaging_service_sid`` holding a WhatsApp
     sender replaces it, as on SMS. Messages outside the 24-hour customer
     service window need an approved template, which Twilio refuses otherwise;
-    the refusal comes back as a failed result.
+    the refusal comes back as a failed result. Twilio takes 1600 characters
+    of a body, less than the channel's 4096: a longer text is cut to 1600 by
+    RFC §6.6's rule (the ``...`` marker).
     """
 
     def __init__(self, config: TwilioConfig) -> None:

@@ -7,10 +7,12 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
+from roomkit.core._max_length import _cut
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.http_errors import final_refusal, handle_http_error, parse_twilio_error
+from roomkit.providers.sms._length import sms_cut
 from roomkit.providers.sms.base import SMSProvider
 from roomkit.providers.sms.meta import (
     extract_media_urls,
@@ -22,6 +24,12 @@ from roomkit.providers.utils import http_timeout
 
 if TYPE_CHECKING:
     from roomkit.telemetry.base import TelemetryProvider
+
+_BODY_LIMIT = 1600
+"""The most characters Twilio's API takes of a message's body, refusing a
+longer one (21617); on SMS, the most GSM-7 septets, or UTF-16 code units
+for a body sent in UCS-2. A carrier may still refuse a long UCS-2 SMS,
+which Twilio reports later (30019), not as the API's refusal."""
 
 
 class TwilioSMSProvider(SMSProvider):
@@ -42,9 +50,18 @@ class TwilioSMSProvider(SMSProvider):
         return self._config.from_number
 
     async def send(self, event: RoomEvent, to: str, from_: str | None = None) -> ProviderResult:
+        """Send *event* to *to* through Twilio's Messages API.
+
+        The body is cut by RFC §6.6's rule (the ``...`` marker) to what
+        Twilio takes of it: 1600 characters on WhatsApp (a ``whatsapp:``
+        address) and on an MMS (a message with media), which Twilio does
+        not segment; on SMS, 1600 GSM-7 septets, or 1600 UTF-16 code units
+        for a text sent in UCS-2, as the API takes it. A carrier may still
+        refuse a long UCS-2 SMS, which Twilio reports later (30019).
+        """
         content = event.content
-        body = extract_text_body(content)
         media_urls = extract_media_urls(content)
+        body = _fitted(extract_text_body(content), to, mms=bool(media_urls))
 
         if not body and not media_urls:
             return final_refusal("empty_message", result_cls=ProviderResult)
@@ -131,6 +148,15 @@ class TwilioSMSProvider(SMSProvider):
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _fitted(body: str, to: str, *, mms: bool) -> str:
+    """*body* cut to what Twilio takes of a message to *to*, an MMS when
+    *mms*. The Messages API tells WhatsApp from SMS by the address's
+    ``whatsapp:`` scheme."""
+    if mms or to.startswith("whatsapp:"):
+        return _cut(body, _BODY_LIMIT)
+    return sms_cut(body, gsm7=_BODY_LIMIT, ucs2=_BODY_LIMIT)
 
 
 def parse_twilio_webhook(

@@ -8,6 +8,7 @@ from typing import Any
 import httpx2
 from pydantic import BaseModel, SecretStr, field_validator
 
+from roomkit.core._max_length import _cut
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
@@ -20,6 +21,9 @@ from roomkit.providers.sms.meta import (
 from roomkit.providers.twilio._signature import verify_twilio_signature
 from roomkit.providers.url_safety import validate_api_base_url
 from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
+
+_BODY_LIMIT = 1600
+"""The most characters Twilio takes of a message's body."""
 
 
 class TwilioRCSConfig(BaseModel):
@@ -79,10 +83,12 @@ class TwilioRCSProvider(RCSProvider):
             fallback: If True, allow SMS fallback. If False, RCS only.
 
         Returns:
-            Result with delivery info including channel used.
+            Result with delivery info including channel used. The body is
+            cut by RFC §6.6's rule (the ``...`` marker) to the 1600
+            characters Twilio takes of it.
         """
         content = event.content
-        body = extract_text_body(content)
+        body = _cut(extract_text_body(content), _BODY_LIMIT)
         media_urls = extract_media_urls(content)
 
         if not body and not media_urls:
