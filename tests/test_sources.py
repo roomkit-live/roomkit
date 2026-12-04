@@ -217,6 +217,10 @@ class _GatedSource(BaseSourceProvider):
         self._set_status(SourceStatus.RECONNECTING)
         self._set_status(SourceStatus.CONNECTED)
 
+    def end(self) -> None:
+        """Its connection ends on its own: start() returns, unasked."""
+        self._stop_event.set()
+
 
 class _Burst(BaseSourceProvider):
     """Emits *count* messages at once, then waits to be stopped."""
@@ -657,12 +661,16 @@ class TestSourceFrameworkEvents:
         finally:
             await kit.close()
 
-    async def test_source_connected_waits_for_the_attachment_s_handlers(self) -> None:
-        # The source connects while a source_attached handler is suspended:
-        # its connection reaches the handlers once the attachment has.
+    @pytest.mark.parametrize("news", ["connected", "disconnected"])
+    async def test_a_source_s_news_waits_for_the_attachment_s_handlers(self, news: str) -> None:
+        # The source connects, or connects and ends (RMK-2395), while a
+        # source_attached handler is suspended: the news reaches the handlers
+        # once the attachment has.
         kit = RoomKit()
         source = _GatedSource()
         source.gate.set()
+        if news == "disconnected":
+            source.end()
         handler_may_end = asyncio.Event()
         events: list[str] = []
 
@@ -672,9 +680,9 @@ class TestSourceFrameworkEvents:
             await handler_may_end.wait()
             events.append("attached: end")
 
-        @kit.on("source_connected")
-        async def connected(event) -> None:
-            events.append("connected")
+        @kit.on(f"source_{news}")
+        async def told(event) -> None:
+            events.append(news)
 
         try:
             attaching = asyncio.create_task(kit.attach_source("ch1", source))
@@ -684,7 +692,7 @@ class TestSourceFrameworkEvents:
             handler_may_end.set()
             await attaching
             await until(lambda: len(events) == 3)
-            assert events == ["attached: begin", "attached: end", "connected"]
+            assert events == ["attached: begin", "attached: end", news]
         finally:
             await kit.close()
 
@@ -742,6 +750,49 @@ class TestSourceFrameworkEvents:
 
         assert len(events) == 1
         assert events[0]["data"]["source_name"] == "my-source"
+
+    @pytest.mark.parametrize(
+        ("end", "expected"),
+        [
+            ("its_own", ["attached", "connected", "disconnected"]),
+            ("detach", ["attached", "connected", "detached", "disconnected"]),
+            ("close", ["attached", "connected", "detached", "disconnected"]),
+        ],
+    )
+    async def test_source_disconnected_once_however_the_source_ends(
+        self, end: str, expected: list[str]
+    ) -> None:
+        # RFC §8.2 RK-8.2-015: a source whose start() returns on its own has
+        # disconnected, and the kit lets it go (RMK-2395); a detach or the
+        # kit's close tells it once, the start() they end telling nothing more.
+        kit = RoomKit()
+        source = _GatedSource()
+        events: list[str] = []
+        connected, disconnected = asyncio.Event(), asyncio.Event()
+        told = {"source_connected": connected, "source_disconnected": disconnected}
+
+        for name in ("source_attached", "source_detached", *told):
+
+            @kit.on(name)
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+                if event.type in told:
+                    told[event.type].set()
+
+        try:
+            await kit.attach_source("ch1", source)
+            source.gate.set()
+            await asyncio.wait_for(connected.wait(), 1)
+            if end == "its_own":
+                source.end()
+                await asyncio.wait_for(disconnected.wait(), 1)
+                assert kit.list_sources() == {}
+            elif end == "detach":
+                await kit.detach_source("ch1")
+        finally:
+            await kit.close()
+
+        assert events == expected
 
     async def test_source_error_event(self) -> None:
         kit = RoomKit()
