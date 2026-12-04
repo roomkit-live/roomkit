@@ -17,6 +17,7 @@ from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers.anam.config import AnamConfig
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.provider import (
@@ -197,8 +198,10 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
         # to get the session, and store the ctx for cleanup on disconnect.
         anam_ctx = client.connect()
         try:
+            # The SDK opens its signalling WebSocket here, through
+            # websockets, which reads a proxy from the environment.
             anam_session = await asyncio.wait_for(
-                anam_ctx.__aenter__(),
+                masking_url_refusal_async(anam_ctx.__aenter__),
                 timeout=self._config.timeout,
             )
         except Exception:

@@ -20,14 +20,19 @@ import logging
 import sys
 import traceback
 from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
+from types import ModuleType, SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock
 
 import pytest
+import websockets.asyncio.client
 from pydantic import SecretStr
 from websockets.exceptions import InvalidProxy
 
 from roomkit.models.delivery import InboundMessage, InboundResult
+from roomkit.providers.anam import AnamAvatarProvider, AnamConfig, AnamRealtimeProvider
+from roomkit.providers.anam import avatar as anam_avatar
+from roomkit.providers.anam import realtime as anam_realtime
 from roomkit.providers.deepgram import DeepgramAgentConfig, DeepgramAgentProvider
 from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRealtimeProvider
 from roomkit.providers.gemini import GeminiLiveProvider
@@ -151,6 +156,55 @@ async def _personaplex_connects(arm: Callable[[], None]) -> None:
         )(arm)
 
 
+class _AnamSignalling:
+    """What ``AnamClient.connect()`` returns: entering it opens the session's
+    signalling WebSocket the way the anam SDK does (``anam._signalling``)."""
+
+    async def __aenter__(self) -> Any:
+        await websockets.asyncio.client.connect(
+            "wss://engine.example/ws?session_id=x", close_timeout=2.0
+        )
+        raise AssertionError("the WebSocket is refused before it opens")
+
+    async def __aexit__(self, *exc_info: object) -> None:
+        return None
+
+
+def _fake_anam() -> SimpleNamespace:
+    """The anam SDK, an optional wheel the test environment leaves out."""
+    return SimpleNamespace(
+        PersonaConfig=lambda **fields: SimpleNamespace(**fields),
+        AnamClient=lambda **fields: SimpleNamespace(connect=_AnamSignalling),
+    )
+
+
+async def _anam_opens(arm: Callable[[], None], provider_module: ModuleType, use: Opening) -> None:
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setitem(sys.modules, "anam", _fake_anam())
+        patch.setattr(provider_module, "_anam_mod", None)
+        await use(arm)
+
+
+async def _anam_realtime_connects(arm: Callable[[], None]) -> None:
+    opening = _opens(
+        lambda: AnamRealtimeProvider(AnamConfig(api_key="k", persona_id="p")),
+        lambda provider: provider.connect(_session()),
+    )
+    await _anam_opens(arm, anam_realtime, opening)
+
+
+async def _anam_avatar_starts(arm: Callable[[], None]) -> None:
+    async def opening(arm: Callable[[], None]) -> None:
+        avatar = AnamAvatarProvider(AnamConfig(api_key="k", avatar_id="a"))
+        arm()
+        try:
+            await avatar.start(b"png")
+        finally:
+            await avatar.stop()
+
+    await _anam_opens(arm, anam_avatar, opening)
+
+
 async def _avatar_feeds(arm: Callable[[], None]) -> None:
     # Started on a port that refuses: the avatar starts all the same.
     with refusing_url() as url:
@@ -230,6 +284,8 @@ _OPENINGS: dict[str, Opening] = {
         lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
     ),
     "websocket-avatar": _avatar_feeds,
+    "anam-realtime": _anam_realtime_connects,
+    "anam-avatar": _anam_avatar_starts,
 }
 
 # The ElevenLabs SDK's conversation module, imported by connect(), imports

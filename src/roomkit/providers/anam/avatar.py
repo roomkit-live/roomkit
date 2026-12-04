@@ -32,6 +32,7 @@ from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait, close_unstarted, log_task_exception
 from roomkit.providers.anam.config import AnamConfig
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.video.avatar.base import AvatarProvider
 
 logger = logging.getLogger("roomkit.providers.anam.avatar")
@@ -164,8 +165,10 @@ class AnamAvatarProvider(AvatarProvider):
         )
 
         self._ctx = self._client.connect()
+        # The SDK opens its signalling WebSocket here, through websockets,
+        # which reads a proxy from the environment.
         self._session = await asyncio.wait_for(
-            self._ctx.__aenter__(),
+            masking_url_refusal_async(self._ctx.__aenter__),
             timeout=self._config.timeout,
         )
 
