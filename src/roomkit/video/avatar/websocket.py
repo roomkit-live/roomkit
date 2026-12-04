@@ -31,7 +31,7 @@ import struct
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
 
-from roomkit.providers.utils import http_timeout_from
+from roomkit.providers.utils import httpx_timeout_from
 from roomkit.video.avatar.base import AvatarProvider
 
 if TYPE_CHECKING:
@@ -109,7 +109,7 @@ class WebSocketAvatarProvider(AvatarProvider):
 
     def _http_timeout(self) -> httpx.Timeout:
         """The connect/read split of every client here, from the two knobs."""
-        return http_timeout_from(self._timeout, self._connect_timeout)
+        return httpx_timeout_from(self._timeout, self._connect_timeout)
 
     async def start(
         self,

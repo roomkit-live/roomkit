@@ -34,7 +34,7 @@ from roomkit.providers.image.base import (
 )
 from roomkit.providers.openrouter.config import OpenRouterImageConfig
 from roomkit.providers.openrouter.image_models import MODELS
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import httpx_timeout
 
 if TYPE_CHECKING:
     import httpx
@@ -64,7 +64,7 @@ class OpenRouterImageProvider(ImageProvider):
         self._httpx = _httpx
         self._http = _httpx.AsyncClient(
             base_url=config.base_url.rstrip("/"),
-            timeout=http_timeout(config),
+            timeout=httpx_timeout(config),
             headers=self._headers(config),
             transport=transport,
         )

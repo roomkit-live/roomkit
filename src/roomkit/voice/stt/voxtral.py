@@ -46,7 +46,7 @@ from dataclasses import asdict
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
-from roomkit.providers.utils import http_timeout, parse_data_uri
+from roomkit.providers.utils import httpx_timeout, parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
@@ -204,7 +204,7 @@ class VoxtralSTTProvider(STTProvider):
     def _http_client(self) -> Any:
         if self._http is None:
             httpx = _import_httpx()
-            self._http = httpx.AsyncClient(timeout=http_timeout(self._config))
+            self._http = httpx.AsyncClient(timeout=httpx_timeout(self._config))
         return self._http
 
     # ------------------------------------------------------------------

@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 import httpx
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import httpx_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content, whole_samples
 from roomkit.voice.tts.base import TTSProvider
@@ -211,7 +211,7 @@ class AzureSpeechTTSProvider(TTSProvider):
                     "Ocp-Apim-Subscription-Key": self._config.api_key,
                     "User-Agent": "roomkit",
                 },
-                timeout=http_timeout(self._config),
+                timeout=httpx_timeout(self._config),
             )
         return self._client
 

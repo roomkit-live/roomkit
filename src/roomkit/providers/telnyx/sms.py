@@ -14,7 +14,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.telnyx.config import TelnyxConfig
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import httpx_timeout
 
 if TYPE_CHECKING:
     import httpx
@@ -41,7 +41,7 @@ class TelnyxSMSProvider(SMSProvider):
         self._config = config
         self._public_key = public_key
         self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=http_timeout(config))
+        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=httpx_timeout(config))
 
     @property
     def from_number(self) -> str:

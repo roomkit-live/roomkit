@@ -55,7 +55,7 @@ from roomkit.providers.ai.tool_declaration import chat_tool_declarations
 from roomkit.providers.ollama import sdk_patch
 from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.ollama.models import MODELS
-from roomkit.providers.utils import _aclose_stream, http_timeout
+from roomkit.providers.utils import _aclose_stream, httpx_timeout
 
 # Bounded parallelism for the per-model ``/api/show`` fan-out in
 # ``list_models``. Local Ollama serialises heavy work anyway; 8 keeps the
@@ -109,7 +109,7 @@ class OllamaAIProvider(AIProvider):
         self._sdk = _ollama
         self._client = _ollama.AsyncClient(
             host=config.host,
-            timeout=http_timeout(config),
+            timeout=httpx_timeout(config),
             headers=self._build_headers(config),
         )
 

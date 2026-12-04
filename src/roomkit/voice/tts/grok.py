@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 import httpx
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import httpx_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import streamed_format
 from roomkit.voice.tts.base import TTSProvider
@@ -109,7 +109,7 @@ class GrokTTSProvider(TTSProvider):
                     "Authorization": f"Bearer {self._config.api_key}",
                     "Content-Type": "application/json",
                 },
-                timeout=http_timeout(self._config),
+                timeout=httpx_timeout(self._config),
             )
         return self._client
 

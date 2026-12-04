@@ -86,7 +86,7 @@ from roomkit.providers.polargrid.models import (
     REGIONS,
     PolarGridRegion,
 )
-from roomkit.providers.utils import _aclose_stream, http_timeout
+from roomkit.providers.utils import _aclose_stream, httpx_timeout
 
 logger = logging.getLogger("roomkit.providers.polargrid")
 
@@ -257,7 +257,7 @@ class PolarGridAIProvider(AIProvider):
             # The SDK annotates ``timeout`` as a float but only ever forwards it
             # to ``httpx.AsyncClient(timeout=...)`` (polargrid-sdk 0.10.0), so
             # the connect/read split reaches httpx intact.
-            "timeout": http_timeout(self._config),
+            "timeout": httpx_timeout(self._config),
             "max_retries": self._config.max_retries,
         }
         if self._config.debug:

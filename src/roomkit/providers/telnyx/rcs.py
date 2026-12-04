@@ -16,7 +16,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, httpx_timeout
 
 if TYPE_CHECKING:
     import httpx
@@ -85,7 +85,7 @@ class TelnyxRCSProvider(RCSProvider):
         self._config = config
         self._public_key = public_key
         self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=http_timeout(config))
+        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=httpx_timeout(config))
 
     @property
     def sender_id(self) -> str:

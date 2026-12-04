@@ -42,7 +42,7 @@ from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, NamedTuple
 
-from roomkit.providers.utils import HTTPTimeouts, http_timeout
+from roomkit.providers.utils import HTTPTimeouts, httpx_timeout
 
 if TYPE_CHECKING:
     import httpx
@@ -196,7 +196,7 @@ def _build_client(
             "Install it with: pip install roomkit[gemini]"
         ) from exc
 
-    timeout = http_timeout(timeouts)
+    timeout = httpx_timeout(timeouts)
     # ``follow_redirects`` matches the client the SDK would build itself. Built
     # first because the SDK takes it as an argument; should ``genai.Client``
     # then reject the key, a client that never sent a request holds nothing

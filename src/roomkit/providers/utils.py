@@ -9,11 +9,11 @@ import sys
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
+import httpx2
 from pydantic import ConfigDict
 
 if TYPE_CHECKING:
     import httpx
-    import httpx2
 
     from roomkit.models.event import RoomEvent
 
@@ -288,13 +288,13 @@ def openai_timeout(openai_module: Any, config: HTTPTimeouts) -> httpx2.Timeout:
     return timeout
 
 
-def http_timeout(config: HTTPTimeouts) -> httpx.Timeout:
-    """The ``httpx.Timeout`` a provider hands its HTTP client or SDK, from its config."""
+def http_timeout(config: HTTPTimeouts) -> httpx2.Timeout:
+    """The ``httpx2.Timeout`` a provider hands its HTTP client or SDK, from its config."""
     return http_timeout_from(config.timeout, config.connect_timeout)
 
 
-def http_timeout_from(timeout: float, connect_timeout: float) -> httpx.Timeout:
-    """Build the ``httpx.Timeout`` that splits the connect from the read.
+def http_timeout_from(timeout: float, connect_timeout: float) -> httpx2.Timeout:
+    """Build the ``httpx2.Timeout`` that splits the connect from the read.
 
     ``timeout`` is the read/write/pool budget, sized for the slowest response
     the caller expects; ``connect_timeout`` bounds the TCP connect alone.
@@ -302,6 +302,22 @@ def http_timeout_from(timeout: float, connect_timeout: float) -> httpx.Timeout:
     connect too, so a host that no longer accepts connections is only given up
     on once the kernel exhausts its SYN retries (about two minutes), whatever
     the configured value.
+
+    For a client on httpx2. One on ``httpx`` takes :func:`httpx_timeout_from`:
+    each package takes its own ``Timeout`` alone. httpx2 refuses httpx's with
+    ``TypeError``; httpx takes httpx2's without a word and loses its budget.
+    """
+    return httpx2.Timeout(timeout, connect=connect_timeout)
+
+
+def httpx_timeout(config: HTTPTimeouts) -> httpx.Timeout:
+    """:func:`http_timeout` for a client on ``httpx``: one an SDK still built
+    on httpx builds (ollama, polargrid-sdk), or one RoomKit builds there."""
+    return httpx_timeout_from(config.timeout, config.connect_timeout)
+
+
+def httpx_timeout_from(timeout: float, connect_timeout: float) -> httpx.Timeout:
+    """:func:`http_timeout_from` for a client on ``httpx``.
 
     httpx is an optional dependency, so it is imported here rather than at
     module level; every caller has already imported it, or an SDK that

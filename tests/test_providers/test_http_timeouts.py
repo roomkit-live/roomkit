@@ -11,6 +11,7 @@ fails the day an adapter passes the float again.
 from __future__ import annotations
 
 from collections.abc import Awaitable, Callable
+from types import ModuleType
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -57,7 +58,7 @@ from roomkit.providers.telnyx.sms import TelnyxSMSProvider
 from roomkit.providers.twilio.config import TwilioConfig
 from roomkit.providers.twilio.rcs import TwilioRCSConfig, TwilioRCSProvider
 from roomkit.providers.twilio.sms import TwilioSMSProvider
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import http_timeout, httpx_timeout
 from roomkit.providers.vllm import VLLMConfig, create_vllm_provider
 from roomkit.providers.voicemeup.config import VoiceMeUpConfig
 from roomkit.providers.voicemeup.sms import VoiceMeUpSMSProvider
@@ -221,7 +222,7 @@ async def _anthropic() -> Any:
     # The provider builds the SDK's own ``Timeout`` (httpx2 in anthropic 1.x);
     # the fake SDK exposes one so the split is read back. The real class is
     # held by ``test_anthropic.py::TestAgainstInstalledSDK``.
-    mod.Timeout = httpx.Timeout
+    mod.Timeout = httpx2.Timeout
     with patch.dict("sys.modules", {"anthropic": mod}):
         AnthropicAIProvider(AnthropicConfig(api_key="k", model="claude-opus-5", **_TIMEOUTS))
     return mod.AsyncAnthropic.call_args.kwargs["timeout"]
@@ -293,20 +294,27 @@ CASES: dict[str, Builder] = {
 }
 
 
-# The clients built on the openai SDK take the SDK's own ``Timeout``, httpx2's:
-# an ``httpx.Timeout`` there would need an httpx the SDK does not install.
-ON_THE_OPENAI_SDK = {
-    "openai",
-    "azure",
-    "openrouter",
-    "litellm",
-    "xai",
-    "deepseek",
-    "qwen",
-    "vllm",
-    "openai-image",
-    "azure-image",
-    "xai-image",
+# The clients still built on httpx, by RoomKit or by their SDK (ollama,
+# polargrid-sdk): they take an ``httpx.Timeout``. Every other client runs on
+# httpx2 and takes httpx2's. Each package takes its own alone: httpx2 refuses
+# the other's with ``TypeError``, and httpx takes httpx2's but loses its budget,
+# which the connect and read checks below catch.
+ON_HTTPX = {
+    "twilio-sms",
+    "twilio-rcs",
+    "telnyx-sms",
+    "telnyx-rcs",
+    "sinch-sms",
+    "voicemeup-sms",
+    "telegram",
+    "messenger",
+    "webhook-http",
+    "sendgrid",
+    "elasticemail",
+    "openrouter-image",
+    "ollama",
+    "polargrid-pinned",
+    "polargrid-autorouted",
 }
 
 
@@ -319,7 +327,7 @@ ON_THE_OPENAI_SDK = {
 async def test_client_timeout_splits_connect_from_read(case: str) -> None:
     timeout = await CASES[case]()
 
-    kind = httpx2.Timeout if case in ON_THE_OPENAI_SDK else httpx.Timeout
+    kind = httpx.Timeout if case in ON_HTTPX else httpx2.Timeout
     assert isinstance(timeout, kind), f"a {type(timeout).__module__} {type(timeout).__name__}"
     assert timeout.connect == CONNECT
     assert timeout.read == TIMEOUT
@@ -327,10 +335,18 @@ async def test_client_timeout_splits_connect_from_read(case: str) -> None:
     assert timeout.pool == TIMEOUT
 
 
-def test_http_timeout_keeps_timeout_as_the_read_budget() -> None:
-    timeout = http_timeout(OpenAIConfig(api_key="k", model="m", **_TIMEOUTS))
+@pytest.mark.parametrize(
+    ("build", "package"), [(http_timeout, httpx2), (httpx_timeout, httpx)], ids=["httpx2", "httpx"]
+)
+def test_a_timeout_keeps_timeout_as_the_read_budget(
+    build: Callable[[OpenAIConfig], Any], package: ModuleType
+) -> None:
+    """``http_timeout`` builds httpx2's ``Timeout``, for the clients on
+    httpx2; ``httpx_timeout`` httpx's, for those still on httpx."""
+    timeout = build(OpenAIConfig(api_key="k", model="m", **_TIMEOUTS))
 
-    assert timeout == httpx.Timeout(TIMEOUT, connect=CONNECT)
+    assert type(timeout) is package.Timeout
+    assert timeout == package.Timeout(TIMEOUT, connect=CONNECT)
 
 
 # ---------------------------------------------------------------------------

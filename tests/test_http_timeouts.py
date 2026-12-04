@@ -202,18 +202,36 @@ CASES: dict[str, tuple[Builder, float | None]] = {
     "gemini-vertex": (_gemini_vertex, TIMEOUT),
 }
 
+# The clients still built on httpx: they take an ``httpx.Timeout``. The
+# others run on httpx2 and take httpx2's. Each package takes its own alone:
+# httpx2 refuses the other's with ``TypeError``, and httpx takes httpx2's but
+# loses its budget, which the connect and read checks below catch.
+ON_HTTPX = {
+    "grok-tts",
+    "websocket-avatar-start",
+    "websocket-avatar-sync",
+    "websocket-avatar-stop",
+    "sse",
+    "gemini-tts",
+    "gemini-stt",
+    "gemini-vision",
+    "gemini-ai",
+    "gemini-image",
+    "gemini-vertex",
+}
+
 
 # ---------------------------------------------------------------------------
 # The property
 # ---------------------------------------------------------------------------
 
 
-@pytest.mark.parametrize(("build", "read"), list(CASES.values()), ids=list(CASES))
-async def test_client_timeout_splits_connect_from_read(build: Builder, read: float | None) -> None:
+@pytest.mark.parametrize("case", list(CASES))
+async def test_client_timeout_splits_connect_from_read(case: str) -> None:
+    build, read = CASES[case]
     timeout = await build()
 
-    # The client on the openai SDK takes the SDK's own ``Timeout``, httpx2's.
-    kind = httpx2.Timeout if build is _openai_vision else httpx.Timeout
+    kind = httpx.Timeout if case in ON_HTTPX else httpx2.Timeout
     assert isinstance(timeout, kind), f"a {type(timeout).__module__} {type(timeout).__name__}"
     assert timeout.connect == CONNECT
     assert timeout.read == read

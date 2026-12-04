@@ -30,7 +30,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import httpx_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content
 from roomkit.voice.tts.base import TTSProvider
@@ -212,7 +212,7 @@ class VoxtralTTSProvider(TTSProvider):
             self._client = httpx.AsyncClient(
                 base_url=self._config.base_url,
                 headers={"Authorization": f"Bearer {self._config.api_key}"},
-                timeout=http_timeout(self._config),
+                timeout=httpx_timeout(self._config),
             )
         return self._client
 

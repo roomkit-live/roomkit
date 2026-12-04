@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING, Any
 import httpx
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import httpx_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts._fish_audio_text import dialogue_text, prepare, says_words
 from roomkit.voice.tts._fish_audio_ws import FishAudioSocketError, stream_audio
@@ -182,7 +182,7 @@ class FishAudioTTSProvider(TTSProvider):
             self._client = httpx.AsyncClient(
                 base_url=self._config.base_url,
                 headers=self._headers(),
-                timeout=http_timeout(self._config),
+                timeout=httpx_timeout(self._config),
             )
         return self._client
 
