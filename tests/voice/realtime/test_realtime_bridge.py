@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -92,7 +93,9 @@ class _GatedAvatar(MockAvatarProvider):
     counts its starts; with *failing*, its first start fails. With
     *failing_once_open* it fails after opening its session, and with
     *opening_first* it opens it before waiting for its gate: the session
-    stays open until stop(), as Anam's does."""
+    stays open until stop(), as Anam's does. With *stop_error*, its stop()
+    raises that error once the session is closed; with a ``stop_gate``, its
+    stop() waits for it first, ``stopping`` set as it begins."""
 
     def __init__(
         self,
@@ -100,6 +103,7 @@ class _GatedAvatar(MockAvatarProvider):
         failing: bool = False,
         failing_once_open: bool = False,
         opening_first: bool = False,
+        stop_error: Exception | None = None,
     ) -> None:
         super().__init__()
         self.starting = asyncio.Event()
@@ -109,6 +113,9 @@ class _GatedAvatar(MockAvatarProvider):
         self._failing = failing
         self._failing_once_open = failing_once_open
         self._opening_first = opening_first
+        self._stop_error = stop_error
+        self.stopping = asyncio.Event()
+        self.stop_gate: asyncio.Event | None = None
 
     async def start(self, reference_image: bytes, *, width: int = 512, height: int = 512) -> None:
         self.starts += 1
@@ -124,8 +131,27 @@ class _GatedAvatar(MockAvatarProvider):
         await super().start(reference_image, width=width, height=height)
 
     async def stop(self) -> None:
+        self.stopping.set()
+        if self.stop_gate is not None:
+            await self.stop_gate.wait()
         self.session_open = False
         await super().stop()
+        if self._stop_error is not None:
+            raise self._stop_error
+
+
+def _stop_error(fails: bool) -> Exception | None:
+    return RuntimeError("the avatar service is gone") if fails else None
+
+
+def _stop_logged(caplog: pytest.LogCaptureFixture) -> bool:
+    """Whether the bridge logged an avatar's stop that failed after a start."""
+    return any(
+        record.name == "roomkit.voice.realtime.bridge"
+        and record.levelno == logging.WARNING
+        and "the avatar's stop failed" in record.getMessage()
+        for record in caplog.records
+    )
 
 
 class _GatedProvider(MockRealtimeProvider):
@@ -244,13 +270,23 @@ class TestRealtimeAVBridgeClose:
         assert (avatar.starts, avatar.is_started) == (1, False)
         assert not provider.connecting.is_set()
 
-    async def test_a_close_given_up_during_the_avatar_s_start_still_stops_it(self) -> None:
+    @pytest.mark.parametrize(
+        ("stop_fails", "refusal"),
+        [(False, "closed"), (True, "service is gone")],
+        ids=["stop-returns", "stop-raises"],
+    )
+    async def test_a_close_given_up_during_the_avatar_s_start_still_stops_it(
+        self, stop_fails: bool, refusal: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """As the SIP Anam examples close the bridge, under a timeout
         (``wait_for(bridge.close(), 5.0)``) an avatar's start can outlast:
         close() gives up behind the start, which then stops the avatar
-        itself; the provider is closed before close() waits for it."""
+        itself; the provider is closed before close() waits for it. The
+        start having returned, a stop that fails is the error connect()
+        raises, as a release's reaches close()'s caller."""
+        caplog.set_level(logging.WARNING, logger="roomkit.voice.realtime.bridge")
         provider = _GatedProvider()
-        avatar = _GatedAvatar()
+        avatar = _GatedAvatar(stop_error=_stop_error(stop_fails))
         avatar.gate = asyncio.Event()
         bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
         connecting = asyncio.create_task(bridge.connect(_call()))
@@ -260,11 +296,12 @@ class TestRealtimeAVBridgeClose:
             await asyncio.wait_for(bridge.close(), 0.05)
         avatar.gate.set()
 
-        with pytest.raises(RuntimeError, match="closed"):
+        with pytest.raises(RuntimeError, match=refusal):
             await asyncio.wait_for(connecting, 1)
         assert (avatar.starts, avatar.is_started) == (1, False)
         assert any(c.method == "close" for c in provider.calls)
         assert not provider.connecting.is_set()
+        assert not _stop_logged(caplog)
 
     async def test_a_connect_while_close_disconnects_a_call_is_refused(self) -> None:
         """The bridge is closed before close() disconnects its calls: a
@@ -355,17 +392,26 @@ class TestRealtimeAVBridgeClose:
             await asyncio.wait_for(connecting, 1)
         assert (avatar.starts, avatar.is_started) == (1, False)
 
+    @pytest.mark.parametrize(
+        "stop", ["returns", "raises", "cancelled"], ids=lambda stop: f"stop-{stop}"
+    )
     @pytest.mark.parametrize("cut", ["while-disconnecting", "while-waiting"])
     async def test_a_start_that_fails_once_the_bridge_closed_ends_its_session(
-        self, cut: str
+        self, cut: str, stop: str, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A close() its timeout ends while the avatar starts, the start then
-        failing once its session is open: the start closes that session."""
+        failing once its session is open: the start closes that session. A
+        stop that fails then is logged: connect() raises the start's error,
+        not the stop's. A cancellation during that stop is no stop that
+        fails: connect() ends cancelled, and nothing is logged."""
+        caplog.set_level(logging.WARNING, logger="roomkit.voice.realtime.bridge")
         provider = _GatedProvider()
         if cut == "while-disconnecting":
             provider.disconnect_gate = asyncio.Event()
-        avatar = _GatedAvatar(failing_once_open=True)
+        avatar = _GatedAvatar(failing_once_open=True, stop_error=_stop_error(stop == "raises"))
         avatar.gate = asyncio.Event()
+        if stop == "cancelled":
+            avatar.stop_gate = asyncio.Event()
         bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
         connecting = asyncio.create_task(bridge.connect(_call()))
         await avatar.starting.wait()
@@ -377,15 +423,29 @@ class TestRealtimeAVBridgeClose:
         assert closing in done
         with pytest.raises(TimeoutError):
             closing.result()
+        if stop == "cancelled":
+            await asyncio.wait_for(avatar.stopping.wait(), 1)
+            connecting.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await connecting
+            assert connecting.cancelled()
+            assert not _stop_logged(caplog)
+            return
         with pytest.raises(ConnectionError, match="audio input"):
             await asyncio.wait_for(connecting, 1)
         assert not avatar.session_open
+        assert _stop_logged(caplog) == (stop == "raises")
 
-    async def test_a_start_cancelled_once_the_bridge_closed_ends_its_session(self) -> None:
+    @pytest.mark.parametrize("stop_fails", [False, True], ids=["stop-returns", "stop-raises"])
+    async def test_a_start_cancelled_once_the_bridge_closed_ends_its_session(
+        self, stop_fails: bool, caplog: pytest.LogCaptureFixture
+    ) -> None:
         """A close() its timeout ends while the avatar starts, then the start
         cancelled with its session open, as a shutdown cancels the tasks
-        left: the start closes that session."""
-        avatar = _GatedAvatar(opening_first=True)
+        left: the start closes that session, and its task ends cancelled, a
+        stop that fails then logged."""
+        caplog.set_level(logging.WARNING, logger="roomkit.voice.realtime.bridge")
+        avatar = _GatedAvatar(opening_first=True, stop_error=_stop_error(stop_fails))
         avatar.gate = asyncio.Event()
         bridge = RealtimeAVBridge(_GatedProvider(), MockVoiceBackend(), avatar=avatar)
         connecting = asyncio.create_task(bridge.connect(_call()))
@@ -397,7 +457,9 @@ class TestRealtimeAVBridgeClose:
 
         with pytest.raises(asyncio.CancelledError):
             await connecting
+        assert connecting.cancelled()
         assert not avatar.session_open
+        assert _stop_logged(caplog) == stop_fails
 
     async def test_a_close_run_by_a_cancelled_task_raises_and_waits(self) -> None:
         """A shutdown's cleanup: close() awaited by a task already cancelled

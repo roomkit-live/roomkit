@@ -293,6 +293,10 @@ class RealtimeAVBridge:
             RuntimeError: The bridge is closed, or closed before the call
                 connected; the call is dropped and the avatar left as
                 ``close()`` leaves it, stopped.
+            Exception: The avatar's start failed: its error. Or the bridge
+                closed during a start that returned, and the avatar's stop
+                then failed: the stop's error. After a start that failed or
+                was cancelled, a stop that fails is logged instead.
         """
         if self._closed:
             raise RuntimeError("RealtimeAVBridge is closed")
@@ -350,16 +354,23 @@ class RealtimeAVBridge:
         A start the bridge closed during stops the avatar itself, whether it
         succeeds, fails or is cancelled, as close() may have given up waiting
         for it (a timeout around close()), and a failed start may leave its
-        session open."""
+        session open. After a start that failed or was cancelled, a stop
+        that fails is logged, so that it does not take the place of the
+        start's error or of the cancellation; after one that returned, its
+        error reaches the caller, as a release's reaches close()'s."""
         if self._avatar is None:
             return
         async with self._avatar_lock:
-            if not self._closed and not self._avatar.is_started:
-                try:
-                    await self._avatar.start(b"")
-                finally:
-                    if self._closed:
-                        await self._avatar.close()
+            if self._closed or self._avatar.is_started:
+                return
+            try:
+                await self._avatar.start(b"")
+            except BaseException:
+                if self._closed:
+                    await _stop_after_start(self._avatar)
+                raise
+            if self._closed:
+                await self._avatar.close()
 
     async def _connect_provider(self, state: _CallState) -> None:
         """Connect *state*'s call to the provider, sending the placeholder
@@ -716,6 +727,19 @@ async def _closing(step: Awaitable[None], what: str, since: int) -> None:
         if _cancel_requests() <= since:
             raise
         logger.warning("RealtimeAVBridge: %s failed as close() was cancelled", what, exc_info=True)
+
+
+async def _stop_after_start(avatar: AvatarProvider) -> None:
+    """Stop *avatar* after a start that failed or was cancelled once the
+    bridge closed. Its error is logged rather than raised: the start's
+    error, or the cancellation, is what the caller is told."""
+    try:
+        await avatar.close()
+    except Exception:
+        logger.warning(
+            "RealtimeAVBridge: the avatar's stop failed after its start failed or was cancelled",
+            exc_info=True,
+        )
 
 
 async def _awaited(awaitable: Awaitable[Any]) -> None:
