@@ -2,8 +2,12 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from collections.abc import Callable
+from email.message import EmailMessage
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from typing import Any
 
 import httpx2
@@ -91,6 +95,8 @@ class _MethodTransport(httpx2.AsyncBaseTransport):
         return [request.url.path.rsplit("/", 1)[-1] for request in self.requests]
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        # A multipart upload streams its body: read it, as a server would.
+        await request.aread()
         self.requests.append(request)
         for method, code in self._errors.items():
             if f"/{method}" in str(request.url) and len(self.requests) > self._passes:
@@ -802,6 +808,18 @@ class TestTelegramSplitSends:
         assert failed["error"]["retryable"] is False
 
 
+def _form(request: httpx2.Request) -> dict[str, EmailMessage]:
+    """The parts of a ``multipart/form-data`` request, by name, in order."""
+    head = f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
+    parsed = BytesParser(policy=email_policy).parsebytes(head + request.content)
+    assert isinstance(parsed, EmailMessage)
+    return {
+        str(part.get_param("name", header="content-disposition")): part
+        for part in parsed.iter_parts()
+        if isinstance(part, EmailMessage)
+    }
+
+
 def _sent(transport: _MethodTransport) -> list[tuple[str, dict[str, Any]]]:
     """Each Bot API call *transport* answered: its method and its payload
     without the chat."""
@@ -889,29 +907,26 @@ class TestTelegramComposites:
                 CompositeContent(parts=[TextContent(body=""), RichContent(body="")]),
                 "empty_message",
             ),
-            (
-                MediaContent(url="data:image/png;base64,iVBORw0KGgo=", mime_type="image/png"),
-                "invalid_media",
-            ),
             (MediaContent(url="app-media://photo-42", mime_type="image/png"), "invalid_media"),
             (
                 CompositeContent(
                     parts=[
                         TextContent(body="Here it is"),
-                        AudioContent(url="data:audio/ogg;base64,T2dnUw==", mime_type="audio/ogg"),
+                        MediaContent(url="app-media://photo-43", mime_type="image/png"),
                     ]
                 ),
                 "invalid_media",
             ),
         ],
-        ids=["nothing-to-send", "data-uri", "reference", "data-uri-after-a-text"],
+        ids=["nothing-to-send", "reference", "reference-after-a-text"],
     )
     async def test_a_send_it_cannot_make_is_refused_before_any_request(
         self, content: EventContent, error: str
     ) -> None:
-        """Telegram fetches a media from an http(s) link: a data: URI or a
-        reference (RFC §6.4) is refused before any message, where a
-        composite sent the parts before it, then failed (RMK-2415)."""
+        """Telegram fetches a media from an http(s) link, and is uploaded a
+        ``data:`` URI's bytes: a reference (RFC §6.4) is refused before any
+        message, where a composite sent the parts before it, then failed
+        (RMK-2415)."""
         transport = _MethodTransport()
         provider = TelegramBotProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
@@ -947,6 +962,165 @@ class TestTelegramComposites:
             ("sendMessage", {"text": "Here it is"}),
             ("sendPhoto", {"photo": _PNG}),
         ]
+
+
+_PNG_BYTES = b"\x89PNG\r\n\x1a\n"
+_PDF_BYTES = b"%PDF-1.4"
+_OGG_BYTES = b"OggS"
+_MP4_BYTES = b"\x00\x00\x00\x18ftypmp42"
+
+
+def _data_uri(media_type: str, data: bytes) -> str:
+    return f"data:{media_type};base64,{base64.b64encode(data).decode()}"
+
+
+class TestTelegramDataUris:
+    """A ``data:`` URI is no link Telegram fetches: its bytes are uploaded
+    with the message, as Messenger and Discord upload them (RMK-2432)."""
+
+    @pytest.mark.parametrize(
+        ("content", "method", "field", "said", "upload"),
+        [
+            (
+                MediaContent(
+                    url=_data_uri("image/png", _PNG_BYTES), mime_type="image/png", caption="Look"
+                ),
+                "sendPhoto",
+                "photo",
+                {"caption": "Look"},
+                ("attachment.png", "image/png", _PNG_BYTES),
+            ),
+            (
+                MediaContent(
+                    url=_data_uri("application/pdf", _PDF_BYTES),
+                    mime_type="application/pdf",
+                    filename="report.pdf",
+                ),
+                "sendDocument",
+                "document",
+                {},
+                ("report.pdf", "application/pdf", _PDF_BYTES),
+            ),
+            # A data: URI that names no type is uploaded as the media's.
+            (
+                MediaContent(url=_data_uri("", _PDF_BYTES), mime_type="application/pdf"),
+                "sendDocument",
+                "document",
+                {},
+                ("attachment.pdf", "application/pdf", _PDF_BYTES),
+            ),
+            (
+                AudioContent(url=_data_uri("audio/ogg", _OGG_BYTES)),
+                "sendAudio",
+                "audio",
+                {},
+                ("attachment.ogg", "audio/ogg", _OGG_BYTES),
+            ),
+            (
+                VideoContent(url=_data_uri("video/mp4", _MP4_BYTES)),
+                "sendVideo",
+                "video",
+                {},
+                ("attachment.mp4", "video/mp4", _MP4_BYTES),
+            ),
+        ],
+        ids=["photo", "document", "untyped-document", "audio", "video"],
+    )
+    async def test_a_data_uri_is_uploaded_as_its_file(
+        self,
+        content: EventContent,
+        method: str,
+        field: str,
+        said: dict[str, str],
+        upload: tuple[str, str, bytes],
+    ) -> None:
+        """Through the kit, the media goes out by the method its kind calls
+        for, as a link does, its bytes the file of that method's field
+        (multipart), under the media's name or ``attachment.<subtype>``,
+        typed as the URI says: the delivery succeeds, where it failed with
+        ``invalid_media``."""
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        kit = await _kit_sending_to(provider)
+
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert stored is not None
+        # A delivery set that all succeeded records nothing on the event.
+        assert stored.delivery_results == {}
+        assert transport.methods == [method]
+        form = _form(transport.requests[0])
+        assert list(form) == ["chat_id", *said, field]
+        assert {name: form[name].get_content() for name in ["chat_id", *said]} == {
+            "chat_id": "9",
+            **said,
+        }
+        file = form[field]
+        assert (file.get_filename(), file.get_content_type(), file.get_content()) == upload
+
+    async def test_a_composite_uploads_its_data_uri_picture_in_order(self) -> None:
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        kit = await _kit_sending_to(provider)
+        picture = MediaContent(url=_data_uri("image/png", _PNG_BYTES), mime_type="image/png")
+        content = CompositeContent(parts=[TextContent(body="Here it is"), picture])
+
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert stored is not None
+        assert stored.delivery_results == {}
+        assert transport.methods == ["sendMessage", "sendPhoto"]
+        assert json.loads(transport.requests[0].content) == {"chat_id": "9", "text": "Here it is"}
+        form = _form(transport.requests[1])
+        assert list(form) == ["chat_id", "photo"]
+        file = form["photo"]
+        assert (file.get_filename(), file.get_content_type(), file.get_content()) == (
+            "attachment.png",
+            "image/png",
+            _PNG_BYTES,
+        )
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            MediaContent(url="data:image/png;base64,@@", mime_type="image/png"),
+            CompositeContent(
+                parts=[
+                    TextContent(body="Here it is"),
+                    AudioContent(url="data:audio/ogg;base64,@@"),
+                ]
+            ),
+            # A media type no form part's header can hold.
+            MediaContent(url=_data_uri("image/png\x01", _PNG_BYTES), mime_type="image/png"),
+        ],
+        ids=["undecodable", "undecodable-after-a-text", "control-character"],
+    )
+    async def test_a_data_uri_it_cannot_upload_fails_before_any_request(
+        self, content: EventContent
+    ) -> None:
+        """A ``data:`` URI that does not decode, or whose media type no form
+        holds, fails the delivery with ``invalid_media``, final, before any
+        message: a composite's parts before it unsent, nothing retried."""
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        kit = await _kit_sending_to(provider)
+
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert stored is not None
+        failed = stored.delivery_results["telegram"]
+        assert failed["status"] == "failed"
+        assert (failed["error"]["code"], failed["error"]["retryable"]) == ("invalid_media", False)
+        assert transport.requests == []
 
 
 class TestTelegramSignatureVerification:

@@ -5,13 +5,15 @@ The Bot API calls themselves live in
 What is here is the translation: Markdown into Telegram entities, a
 ``RichContent``'s buttons into an inline keyboard, a ``MediaContent`` into the
 send method its MIME type calls for, a ``CompositeContent`` into its parts'
-messages, in order.
+messages, in order. A media linked by an http(s) URL is fetched by Telegram;
+a ``data:`` URI's bytes are uploaded with the message (``multipart/form-data``).
 """
 
 from __future__ import annotations
 
 import hmac
 import json
+import re
 from typing import Any
 
 from roomkit._media import is_link
@@ -29,12 +31,21 @@ from roomkit.models.event import (
 from roomkit.providers.http_errors import final_refusal, fully_sent, partly_sent
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.base import TelegramProvider
+from roomkit.providers.utils import parse_data_uri
 
 # Code blocks with fewer lines than this stay inline as a monospace block;
 # larger dumps are extracted to a file attachment by telegramify. Keeping the
 # threshold high means ordinary snippets in a reply render inline rather than
 # arriving as a download.
 _CODE_BLOCK_FILE_LINES = 40
+
+# What a form part's header cannot hold, as httpx2 refuses it: a control
+# character but a tab.
+_HEADER_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
+# The contents Telegram is sent as a file, linked or uploaded: a picture or
+# a document, a video, an audio (_method_of names the method).
+_FileContent = MediaContent | VideoContent | AudioContent
 
 
 class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
@@ -47,35 +58,39 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         Once one message went out, a failure is final and names the messages
         sent (``partly_sent``), as a retry would send them again. The result
         names the first message, and lists every one (``fully_sent``).
-        Nothing to send is refused with
-        ``empty_message``, and a media Telegram cannot fetch, a ``data:`` URI
-        or a reference (RFC §6.4), with ``invalid_media``, before any message.
+        Nothing to send is refused with ``empty_message``, and a media that
+        is neither an http(s) link nor a ``data:`` URI it can upload
+        (:func:`_upload_of`), a reference (RFC §6.4) among them, with
+        ``invalid_media``, before any message.
         """
         parts = [part for part in _parts_of(event.content) if _has_content(part)]
         if not parts:
             return final_refusal("empty_message", result_cls=ProviderResult)
-        if any(_unfetchable(part) for part in parts):
+        try:
+            uploads = [_upload_of(part) for part in parts]
+        except ValueError:
             return final_refusal("invalid_media", result_cls=ProviderResult)
         sent: list[ProviderResult] = []
-        for part in parts:
-            failure = await self._send_part(to, part, sent)
+        for part, upload in zip(parts, uploads, strict=True):
+            failure = await self._send_part(to, part, upload, sent)
             if failure is not None:
                 return partly_sent(failure, sent)
         return fully_sent(sent)
 
     async def _send_part(
-        self, to: str, content: EventContent, sent: list[ProviderResult]
+        self,
+        to: str,
+        content: EventContent,
+        upload: tuple[str, bytes, str] | None,
+        sent: list[ProviderResult],
     ) -> ProviderResult | None:
-        """Send *content*, one part of an event, each message that goes out
-        appended to *sent*: the failure, or None."""
+        """Send *content*, one part of an event, a media's *upload* where it
+        has one, each message that goes out appended to *sent*: the failure,
+        or None."""
         if isinstance(content, LocationContent):
             result = await self._send_location(to, content)
-        elif isinstance(content, VideoContent):
-            result = await self._send_video(to, content)
-        elif isinstance(content, AudioContent):
-            result = await self._send_audio(to, content)
-        elif isinstance(content, MediaContent):
-            result = await self._send_media(to, content)
+        elif isinstance(content, _FileContent):
+            result = await self._send_file(to, content, upload)
         elif isinstance(content, RichContent):
             result = await self._send_rich(to, content)
         else:
@@ -242,24 +257,23 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             rows.append([btn])
         return rows
 
-    async def _send_media(self, to: str, content: MediaContent) -> ProviderResult:
-        mime = content.mime_type
-        if mime.startswith("image/"):
-            method = "sendPhoto"
-            payload: dict[str, Any] = {
-                "chat_id": to,
-                "photo": content.url,
-            }
-            if content.caption:
-                payload["caption"] = content.caption
-        else:
-            method = "sendDocument"
-            payload = {
-                "chat_id": to,
-                "document": content.url,
-            }
-            if content.caption:
-                payload["caption"] = content.caption
+    async def _send_file(
+        self, to: str, content: _FileContent, upload: tuple[str, bytes, str] | None
+    ) -> ProviderResult:
+        """Send a media by the method its kind calls for (:func:`_method_of`):
+        its link for Telegram to fetch, or its *upload*, the file of the
+        method's field in a ``multipart/form-data`` request; a picture's or a
+        document's caption with it."""
+        method, field = _method_of(content)
+        caption = content.caption if isinstance(content, MediaContent) else None
+        if upload is not None:
+            data: dict[str, Any] = {"chat_id": to}
+            if caption:
+                data["caption"] = caption
+            return await self._api_upload(method, data, {field: upload})
+        payload: dict[str, Any] = {"chat_id": to, field: content.url}
+        if caption:
+            payload["caption"] = caption
         return await self._api_call(method, payload)
 
     async def _send_location(self, to: str, content: LocationContent) -> ProviderResult:
@@ -271,20 +285,6 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
                 "longitude": content.longitude,
             },
         )
-
-    async def _send_video(self, to: str, content: VideoContent) -> ProviderResult:
-        payload: dict[str, Any] = {
-            "chat_id": to,
-            "video": content.url,
-        }
-        return await self._api_call("sendVideo", payload)
-
-    async def _send_audio(self, to: str, content: AudioContent) -> ProviderResult:
-        payload: dict[str, Any] = {
-            "chat_id": to,
-            "audio": content.url,
-        }
-        return await self._api_call("sendAudio", payload)
 
     def verify_signature(
         self,
@@ -344,11 +344,40 @@ def _has_content(content: EventContent) -> bool:
     return bool(_body_of(content))
 
 
-def _unfetchable(content: EventContent) -> bool:
-    """Whether *content* is a media whose URL Telegram cannot fetch: it is
-    handed the URL as it is, and fetches only an http(s) link."""
-    media = MediaContent | VideoContent | AudioContent
-    return isinstance(content, media) and not is_link(content.url)
+def _method_of(content: _FileContent) -> tuple[str, str]:
+    """The Bot API method that sends *content*, and the field it takes the
+    media in: a video, an audio, a picture by its MIME type, else a
+    document."""
+    if isinstance(content, VideoContent):
+        return "sendVideo", "video"
+    if isinstance(content, AudioContent):
+        return "sendAudio", "audio"
+    if content.mime_type.startswith("image/"):
+        return "sendPhoto", "photo"
+    return "sendDocument", "document"
+
+
+def _upload_of(content: EventContent) -> tuple[str, bytes, str] | None:
+    """The file *content* is uploaded as, its name, bytes and media type,
+    as Messenger uploads one: None for a content that is no media, or a
+    media Telegram fetches by its http(s) link. A ``data:`` URI's bytes are
+    uploaded under the media's name or ``attachment.<subtype>``, typed as
+    the URI says, else as the media's type.
+
+    Raises:
+        ValueError: *content* is a reference (RFC §6.4), which Telegram
+            cannot fetch; its ``data:`` URI does not decode; or the media
+            type it is uploaded as holds a control character.
+    """
+    if not isinstance(content, _FileContent) or is_link(content.url):
+        return None
+    # Any other URL is a data: URI or a reference, which parse_data_uri refuses.
+    mime_type, data = parse_data_uri(content.url, fallback_mime=content.mime_type)
+    if _HEADER_CONTROL.search(mime_type):
+        raise ValueError("a media type holding a control character")
+    filename = content.filename if isinstance(content, MediaContent) else None
+    name = filename or f"attachment.{mime_type.partition('/')[2] or 'bin'}"
+    return name, data, mime_type
 
 
 def _kept(result: ProviderResult, sent: list[ProviderResult]) -> ProviderResult | None:
