@@ -96,62 +96,43 @@ def test_the_clients_on_the_openai_sdk_build_without_httpx() -> None:
     assert proc.stdout.strip() == "11 ['Timeout', 'float']"
 
 
-_CLIENTS_ON_HTTPX2 = """
+# The providers' own lists, read as the tests that walk them read them: each
+# built as an integrator builds it, and the client it builds on first use
+# opened. google-genai builds its sync client on httpx2 as well, unless
+# GOOGLE_GENAI_HTTP_CLIENT names httpx.
+_PROVIDERS_ON_HTTPX2 = """
 import asyncio
+import os
 import sys
 sys.modules['httpx'] = None
+os.environ.pop('GOOGLE_GENAI_HTTP_CLIENT', None)
 
-from roomkit.providers.elasticemail import ElasticEmailConfig, ElasticEmailProvider
-from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
-from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
-from roomkit.providers.sendgrid import SendGridConfig, SendGridProvider
-from roomkit.providers.sinch import SinchConfig, SinchSMSProvider
-from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
-from roomkit.providers.telnyx import (
-    TelnyxConfig, TelnyxRCSConfig, TelnyxRCSProvider, TelnyxSMSProvider,
-)
-from roomkit.providers.twilio import (
-    TwilioConfig, TwilioRCSConfig, TwilioRCSProvider, TwilioSMSProvider,
-)
-from roomkit.providers.voicemeup import VoiceMeUpConfig, VoiceMeUpSMSProvider
-
-n = "+15550001111"
-providers = [
-    TwilioSMSProvider(TwilioConfig(account_sid="AC1", auth_token="t", from_number=n)),
-    TwilioRCSProvider(
-        TwilioRCSConfig(account_sid="AC1", auth_token="t", messaging_service_sid="MG1")
-    ),
-    TelnyxSMSProvider(TelnyxConfig(api_key="k", from_number=n)),
-    TelnyxRCSProvider(TelnyxRCSConfig(api_key="k", agent_id="agent")),
-    SinchSMSProvider(SinchConfig(service_plan_id="sp", api_token="t", from_number=n)),
-    VoiceMeUpSMSProvider(VoiceMeUpConfig(username="u", auth_token="t", from_number=n)),
-    SendGridProvider(SendGridConfig(api_key="k", from_email="a@example.com")),
-    ElasticEmailProvider(ElasticEmailConfig(api_key="k", from_email="a@example.com")),
-    FacebookMessengerProvider(MessengerConfig(page_access_token="t")),
-    TelegramBotProvider(TelegramConfig(bot_token="t")),
-    WebhookHTTPProvider(HTTPProviderConfig(webhook_url="https://93.184.215.14/hook")),
-]
+from tests.ai_image_providers import AI_IMAGE_PROVIDERS
+from tests.messaging_providers import MESSAGING_PROVIDERS
 
 
-async def close_all():
+async def build_and_close_all():
+    providers = [build() for build in MESSAGING_PROVIDERS.values()]
+    providers += [await build() for build in AI_IMAGE_PROVIDERS.values()]
     for provider in providers:
         await provider.close()
+    return len(providers)
 
 
-asyncio.run(close_all())
-print(len(providers))
+print(asyncio.run(build_and_close_all()))
 """
 
 
-def test_the_messaging_providers_build_without_httpx() -> None:
-    """The SMS, RCS, email, Messenger, Telegram and webhook providers run on
-    httpx2, a base dependency: each is built in a host without httpx."""
+def test_the_providers_on_httpx2_build_without_httpx() -> None:
+    """The messaging, AI and image providers whose client RoomKit builds on
+    httpx2, a base dependency, are built in a host without httpx."""
     proc = subprocess.run(
-        [sys.executable, "-c", _CLIENTS_ON_HTTPX2],
+        [sys.executable, "-c", _PROVIDERS_ON_HTTPX2],
         capture_output=True,
         text=True,
         timeout=120,
         check=False,
+        cwd=Path(__file__).parents[1],
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "11"
+    assert proc.stdout.strip() == "23"
