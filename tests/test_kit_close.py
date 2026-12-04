@@ -40,6 +40,7 @@ from uuid import uuid4
 import pytest
 
 from roomkit import (
+    AudioVideoChannel,
     ChannelBinding,
     ChannelCategory,
     ChannelType,
@@ -88,6 +89,7 @@ from roomkit.voice.stt.mock import MockSTTProvider
 from tests import redis_turn_mode
 from tests.conftest import kits_close_with
 from tests.loop_clock import HeldClock
+from tests.test_av_channel import _CallsWithVideo
 from tests.test_framework import AILikeChannel, SimpleChannel
 from tests.test_kit_close_doors import _STORES
 
@@ -1614,7 +1616,8 @@ async def test_a_source_restarting_on_failure_stops_restarting_once_the_close_st
 
 
 async def _a_session_ending(kind: str) -> tuple[RoomKit, Callable[[], Any]]:
-    """A kit with a voice or a video session, and the call that ends it."""
+    """A kit with a voice or a video session, or a call carrying video
+    (``av``), and the call that ends it."""
     if kind == "voice":
         voice = MockVoiceBackend()
         kit = RoomKit(voice=voice)
@@ -1623,6 +1626,14 @@ async def _a_session_ending(kind: str) -> tuple[RoomKit, Callable[[], Any]]:
         await kit.attach_channel("r", "voice")
         session = await kit.join("r", "voice", participant_id="u")
         return kit, lambda: voice.simulate_client_disconnected(session)
+    if kind == "av":
+        calls = _CallsWithVideo()
+        kit = RoomKit()
+        kit.register_channel(AudioVideoChannel("av", stt=MockSTTProvider(), backend=calls))
+        await kit.create_room(room_id="r")
+        await kit.attach_channel("r", "av")
+        call = await kit.join("r", "av", participant_id="u")
+        return kit, lambda: calls.simulate_client_disconnected(call)
     backend = MockVideoBackend()
     kit = RoomKit()
     video = VideoChannel("video", backend=backend)
@@ -1639,17 +1650,25 @@ async def _a_session_ending(kind: str) -> tuple[RoomKit, Callable[[], Any]]:
     return kit, unbind
 
 
-@pytest.mark.parametrize("kind", ["voice", "video"])
+@pytest.mark.parametrize(
+    ("kind", "end_event"),
+    [
+        ("voice", "voice_session_ended"),
+        ("video", "video_session_ended"),
+        ("av", "video_session_ended"),
+    ],
+)
 async def test_a_session_s_end_handler_ending_within_the_grace_ends(
-    kind: str, close_grace: float
+    kind: str, end_event: str, close_grace: float
 ) -> None:
     """A channel runs the kit's work for a session on a task of its own (its
-    ``*_session_ended`` handler): the close gives it the grace, as any
-    running hook, rather than cut it as the channel closes."""
+    ``*_session_ended`` handler, a call's video end on an A/V channel): the
+    close gives it the grace, as any running hook, rather than cut it as the
+    channel closes."""
     kit, end_session = await _a_session_ending(kind)
     entered, steps = asyncio.Event(), []
 
-    @kit.on(f"{kind}_session_ended")
+    @kit.on(end_event)
     async def ended(event: Any) -> None:
         entered.set()
         try:

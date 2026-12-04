@@ -290,6 +290,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             self._report_video_ended(video_session, binding_info[0])
 
     def _report_video_started(self, video_session: VideoSession, room_id: str) -> None:
+        """Report a call's video started, once. Its event and its hook are the
+        kit's work, as a voice or a video session's (RFC §12.10.4)."""
         with self._state_lock:
             if video_session.id in self._video_reported:
                 return
@@ -298,15 +300,19 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             self._schedule(
                 self._emit_session_event("video_session_started", video_session, room_id),
                 name=f"video_session_started:{video_session.id}",
+                kit_work=True,
             )
             self._schedule(
                 self._fire_session_hook(
                     HookTrigger.ON_VIDEO_SESSION_STARTED, video_session, room_id
                 ),
                 name=f"video_session_hook:{video_session.id}",
+                kit_work=True,
             )
 
     def _report_video_ended(self, video_session: VideoSession, room_id: str) -> None:
+        """Report a call's video ended, once, after its start; the kit's work
+        as :meth:`_report_video_started`'s."""
         with self._state_lock:
             if video_session.id not in self._video_reported:
                 return
@@ -315,12 +321,14 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             self._schedule(
                 self._emit_session_event("video_session_ended", video_session, room_id),
                 name=f"video_session_ended:{video_session.id}",
+                kit_work=True,
             )
             self._schedule(
                 self._fire_session_hook(
                     HookTrigger.ON_VIDEO_SESSION_ENDED, video_session, room_id
                 ),
                 name=f"video_session_ended_hook:{video_session.id}",
+                kit_work=True,
             )
 
     def unbind_session(self, session: VoiceSession) -> None:

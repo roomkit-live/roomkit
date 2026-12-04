@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`kit.close()` gives an `AudioVideoChannel` call's video start and end handlers the grace** (RMK-2176): the `video_session_started` and `video_session_ended` events and the `ON_VIDEO_SESSION_STARTED` and `ON_VIDEO_SESSION_ENDED` hooks of an A/V call ran on tasks the kit did not hold, so a close cut a handler still running as the channel closed, where a voice or video session's gets the grace (RFC §12.10.4).
+
 - **`SSESource.stop()` closes the connection, so `start()` returns at once on a quiet stream** (RMK-2380): `stop()` only set a flag, which `start()` read at the next event, so on a stream that sent nothing more, or only comments, `start()` waited for an event that might never come. It now returns as soon as `stop()` closes the client, with the status `STOPPED`, and connects no more, also when the stop comes during a reconnect's wait. `kit.detach_source()` and `kit.close()` still end the source by cancelling its task.
 
 - Deepgram STT honors redaction and model-improvement opt-out for both prerecorded and streaming audio. It declares the input channel count, mixes stereo into one batch transcript, and rejects unsupported sample formats before sending them.
