@@ -95,7 +95,11 @@ class SSESource(BaseSourceProvider):
     """Server-Sent Events (SSE) source for receiving messages.
 
     Connects to an SSE endpoint and emits parsed events into RoomKit.
-    Handles reconnection automatically when the connection drops.
+    With ``reconnect`` it connects again itself, after an error and after
+    a stream the server ended, resuming from :attr:`last_event_id`.
+    Without it, an error raises out of :meth:`start`, which the kit's
+    ``auto_restart`` calls again (resuming the same way), and a stream the
+    server ended returns from it: the source's end, never restarted.
 
     Example:
         from roomkit import RoomKit

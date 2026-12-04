@@ -544,7 +544,8 @@ async def on_source_error(event):
 # room_channel_attached, room_channel_detached,
 # channel_connected, channel_disconnected,
 # voice_session_started, voice_session_ended,
-# source_attached, source_detached, source_error, source_exhausted
+# source_attached, source_connected, source_disconnected,
+# source_detached, source_error, source_exhausted
 ```
 
 ## Code Style

@@ -80,12 +80,27 @@ class SourceOpsMixin(HelpersMixin):
         The source will start listening for messages and emit them into
         RoomKit's inbound pipeline via ``process_inbound()``.
 
+        Framework events tell the source's life (RFC §8.2):
+        ``source_attached`` once attached; ``source_connected`` each time a
+        :class:`~roomkit.sources.base.BaseSourceProvider` becomes CONNECTED
+        while attached, after ``source_attached`` reached every handler (a
+        source on the bare interface tells no connection); ``source_error``
+        each time ``start()`` raises while the kit is open, and
+        ``source_exhausted`` when the restarts are spent.
+        ``source_disconnected`` follows ``source_detached`` at a detach or
+        the kit's close, and is emitted alone when ``start()`` returns on
+        its own once a connection was announced: the kit lets the source
+        go. A connection lost while the source stays attached (it
+        reconnects itself, or fails and is restarted) is not announced.
+
         Args:
             channel_id: The channel ID to associate with this source.
                 Messages from this source will be tagged with this channel_id.
             source: The source provider instance to attach.
-            auto_restart: If True (default), automatically restart the source
-                if it exits unexpectedly. Set to False for one-shot sources.
+            auto_restart: If True (default), start the source again each time
+                its ``start()`` raises, after the delay below. A ``start()``
+                that returns ends the source, which is never restarted. Set to
+                False for one-shot sources.
             restart_delay: Initial delay in seconds before restarting after
                 failure. Doubles on each consecutive failure (exponential backoff).
             max_restart_delay: Maximum delay between restart attempts in seconds.

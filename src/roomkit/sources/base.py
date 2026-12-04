@@ -111,6 +111,12 @@ class SourceProvider(ABC):
         error occurs. For recoverable errors (network issues), implement
         reconnection with backoff.
 
+        To the kit the source is attached to, returning on its own ends the
+        source: the kit lets it go, out of ``list_sources()``, announces it
+        ``source_disconnected`` if it was announced connected, and never
+        starts it again. Raising is a failure: the kit emits
+        ``source_error`` and, with ``auto_restart``, calls ``start()`` again.
+
         Args:
             emit: Callback to emit messages into RoomKit. Returns InboundResult
                   indicating whether the message was processed or blocked.

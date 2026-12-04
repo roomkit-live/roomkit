@@ -806,4 +806,4 @@ async def on_voice(event):
     print(f"Voice session: {event.data['session_id']}")
 ```
 
-Available framework event types: `room_created`, `room_closed`, `room_paused` (both with `reason = timer` when a timer made the transition), `room_archived`, `room_refused_event`, `room_channel_attached`, `room_channel_detached`, `channel_connected`, `channel_disconnected`, `voice_session_started`, `voice_session_ended`, `source_attached`, `source_detached`, `source_error`, `source_exhausted`.
+Available framework event types: `room_created`, `room_closed`, `room_paused` (both with `reason = timer` when a timer made the transition), `room_archived`, `room_refused_event`, `room_channel_attached`, `room_channel_detached`, `channel_connected`, `channel_disconnected`, `voice_session_started`, `voice_session_ended`, `source_attached`, `source_connected`, `source_disconnected`, `source_detached`, `source_error`, `source_exhausted`.
