@@ -21,7 +21,7 @@ import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.providers._url_refusal import masking_url_refusal
-from roomkit.providers.http_errors import refused_with_status
+from roomkit.providers.http_errors import final_refusal, refused_with_status
 from roomkit.providers.telegram.config import TelegramConfig
 from roomkit.providers.utils import http_timeout
 from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -38,6 +38,12 @@ _TRUE_RESULT_METHODS = frozenset(
         "answerCallbackQuery",
     }
 )
+
+
+def _unreadable() -> ProviderResult:
+    """A 2xx whose body the provider cannot read: final, as the AI providers'
+    unreadable answer is (RFC §6.7), since Telegram may have sent it."""
+    return final_refusal("invalid_response", result_cls=ProviderResult)
 
 
 class TelegramBotAPI:
@@ -367,15 +373,15 @@ class TelegramBotAPI:
             # A 2xx carrying something other than JSON — an intercepting proxy's
             # error page passes raise_for_status intact. Every call promises a
             # ProviderResult, so this cannot be allowed to escape as an exception.
-            return ProviderResult(success=False, error="invalid_response")
+            return _unreadable()
 
         if not isinstance(body, dict):
-            return ProviderResult(success=False, error="invalid_response")
+            return _unreadable()
         if body.get("ok") is not True:
             error_code = body.get("error_code")
             description = body.get("description")
             if not isinstance(error_code, int) or isinstance(error_code, bool):
-                return ProviderResult(success=False, error="invalid_response")
+                return _unreadable()
             # Telegram's error_code is the HTTP status it stands for.
             return refused_with_status(
                 error_code,
@@ -384,14 +390,14 @@ class TelegramBotAPI:
                 result_cls=ProviderResult,
             )
         if "result" not in body:
-            return ProviderResult(success=False, error="invalid_response")
+            return _unreadable()
 
         # A send answers with a Message object; the rest answer with a bare
         # ``true``, a list of updates, or the bot itself. Only a Message has an
         # id to carry, so reach for one only when the result is shaped like one.
         result = body.get("result")
         if result_shape is not None and not self._valid_result(result, result_shape):
-            return ProviderResult(success=False, error="invalid_response")
+            return _unreadable()
         message_id = str(result.get("message_id", "")) if isinstance(result, dict) else ""
         return ProviderResult(
             success=True,

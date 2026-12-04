@@ -340,12 +340,16 @@ class TestErrorShape:
 
         assert result.success is False
         assert result.error == "invalid_response"
+        # An answer that cannot be read may have been sent: never retried.
+        assert result.metadata == {"retryable": False}
 
     async def test_valid_json_with_the_wrong_shape_is_invalid(self) -> None:
         result = await _api(_WrongJsonShape()).get_me()
 
         assert result.success is False
         assert result.error == "invalid_response"
+        # An answer that cannot be read may have been sent: never retried.
+        assert result.metadata == {"retryable": False}
 
     async def test_success_without_a_result_is_invalid(self) -> None:
         result = await _api(
@@ -356,6 +360,19 @@ class TestErrorShape:
 
         assert result.success is False
         assert result.error == "invalid_response"
+        # An answer that cannot be read may have been sent: never retried.
+        assert result.metadata == {"retryable": False}
+
+    @pytest.mark.parametrize("code", ["403", True, None])
+    async def test_a_refusal_whose_code_is_no_integer_is_invalid(self, code: Any) -> None:
+        body = {"ok": False, "error_code": code, "description": "Forbidden"}
+        result = await _api(
+            httpx2.MockTransport(lambda request: httpx2.Response(200, json=body, request=request))
+        ).get_me()
+
+        assert result.success is False
+        assert result.error == "invalid_response"
+        assert result.metadata == {"retryable": False}
 
     @pytest.mark.parametrize(
         ("call", "wrong_result"),
@@ -373,12 +390,16 @@ class TestErrorShape:
 
         assert result.success is False
         assert result.error == "invalid_response"
+        # An answer that cannot be read may have been sent: never retried.
+        assert result.metadata == {"retryable": False}
 
     async def test_updates_require_integer_update_ids(self) -> None:
         result = await _api(_Recorder(result=[{"update_id": True}])).get_updates()
 
         assert result.success is False
         assert result.error == "invalid_response"
+        # An answer that cannot be read may have been sent: never retried.
+        assert result.metadata == {"retryable": False}
 
     async def test_a_200_bot_api_refusal_is_still_a_failure(self) -> None:
         result = await _api(

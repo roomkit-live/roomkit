@@ -572,6 +572,25 @@ class TestTelegramSplitSends:
             assert result.provider_message_id is None
             assert result.metadata == {"description": "Unauthorized", "retryable": True}
 
+    @pytest.mark.parametrize(
+        ("body", "rich"),
+        [(_LONG, False), (_CODE, False), (_RICH_LONG, True)],
+        ids=["long-text", "code-as-document", "rich-messages"],
+    )
+    async def test_a_send_that_went_out_whole_names_its_first_message(
+        self, body: str, rich: bool
+    ) -> None:
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config(rich_messages=rich))
+        provider._client = httpx2.AsyncClient(transport=transport)
+
+        result = await provider.send(make_event(body=body), to="9")
+        await provider.close()
+
+        assert len(transport.requests) > 1
+        assert (result.success, result.provider_message_id) == (True, "70")
+        assert result.metadata == {}
+
     async def test_a_retry_policy_never_sends_a_part_twice(self) -> None:
         transport = _MethodTransport(errors={"sendDocument": 503})
         provider = TelegramBotProvider(_config())
@@ -599,6 +618,49 @@ class TestTelegramSplitSends:
         assert failed["status"] == "failed"
         assert failed["error"]["retryable"] is False
         assert failed["provider_message_id"] == "70"
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            {"content": b"<html>captive portal</html>"},
+            {"json": {"ok": True, "result": {"chat": {"id": 9}}}},
+        ],
+        ids=["html", "no-message-id"],
+    )
+    async def test_a_send_answered_unreadably_is_not_retried(self, answer: dict[str, Any]) -> None:
+        """A 2xx Telegram answered with no message the provider can read may
+        have been delivered: final, so that a retry policy never sends it
+        twice (RMK-2404); it was retried with each attempt."""
+        sent: list[str] = []
+
+        def handle(request: httpx2.Request) -> httpx2.Response:
+            sent.append(request.url.path.rsplit("/", 1)[-1])
+            return httpx2.Response(200, request=request, **answer)
+
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+        telegram = TelegramChannel("telegram", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(telegram)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1",
+            "telegram",
+            metadata={telegram.recipient_key: "9"},
+            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+        )
+
+        event = await kit.send_event("r1", "app", TextContent(body="hi"), participant_id="u1")
+        stored = await kit.store.get_event(event.id)
+        await kit.close()
+
+        assert sent == ["sendMessage"]
+        assert stored is not None
+        failed = stored.delivery_results["telegram"]
+        assert failed["status"] == "failed"
+        assert failed["error"]["retryable"] is False
 
 
 class TestTelegramSignatureVerification:
