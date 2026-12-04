@@ -130,6 +130,9 @@ def to_result(event: dict[str, Any], turns: Turns | None = None) -> Transcriptio
 
     Pass ``turns`` on a ``DIARIZATION`` stream: it follows the turns under way,
     and each final then carries its turn as its one speaker segment.
+
+    Raises:
+        MetaSTTError: The event is an error, or its transcript is no text.
     """
     kind = event.get("type")
     if kind == "error":
@@ -140,7 +143,7 @@ def to_result(event: dict[str, Any], turns: Turns | None = None) -> Transcriptio
         return TranscriptionResult(text="", is_final=False, is_speech_start=True)
     if kind not in ("transcript", "speechComplete"):
         return None
-    text = str(event.get("transcript") or "").strip()
+    text = _transcript(event.get("transcript"))
     if kind == "speechComplete" and turns is not None:
         # Closed even when empty, so its label cannot drift onto a later turn.
         segment = turns.close(event, text)
@@ -158,25 +161,39 @@ def rest_result(body: dict[str, Any], *, diarized: bool) -> TranscriptionResult:
 
     Turns become speaker segments when the request asked for ``DIARIZATION``;
     in the other modes the service answers no speaker and none is invented.
+
+    Raises:
+        MetaSTTError: The answer's or a turn's transcript is no text.
     """
-    text = str(body.get("transcript") or "").strip()
+    text = _transcript(body.get("transcript"))
     if not diarized:
         return TranscriptionResult(text=text)
     segments = [
         SpeakerSegment(
-            label_of(turn.get("speaker")),
-            str(turn.get("transcript") or "").strip(),
-            turn.get("startMs"),
-            turn.get("endMs"),
+            label_of(turn.get("speaker")), turn_text, turn.get("startMs"), turn.get("endMs")
         )
         for turn in body.get("turns") or []
-        if str(turn.get("transcript") or "").strip()
+        if (turn_text := _transcript(turn.get("transcript")))
     ]
     if text and not segments:
         # Every diarized final names its segments (RFC §12.2.3): text the
         # service answered with no turn is attributed to nobody, not dropped.
         segments = [SpeakerSegment(None, text)]
     return TranscriptionResult(text=text, segments=segments)
+
+
+def _transcript(value: Any) -> str:
+    """A transcript the service sent, stripped; ``""`` for none.
+
+    Raises:
+        MetaSTTError: It is no text (a number, a list): the service broke its
+            protocol, and no text can be told from it.
+    """
+    if value is None:
+        return ""
+    if not isinstance(value, str):
+        raise MetaSTTError(f"Meta STT sent a transcript that is no text: {_text(value)}")
+    return value.strip()
 
 
 def read_event(frame: str | bytes) -> dict[str, Any]:

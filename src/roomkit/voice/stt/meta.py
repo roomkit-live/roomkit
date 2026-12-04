@@ -250,7 +250,8 @@ class MetaSTTProvider(STTProvider):
                 does not carry a WAV. The endpoint takes an upload, and
                 fetching a caller's URL from here would make RoomKit the
                 client of whatever it names; a ``data:`` URI needs no fetch.
-            MetaSTTError: The service refused or failed the request.
+            MetaSTTError: The service refused or failed the request, or
+                answered a transcript that is no text.
         """
         data, sample_rate, channels, width = _clip_pcm(audio)
         rate = sample_rate if sample_rate in _ENCODINGS else _NATIVE_RATE
@@ -296,8 +297,9 @@ class MetaSTTProvider(STTProvider):
 
         Raises:
             MetaSTTError: The service refused the stream, closed it
-                abnormally, or sent a frame that is no JSON object;
-                ``retryable`` says whether a new stream may work.
+                abnormally, or sent a frame that is no JSON object or a
+                transcript that is no text; ``retryable`` says whether a new
+                stream may work.
         """
         first = await _first_audio(audio_stream)
         if first is None:

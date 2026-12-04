@@ -197,6 +197,9 @@ class TestEventMapping:
         "event",
         [
             _END_OF_STREAM,
+            # A transcript missing or null is none, as an empty one is.
+            {"type": "transcript", "final": True},
+            {"type": "transcript", "transcript": None, "final": False},
             {"type": "speechEnd", "turnId": 0},
             {"type": "speaker", "label": "A"},
             {"type": "audioProgress", "audioProcessedMs": 80},
@@ -517,6 +520,10 @@ class TestStreaming:
             ("stream", '"nope"'),
             ("stream", "nope"),
             ("stream", "[" * 20000),
+            ("stream", '{"type": "transcript", "transcript": 123, "final": false}'),
+            ("stream", '{"type": "speechComplete", "turnId": 0, "transcript": ["Bonjour"]}'),
+            # Python 3.14's parser reads it, and str() overflowed the stack.
+            ("stream", f'{{"type": "speechComplete", "turnId": 0, "transcript": {_DEEP}}}'),
         ],
         ids=[
             "ack-list",
@@ -527,14 +534,19 @@ class TestStreaming:
             "event-text",
             "event-no-json",
             "event-nested-past-recursion",
+            "transcript-number",
+            "transcript-list",
+            "transcript-nested-deep",
         ],
     )
-    async def test_a_frame_that_is_no_json_object_raises_the_provider_error(
+    async def test_a_frame_not_of_the_documented_shape_raises_the_provider_error(
         self, at: str, frame: str
     ) -> None:
         """The provider's error, its text bounded, and the socket closed
         (RMK-2390): a value nested past the parser's recursion raised a
-        RecursionError and left the socket open."""
+        RecursionError and left the socket open. A transcript that is no text
+        breaks the protocol too (RMK-2428): it came as its str() ("123"), and
+        nested deep raised RecursionError on Python 3.14."""
         closed = asyncio.Event()
 
         async def handler(ws: ServerConnection) -> None:
@@ -837,6 +849,39 @@ class TestBatch:
         assert info.value.code in codes
         assert str(info.value).endswith(ending)
         assert len(str(info.value)) < 300
+
+    @pytest.mark.parametrize(
+        ("mode", "answer"),
+        [
+            ("ENDPOINTING", {"sessionId": "s", "transcript": 123}),
+            ("ENDPOINTING", {"sessionId": "s", "transcript": ["Bonjour."]}),
+            # Not none, as an empty transcript is: 0 read as none.
+            ("ENDPOINTING", {"sessionId": "s", "transcript": 0}),
+            (
+                "DIARIZATION",
+                {
+                    "sessionId": "s",
+                    "transcript": "Bonjour.",
+                    "turns": [{"speaker": "A", "transcript": ["Bonjour."]}],
+                },
+            ),
+        ],
+        ids=["number", "list", "zero", "turn-list"],
+    )
+    async def test_transcribe_refuses_a_transcript_that_is_no_text(
+        self, mode: str, answer: dict[str, Any]
+    ) -> None:
+        """An answer, or a turn of it, whose transcript is no text breaks the
+        protocol: the provider's error, not retryable (RMK-2428). It came as
+        its str() ("123")."""
+        with _rest(lambda _: httpx2.Response(200, json=answer)):
+            provider = _provider("ws://unused", mode=mode)
+            with pytest.raises(MetaSTTError) as info:
+                await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
+            await provider.close()
+
+        assert info.value.retryable is False
+        assert "transcript that is no text" in str(info.value)
 
     async def test_transcribe_decodes_a_wav_data_uri_locally(self) -> None:
         buffer = io.BytesIO()
