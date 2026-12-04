@@ -23,9 +23,9 @@ from roomkit.models.event import TextContent
 from roomkit.providers.buzz.config import BuzzConfig
 from roomkit.providers.utils import (
     exception_text,
+    masked_url_refusal,
     without_refused_url_pieces,
     without_urls_user_information,
-    without_user_information,
 )
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 
@@ -48,12 +48,6 @@ else:
         parse_owner_command = None
         verify_event = None
         HAS_BUZZKIT = False
-
-try:
-    from websockets.exceptions import InvalidProxy, InvalidURI
-except ImportError:  # websockets comes with buzzkit: without it, neither is raised
-    InvalidProxy = None
-    InvalidURI = None
 
 logger = logging.getLogger("roomkit.sources.buzz")
 
@@ -631,14 +625,10 @@ def _lasted(connected_at: float | None) -> bool:
 
 def _failure_text(exc: Exception) -> str:
     """The words of a failure, the user information of a URL left out:
-    websockets repeats a proxy or a relay URL it refuses, and a redirect it
-    will not follow, as written, a password among the rest, and urllib names
-    part of a relay URL or a proxy it cannot read; the source's error is
-    logged, and a host may show it."""
-    if InvalidProxy is not None and isinstance(exc, InvalidProxy):
-        text = f"{without_user_information(exc.proxy)} isn't a valid proxy: {exc.msg}"
-    elif InvalidURI is not None and isinstance(exc, InvalidURI):
-        text = f"{without_user_information(exc.uri)} isn't a valid URI: {exc.msg}"
-    else:
-        text = exception_text(exc)
+    websockets repeats a proxy or a relay URL it refuses
+    (:func:`masked_url_refusal`), and a redirect it will not follow, as
+    written, a password among the rest, and urllib names part of a relay URL
+    or a proxy it cannot read; the source's error is logged, and a host may
+    show it."""
+    text = exception_text(masked_url_refusal(exc) or exc)
     return without_urls_user_information(without_refused_url_pieces(text))

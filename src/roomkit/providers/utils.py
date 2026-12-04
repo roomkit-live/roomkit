@@ -4,10 +4,12 @@ from __future__ import annotations
 
 import base64
 import binascii
+import contextlib
 import http.client
 import re
 import sys
-from collections.abc import Callable
+import urllib.parse
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from typing import TYPE_CHECKING, Any, Protocol
 
 import httpx2
@@ -135,13 +137,44 @@ def masking_url_refusal[T](read: Callable[[], T]) -> T:
     raise masked
 
 
+async def masking_url_refusal_async[T](opening: Callable[[], Awaitable[T]]) -> T:
+    """``await opening()``, a URL parser's refusal raised again as
+    :func:`masked_url_refusal` copies it, as :func:`masking_url_refusal`
+    does. Opening a WebSocket reads a proxy from the environment
+    (``HTTPS_PROXY``, ``WSS_PROXY``, ``SOCKS_PROXY``, and ``HTTP_PROXY`` or
+    ``WS_PROXY`` for ``ws://``), and websockets refuses one it cannot read
+    by repeating it whole, password included: every WebSocket RoomKit
+    opens, or has an SDK open, is opened through it or through
+    :func:`masking_url_refusal_on_entry`."""
+    try:
+        return await opening()
+    except Exception as failure:
+        masked = masked_url_refusal(failure)
+        if masked is None:
+            raise
+    raise masked
+
+
+@contextlib.asynccontextmanager
+async def masking_url_refusal_on_entry[T](
+    manager: contextlib.AbstractAsyncContextManager[T],
+) -> AsyncGenerator[T]:
+    """*manager*, entered as :func:`masking_url_refusal_async` awaits: for
+    a WebSocket opened by ``async with``. What its body raises reaches
+    *manager*'s exit as is."""
+    async with contextlib.AsyncExitStack() as stack:
+        yield await masking_url_refusal_async(lambda: stack.enter_async_context(manager))
+
+
 def masked_url_refusal(failure: Exception) -> Exception | None:
-    """A copy of *failure*, of its class, with :func:`without_refused_url_pieces`
-    applied, when it is a URL parser's refusal that repeats a piece of the
-    URL: urllib's ``ValueError``, http.client's ``InvalidURL``, the
-    ``InvalidURL`` of httpx2 or httpx, or httpx2's ``ValueError`` for a
-    proxy's scheme. ``None`` for any other exception, and for a refusal that
-    repeats no piece.
+    """A copy of *failure*, of its class, without the URL pieces it repeats,
+    when it is a URL parser's refusal: urllib's ``ValueError``, http.client's
+    ``InvalidURL``, the ``InvalidURL`` of httpx2 or httpx, or httpx2's
+    ``ValueError`` for a proxy's scheme, with :func:`without_refused_url_pieces`
+    applied; websockets' ``InvalidProxy`` or ``InvalidURI``, which repeat the
+    URL they refuse, with :func:`without_unread_user_information` applied to
+    it. ``None`` for any other exception, and for a refusal that repeats no
+    piece.
 
     For a code path that catches the refusal itself (PolarGrid's, which
     reads every SDK failure as a provider error): raise the copy, or what is
@@ -149,10 +182,14 @@ def masked_url_refusal(failure: Exception) -> Exception | None:
     would hold *failure*, as :func:`masking_url_refusal` does.
     """
     refusal = type(failure)
-    if refusal not in _url_refusals():
+    if refusal in _url_refusals():
+        masked = refusal(without_refused_url_pieces(str(failure)))
+    elif refusal in _websockets_refusals():
+        url, words = failure.args  # how websockets builds both
+        masked = refusal(without_unread_user_information(url), words)
+    else:
         return None
-    masked = without_refused_url_pieces(str(failure))
-    return None if masked == str(failure) else refusal(masked)
+    return None if str(masked) == str(failure) else masked
 
 
 def _url_refusals() -> tuple[type[Exception], ...]:
@@ -162,6 +199,43 @@ def _url_refusals() -> tuple[type[Exception], ...]:
     refusals = (ValueError, http.client.InvalidURL, httpx2.InvalidURL)
     legacy = getattr(sys.modules.get("httpx"), "InvalidURL", None)
     return refusals if legacy is None else (*refusals, legacy)
+
+
+def _websockets_refusals() -> tuple[type[Exception], ...]:
+    """websockets' refusals of a proxy and of a URI, each built from the URL
+    it refuses and its words: looked up only once websockets is imported,
+    as httpx's is."""
+    exceptions = sys.modules.get("websockets.exceptions")
+    found = (getattr(exceptions, name, None) for name in ("InvalidProxy", "InvalidURI"))
+    return tuple(refusal for refusal in found if refusal is not None)
+
+
+def without_unread_user_information(url: str) -> str:
+    """*url* without a password, for a refusal that repeats it whole. With
+    an ``@``, its user information is left out
+    (:func:`without_user_information`). With none, it is kept where it reads
+    as an address (``http://proxy:8080/x``, ``proxy:3128``), and written
+    ``***`` where it can hold a password: a port that does not read, a
+    user's password with no host (``http://user:s3cr/et``, ``user:s3cret``),
+    or no scheme before its ``://`` (``user:s3cret://x``)."""
+    if "@" in url:
+        return without_user_information(url)
+    scheme, separator, _ = url.partition("://")
+    if not separator:
+        address = not any(sign in url for sign in "/?#") and _port_reads(f"//{url}")
+        return url if address else "***"
+    if not _URI_SCHEME.fullmatch(scheme):
+        return "***"
+    return url if _port_reads(url) else f"{scheme}://***"
+
+
+def _port_reads(url: str) -> bool:
+    """Whether urllib reads *url*'s port, or finds none."""
+    try:
+        urllib.parse.urlsplit(url).port  # noqa: B018 - reading it is the check
+    except ValueError:
+        return False
+    return True
 
 
 def exception_text(exc: BaseException) -> str:
