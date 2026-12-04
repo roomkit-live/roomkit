@@ -1,20 +1,22 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "transports/a-webhook-channel-hands-its-provider-the-event-and-the-recipient",
-  "title": "A webhook channel delivers an event by handing its provider the event and the recipient its binding holds under recipient_id, or an empty recipient when the binding holds none",
+  "title": "A webhook channel delivers an event by handing its provider the event and the recipient its binding holds under recipient_id, an integer handed as a string, or an empty recipient when the binding holds none",
   "rules": [
+    "§5.7",
     "§6.7",
     "§10.2",
     "Appendix A.16"
   ],
   "requirements": [
+    "RK-5.7-037",
     "RK-A.16-004",
     "RK-A.16-005"
   ],
   "requires_features": [
     "transport_provider"
   ],
-  "notes": "The webhook channel alone. Its provider posts to the URL it is configured with, so a binding need not name a recipient: one that names none still delivers, the provider handed an empty recipient. The provider is the implementation's public mock of the webhook provider interface; its send is observed, the webhook's parsing, a function beside the interface, is left unobserved.",
+  "notes": "The webhook channel alone. Its provider posts to the URL it is configured with, so a binding need not name a recipient: one that names none still delivers, the provider handed an empty recipient. A binding naming its recipient as an integer, which §5.7 allows, hands the provider that integer written as a string. The provider is the implementation's public mock of the webhook provider interface; its send is observed, the webhook's parsing, a function beside the interface, is left unobserved.",
   "setup": {
     "channels": [
       {
@@ -50,6 +52,20 @@
           },
           {
             "channel_id": "hook"
+          }
+        ]
+      },
+      {
+        "id": "room-3",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "hook",
+            "metadata": {
+              "recipient_id": 42
+            }
           }
         ]
       }
@@ -89,6 +105,23 @@
           "blocked": false
         }
       }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-3",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hey"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
     }
   ],
   "expect": {
@@ -118,6 +151,20 @@
               }
             },
             "to": ""
+          }
+        ]
+      },
+      "room-3": {
+        "hook": [
+          {
+            "event": {
+              "id": "room-3#0",
+              "content": {
+                "type": "text",
+                "body": "Hey"
+              }
+            },
+            "to": "42"
           }
         ]
       }

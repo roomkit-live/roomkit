@@ -9,6 +9,7 @@
     "Appendix A.13"
   ],
   "requirements": [
+    "RK-5.7-037",
     "RK-A.13-004",
     "RK-A.13-005"
   ],
