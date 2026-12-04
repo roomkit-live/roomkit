@@ -150,11 +150,26 @@ class TestVoiceMeUpSMSProvider:
             ("x" * 600 + "\n" + "y " * 300, [601]),
             ("\n".join(f"Line {n:02d}: your order ships soon." for n in range(1, 40)), [992]),
             ("a" * 499 + "\n" + "b " * 400, [500]),
-            # A line break that leaves less than half: after the last whitespace.
+            # Half counted in characters, not bytes.
+            ("\u00e9" * 450 + "\n" + "b " * 300, [999]),
+            ("a" * 500 + "\n" + "\u00e9" * 600, [501]),
+            # A line break that leaves less than half: after the last
+            # whitespace, where that leaves half.
+            ("\u00e9" * 300 + "\n" + "b " * 400, [999]),
             ("Hi,\n" + "word " * 300, [999]),
+            ("word " * 300, [1000]),
+            ("a" * 499 + " " + "b" * 700, [500]),
             ("word " * 199 + "edge  " + "x" * 300 + "  tail", [1000]),
             ("a" * 998 + "\t" + "b" * 400, [999]),
+            ("a" * 600 + "\r" + "a" * 600, [601]),
+            ("a" * 600 + "\x0b" + "a" * 600, [601]),
+            ("a" * 600 + "\x0c" + "a" * 600, [601]),
             (" " * 1200, [1000]),
+            # Neither leaves half: cut at 1000.
+            ("Hi " + "https://example.com/r?t=" + "q" * 1300, [1000]),
+            ("\n" + "a" * 1500, [1000]),
+            # Whitespace other than ASCII's is no break: a no-break space.
+            ("a" * 600 + "\u00a0" + "a" * 600, [1000]),
         ],
         ids=[
             "at-the-limit",
@@ -164,20 +179,32 @@ class TestVoiceMeUpSMSProvider:
             "line",
             "lines",
             "line-at-half",
+            "line-past-half-in-characters",
+            "line-before-accents",
+            "early-line-in-characters",
             "early-line",
+            "words",
+            "space-at-half",
             "spaces",
             "tab",
+            "carriage-return",
+            "vertical-tab",
+            "form-feed",
             "blank",
+            "early-space",
+            "early-line-alone",
+            "no-break-space",
         ],
     )
     async def test_a_long_text_is_sent_in_parts_that_join_back_to_it(
         self, body: str, cuts: list[int]
     ) -> None:
         """A text past 1000 characters is sent in parts of at most 1000 that
-        join back to it, byte for byte: each cut after the last line break
-        that leaves the part half of them, else after the last whitespace,
-        else at 1000. textwrap turned line breaks into spaces and dropped the
-        whitespace at the cuts, and a text of spaces alone raised."""
+        join back to it, byte for byte: each cut after the last line break,
+        else after the last ASCII whitespace, where that leaves the part half
+        of them, else at 1000. textwrap turned line breaks into spaces and
+        dropped the whitespace at the cuts, and a text of spaces alone
+        raised."""
         transport = _MockTransport(_success_response())
         provider = VoiceMeUpSMSProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
@@ -217,6 +244,18 @@ class TestVoiceMeUpSMSProvider:
         parts = [_message_of(request) for request in transport.requests]
         assert len(parts) == 2
         assert "".join(parts) == body
+
+    async def test_a_part_voicemeup_refuses_ends_the_send(self) -> None:
+        """The first part VoiceMeUp refuses is the send's result, and the
+        parts after it are not sent."""
+        transport = _MockTransport([_error_response("permission_refused"), _success_response()])
+        provider = VoiceMeUpSMSProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+
+        result = await provider.send(make_event(body="A" * 2500), to="+15145559999")
+
+        assert (result.success, result.error) == (False, "permission_refused")
+        assert len(transport.requests) == 1
 
     @pytest.mark.asyncio
     async def test_send_sms_error_duplicate(self) -> None:

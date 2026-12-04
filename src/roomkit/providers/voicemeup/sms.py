@@ -30,8 +30,8 @@ logger = logging.getLogger(__name__)
 # The most characters (code points) sent in one queue_sms message.
 _MAX_SEGMENT_LENGTH = 1000
 # What a part may end with where no line break is cut at: ASCII whitespace,
-# as textwrap read it.
-_WORD_BREAKS = " \t\n\r\x0b\x0c"
+# as textwrap read it, the line break aside, which is looked for first.
+_WORD_BREAKS = " \t\r\x0b\x0c"
 
 
 # ---------------------------------------------------------------------------
@@ -102,14 +102,15 @@ def _build_inbound_message(payload: dict[str, Any], channel_id: str) -> InboundM
 
 def _cut_in(window: str) -> int:
     """How many characters of *window*, the most a part takes, the part
-    keeps: up to its last line break, where that is at least half of them;
-    else up to its last whitespace; else all. The break or the whitespace
-    ends the part."""
+    keeps: up to its last line break, else up to its last whitespace, where
+    that is at least half of them; else all, so that no part is kept short
+    and costs one more message. The break or the whitespace ends the part."""
+    half = len(window) // 2
     line = window.rfind("\n") + 1
-    if line >= len(window) // 2:
+    if line >= half:
         return line
     word = max(window.rfind(space) for space in _WORD_BREAKS) + 1
-    return word or len(window)
+    return word if word >= half else len(window)
 
 
 def _strip_plus(number: str) -> str:
@@ -246,17 +247,12 @@ class VoiceMeUpSMSProvider(SMSProvider):
                 body or "", to_number, from_number, attachment=media_urls[0]
             )
 
-        segments = self._split_message(body)
-        last_result: ProviderResult | None = None
-
-        for segment in segments:
-            last_result = await self._send_message(segment, to_number, from_number)
-            if not last_result.success:
-                return last_result
-
-        if last_result is None:
-            raise RuntimeError("No segments to send")
-        return last_result
+        *leading, last = self._split_message(body)
+        for segment in leading:
+            result = await self._send_message(segment, to_number, from_number)
+            if not result.success:
+                return result
+        return await self._send_message(last, to_number, from_number)
 
     async def _send_message(
         self, message: str, to: str, from_: str, *, attachment: str | None = None
