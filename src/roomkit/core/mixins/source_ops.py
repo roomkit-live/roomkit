@@ -274,6 +274,13 @@ class SourceOpsMixin(HelpersMixin):
             # holds, its room's lock or the app's own (RMK-2195).
             self._tell_end(channel_id, source, announcer)
 
+    async def _detach_source_as_kit_closes(self, channel_id: str) -> None:
+        """The close's detach of the source on *channel_id*, unless the kit
+        let it go since, its start() returned on its own: that source's end
+        is told already (RMK-2507)."""
+        if channel_id in self._sources:
+            await self._detach_source(channel_id)
+
     async def _stop_source(
         self, channel_id: str, source: SourceProvider, task: asyncio.Task[None] | None
     ) -> None:

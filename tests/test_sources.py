@@ -670,6 +670,38 @@ class TestSourceClose:
 
         assert source._stopped is True
 
+    @pytest.mark.parametrize("steps", range(4))
+    async def test_a_source_that_ends_as_the_close_begins_is_ended_once(
+        self, steps: int, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # RMK-2507: a source's start() returns on its own *steps* turns of
+        # the loop after the kit's close began, before or after the close's
+        # detach of it runs: the source ends once, with no failure logged.
+        kit = RoomKit()
+        source = _GatedSource()
+        source.gate.set()
+        events: list[str] = []
+        for name in ("attached", "connected", "disconnected", "detached"):
+
+            @kit.on(f"source_{name}")
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        await kit.attach_source("ch1", source)
+        await until(lambda: "connected" in events)
+
+        async def end_later() -> None:
+            for _ in range(steps):
+                await asyncio.sleep(0)
+            source.end()
+
+        ending = asyncio.create_task(end_later())
+        await kit.close()
+        await ending
+
+        assert events == ["attached", "connected", "disconnected", "detached"]
+        assert [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR] == []
+
 
 class TestSourceAutoRestart:
     async def test_auto_restart_on_failure(self, clock: _Clock) -> None:

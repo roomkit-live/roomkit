@@ -1243,7 +1243,7 @@ class RoomKit(
         if self._delivery_backend is not None:
             steps["delivery backend"] = self._delivery_backend.close()
         for channel_id in list(self._sources):
-            steps[f"source {channel_id}"] = self._detach_source(channel_id)
+            steps[f"source {channel_id}"] = self._detach_source_as_kit_closes(channel_id)
         for step, work in steps.items():
             task = start_named(
                 _stop_step(step, work), name=f"roomkit-close-stop-{step.replace(' ', '-')}"
