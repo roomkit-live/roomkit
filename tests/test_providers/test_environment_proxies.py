@@ -20,19 +20,29 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from roomkit.providers.ai.base import AIContext, AIMessage
+from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
+from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
+from roomkit.providers.llamacpp import server as llama_server
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
 from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
-from tests.ai_image_providers import AI_IMAGE_PROVIDERS
+from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL
 from tests.conftest import make_event
-from tests.environment_proxies import set_proxy_environment, vendor_and_proxy
+from tests.environment_proxies import (
+    PROXY_HOST,
+    loopback_server,
+    set_proxy_environment,
+    vendor_and_proxy,
+)
 from tests.messaging_providers import MESSAGING_PROVIDERS, NUMBER
 
 # A range holding the vendor's address, alone and beside an IPv6 range, as a
@@ -63,6 +73,8 @@ _PNG = base64.b64decode(
 _IMAGE = json.dumps(
     {"created": 0, "data": [{"b64_json": base64.b64encode(_PNG).decode()}]}
 ).encode()
+
+_MODELS = json.dumps({"models": [{"name": "models/gemini-x", "displayName": "X"}]}).encode()
 
 
 async def _openai_generates(vendor: str) -> None:
@@ -96,12 +108,26 @@ async def _openrouter_draws(vendor: str) -> None:
     assert image.decoded() == _PNG
 
 
+async def _gemini_lists_models(vendor: str) -> None:
+    # GeminiConfig names no endpoint: the SDK's own variable does. Every
+    # Gemini class builds its client the same way (build_genai_client).
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("GOOGLE_GEMINI_BASE_URL", f"{vendor}/")
+        provider = GeminiAIProvider(GeminiConfig(api_key="k"))
+        try:
+            models = await provider.list_models()
+        finally:
+            await provider.close()
+    assert [model.id for model in models] == ["gemini-x"]
+
+
 # A provider driven through its public API, the request line the vendor must
 # see, and the body the vendor (and the proxy) answers.
 _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str, bytes]] = {
     "openai": (_openai_generates, "POST /v1/chat/completions", _COMPLETION),
     "twilio-sms": (_twilio_sends, "POST /2010-04-01/Accounts/AC1/Messages.json", _COMPLETION),
     "openrouter-image": (_openrouter_draws, "POST /images", _IMAGE),
+    "gemini": (_gemini_lists_models, "GET /v1beta/models", _MODELS),
 }
 
 
@@ -117,6 +143,41 @@ async def test_an_address_in_a_no_proxy_range_is_reached_directly(
 
     assert proxy.requests == []
     assert vendor.requests == [request_line]
+
+
+# A stand-in llama-server: answers every request 200 on the port it is given.
+_LLAMA_SERVER = """\
+#!{python} -IS
+import socket, sys
+port = int(sys.argv[sys.argv.index("--port") + 1])
+with socket.create_server(("127.0.0.1", port)) as server:
+    while True:
+        connection, _ = server.accept()
+        with connection:
+            connection.recv(65536)
+            connection.sendall(b"HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n")
+"""
+
+
+@pytest.mark.parametrize("no_proxy", list(_NO_PROXY.values()), ids=list(_NO_PROXY))
+async def test_llama_cpp_polls_its_own_server_directly(
+    no_proxy: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """llama.cpp's server listens on 127.0.0.1: its health is polled there,
+    not through the proxy, which would answer for it."""
+    server = tmp_path / "llama-server"
+    server.write_text(_LLAMA_SERVER.format(python=sys.executable))
+    server.chmod(0o755)
+    monkeypatch.setattr(llama_server, "_HEALTH_POLL_S", 0.001)
+    provider = LlamaCppAIProvider(LlamaCppConfig(model=LLAMA_MODEL, binary=str(server)))
+    async with loopback_server(PROXY_HOST, b"{}") as proxy:
+        set_proxy_environment(monkeypatch, all_proxy=proxy.url, no_proxy=no_proxy)
+        try:
+            await provider.start()
+        finally:
+            await provider.close()
+
+    assert proxy.requests == []
 
 
 async def _built_and_opened(case: str) -> Any:
