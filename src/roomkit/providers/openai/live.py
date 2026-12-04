@@ -58,6 +58,7 @@ from roomkit.providers.openai.live_events import (
 from roomkit.providers.openai.live_handlers import OpenAILiveEventHandlersMixin
 from roomkit.providers.openai.live_hosted import OpenAILiveHostedDelegationMixin
 from roomkit.providers.openai.live_models import MODELS
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.providers.vendor_endpoint import is_vendor_endpoint
 from roomkit.voice._g711 import _get_codec
 from roomkit.voice.base import VoiceSession, VoiceSessionState
@@ -318,7 +319,9 @@ class OpenAILiveProvider(
             session.id,
         )
         ws = await asyncio.wait_for(
-            websockets.connect(self._base_url, additional_headers=self._auth_headers()),
+            masking_url_refusal_async(
+                lambda: websockets.connect(self._base_url, additional_headers=self._auth_headers())
+            ),
             timeout=_CONNECT_TIMEOUT,
         )
         state = _LiveSession(

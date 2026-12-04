@@ -15,6 +15,7 @@ from typing import Any, Literal
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.tool_declaration import declared_parameters
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime._rime_session import PrismSession
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
@@ -130,11 +131,13 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
         except ImportError as exc:
             raise ImportError("Install Rime dependencies with: pip install roomkit[rime]") from exc
         await self._abandon_previous_connection(session)
-        ws = await connect(
-            self._config.websocket_url,
-            additional_headers={"Authorization": f"Bearer {self._config.api_key}"},
-            open_timeout=self._config.timeout_s,
-            close_timeout=2,
+        ws = await masking_url_refusal_async(
+            lambda: connect(
+                self._config.websocket_url,
+                additional_headers={"Authorization": f"Bearer {self._config.api_key}"},
+                open_timeout=self._config.timeout_s,
+                close_timeout=2,
+            )
         )
         state = PrismSession(self, session, ws, self._config.timeout_s)
         self._sessions[session.id] = state

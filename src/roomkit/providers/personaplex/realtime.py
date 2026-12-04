@@ -24,6 +24,7 @@ from urllib.parse import quote, urlencode
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers.personaplex.voices import VOICES as _VOICES
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
@@ -187,7 +188,9 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         ssl_ctx = self._build_ssl_context(url)
 
         ws = await asyncio.wait_for(
-            websockets.connect(url, ssl=ssl_ctx, max_size=2**20),
+            masking_url_refusal_async(
+                lambda: websockets.connect(url, ssl=ssl_ctx, max_size=2**20)
+            ),
             timeout=30.0,
         )
 

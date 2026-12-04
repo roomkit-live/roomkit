@@ -32,6 +32,8 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Any
 from urllib.parse import quote, urlencode
 
+from roomkit.providers.utils import masking_url_refusal_on_entry
+
 logger = logging.getLogger("roomkit.voice.tts.elevenlabs")
 
 BASE_URL = "wss://api.elevenlabs.io"
@@ -149,11 +151,13 @@ async def stream_audio(
     # Audio comes faster than a paced transport plays it. An unbounded queue
     # keeps the socket reading, so a close frame never waits behind unread
     # audio, and the close handshake is not given the default ten seconds.
-    async with websockets.connect(
-        socket.url(voice_id, query),
-        additional_headers={"xi-api-key": api_key},
-        max_queue=None,
-        close_timeout=CLOSE_TIMEOUT_S,
+    async with masking_url_refusal_on_entry(
+        websockets.connect(
+            socket.url(voice_id, query),
+            additional_headers={"xi-api-key": api_key},
+            max_queue=None,
+            close_timeout=CLOSE_TIMEOUT_S,
+        )
     ) as ws:
         await ws.send(json.dumps(socket.open_message(voice_id, voice_settings)))
         failure: list[Exception] = []

@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any
 from roomkit.models.channel import RateLimit
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
+from roomkit.providers.utils import masking_url_refusal_on_entry
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 from roomkit.telemetry.redaction import safe_url
 
@@ -214,7 +215,8 @@ class WebSocketSource(BaseSourceProvider):
         backoff = 1.0
         while True:
             try:
-                async with websockets.connect(**connect_kwargs) as ws:
+                opening = websockets.connect(**connect_kwargs)
+                async with masking_url_refusal_on_entry(opening) as ws:
                     self._ws = ws
                     self._set_status(SourceStatus.CONNECTED)
                     logger.info("Connected to %s", safe_url(self._url))

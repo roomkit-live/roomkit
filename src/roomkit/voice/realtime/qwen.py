@@ -12,6 +12,7 @@ from uuid import uuid4
 
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.openai.live_events import format_backend_tools
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime._qwen_session import QwenSession
 from roomkit.voice.realtime.injection import VoiceInjectionResult
@@ -166,12 +167,14 @@ class QwenLiveProvider(RealtimeVoiceProvider):
             ) from exc
 
         await self._abandon_previous_connection(session)
-        ws = await connect(
-            f"wss://{self._config.region}.maas.qwencloudapi.com/api-ws/v1/live"
-            "?model=qwen-audio-3.1-live",
-            additional_headers={"Authorization": f"Bearer {self._config.api_key}"},
-            open_timeout=10,
-            close_timeout=1,
+        ws = await masking_url_refusal_async(
+            lambda: connect(
+                f"wss://{self._config.region}.maas.qwencloudapi.com/api-ws/v1/live"
+                "?model=qwen-audio-3.1-live",
+                additional_headers={"Authorization": f"Bearer {self._config.api_key}"},
+                open_timeout=10,
+                close_timeout=1,
+            )
         )
         try:
             state = QwenSession(self, session, ws, self._config.turn_gap_s)

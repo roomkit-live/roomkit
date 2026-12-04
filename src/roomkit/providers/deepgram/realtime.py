@@ -32,6 +32,7 @@ from roomkit.providers.ai.tool_calls import realtime_call_arguments
 from roomkit.providers.deepgram.config import DeepgramAgentConfig
 from roomkit.providers.deepgram.settings import build_settings, patch_speak, patch_think
 from roomkit.providers.deepgram.voices import VOICES as _VOICES
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
@@ -279,7 +280,11 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         self._warn_voice_ignored(session.id, voice, speak_provider)
 
         ws = await asyncio.wait_for(
-            websockets.connect(self._config.base_url, additional_headers=self._auth_headers()),
+            masking_url_refusal_async(
+                lambda: websockets.connect(
+                    self._config.base_url, additional_headers=self._auth_headers()
+                )
+            ),
             timeout=_CONNECT_TIMEOUT,
         )
 

@@ -20,7 +20,7 @@ from typing import Any, Literal
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.event import AudioContent
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import parse_data_uri
+from roomkit.providers.utils import masking_url_refusal_on_entry, parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult, require_pcm16
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
@@ -137,12 +137,14 @@ class RimeSTTProvider(STTProvider):
         config = self._config
         async with (
             asyncio.timeout(config.timeout_s),
-            connect(
-                config.websocket_url,
-                additional_headers={"Authorization": f"Bearer {config.api_key}"},
-                subprotocols=[Subprotocol("rime.v1.json")],
-                open_timeout=config.connect_timeout_s,
-                close_timeout=2,
+            masking_url_refusal_on_entry(
+                connect(
+                    config.websocket_url,
+                    additional_headers={"Authorization": f"Bearer {config.api_key}"},
+                    subprotocols=[Subprotocol("rime.v1.json")],
+                    open_timeout=config.connect_timeout_s,
+                    close_timeout=2,
+                )
             ) as ws,
         ):
             self._connections.add(ws)

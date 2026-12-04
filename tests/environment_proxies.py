@@ -24,10 +24,20 @@ import pytest
 VENDOR_HOST = "127.0.0.2"
 PROXY_HOST = "127.0.0.1"
 
-# Read in either case: urllib's getproxies(), which httpx and httpx2 read the
-# environment through, takes any ``*_proxy`` variable, the lower-case one
-# winning. A test clears all of them, so the developer's own proxy is not in it.
-_PROXY_VARIABLES = ("http_proxy", "https_proxy", "all_proxy", "no_proxy")
+# Read in either case: urllib's getproxies(), which httpx, httpx2 and
+# websockets read the environment through, takes any ``*_proxy`` variable, the
+# lower-case one winning; websockets reads ``ws_proxy``, ``wss_proxy`` and
+# ``socks_proxy`` too. A test clears all of them, so the developer's own proxy
+# is not in it.
+_PROXY_VARIABLES = (
+    "http_proxy",
+    "https_proxy",
+    "all_proxy",
+    "no_proxy",
+    "ws_proxy",
+    "wss_proxy",
+    "socks_proxy",
+)
 
 
 @dataclass

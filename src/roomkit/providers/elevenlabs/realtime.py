@@ -31,7 +31,7 @@ from typing import Any, NoReturn, cast
 from roomkit.providers.elevenlabs import sdk_patch
 from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.providers.elevenlabs.voices import VOICES as _VOICES
-from roomkit.providers.utils import masking_url_refusal
+from roomkit.providers.utils import masking_url_refusal, masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
@@ -695,7 +695,7 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
     async def _supervise_session(self, session: VoiceSession, conversation: Any) -> None:
         """Turn a session that dies on its own into an error callback."""
         try:
-            await conversation.wait_for_session_end()
+            await masking_url_refusal_async(conversation.wait_for_session_end)
         except asyncio.CancelledError:
             raise
         except Exception as exc:

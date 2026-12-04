@@ -19,6 +19,7 @@ from typing import Any
 
 from roomkit.core.task_utils import _finish_cleanup
 from roomkit.providers.gemini.realtime_state import _GeminiSessionState, _GoAwayError
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
@@ -56,7 +57,7 @@ class GeminiLiveConnectionMixin(RealtimeVoiceProvider):
         attempts of ``_reconnect``; the caller owns the closing.
         """
         ctxmgr = self._client.aio.live.connect(model=self._model, config=live_config)
-        live_session = await ctxmgr.__aenter__()
+        live_session = await masking_url_refusal_async(ctxmgr.__aenter__)
         return ctxmgr, live_session
 
     def _start_receive_loop(self, state: _GeminiSessionState) -> None:

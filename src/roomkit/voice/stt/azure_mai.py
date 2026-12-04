@@ -31,6 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import cancel_and_wait
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
@@ -239,10 +240,12 @@ class AzureMAISTTProvider(STTProvider):
         """
         connect, _ = _import_websockets()
         try:
-            ws = await connect(
-                self._url,
-                additional_headers={"api-key": self._config.api_key},
-                open_timeout=self._config.handshake_timeout_s,
+            ws = await masking_url_refusal_async(
+                lambda: connect(
+                    self._url,
+                    additional_headers={"api-key": self._config.api_key},
+                    open_timeout=self._config.handshake_timeout_s,
+                )
             )
         except Exception as exc:
             raise stream_error(exc) from exc

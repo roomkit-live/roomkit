@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx2
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import masking_url_refusal, parse_data_uri
+from roomkit.providers.utils import masking_url_refusal, masking_url_refusal_async, parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
@@ -319,7 +319,9 @@ class MetaSTTProvider(STTProvider):
         """Connect and have the service accept the stream's configuration."""
         connect, _ = _import_websockets()
         try:
-            ws = await connect(self._config.realtime_url, max_size=None)
+            ws = await masking_url_refusal_async(
+                lambda: connect(self._config.realtime_url, max_size=None)
+            )
         except Exception as exc:
             raise stream_error(exc) from exc
         handshake = {

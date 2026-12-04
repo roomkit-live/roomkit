@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 import httpx2
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout, masking_url_refusal, masking_url_refusal_on_entry
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import streamed_format
 from roomkit.voice.tts.base import TTSProvider
@@ -276,10 +276,12 @@ class GrokTTSProvider(TTSProvider):
         codec = streamed_format(self._config.codec)
         _, fmt = _CODEC_META.get(codec, ("audio/mpeg", "mp3"))
 
-        async with websockets.connect(
-            self._ws_uri(voice_id, codec),
-            additional_headers={"Authorization": f"Bearer {self._config.api_key}"},
-            open_timeout=30,
+        async with masking_url_refusal_on_entry(
+            websockets.connect(
+                self._ws_uri(voice_id, codec),
+                additional_headers={"Authorization": f"Bearer {self._config.api_key}"},
+                open_timeout=30,
+            )
         ) as ws:
             # Sender task: forward text deltas then signal done.
             async def send_text() -> None:

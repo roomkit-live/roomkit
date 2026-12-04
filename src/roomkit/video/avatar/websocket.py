@@ -164,7 +164,7 @@ class WebSocketAvatarProvider(AvatarProvider):
         if self._ws is None:
             from websockets.sync.client import connect
 
-            self._ws = connect(self._ws_url, close_timeout=2)
+            self._ws = masking_url_refusal(lambda: connect(self._ws_url, close_timeout=2))
         return self._ws
 
     def _close_ws(self) -> None:

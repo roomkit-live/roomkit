@@ -20,7 +20,7 @@ import httpx2
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import masking_url_refusal
+from roomkit.providers.utils import masking_url_refusal, masking_url_refusal_on_entry
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content, whole_samples
 from roomkit.voice.tts.base import TTSProvider
@@ -213,12 +213,14 @@ class RimeTTSProvider(TTSProvider):
         url = config.websocket_url or f"wss://{_HOSTS[config.model]}.api.rime.ai/ws"
         async with (
             asyncio.timeout(config.timeout_s),
-            connect(
-                url,
-                additional_headers={"Authorization": f"Bearer {config.api_key}"},
-                subprotocols=[Subprotocol("rime.v1.json")],
-                open_timeout=config.connect_timeout_s,
-                close_timeout=2,
+            masking_url_refusal_on_entry(
+                connect(
+                    url,
+                    additional_headers={"Authorization": f"Bearer {config.api_key}"},
+                    subprotocols=[Subprotocol("rime.v1.json")],
+                    open_timeout=config.connect_timeout_s,
+                    close_timeout=2,
+                )
             ) as ws,
         ):
             self._connections.add(ws)

@@ -31,6 +31,7 @@ except ImportError as exc:  # pragma: no cover - depends on the installed extras
         "Install with: pip install 'roomkit[fish-audio]'"
     ) from exc
 
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.tts._fish_audio_text import StreamedText
 
 logger = logging.getLogger("roomkit.voice.tts.fish_audio")
@@ -71,8 +72,10 @@ async def stream_audio(
         # Audio comes faster than a paced transport plays it. An unbounded
         # queue keeps the socket reading, so a close frame never waits behind
         # unread audio, and the close handshake is not given ten seconds.
-        connection = await websockets.connect(
-            url, additional_headers=headers, max_queue=None, close_timeout=CLOSE_TIMEOUT_S
+        connection = await masking_url_refusal_async(
+            lambda: websockets.connect(
+                url, additional_headers=headers, max_queue=None, close_timeout=CLOSE_TIMEOUT_S
+            )
         )
     except InvalidStatus as exc:
         status = exc.response.status_code

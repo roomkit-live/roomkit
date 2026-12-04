@@ -19,6 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.stt.voxtral_protocol import (
     VoxtralSTTError,
@@ -121,11 +122,13 @@ class RealtimeSession:
         try:
             # One bound for the connection and both handshake events.
             async with asyncio.timeout(setup.handshake_timeout_s):
-                ws = await connect(
-                    setup.url,
-                    additional_headers={"Authorization": f"Bearer {setup.api_key}"},
-                    open_timeout=None,
-                    close_timeout=_CLOSE_TIMEOUT_S,
+                ws = await masking_url_refusal_async(
+                    lambda: connect(
+                        setup.url,
+                        additional_headers={"Authorization": f"Bearer {setup.api_key}"},
+                        open_timeout=None,
+                        close_timeout=_CLOSE_TIMEOUT_S,
+                    )
                 )
                 try:
                     created = await _await_event(ws, "session.created")

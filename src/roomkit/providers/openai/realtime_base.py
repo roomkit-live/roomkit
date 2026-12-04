@@ -25,6 +25,7 @@ from roomkit.providers.openai.realtime_events import (
     _OutputAudioState,
 )
 from roomkit.providers.openai.response_calls import PendingResponse
+from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice._g711 import _G711Codec, _get_codec
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
@@ -215,7 +216,11 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
                 codecs.append(None)
 
         ws = await asyncio.wait_for(
-            websockets.connect(self._connect_url(), additional_headers=self._auth_headers()),
+            masking_url_refusal_async(
+                lambda: websockets.connect(
+                    self._connect_url(), additional_headers=self._auth_headers()
+                )
+            ),
             timeout=_CONNECT_TIMEOUT,
         )
 
