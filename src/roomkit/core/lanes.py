@@ -806,6 +806,11 @@ class RoomDeliveryLane:
         # one behind it: the lane reads the room's cursor as having passed it,
         # and writes it again at its next claimed round (RMK-1515).
         self._owed_cursor: int | None = None
+        # The index whose set the lane's round runs, until its cursor write;
+        # the highest one the kit's close moved the cursor past for the lane,
+        # which the lane then does not write again (RFC §12.10.4, RMK-2422).
+        self._running: int | None = None
+        self._written_by_close: int | None = None
 
     @property
     def idle(self) -> bool:
@@ -1161,10 +1166,7 @@ class RoomDeliveryLane:
 
                 nxt = self._indexed.pop(delivered + 1, None)
                 if nxt is not None:
-                    if isinstance(nxt, ExecEntry):
-                        await self._execute_owned(nxt, executed)
-                    with _in_trace_of(nxt):
-                        await self._advance_cursor(delivered + 1)
+                    await self._run_indexed(nxt, delivered + 1, executed)
                     delivered += 1
                     progressed = True
                     continue
@@ -1277,9 +1279,17 @@ class RoomDeliveryLane:
         before alone. The cursor of a room gone, which may be a room created
         again under its id, is never written (RFC §13.5).
         """
+        if self._written_by_close is not None and index <= self._written_by_close:
+            # The kit's close wrote it, or gave it up, before it released
+            # the store.
+            return
         if self._owed_cursor is not None:
             self._owed_cursor = index
             return
+        await self._write_cursor(index)
+
+    async def _write_cursor(self, index: int) -> None:
+        """Moves the room's cursor to *index*, a failure logged and owed."""
         if await self._room_gone():
             return
         try:
@@ -1293,6 +1303,40 @@ class RoomDeliveryLane:
                 exc_info=True,
             )
             self._owed_cursor = index
+
+    async def _run_indexed(
+        self, entry: ExecEntry | CursorEntry, index: int, executed: list[_Executed]
+    ) -> None:
+        """Run *entry*, the set of *index* (a cursor entry runs nothing),
+        then move the room's cursor past it; *index* is the lane's running
+        one meanwhile (:meth:`write_running_cursor`)."""
+        self._running = index
+        try:
+            if isinstance(entry, ExecEntry):
+                await self._execute_owned(entry, executed)
+            with _in_trace_of(entry):
+                await self._advance_cursor(index)
+        finally:
+            self._running = None
+
+    async def write_running_cursor(self) -> None:
+        """Move the room's cursor past the set the lane's round runs, as the
+        kit's close does for a lane it spares, from the start of its last
+        unwind, before it releases the store (RFC §12.10.4): what is left of
+        that set can no longer write nor deliver, and the lane's own write,
+        after the release, would be refused, the index left a hole the next
+        process waits on, then skips as lost. The writes the lane owes go
+        first; its own write of that index is then skipped, whether this one
+        moved the cursor, failed or was cut. A failure is logged."""
+        index = self._running
+        if index is None:
+            return
+        self._written_by_close = index
+        if self._owed_cursor is None:
+            await self._write_cursor(index)
+            return
+        self._owed_cursor = index
+        await self._write_owed_cursor()
 
     async def _write_owed_cursor(self) -> int:
         """The room's cursor, read under the claim, once the writes this lane
@@ -1596,6 +1640,22 @@ class RoomLaneRegistry:
         idle or not (RFC §12.10.4)."""
         for lane in self._lanes.values():
             lane.drop_kept(placed_by=spared)
+
+    async def write_spared_cursors(self, spared: set[asyncio.Task[Any]]) -> None:
+        """Move the cursor past the set each lane *spared* runs, before the
+        kit's close releases the store (RFC §12.10.4): a store that fails
+        is logged, and the next lane's written all the same."""
+        for lane in list(self._lanes.values()):
+            if lane.task not in spared:
+                continue
+            try:
+                await lane.write_running_cursor()
+            except Exception:
+                logger.warning(
+                    "The delivery cursor of room %s could not be moved as the kit closed",
+                    lane.room_id,
+                    exc_info=True,
+                )
 
     def cut(self, spared: set[asyncio.Task[Any]]) -> None:
         """Cut every round still under way but those *spared* (a lane whose

@@ -46,6 +46,7 @@ from roomkit import (
     VoiceChannel,
 )
 from roomkit.channels.agent import Agent
+from roomkit.core import framework, task_utils
 from roomkit.core.task_utils import hold_task, run_to_its_end
 from roomkit.models.channel import ChannelOutput
 from roomkit.models.context import RoomContext
@@ -1346,6 +1347,244 @@ async def test_the_deliveries_queued_behind_a_lane_a_close_runs_in_are_dropped()
     await asyncio.wait_for(work.closed.wait(), 1)
     await asyncio.wait_for(asyncio.gather(*(f for f in (work.door, queued) if f)), 1)
     assert [event.content.body for event in witness.delivered] == ["Bye."]
+
+
+class _RefusedCursor(SQLiteStore):
+    """A SQLite store refusing the next *refusals* writes of a room's
+    delivery cursor, as a store failing for a moment does: the lane owes
+    them (RMK-1515)."""
+
+    refusals = 0
+
+    async def advance_delivered_index(
+        self, room_id: str, index: int, *, force: bool = False
+    ) -> bool:
+        if self.refusals and not force:
+            self.refusals -= 1
+            raise RuntimeError("the cursor write is refused")
+        return await super().advance_delivered_index(room_id, index, force=force)
+
+
+@pytest.mark.parametrize("store", ["sqlite", "sqlite-owing", "postgres"])
+async def test_a_close_from_a_delivery_moves_its_cursor_before_the_store_goes(
+    store: str, tmp_path: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A delivery's send closes the kit, which spares the room's lane: the
+    close moves the room's cursor past that delivery before it releases the
+    store, after the writes the lane owes (``sqlite-owing``: the write of
+    the message before was refused twice), so that the lane's own write,
+    after the release, is not refused. A process started again on the same
+    store delivers the room's next message at once: no wait on a hole, no
+    ``delivery_skipped`` (RMK-2422)."""
+    caplog.set_level(logging.WARNING, logger="roomkit.lanes")
+    work = _Closer()
+    sender = _ClosingSend("sender", work)
+    if store == "sqlite-owing":
+        first: ConversationStore = _RefusedCursor(tmp_path / "r.db")
+    else:
+        first = await _a_store(store, tmp_path)
+    kit = RoomKit(store=first)
+    room_id = await _a_room(kit, sender)
+    if isinstance(first, _RefusedCursor):
+        first.refusals = 2
+        await kit.process_inbound(_said("Hi."), room_id=room_id)
+    sender.kit = kit
+    work.go.set()
+    result = await asyncio.wait_for(kit.process_inbound(_said("Bye."), room_id=room_id), 2)
+    await asyncio.wait_for(work.closed.wait(), 1)
+    assert result.event is not None
+
+    same = await _a_store(store.removesuffix("-owing"), tmp_path)
+    again = RoomKit(store=same, delivery_gap_timeout=0.05)
+    witness = _Witness("witness")
+    again.register_channel(SimpleChannel("sms"))
+    again.register_channel(witness)
+    await again.attach_channel(room_id, "witness")
+    skipped: list[Any] = []
+
+    @again.on("delivery_skipped")
+    async def note(event: Any) -> None:
+        skipped.append(event)
+
+    await again.process_inbound(_said("Again."), room_id=room_id)
+    await again.close()
+
+    assert f"could not be moved to index {result.event.index};" not in caplog.text
+    # A hole would have been waited on, then skipped.
+    assert skipped == []
+    assert [event.content.body for event in witness.delivered] == ["Again."]
+
+
+class _IgnoresItsCut(SimpleChannel):
+    """A transport whose send ignores its cut until the test releases it:
+    work the kit's close abandons once its unwinds ran out."""
+
+    def __init__(self, channel_id: str) -> None:
+        super().__init__(channel_id)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def deliver(
+        self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+    ) -> ChannelOutput:
+        self.entered.set()
+        await _ignoring_its_cut(self.release)
+        return await super().deliver(event, binding, context)
+
+
+class _CursorIgnoringItsCut(SQLiteStore):
+    """A SQLite store whose first write of the delivery cursor of the room
+    *stuck* names ignores its cut until the test releases it: the room's
+    lane itself runs on, abandoned, its set's index its running one."""
+
+    stuck: str | None = None
+
+    def __init__(self, path: Any) -> None:
+        super().__init__(path)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def advance_delivered_index(
+        self, room_id: str, index: int, *, force: bool = False
+    ) -> bool:
+        if room_id == self.stuck:
+            self.stuck = None
+            self.entered.set()
+            await _ignoring_its_cut(self.release)
+        return await super().advance_delivered_index(room_id, index, force=force)
+
+
+async def _ignoring_its_cut(release: asyncio.Event) -> None:
+    """Wait for *release*, each cancellation ignored."""
+    while not release.is_set():
+        try:
+            await release.wait()
+        except asyncio.CancelledError:
+            continue
+
+
+@pytest.mark.parametrize("stuck", ["send", "cursor-write"])
+async def test_a_close_from_a_delivery_moves_its_cursor_while_cut_work_unwinds(
+    stuck: str, tmp_path: Any, close_grace: float, cut_unwind: float
+) -> None:
+    """A delivery's send closes the kit while another room's delivery
+    ignores its cut through the grace and both unwinds, in its send or, its
+    lane with it, in its cursor write: the close moves the closing room's
+    cursor past its delivery from the start of its last unwind, so the cut
+    work spending that unwind takes none of the write's time, and it moves
+    no cursor of the lane it cut, whose set it abandons (RFC §12.10.4,
+    RMK-2422)."""
+    work = _Closer()
+    sender = _ClosingSend("sender", work)
+    stubborn = _IgnoresItsCut("stubborn")
+    store = _CursorIgnoringItsCut(tmp_path / "r.db")
+    kit = RoomKit(store=store)
+    room_id = await _a_room(kit, sender)
+    other = f"o-{uuid4().hex[:8]}"
+    kit.register_channel(stubborn if stuck == "send" else SimpleChannel("stubborn"))
+    await kit.create_room(room_id=other)
+    await kit.attach_channel(other, "sms")
+    await kit.attach_channel(other, "stubborn")
+    if stuck == "send":
+        stubborn.release = store.release
+        entered = stubborn.entered
+    else:
+        store.stuck = other
+        entered = store.entered
+    held = asyncio.ensure_future(kit.process_inbound(_said("Hold."), room_id=other))
+    try:
+        await asyncio.wait_for(entered.wait(), 1)
+        sender.kit = kit
+        work.go.set()
+        result = await asyncio.wait_for(kit.process_inbound(_said("Bye."), room_id=room_id), 2)
+        await asyncio.wait_for(work.closed.wait(), 2)
+
+        same = SQLiteStore(tmp_path / "r.db")
+        cursors = (
+            await same.get_delivered_index(room_id),
+            await same.get_delivered_index(other),
+        )
+        await same.close()
+    finally:
+        # Let go however the close went: work ignoring its cut would hold
+        # the loop's end, and a failure here, forever.
+        store.release.set()
+    abandoned = (await asyncio.wait_for(held, 1)).event
+    assert result.event is not None and abandoned is not None
+
+    # The abandoned set's index is left a hole, as before.
+    assert cursors == (result.event.index, abandoned.index - 1)
+
+
+class _CursorWriteNeverEnds(SQLiteStore):
+    """A SQLite store whose writes of the delivery cursor of the room
+    *stuck* names never end: each waits for its cut."""
+
+    stuck: str | None = None
+
+    async def advance_delivered_index(
+        self, room_id: str, index: int, *, force: bool = False
+    ) -> bool:
+        if room_id == self.stuck:
+            await asyncio.Event().wait()
+        return await super().advance_delivered_index(room_id, index, force=force)
+
+
+@pytest.mark.wallclock
+async def test_a_close_from_a_delivery_gives_its_cursor_up_as_its_unwind_ends(
+    tmp_path: Any,
+    close_grace: float,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A delivery's send closes the kit while another room's delivery
+    ignores its cut through both unwinds, and the store never answers the
+    close's write of the closing room's cursor: the close still takes its
+    grace and two unwinds, no more, the write given up as the last one
+    ends, logged, and the room's cursor left where it was (RFC §12.10.4,
+    RMK-2422). The unwind is 200 ms so that a third one shows."""
+    unwind = 0.2
+    monkeypatch.setattr(framework, "CUT_UNWIND_S", unwind)
+    monkeypatch.setattr(task_utils, "CUT_UNWIND_S", unwind)
+    work = _Closer()
+    sender = _ClosingSend("sender", work)
+    stubborn = _IgnoresItsCut("stubborn")
+    store = _CursorWriteNeverEnds(tmp_path / "r.db")
+    kit = RoomKit(store=store)
+    room_id = await _a_room(kit, sender)
+    other = f"o-{uuid4().hex[:8]}"
+    kit.register_channel(stubborn)
+    await kit.create_room(room_id=other)
+    await kit.attach_channel(other, "sms")
+    await kit.attach_channel(other, "stubborn")
+    held = asyncio.ensure_future(kit.process_inbound(_said("Hold."), room_id=other))
+    try:
+        await asyncio.wait_for(stubborn.entered.wait(), 1)
+        sender.kit = kit
+        store.stuck = room_id
+        work.go.set()
+        loop = asyncio.get_running_loop()
+        with caplog.at_level(logging.WARNING, logger="roomkit"):
+            started = loop.time()
+            call = kit.process_inbound(_said("Bye."), room_id=room_id)
+            result = await asyncio.wait_for(call, 2)
+            await asyncio.wait_for(work.closed.wait(), 2)
+            took = loop.time() - started
+
+        same = SQLiteStore(tmp_path / "r.db")
+        cursor = await same.get_delivered_index(room_id)
+        await same.close()
+    finally:
+        # Let go however the close went: work ignoring its cut would hold
+        # the loop's end, and a failure here, forever.
+        stubborn.release.set()
+    await asyncio.wait_for(held, 1)
+    assert result.event is not None
+
+    assert close_grace + 2 * unwind - 0.01 <= took < close_grace + 2.5 * unwind
+    assert cursor == result.event.index - 1
+    gave_up = [r for r in caplog.records if "before the close's unwind ran out" in r.message]
+    assert len(gave_up) == 1
 
 
 async def test_a_held_inline_run_starts_before_a_close_can_cut_it() -> None:

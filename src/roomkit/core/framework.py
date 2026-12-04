@@ -1183,9 +1183,16 @@ class RoomKit(
         await self._realtime.close()
         # What the channels' closes started is cut before the store is
         # released: their grace is over. The operations the store and the
-        # lock manager already have end within the same unwind.
+        # lock manager already have end within the same unwind, and the
+        # cursors of the lanes the close spares are moved from its start,
+        # whatever cut work spends it.
         unwind_until = loop.time() + CUT_UNWIND_S
+        cursors = start_named(
+            self._write_spared_cursors(spared_by_close(), unwind_until),
+            name="roomkit-close-cursors",
+        )
         await self._cut_and_unwind(unwind_until)
+        await cursors
         self._log_abandoned()
         await self._release_shared_resources(unwind_until)
         # Last, the failures the channel loop collected. After everything, so
@@ -1279,6 +1286,24 @@ class RoomKit(
         await self._status_bus.close()
         # Flush telemetry (ends active spans, flushes exporter)
         self._telemetry.close()
+
+    async def _write_spared_cursors(self, spared: set[asyncio.Task[Any]], until: float) -> None:
+        """Move the room's cursor past the set each lane the close spares
+        (*spared*) runs (RFC §12.10.4, §13.5): that set runs on past the
+        store's release, where its own cursor write would be refused,
+        leaving the next process a hole to wait on, then skip as lost. From
+        the start of the close's last unwind, beside the cut work unwinding,
+        until *until*, its end: work that ignores its cut and spends the
+        unwind takes none of its time, and a write not done by then is
+        given up, logged."""
+        timeout = max(0.0, until - asyncio.get_running_loop().time())
+        try:
+            await asyncio.wait_for(self._lanes.write_spared_cursors(spared), timeout)
+        except TimeoutError:
+            logger.warning(
+                "The delivery cursor of a lane the close spares could not be moved "
+                "before the close's unwind ran out"
+            )
 
     @contextlib.contextmanager
     def _resource_lease(
