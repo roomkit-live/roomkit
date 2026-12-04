@@ -1627,7 +1627,7 @@ def _invalid_return(
 
 def _step(step: Mapping[str, Any], path: str, found: list[str]) -> None:
     if "call" in step:
-        _call(step, {"as", "background", "expect", "kit"}, path, found)
+        _call(step, {"as", "after_gate", "background", "expect", "kit"}, path, found)
         return
     kinds = [kind for kind in STEPS if kind in step]
     if len(kinds) != 1:

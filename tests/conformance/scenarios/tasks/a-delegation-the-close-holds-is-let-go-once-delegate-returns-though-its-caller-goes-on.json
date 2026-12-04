@@ -1,0 +1,154 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/a-delegation-the-close-holds-is-let-go-once-delegate-returns-though-its-caller-goes-on",
+  "title": "A delegation the kit's close found in one of its setup calls holds the close until delegate returns, and no longer: the caller's own work past that return is not waited for",
+  "rules": [
+    "§23.3",
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-23.3-087",
+    "RK-23.3-124"
+  ],
+  "notes": "The delegation shares a transport into its child room, whose attach holds at a gate; the close starts meanwhile, with a grace longer than a call may take. The gate opens: the delegation announces its task, finds the close begun, ends the task cancelled and returns. Its caller then goes on with work of its own, held at a gate no step opens before the close returned: the close returns without waiting for it (RK-23.3-124). Python: core/_close_hold.py CloseHold, released as delegate returns; roomkit-rs: kit/preparation.rs CloseHold, dropped once the task's end is tracked.",
+  "setup": {
+    "kit": {
+      "close_grace_ms": 30000
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport",
+        "on_room_attached": [
+          {
+            "when": {
+              "room_id": "room-1"
+            }
+          },
+          {
+            "gate": "preparing"
+          }
+        ]
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Too late."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "delegated",
+        "trigger": "on_task_delegated",
+        "execution": "async"
+      },
+      {
+        "name": "completed",
+        "trigger": "on_task_completed",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Look it up.",
+      "share_channels": [
+        "sms"
+      ],
+      "background": true,
+      "as": "d",
+      "after_gate": "goes-on"
+    },
+    {
+      "wait_for": "preparing"
+    },
+    {
+      "close_while_pending": "d",
+      "as": "closing"
+    },
+    {
+      "open": "preparing"
+    },
+    {
+      "wait_for": "goes-on"
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "open": "goes-on"
+    },
+    {
+      "await": "d",
+      "expect": {
+        "result": {
+          "child_room_id": "$r1"
+        }
+      }
+    },
+    {
+      "call": "task.wait",
+      "task_id": "$d",
+      "expect": {
+        "result": {
+          "status": "cancelled",
+          "output": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "worker": []
+    },
+    "hooks": {
+      "delegated": [
+        {
+          "trigger": "on_task_delegated",
+          "room_id": "room-1"
+        }
+      ],
+      "completed": [
+        {
+          "trigger": "on_task_completed",
+          "room_id": "room-1",
+          "event": {
+            "metadata": {
+              "task_status": "cancelled"
+            }
+          }
+        }
+      ]
+    },
+    "rooms": {
+      "$r1": {
+        "metadata": {
+          "task_status": "cancelled"
+        }
+      }
+    }
+  }
+}

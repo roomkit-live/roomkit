@@ -32,6 +32,7 @@ from roomkit.channels.websocket import SendFn, StreamSendFn, WebSocketChannel
 from roomkit.core import _host_post
 from roomkit.core._agent_presence import AgentPresenceWatch
 from roomkit.core._changes import CHANGE_REFUSALS
+from roomkit.core._close_hold import CloseHolds
 from roomkit.core._closing import Cascades, DoorRuns, event_cut_result, inbound_cut_result
 from roomkit.core._instructions import names_an_agent, without_fingerprint
 from roomkit.core._kit_turn_hooks import KitTurnHooks
@@ -616,6 +617,9 @@ class RoomKit(
         # of its caller (core.task_utils.run_to_its_end, RFC §13.6): close()
         # gives them its grace, then cuts them (RFC §12.10.4).
         self._decided_writes: set[asyncio.Task[Any]] = set()
+        # The delegations close() found in one of the calls that set their
+        # task up: held, within its grace, until each returns (RFC §23.3).
+        self._close_holds = CloseHolds()
         # The ``cancel_task`` cancels under way, by task: the channels whose
         # calls asked are not handed the cancellation back (RFC §23.4).
         self._task_cancels: dict[str, TaskCancel] = {}
@@ -977,6 +981,13 @@ class RoomKit(
             self._cascades.unwinding() - acting_tasks()
         )
 
+    def _held_work(self) -> set[asyncio.Future[Any]]:
+        """What the close's grace waits for: the kit's work still running
+        and the delegations it found in one of the calls that set their task
+        up, each held until it returns (RFC §23.3), but the ones the current
+        close is called from."""
+        return {*self._running_work(), *self._close_holds.waited(spared_by_close())}
+
     def _cut_running_work(self) -> set[asyncio.Task[Any]]:
         """Cut the kit's work still running, but what the current close runs
         under, each task once it started so its own end runs (a run's
@@ -1171,7 +1182,7 @@ class RoomKit(
         # The kit's own work stops within the grace too, its steps waiting
         # on integrator code (a source's stop, a delegation's on_complete).
         self._stop_kit_work()
-        await wait_for_unspared(self._running_work, timeout=grace_until - loop.time())
+        await wait_for_unspared(self._held_work, timeout=grace_until - loop.time())
         await self._cut_and_unwind(loop.time() + CUT_UNWIND_S)
         # A turn still open (a stream nobody reads) is given up before its
         # channel closes, within an unwind of its own.

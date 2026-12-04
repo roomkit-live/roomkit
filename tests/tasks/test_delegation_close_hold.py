@@ -1,0 +1,188 @@
+"""The kit's close holds a delegation it finds in one of the calls that set
+its task up, until the delegation returns, within its grace (RFC §23.3,
+§12.10.4)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import Awaitable, Callable
+from typing import Any
+
+import pytest
+
+from roomkit import HookExecution, HookTrigger, KitClosedError, RoomKit
+from roomkit.channels.agent import Agent
+from roomkit.models.channel import ChannelBinding
+from roomkit.models.delivery import InboundMessage
+from roomkit.models.event import RoomEvent, TextContent
+from roomkit.providers.ai.mock import MockAIProvider
+from roomkit.tasks import DelegatedTask
+from tests.test_framework import SimpleChannel
+
+
+class _HeldAttach(SimpleChannel):
+    """A transport whose attach to a room other than ``r``, a delegation's
+    child room, says so, waits for ``go``, then makes ``close_from_here``
+    when given."""
+
+    def __init__(self, channel_id: str) -> None:
+        super().__init__(channel_id)
+        self.inside = asyncio.Event()
+        self.go = asyncio.Event()
+        self.close_from_here: Callable[[], Awaitable[None]] | None = None
+
+    async def on_room_attached(self, room_id: str, binding: ChannelBinding) -> None:
+        if room_id != "r":
+            self.inside.set()
+            await self.go.wait()
+            if self.close_from_here:
+                await self.close_from_here()
+
+
+async def _kit(heard: list[str], **options: Any) -> tuple[RoomKit, _HeldAttach]:
+    kit = RoomKit(**options)
+    sms = _HeldAttach("sms")
+    kit.register_channel(Agent("worker", provider=MockAIProvider(responses=["Too late."])))
+    kit.register_channel(sms)
+    await kit.create_room(room_id="r")
+    await kit.attach_channel("r", "sms")
+
+    @kit.hook(HookTrigger.ON_TASK_DELEGATED, execution=HookExecution.ASYNC)
+    async def delegated(event: RoomEvent, ctx: Any) -> None:
+        heard.append("delegated")
+
+    @kit.hook(HookTrigger.ON_TASK_COMPLETED, execution=HookExecution.ASYNC)
+    async def completed(event: RoomEvent, ctx: Any) -> None:
+        heard.append(f"completed:{event.metadata.get('task_status')}")
+
+    return kit, sms
+
+
+def _hold_announcement(
+    kit: RoomKit, monkeypatch: pytest.MonkeyPatch
+) -> tuple[asyncio.Event, asyncio.Event]:
+    """The delegation's announcement waits for ``go`` once it reached it."""
+    reached, go = asyncio.Event(), asyncio.Event()
+    announce = kit._announce_task
+
+    async def held(handle: DelegatedTask) -> None:
+        reached.set()
+        await go.wait()
+        await announce(handle)
+
+    monkeypatch.setattr(kit, "_announce_task", held)
+    return reached, go
+
+
+async def _let_the_close_read_its_work() -> None:
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+
+async def test_the_close_lets_a_delegation_go_once_it_returns_though_its_caller_goes_on() -> None:
+    """The close began in the delegation's attach: it waits for the task's
+    end, not for what the caller does once delegate returned."""
+    heard: list[str] = []
+    kit, sms = await _kit(heard)
+    returned, goes_on = asyncio.Event(), asyncio.Event()
+
+    async def caller() -> DelegatedTask:
+        task = await kit.delegate("r", "worker", "Go.", share_channels=["sms"])
+        returned.set()
+        await goes_on.wait()
+        return task
+
+    delegating = asyncio.create_task(caller())
+    await sms.inside.wait()
+    closing = asyncio.create_task(kit.close())
+    await _let_the_close_read_its_work()
+    sms.go.set()
+    await returned.wait()
+
+    await asyncio.wait_for(closing, timeout=1.0)
+
+    goes_on.set()
+    task = await delegating
+    assert task.result is not None and task.result.status == "cancelled"
+    assert heard == ["delegated", "completed:cancelled"]
+
+
+async def test_the_close_holds_a_delegation_though_its_other_work_ends_meanwhile(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The close's other work (an async hook) ends while the delegation it
+    found in its attach announces its task: the close holds it still, and
+    the task ends cancelled, its observers fired."""
+    heard: list[str] = []
+    kit, sms = await _kit(heard)
+    release = asyncio.Event()
+
+    @kit.hook(HookTrigger.AFTER_BROADCAST, execution=HookExecution.ASYNC, name="w")
+    async def other_work(event: RoomEvent, ctx: Any) -> None:
+        if event.room_id == "r":
+            await release.wait()
+
+    await kit.process_inbound(
+        InboundMessage(channel_id="sms", sender_id="u1", content=TextContent(body="hi")),
+        room_id="r",
+    )
+    announcing, announce = _hold_announcement(kit, monkeypatch)
+    delegating = asyncio.create_task(kit.delegate("r", "worker", "Go.", share_channels=["sms"]))
+    await sms.inside.wait()
+    closing = asyncio.create_task(kit.close())
+    sms.go.set()
+    await announcing.wait()
+    release.set()
+
+    done, _ = await asyncio.wait({closing}, timeout=0.05)
+
+    assert not done
+    announce.set()
+    await asyncio.wait_for(closing, timeout=1.0)
+    task = await delegating
+    assert task.result is not None and task.result.status == "cancelled"
+    assert heard == ["delegated", "completed:cancelled"]
+
+
+async def test_the_close_holds_a_delegation_no_longer_than_its_grace(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The announcement of a delegation the close found in its attach
+    stalls past the close's grace: the close's cut lets it go."""
+    heard: list[str] = []
+    kit, sms = await _kit(heard, close_grace=0.01)
+    announcing, announce = _hold_announcement(kit, monkeypatch)
+    delegating = asyncio.create_task(kit.delegate("r", "worker", "Go.", share_channels=["sms"]))
+    await sms.inside.wait()
+    closing = asyncio.create_task(kit.close())
+    sms.go.set()
+    await announcing.wait()
+
+    await asyncio.wait_for(closing, timeout=1.0)
+
+    announce.set()
+    with pytest.raises(KitClosedError):  # its read, once the close released the store
+        await delegating
+    assert heard == []
+
+
+async def test_a_close_from_the_delegation_s_own_attach_does_not_wait_for_it() -> None:
+    """A close called from inside the delegation's attach returns at once:
+    it is not held by the delegation it is called from."""
+    heard: list[str] = []
+    kit, sms = await _kit(heard)
+    closed = asyncio.Event()
+
+    async def close_here() -> None:
+        await kit.close()
+        closed.set()
+
+    sms.close_from_here = close_here
+    delegating = asyncio.create_task(kit.delegate("r", "worker", "Go.", share_channels=["sms"]))
+    await sms.inside.wait()
+    sms.go.set()
+
+    await asyncio.wait_for(closed.wait(), timeout=1.0)
+
+    with pytest.raises(KitClosedError):  # the kit closed under it
+        await delegating

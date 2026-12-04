@@ -12,6 +12,7 @@ from roomkit._text import bounded_text, identifier, one_line, quoted
 from roomkit.channels._discussion_turn import agent_handle
 from roomkit.channels._realtime_context import get_current_voice_session
 from roomkit.channels._runtime_record import DELEGATION_HANDBACK_OPENING
+from roomkit.core._close_hold import CloseHold, CloseHolds
 from roomkit.core._failure_log import log_failure
 from roomkit.core._preparing_room import preparing_child
 from roomkit.core.exceptions import ChannelNotRegisteredError, KitClosedError, RoomNotFoundError
@@ -236,6 +237,9 @@ class DelegationHost(Protocol):
         _telemetry: Telemetry / tracing provider (optional — mixin
             falls back to ``NoopTelemetryProvider`` when absent).
         _closed: Whether the framework is closing (no delegation starts).
+        _close_holds: The delegations the framework's close found in one of
+            the calls that set their task up, which it holds until each
+            returns, within its grace (RFC §23.3).
         _background_runs: The background work the framework holds until it
             ends, so its close cuts it (a hand-back under way included).
         _task_cancels: The ``cancel_task`` cancels under way, by task: the
@@ -258,6 +262,7 @@ class DelegationHost(Protocol):
     _hook_engine: HookEngine
     _telemetry: TelemetryProvider | None
     _closed: bool
+    _close_holds: CloseHolds
     _background_runs: set[asyncio.Task[None]]
     _task_cancels: dict[str, TaskCancel]
     _room_tasks: RoomTaskRecord
@@ -324,6 +329,7 @@ class DelegationMixin(HelpersMixin):
     _channels: dict[str, Channel]
     _task_runner: TaskRunner
     _closed: bool
+    _close_holds: CloseHolds
     _background_runs: set[asyncio.Task[None]]
     _task_cancels: dict[str, TaskCancel]
     _room_tasks: RoomTaskRecord
@@ -490,8 +496,10 @@ class DelegationMixin(HelpersMixin):
         )
         start = time.monotonic()
         started = False
+        # The close found in one of its calls holds it until it returns.
+        hold = CloseHold(self._close_holds, lambda: self._closed)
         try:
-            await self._open_child_room(handle, parent_room, context, share_channels)
+            await self._open_child_room(handle, parent_room, context, share_channels, hold)
             await self._announce_task(handle)
             if self._closed:
                 # The kit's close began while the task was being set up: it
@@ -518,6 +526,8 @@ class DelegationMixin(HelpersMixin):
             if not started:
                 await self._end_preparation(handle, exc, context, on_complete, span, start)
             raise
+        finally:
+            hold.release()
 
     async def _check_hand_back(
         self, room_id: str, hand_back: str, notify_channel: str, *, wait: bool
@@ -615,9 +625,11 @@ class DelegationMixin(HelpersMixin):
         parent_room: Any,
         context: dict[str, Any] | None,
         share_channels: list[str] | None,
+        hold: CloseHold,
     ) -> None:
         """Create the task's child room, its agent and the channels shared
-        into it (RFC §23.3 steps 1 to 3)."""
+        into it (RFC §23.3 steps 1 to 3), each call under the close's *hold*
+        of the delegation."""
         room_id, child_room_id = handle.parent_room_id, handle.child_room_id
         agent_id, task = handle.agent_id, handle.task
         # Create child room — no orchestration so the parent's strategy
@@ -633,7 +645,7 @@ class DelegationMixin(HelpersMixin):
         inherited_metadata = parent_room.metadata.get("_child_metadata") or {}
         # The child room is the parent's organization's (RFC §17.2, §23.3 step
         # 1): what acts in it reads its tenant from the room, as in the parent.
-        with preparing_child(self._store, child_room_id):
+        with preparing_child(self._store, child_room_id), hold.call():
             await self.create_room(
                 room_id=child_room_id,
                 organization_id=parent_room.organization_id,
@@ -651,11 +663,12 @@ class DelegationMixin(HelpersMixin):
             )
 
         # Attach agent as intelligence
-        await self.attach_channel(
-            child_room_id,
-            agent_id,
-            category=ChannelCategory.INTELLIGENCE,
-        )
+        with hold.call():
+            await self.attach_channel(
+                child_room_id,
+                agent_id,
+                category=ChannelCategory.INTELLIGENCE,
+            )
 
         # Share channels from parent. The child binding carries the parent's
         # permissions too (RFC §7.5-6): copying category and metadata while
@@ -665,18 +678,19 @@ class DelegationMixin(HelpersMixin):
         for ch_id in share_channels or []:
             parent_binding = await self._store.get_binding(room_id, ch_id)
             if parent_binding:
-                await self.attach_channel(
-                    child_room_id,
-                    ch_id,
-                    category=parent_binding.category,
-                    access=parent_binding.access,
-                    # A value stored before the grammar was enforced is read
-                    # leniently, never widened (RFC §7.3).
-                    visibility=normal_visibility(parent_binding.visibility),
-                    muted=parent_binding.muted,
-                    direction=parent_binding.direction,
-                    metadata=parent_binding.metadata,
-                )
+                with hold.call():
+                    await self.attach_channel(
+                        child_room_id,
+                        ch_id,
+                        category=parent_binding.category,
+                        access=parent_binding.access,
+                        # A value stored before the grammar was enforced is
+                        # read leniently, never widened (RFC §7.3).
+                        visibility=normal_visibility(parent_binding.visibility),
+                        muted=parent_binding.muted,
+                        direction=parent_binding.direction,
+                        metadata=parent_binding.metadata,
+                    )
 
     async def _announce_task(self, handle: DelegatedTask) -> None:
         """Fire ``ON_TASK_DELEGATED`` in the parent room."""

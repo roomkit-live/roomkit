@@ -1,0 +1,194 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/a-delegation-the-close-holds-stays-held-though-the-other-work-the-close-waits-for-ends",
+  "title": "A delegation the kit's close found in one of its setup calls stays held while it announces its task, though the other work the close waited for ends meanwhile: the task ends cancelled, its ON_TASK_COMPLETED fired",
+  "rules": [
+    "§23.3",
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-23.3-087",
+    "RK-23.3-124"
+  ],
+  "notes": "An asynchronous AFTER_BROADCAST hook holds at a gate, work the close waits for. The delegation shares a transport into its child room, whose attach holds at a gate; the close starts meanwhile, with a grace longer than a call may take. The attach returns and the announcement's read of the parent room's context holds at a gate; the hook then ends, the close's other work over, before the read goes on: the close still holds the delegation (RK-23.3-124), which announces its task, finds the close begun and ends it cancelled (RK-23.3-087). Python: core/_close_hold.py CloseHold; roomkit-rs: kit/preparation.rs CloseHold.",
+  "setup": {
+    "kit": {
+      "close_grace_ms": 30000,
+      "store_faults": true
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport",
+        "on_room_attached": [
+          {
+            "when": {
+              "room_id": "room-1"
+            }
+          },
+          {
+            "gate": "preparing"
+          }
+        ]
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Too late."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "w",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "room_id": "room-1"
+            },
+            "gate": "w"
+          }
+        ]
+      },
+      {
+        "name": "delegated",
+        "trigger": "on_task_delegated",
+        "execution": "async"
+      },
+      {
+        "name": "completed",
+        "trigger": "on_task_completed",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "sms",
+      "content": {
+        "type": "text",
+        "body": "Hello."
+      }
+    },
+    {
+      "wait_for": "w"
+    },
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Look it up.",
+      "share_channels": [
+        "sms"
+      ],
+      "background": true,
+      "as": "d"
+    },
+    {
+      "wait_for": "preparing"
+    },
+    {
+      "store_fault": "load_room_context",
+      "room_id": "room-1",
+      "gate": "announcing"
+    },
+    {
+      "close_while_pending": "d",
+      "as": "closing"
+    },
+    {
+      "open": "preparing"
+    },
+    {
+      "wait_for": "announcing",
+      "pending": "closing"
+    },
+    {
+      "open": "w"
+    },
+    {
+      "open": "announcing"
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "await": "d",
+      "expect": {
+        "result": {
+          "child_room_id": "$r1"
+        }
+      }
+    },
+    {
+      "call": "task.wait",
+      "task_id": "$d",
+      "expect": {
+        "result": {
+          "status": "cancelled",
+          "output": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "worker": []
+    },
+    "hooks": {
+      "delegated": [
+        {
+          "trigger": "on_task_delegated",
+          "room_id": "room-1"
+        }
+      ],
+      "completed": [
+        {
+          "trigger": "on_task_completed",
+          "room_id": "room-1",
+          "event": {
+            "metadata": {
+              "task_status": "cancelled"
+            }
+          }
+        }
+      ],
+      "w": [
+        {
+          "trigger": "after_broadcast",
+          "room_id": "room-1"
+        }
+      ]
+    },
+    "rooms": {
+      "$r1": {
+        "metadata": {
+          "task_status": "cancelled"
+        }
+      }
+    }
+  }
+}

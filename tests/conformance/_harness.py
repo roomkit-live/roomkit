@@ -961,9 +961,17 @@ class Harness:
         return self._process_spec(process_id).get("store", "shared") == "own"
 
     async def _start_background(self, label: str, call: Mapping[str, Any]) -> None:
-        self._background[label] = asyncio.create_task(self.invoke(call, {}))
+        self._background[label] = asyncio.create_task(self._caller(call))
         # The call runs to its first wait before the next step (README, Steps).
         await asyncio.sleep(0)
+
+    async def _caller(self, call: Mapping[str, Any]) -> dict[str, Any]:
+        """A background call's caller: the call, then, with ``after_gate``,
+        the caller's own work past it, held at that gate (README, Steps)."""
+        outcome = await self.invoke(call, {})
+        if "after_gate" in call:
+            await self.gates.hold(call["after_gate"])
+        return outcome
 
     async def _step(self, step: Mapping[str, Any], path: str) -> None:
         if "cancel" in step or "close_while_pending" in step:

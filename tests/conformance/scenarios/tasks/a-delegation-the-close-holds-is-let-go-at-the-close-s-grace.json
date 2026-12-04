@@ -1,0 +1,124 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/a-delegation-the-close-holds-is-let-go-at-the-close-s-grace",
+  "title": "A delegation the kit's close found in one of its setup calls is held no longer than the close's grace: its announcement stalled past it, the close returns, and the task is never announced",
+  "rules": [
+    "§23.3",
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-23.3-124"
+  ],
+  "notes": "The delegation shares a transport into its child room, whose attach holds at a gate; the close starts meanwhile. The attach returns, and the announcement's read of the parent room's context holds at a gate no step opens before the close returned: the close's grace runs out, and it goes on without the delegation and returns (RK-23.3-124). Python: core/_close_hold.py CloseHold (counted in the close's grace alone); roomkit-rs: kit/preparation.rs CloseHold (Kind::Hold, ended at the cut). The read then goes on, the store the kit's close released: the delegation fails with the store's refusal.",
+  "setup": {
+    "kit": {
+      "close_grace_ms": 500,
+      "store_faults": true,
+      "store_owner": "kit"
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport",
+        "on_room_attached": [
+          {
+            "when": {
+              "room_id": "room-1"
+            }
+          },
+          {
+            "gate": "preparing"
+          }
+        ]
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Too late."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "delegated",
+        "trigger": "on_task_delegated",
+        "execution": "async"
+      },
+      {
+        "name": "completed",
+        "trigger": "on_task_completed",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Look it up.",
+      "share_channels": [
+        "sms"
+      ],
+      "background": true,
+      "as": "d"
+    },
+    {
+      "wait_for": "preparing"
+    },
+    {
+      "store_fault": "load_room_context",
+      "room_id": "room-1",
+      "gate": "announcing"
+    },
+    {
+      "close_while_pending": "d",
+      "as": "closing"
+    },
+    {
+      "open": "preparing"
+    },
+    {
+      "wait_for": "announcing",
+      "pending": "closing"
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "open": "announcing"
+    },
+    {
+      "await": "d",
+      "expect": {
+        "error": {
+          "name": "store_failed"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "worker": []
+    }
+  }
+}
