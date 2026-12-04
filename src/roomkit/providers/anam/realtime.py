@@ -17,6 +17,7 @@ from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers._url_refusal import masking_url_refusal_async
+from roomkit.providers.anam._convert import av_audio_to_pcm, av_video_to_frame
 from roomkit.providers.anam.config import AnamConfig
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
@@ -408,13 +409,9 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
     @staticmethod
     def _av_audio_to_pcm(av_frame: Any) -> bytes:
         """Convert a PyAV AudioFrame to PCM int16 bytes."""
-        from roomkit.providers.anam._convert import av_audio_to_pcm
-
         return av_audio_to_pcm(av_frame, _np)
 
     @staticmethod
     def _av_video_to_frame(av_frame: Any, sequence: int = 0) -> Any:
         """Convert a PyAV VideoFrame to a RoomKit VideoFrame."""
-        from roomkit.providers.anam._convert import av_video_to_frame
-
         return av_video_to_frame(av_frame, sequence)

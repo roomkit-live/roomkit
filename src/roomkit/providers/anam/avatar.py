@@ -32,6 +32,7 @@ from typing import Any
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.anam._audio_sender import AudioSender, Send
+from roomkit.providers.anam._convert import av_video_to_frame
 from roomkit.providers.anam.config import AnamConfig
 from roomkit.video.avatar.base import AvatarProvider
 
@@ -302,8 +303,6 @@ class AnamAvatarProvider(AvatarProvider):
             async for av_frame in self._session.video_frames():
                 if self._closed:
                     break
-                from roomkit.providers.anam._convert import av_video_to_frame
-
                 frame = av_video_to_frame(av_frame)
                 for cb in self._video_callbacks:
                     try:

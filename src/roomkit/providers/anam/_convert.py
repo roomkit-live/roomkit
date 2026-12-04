@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from roomkit.video.video_frame import VideoFrame
+
 
 def av_audio_to_pcm(av_frame: Any, np: Any) -> bytes:
     """Convert a PyAV AudioFrame to PCM int16 mono bytes.
@@ -39,7 +41,7 @@ def av_audio_to_pcm(av_frame: Any, np: Any) -> bytes:
     return bytes(pcm_int16.tobytes())
 
 
-def av_video_to_frame(av_frame: Any, sequence: int = 0) -> Any:
+def av_video_to_frame(av_frame: Any, sequence: int = 0) -> VideoFrame:
     """Convert a PyAV VideoFrame to a RoomKit VideoFrame.
 
     Args:
@@ -49,8 +51,6 @@ def av_video_to_frame(av_frame: Any, sequence: int = 0) -> Any:
     Returns:
         A :class:`~roomkit.video.video_frame.VideoFrame` instance.
     """
-    from roomkit.video.video_frame import VideoFrame
-
     rgb = av_frame.to_ndarray(format="rgb24")
     return VideoFrame(
         data=rgb.tobytes(),
