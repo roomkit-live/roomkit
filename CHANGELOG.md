@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **`ChannelCapabilities.caption_max_length`: a media's caption is cut to the smaller of it and `max_length`** (RMK-2383): Telegram and WhatsApp take a text of 4096 characters but a caption of 1024, so a caption of 1,025 to 4,096 code points reached the provider whole and the platform refused it (Telegram answers `400`). `TelegramChannel` and `WhatsAppChannel` now declare `caption_max_length=1024`, and a longer caption is cut to it with the `...` marker, alone, as a composite's part or in a native edit's new content; every other text keeps `max_length`. `None`, the default, leaves a caption to `max_length`, as before. An AI channel's `target_capabilities` carries the smallest of its targets' caption limits. A stored binding gets the new limit when its channel is attached again.
+
 ### Changed
 
 - Deepgram streaming reports the start of speech before the first transcript and honors `utterance_end_ms` when a gap follows finalized words.

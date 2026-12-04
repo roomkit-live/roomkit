@@ -118,6 +118,9 @@ WHATSAPP_CAPABILITIES = ChannelCapabilities(
         ChannelMediaType.TEMPLATE,
     ],
     max_length=4096,
+    # WhatsApp Business Platform: a text body of 4096 characters at most, a
+    # media's caption of 1024 (RFC §5.8).
+    caption_max_length=1024,
     supports_read_receipts=True,
     supports_reactions=True,
     supports_edit=True,
@@ -178,6 +181,8 @@ TELEGRAM_CAPABILITIES = ChannelCapabilities(
         ChannelMediaType.LOCATION,
     ],
     max_length=4096,
+    # Bot API: a text of 1-4096 characters, a caption of 0-1024 (RFC §5.8).
+    caption_max_length=1024,
     # The provider sends a message's buttons as an inline keyboard (RFC §6.3).
     supports_buttons=True,
     # The provider renders a message's formatting in the platform's own, and

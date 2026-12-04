@@ -8,7 +8,12 @@ import pytest
 
 from roomkit import RoomKit
 from roomkit._media import media_label, text_form
-from roomkit.channels import SMSChannel, TelegramChannel, WhatsAppPersonalChannel
+from roomkit.channels import (
+    SMSChannel,
+    TelegramChannel,
+    WhatsAppChannel,
+    WhatsAppPersonalChannel,
+)
 from roomkit.channels.base import Channel
 from roomkit.core._max_length import cut_content as _cut_content
 from roomkit.core.event_router import EventRouter
@@ -151,6 +156,49 @@ def test_a_template_held_inside_is_never_cut(
     content = wrap(template)
 
     assert _cut_content(content, 8) is content
+
+
+_CALLING = _PHOTO_PART.model_copy(update={"caption": "Thank you for calling"})
+
+
+@pytest.mark.parametrize("wrap", [None, *_WRAPS.values()], ids=["alone", *_WRAPS])
+@pytest.mark.parametrize(
+    ("max_length", "caption_max_length", "caption"),
+    [
+        (8, 6, "Tha..."),
+        (8, 20, "Thank..."),
+        (None, 6, "Tha..."),
+        (None, 3, "Tha"),
+    ],
+    ids=["caption-limit-smaller", "max-length-smaller", "caption-limit-alone", "below-four"],
+)
+def test_a_caption_is_cut_to_the_smaller_of_its_limit_and_max_length(
+    max_length: int | None,
+    caption_max_length: int,
+    caption: str,
+    wrap: Callable[[EventContent], EventContent] | None,
+) -> None:
+    """RFC §6.6: a platform may take less of a caption than of a text; a
+    caption is cut to the smaller of the two limits, as a text is, alone,
+    as a composite's part or in a native edit's new content."""
+    cut = _CALLING.model_copy(update={"caption": caption})
+    content, expected = (_CALLING, cut) if wrap is None else (wrap(_CALLING), wrap(cut))
+
+    assert _cut_content(content, max_length, caption_max_length) == expected
+
+
+@pytest.mark.parametrize(
+    ("blank", "field"), _CUT_TEXTS[:-1], ids=["text", "system", "rich-body", "rich-plain-text"]
+)
+@pytest.mark.parametrize("wrap", [None, *_WRAPS.values()], ids=["alone", *_WRAPS])
+def test_a_caption_limit_leaves_every_other_text_to_max_length(
+    blank: EventContent, field: str, wrap: Callable[[EventContent], EventContent] | None
+) -> None:
+    """RFC §6.6: ``caption_max_length`` cuts a caption only."""
+    calling = blank.model_copy(update={field: "Thank you for calling"})
+    content = calling if wrap is None else wrap(calling)
+
+    assert _cut_content(content, None, 3) is content
 
 
 def _text_only(channel_id: str) -> ChannelBinding:
@@ -301,6 +349,30 @@ class TestTheDeclarationsChannelsShip:
         channel = TelegramChannel("out", provider=MockTelegramProvider())
 
         assert await _delivered(channel, content) == content
+
+    @pytest.mark.parametrize(
+        "channel",
+        [
+            lambda: TelegramChannel("out", provider=MockTelegramProvider()),
+            lambda: WhatsAppChannel("out", provider=MockWhatsAppProvider()),
+        ],
+        ids=["telegram", "whatsapp"],
+    )
+    async def test_telegram_and_whatsapp_take_a_caption_of_1024_and_a_text_of_4096(
+        self, channel: Callable[[], Channel]
+    ) -> None:
+        """Their platforms refuse a caption over 1024 characters and a text
+        over 4096: a caption is cut to 1024, a text to 4096 (RFC §6.6)."""
+        grin = "\N{GRINNING FACE}"
+        photo = MediaContent(url=_JPEG, mime_type="image/jpeg", caption=grin * 1024)
+        longer = photo.model_copy(update={"caption": grin * 1025})
+        text = TextContent(body=grin * 4096)
+
+        assert await _delivered(channel(), photo) == photo
+        assert await _delivered(channel(), longer) == photo.model_copy(
+            update={"caption": grin * 1021 + "..."}
+        )
+        assert await _delivered(channel(), text) == text
 
 
 class _EditingPhone(_PhotoPhone):

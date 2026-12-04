@@ -57,10 +57,11 @@ class TestWhatsAppChannel:
 class TestWhatsAppMaxLength:
     async def test_a_rich_text_a_caption_and_an_edit_reach_the_provider_cut(self) -> None:
         """RFC §6.6, through the public API: a rich text's body and plain
-        text, an image's caption and a native edit's new content reach the
-        provider cut to the channel's max_length (4096 code points, the last
-        three the marker), every other field kept; a template, which the
-        vendor validates, reaches it whole."""
+        text and a native edit's new content reach the provider cut to the
+        channel's max_length (4096 code points, the last three the marker),
+        an image's caption to its caption_max_length (1024), every other
+        field kept; a template, which the vendor validates, reaches it
+        whole."""
         provider = MockWhatsAppProvider()
         kit = RoomKit()
         kit.register_channel(WhatsAppChannel("wa", provider=provider))
@@ -90,6 +91,7 @@ class TestWhatsAppMaxLength:
         assert isinstance(sent[1], EditContent)
         assert sent[1].new_content == TextContent(body=cut)
         assert sent[2] == rich.model_copy(update={"body": cut, "plain_text": cut})
-        assert sent[3] == photo.model_copy(update={"caption": cut})
+        # A caption to the platform's caption limit, 1024 (RMK-2383).
+        assert sent[3] == photo.model_copy(update={"caption": "\N{GRINNING FACE}" * 1021 + "..."})
         assert sent[4] == template
         await kit.close()

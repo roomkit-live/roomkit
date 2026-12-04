@@ -55,6 +55,11 @@ class ChannelCapabilities(BaseModel):
 
     media_types: list[ChannelMediaType] = Field(default_factory=lambda: [ChannelMediaType.TEXT])
     max_length: int | None = Field(default=None, gt=0)
+    caption_max_length: int | None = Field(default=None, gt=0)
+    """The longest caption of a media delivered as such, in Unicode code
+    points, for a platform that takes less of a caption than of a text
+    (RFC §5.8, §6.6). A caption is cut to the smaller of it and
+    ``max_length``; ``None`` leaves the caption to ``max_length``."""
     supports_threading: bool = False
     supports_reactions: bool = False
     supports_edit: bool = False

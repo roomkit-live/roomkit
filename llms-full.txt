@@ -998,6 +998,12 @@ ws_caps = ChannelCapabilities(
 
 `ChannelMediaType` enum: `TEXT`, `RICH`, `MEDIA`, `AUDIO`, `VIDEO`, `LOCATION`, `TEMPLATE`.
 
+`max_length` cuts each text delivered to the channel, in code points, ending
+with `...`. A platform that takes less of a caption than of a text declares
+`caption_max_length` too: a media's caption is cut to the smaller of the two
+(`TelegramChannel` and `WhatsAppChannel` declare `caption_max_length=1024`
+beside `max_length=4096`).
+
 ### Default Fallback Chain
 
 | Content Type | If Target Supports It | Fallback |

@@ -428,7 +428,7 @@
     "refused": ["def"]
   },
   "roomkit.ChannelCapabilities": {
-    "__init__": ["def", "*", "media_types=<factory>", "max_length=None", "supports_threading=False", "supports_reactions=False", "supports_edit=False", "supports_delete=False", "supports_read_receipts=False", "supports_typing=False", "supports_templates=False", "supports_rich_text=False", "supports_buttons=False", "max_buttons=None", "supports_cards=False", "supports_quick_replies=False", "supports_media=False", "supported_media_types=<factory>", "max_media_size_bytes=None", "supports_audio=False", "max_audio_duration_seconds=None", "supported_audio_formats=<factory>", "supports_video=False", "max_video_duration_seconds=None", "supported_video_formats=<factory>", "custom=<factory>"]
+    "__init__": ["def", "*", "media_types=<factory>", "max_length=None", "caption_max_length=None", "supports_threading=False", "supports_reactions=False", "supports_edit=False", "supports_delete=False", "supports_read_receipts=False", "supports_typing=False", "supports_templates=False", "supports_rich_text=False", "supports_buttons=False", "max_buttons=None", "supports_cards=False", "supports_quick_replies=False", "supports_media=False", "supported_media_types=<factory>", "max_media_size_bytes=None", "supports_audio=False", "max_audio_duration_seconds=None", "supported_audio_formats=<factory>", "supports_video=False", "max_video_duration_seconds=None", "supported_video_formats=<factory>", "custom=<factory>"]
   },
   "roomkit.ChannelCategory": {
     "INTELLIGENCE": ["member", "'intelligence'"],

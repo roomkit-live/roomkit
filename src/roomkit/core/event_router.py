@@ -30,7 +30,7 @@ from roomkit.core.retry import retry_with_backoff
 from roomkit.core.task_utils import cancels_current_task
 from roomkit.core.transcoder import DefaultContentTranscoder, takes_file, takes_files_of
 from roomkit.core.visibility import answers_reach, committed_visibility, visibility_allows
-from roomkit.models.channel import ChannelBinding, ChannelOutput
+from roomkit.models.channel import ChannelBinding, ChannelCapabilities, ChannelOutput
 from roomkit.models.context import RoomContext
 from roomkit.models.enums import (
     Access,
@@ -688,11 +688,9 @@ class EventRouter:
                     target_results.append(tr)
                     return
 
-                # Cut the content's texts to max_length (RFC §6.6)
-                if binding.capabilities.max_length is not None:
-                    transcoded_event = self._enforce_max_length(
-                        transcoded_event, binding.capabilities.max_length
-                    )
+                # Cut the content's texts to max_length, a caption to
+                # caption_max_length too (RFC §6.6)
+                transcoded_event = self._enforce_max_length(transcoded_event, binding.capabilities)
 
                 # Greeting gate: wait for greeting to be stored before AI processes
                 if (
@@ -1177,9 +1175,10 @@ class EventRouter:
         return event.model_copy(update={"content": transcoded_content})
 
     @staticmethod
-    def _enforce_max_length(event: RoomEvent, max_length: int) -> RoomEvent:
+    def _enforce_max_length(event: RoomEvent, capabilities: ChannelCapabilities) -> RoomEvent:
         """Cut the event's texts to the channel's ``max_length`` (RFC §6.6):
-        a body, a rich body and plain text, a caption, a native edit's new
-        content; never a template."""
-        cut = cut_content(event.content, max_length)
+        a body, a rich body and plain text, a native edit's new content; a
+        caption to the smaller of ``caption_max_length`` and ``max_length``;
+        never a template."""
+        cut = cut_content(event.content, capabilities.max_length, capabilities.caption_max_length)
         return event if cut is event.content else event.model_copy(update={"content": cut})

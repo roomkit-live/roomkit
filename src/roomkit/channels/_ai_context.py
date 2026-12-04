@@ -1487,6 +1487,7 @@ _SHARED_FLAGS = (
 )
 _SMALLEST_LIMITS = (
     "max_length",
+    "caption_max_length",
     "max_buttons",
     "max_media_size_bytes",
     "max_audio_duration_seconds",
