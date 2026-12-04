@@ -452,3 +452,33 @@ async def test_a_feed_from_a_thread_during_stop_leaves_no_socket_open(
     assert fed == []
     assert [socket.closed.is_set() for socket in sockets] == [True]
     assert paths == ["/start", "/stop"]
+
+
+async def test_two_threads_feeding_at_once_keep_one_socket(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Two worker threads that feed at once, as an AudioVideoChannel's
+    worker per call does, keep one audio socket, which stop() closes
+    (RMK-2390): each opened one, and the first, replaced, stayed open."""
+    _serve(monkeypatch, _answered, on="/start")
+    loop = asyncio.get_running_loop()
+    sockets: list[_AudioSocket] = []
+    both_connecting = threading.Barrier(2, timeout=1)
+
+    def connect(url: str, **_: Any) -> _AudioSocket:
+        socket = _AudioSocket(loop, slow_close=False)
+        sockets.append(socket)
+        both_connecting.wait()  # each thread found no socket
+        return socket
+
+    monkeypatch.setattr(websockets.sync.client, "connect", connect)
+    avatar = WebSocketAvatarProvider("http://avatar.test")
+    await avatar.start(b"png")
+
+    feeds = (asyncio.to_thread(avatar.feed_audio, b"\x00\x00") for _ in range(2))
+    fed = await asyncio.wait_for(asyncio.gather(*feeds), 1)
+    await avatar.stop()
+
+    assert fed == [[], []]
+    assert len(sockets) == 2
+    assert [socket.closed.is_set() for socket in sockets] == [True, True]

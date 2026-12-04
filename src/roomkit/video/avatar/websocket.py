@@ -176,7 +176,8 @@ class WebSocketAvatarProvider(AvatarProvider):
     # -- WebSocket connection management ---------------------------------------
 
     def _ensure_ws(self) -> ClientConnection:
-        """Return the persistent WS connection, opening one if needed.
+        """Return the persistent WS connection, opening one if needed. Two
+        threads that open one at once keep the first, the one stop() closes.
 
         Raises:
             ConnectionError: The avatar is stopped or stopping: a feed from a
@@ -190,13 +191,16 @@ class WebSocketAvatarProvider(AvatarProvider):
             raise ConnectionError("the avatar is stopped")
         from websockets.sync.client import connect
 
-        ws = masking_url_refusal(lambda: connect(self._ws_url, close_timeout=2))
+        opened = masking_url_refusal(lambda: connect(self._ws_url, close_timeout=2))
         with self._ws_guard:
-            kept = self._started
-            if kept:
-                self._ws = ws
-        if not kept:
-            ws.close()
+            started = self._started
+            if started and self._ws is None:
+                self._ws = opened
+            ws = self._ws
+        if ws is not opened:
+            # Stopped meanwhile, or another thread's socket came first.
+            opened.close()
+        if not started or ws is None:
             raise ConnectionError("the avatar stopped while its socket opened")
         return ws
 
