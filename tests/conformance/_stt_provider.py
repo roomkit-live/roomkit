@@ -33,9 +33,14 @@ async def transcribe_stream(kit: RoomKit, harness: Harness, spec: Mapping[str, A
     async def audio() -> AsyncIterator[AudioChunk]:
         yield AudioChunk(data=bytes(640))
 
-    languages = [
-        result.language
+    results = [
+        result
         async for result in recognizer.transcribe_stream(audio(), language=spec.get("language"))
-        if result.is_final
     ]
-    return {"languages": languages}
+    return {
+        "languages": [result.language for result in results if result.is_final],
+        "results": [
+            {"is_final": result.is_final, "is_speech_end": result.is_speech_end}
+            for result in results
+        ],
+    }
