@@ -8,6 +8,10 @@ Meta; a ``data:`` URI's bytes are uploaded with the message (``filedata``).
 A media Meta cannot be sent, a reference (RFC §6.4) among them, fails the
 whole event with ``invalid_media`` before any message is sent. A message
 refused once another went out fails the event, final, with the ids sent.
+
+A refusal is retryable when Meta documents its Graph error code as a
+temporary failure or a rate limit, which it sends under a 400 as well, or
+when its HTTP status is transient (RFC §6.7); any other is final.
 """
 
 from __future__ import annotations
@@ -26,7 +30,12 @@ from roomkit._media import is_link
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import CompositeContent, EventContent, MediaContent, RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
-from roomkit.providers.http_errors import final_refusal, partly_sent
+from roomkit.providers.http_errors import (
+    RETRYABLE_STATUS_CODES,
+    final_refusal,
+    partly_sent,
+    refused_with_status,
+)
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.config import MessengerConfig
 from roomkit.providers.utils import http_timeout, parse_data_uri
@@ -38,6 +47,12 @@ _ATTACHMENT_TYPES = frozenset({"image", "video", "audio"})
 # What a form part's header cannot hold, as httpx2 refuses it: a control
 # character but a tab.
 _HEADER_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
+
+# The Graph error codes Meta says to wait and retry on: a temporary failure
+# (1, 2, 341, 368; Graph API error handling guide) and a rate limit reached
+# (4, 17, 32, 613, and the Business Use Case limits of a Page token's calls,
+# 80001, and of Messenger's, 80006; Graph API rate limiting guide).
+_TRANSIENT_GRAPH_CODES = frozenset({1, 2, 4, 17, 32, 341, 368, 613, 80001, 80006})
 
 
 @dataclass(frozen=True)
@@ -112,22 +127,22 @@ class FacebookMessengerProvider(MessengerProvider):
 
     @staticmethod
     def _parse_error(exc: Any) -> ProviderResult:
-        """Extract a Facebook Graph API error message when available."""
+        """Extract a Facebook Graph API error message when available,
+        declared retryable by its code or the answer's HTTP status."""
+        status = exc.response.status_code
         try:
             body = exc.response.json()
             error = body.get("error", {})
-            code = error.get("code", exc.response.status_code)
+            code = error.get("code", status)
             message = error.get("message", "")
-            return ProviderResult(
-                success=False,
-                error=f"graph_{code}",
-                metadata={"message": message},
-            )
         except Exception:
-            return ProviderResult(
-                success=False,
-                error=f"http_{exc.response.status_code}",
-            )
+            return refused_with_status(status, f"http_{status}", result_cls=ProviderResult)
+        retryable = status in RETRYABLE_STATUS_CODES or _transient(code)
+        return ProviderResult(
+            success=False,
+            error=f"graph_{code}",
+            metadata={"message": message, "retryable": retryable},
+        )
 
     def verify_signature(
         self,
@@ -170,6 +185,11 @@ class FacebookMessengerProvider(MessengerProvider):
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _transient(code: Any) -> bool:
+    """Whether *code*, a Graph error's, is one Meta says to wait and retry on."""
+    return isinstance(code, int) and not isinstance(code, bool) and code in _TRANSIENT_GRAPH_CODES
 
 
 def _request_of(message: _Message, to: str) -> dict[str, Any]:

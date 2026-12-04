@@ -14,6 +14,7 @@ import pytest
 
 from roomkit import RoomKit
 from roomkit.channels import MessengerChannel, WebSocketChannel
+from roomkit.models.channel import RetryPolicy
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
     CompositeContent,
@@ -68,9 +69,9 @@ class _MockTransport(httpx2.AsyncBaseTransport):
 
 class _Graph(httpx2.AsyncBaseTransport):
     """A fake Send API answering each request with the next of *answers*
-    (status, body), its last answer repeated."""
+    (status, JSON body), its last answer repeated."""
 
-    def __init__(self, *answers: tuple[int, dict[str, Any]]) -> None:
+    def __init__(self, *answers: tuple[int, Any]) -> None:
         self._answers = list(answers)
         self.requests: list[httpx2.Request] = []
 
@@ -345,6 +346,64 @@ class TestFacebookMessengerProvider:
         assert stored.delivery_results == {}
         assert _messages(transport) == [_attachment("image", PICTURE), {"text": "Look"}]
         assert json.loads(transport.requests[0].content)["recipient"] == {"id": "user-1"}
+
+
+# The Graph error codes Meta documents as a temporary failure (1, 2, 341,
+# 368) or a rate limit (4, 17, 32, 613, 80001, 80006): Meta sends them under
+# a 400 as well.
+_TRANSIENT_GRAPH_CODES = (1, 2, 4, 17, 32, 341, 368, 613, 80001, 80006)
+
+
+class TestMessengerRefusals:
+    @pytest.mark.parametrize(
+        ("status", "body", "retried"),
+        [
+            *[(400, _error_response(code, "Try later"), True) for code in _TRANSIENT_GRAPH_CODES],
+            (400, _error_response(100, "Invalid parameter"), False),
+            (401, _error_response(190, "Invalid OAuth access token"), False),
+            (403, _error_response(10, "Permission denied"), False),
+            (400, _error_response(551, "This person isn't available right now"), False),
+            (502, _error_response(100, "Bad gateway"), True),
+            (503, "Service Unavailable", True),
+            (429, "Too Many Requests", True),
+            (400, "Bad Request", False),
+        ],
+        ids=[
+            *[f"graph-{code}" for code in _TRANSIENT_GRAPH_CODES],
+            *["graph-100", "graph-190", "graph-10", "graph-551", "graph-100-under-502"],
+            *["http-503", "http-429", "http-400"],
+        ],
+    )
+    async def test_a_retry_policy_replays_only_a_refusal_meta_calls_transient(
+        self, status: int, body: Any, retried: bool
+    ) -> None:
+        """A refusal is retryable when Meta documents its Graph error code as
+        temporary or as a rate limit, or when its HTTP status is transient
+        (RFC §6.7); any other is final (RMK-2416). Every refusal declared
+        nothing, so a binding's retry policy sent each one again."""
+        transport = _Graph((status, body))
+        channel = MessengerChannel("fb", provider=_provider(transport))
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1",
+            "fb",
+            metadata={channel.recipient_key: "user-1"},
+            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+        )
+
+        sent = await kit.send_event("r1", "app", TextContent(body="Hi"), participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert len(transport.requests) == (3 if retried else 1)
+        assert stored is not None
+        failed = stored.delivery_results["fb"]
+        assert failed["status"] == "failed"
+        assert failed["error"]["retryable"] is retried
 
 
 class TestParseMessengerWebhook:
