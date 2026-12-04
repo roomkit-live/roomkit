@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
-from unittest.mock import patch
+import asyncio
+from collections.abc import AsyncIterator
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from roomkit.channels import FallbackRouter
 from roomkit.channels.ai import AIChannel
+from roomkit.core.retry import retry_with_backoff
 from roomkit.models.channel import RetryPolicy
 from roomkit.providers.ai.base import (
     AIContext,
@@ -18,10 +21,17 @@ from roomkit.providers.ai.base import (
     StreamEvent,
     StreamTextDelta,
     StreamThinkingDelta,
+    StreamToolCall,
     StreamUsage,
 )
 from roomkit.providers.ai.mock import MockAIProvider
 from tests.routed_generation import routed_generation
+
+
+class _ApplicationError(Exception):
+    def __init__(self, message: str, *, retryable: bool) -> None:
+        super().__init__(message)
+        self.retryable = retryable
 
 
 async def _answer(ch: AIChannel, context: AIContext) -> str:
@@ -42,7 +52,8 @@ class TestRetry:
         assert response == "ok"
         assert len(provider.calls) == 1
 
-    async def test_retries_on_retryable_error(self) -> None:
+    @pytest.mark.parametrize("error_type", [ProviderError, _ApplicationError])
+    async def test_retries_on_retryable_error(self, error_type: type[Exception]) -> None:
         """Retries up to max_retries on retryable errors then succeeds."""
         call_count = 0
 
@@ -50,7 +61,7 @@ class TestRetry:
             nonlocal call_count
             call_count += 1
             if call_count <= 2:
-                raise ProviderError("rate limited", retryable=True, status_code=429)
+                raise error_type("rate limited", retryable=True)
             return AIResponse(content="recovered")
 
         provider = MockAIProvider()
@@ -67,14 +78,17 @@ class TestRetry:
         assert response == "recovered"
         assert call_count == 3  # 2 failures + 1 success
 
-    async def test_non_retryable_error_raises_immediately(self) -> None:
+    @pytest.mark.parametrize("error_type", [ProviderError, _ApplicationError])
+    async def test_non_retryable_error_raises_immediately(
+        self, error_type: type[Exception]
+    ) -> None:
         """Non-retryable errors are raised without retry."""
         call_count = 0
 
         async def auth_fail(context: AIContext) -> AIResponse:
             nonlocal call_count
             call_count += 1
-            raise ProviderError("invalid api key", retryable=False, status_code=401)
+            raise error_type("permanent refusal", retryable=False)
 
         provider = MockAIProvider()
         provider.generate = auth_fail  # type: ignore[assignment]
@@ -85,7 +99,7 @@ class TestRetry:
         )
 
         context = AIContext(messages=[AIMessage(role="user", content="hi")])
-        with pytest.raises(ProviderError, match="invalid api key"):
+        with pytest.raises(error_type, match="permanent refusal"):
             await _answer(ch, context)
 
         assert call_count == 1  # No retry
@@ -182,32 +196,52 @@ class TestFallbackRouter:
         assert response == "fallback response"
         assert len(fallback.calls) == 1
 
-    async def test_fallback_failure_raises_original_error(self) -> None:
-        """When fallback also fails, the original error is raised."""
+    @pytest.mark.parametrize("error_type", [ProviderError, _ApplicationError])
+    @pytest.mark.parametrize("fallback_type", [ProviderError, ValueError, asyncio.CancelledError])
+    @pytest.mark.parametrize("emits", [False, True], ids=["silent", "spoke"])
+    async def test_fallback_failure_raises_original_error(
+        self, error_type: type[Exception], fallback_type: type[BaseException], emits: bool
+    ) -> None:
+        """Only a fallback that handed nothing leaves the original error;
+        cancellation always propagates unchanged."""
+
+        primary_error = error_type("primary error", retryable=True)
+        fallback_error = fallback_type("fallback error")
 
         async def primary_fail(context: AIContext) -> AIResponse:
-            raise ProviderError("primary error", retryable=True, status_code=503)
+            raise primary_error
 
-        async def fallback_fail(context: AIContext) -> AIResponse:
-            raise ProviderError("fallback error", retryable=False, status_code=500)
+        async def fallback_fail(context: AIContext) -> AsyncIterator[StreamEvent]:
+            if emits:
+                yield StreamTextDelta(text="partial answer")
+            raise fallback_error
 
         provider = MockAIProvider()
         provider.generate = primary_fail  # type: ignore[assignment]
         fallback = MockAIProvider()
-        fallback.generate = fallback_fail  # type: ignore[assignment]
+        fallback.generate_structured_stream = fallback_fail  # type: ignore[assignment]
 
+        router = FallbackRouter(provider, fallback)
+        router.route = AsyncMock(wraps=router.route)  # type: ignore[method-assign]
         ch = AIChannel(
             "ai1",
-            router=FallbackRouter(provider, fallback),
+            router=router,
             retry_policy=RetryPolicy(max_retries=1, base_delay_seconds=0.01),
         )
 
         context = AIContext(messages=[AIMessage(role="user", content="hi")])
-        with pytest.raises(ProviderError, match="primary error") as exc_info:
+        expected = (
+            fallback_error
+            if emits or isinstance(fallback_error, asyncio.CancelledError)
+            else primary_error
+        )
+        with pytest.raises(type(expected)) as exc_info:
             await _answer(ch, context)
 
-        # Fallback error should be chained
-        assert exc_info.value.__cause__ is not None
+        assert exc_info.value is expected
+        if expected is primary_error:
+            assert exc_info.value.__cause__ is fallback_error
+        assert router.route.call_args.args[0].failed is primary_error
 
     async def test_no_fallback_on_first_try_success(self) -> None:
         """Fallback is not called when primary succeeds."""
@@ -323,6 +357,7 @@ class TestStreamRetry:
         assert len(text_events) == 1
         assert text_events[0].text == "fallback stream"
 
+    @pytest.mark.parametrize("error_type", [ProviderError, _ApplicationError])
     @pytest.mark.parametrize(
         ("first", "tries"),
         [
@@ -333,10 +368,12 @@ class TestStreamRetry:
                 id="spoke",
             ),
             pytest.param([StreamUsage(usage={"input_tokens": 40})], 2, id="told-its-input"),
+            pytest.param([StreamToolCall(id="call1", name="tool", arguments={})], 1, id="called"),
+            pytest.param([StreamDone(finish_reason="stop")], 1, id="done"),
         ],
     )
     async def test_a_stream_that_handed_no_answer_is_tried_again(
-        self, first: list[StreamEvent], tries: int
+        self, first: list[StreamEvent], tries: int, error_type: type[Exception]
     ) -> None:
         """Reasoning alone is no part of the answer handed (RFC §6.4,
         RMK-1542), nor is the input a provider tells as its stream starts
@@ -350,7 +387,7 @@ class TestStreamRetry:
             if calls == 1:
                 for event in first:
                     yield event
-                raise ProviderError("connection reset", retryable=True)
+                raise error_type("connection reset", retryable=True)
             yield StreamTextDelta(text="Asked again.")
             yield StreamDone(finish_reason="stop")
 
@@ -364,8 +401,56 @@ class TestStreamRetry:
         context = AIContext(messages=[AIMessage(role="user", content="hi")])
 
         if tries == 1:
-            with pytest.raises(ProviderError):
+            with pytest.raises(error_type):
                 await _answer(ch, context)
         else:
             assert await _answer(ch, context) == "Asked again."
         assert calls == tries
+
+
+@pytest.mark.parametrize(
+    ("error", "names", "tries"),
+    [
+        pytest.param(
+            _ApplicationError("context window exceeded", retryable=True), [], 4, id="declared-yes"
+        ),
+        pytest.param(
+            _ApplicationError("permanent", retryable=False), ["Exception"], 1, id="declared-no"
+        ),
+        pytest.param(ValueError("unmarked"), None, 4, id="no-list"),
+        pytest.param(ValueError("named"), ["ValueError"], 4, id="named"),
+        pytest.param(ConnectionError("derived"), ["OSError"], 4, id="base-class"),
+        pytest.param(ValueError("excluded"), ["TimeoutError"], 1, id="excluded"),
+        pytest.param(ValueError("excluded"), [], 1, id="empty-list"),
+        pytest.param(asyncio.CancelledError(), None, 1, id="cancelled"),
+    ],
+)
+async def test_delivery_and_ai_apply_the_same_retry_policy(
+    error: BaseException, names: list[str] | None, tries: int
+) -> None:
+    policy = RetryPolicy(
+        max_retries=3,
+        base_delay_seconds=0.001,
+        max_delay_seconds=0.001,
+        retryable_errors=names,
+    )
+    calls = 0
+
+    async def fails(context: AIContext) -> AIResponse:
+        nonlocal calls
+        calls += 1
+        raise error
+
+    provider = MockAIProvider()
+    provider.generate = fails  # type: ignore[assignment]
+    channel = AIChannel("ai1", provider=provider, retry_policy=policy)
+    context = AIContext(messages=[AIMessage(role="user", content="hi")])
+    with pytest.raises(type(error)) as delivery:
+        await retry_with_backoff(fails, policy, context)
+    assert delivery.value is error
+    assert calls == tries
+    calls = 0
+    with pytest.raises(type(error)) as generation:
+        await _answer(channel, context)
+    assert generation.value is error
+    assert calls == tries

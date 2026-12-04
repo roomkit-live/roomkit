@@ -20,6 +20,7 @@ from roomkit.channels._compaction import (
 )
 from roomkit.channels._turn_budget import warn_if_priced_otherwise
 from roomkit.channels._user_text import with_leading_text
+from roomkit.core.retry import _is_retryable
 from roomkit.models.channel import RetryPolicy
 from roomkit.providers.ai.base import (
     AIContext,
@@ -170,7 +171,7 @@ class AIResilienceMixin(_AIChannelContract):
         loop_ctx = self._get_loop_ctx()
         loop_ctx.serving = None
         policy = self._retry_policy or RetryPolicy(max_retries=0)
-        last_error: ProviderError | None = None
+        last_error: Exception | None = None
         compacted = False
 
         attempt = 0
@@ -184,14 +185,20 @@ class AIResilienceMixin(_AIChannelContract):
                     shown.note(event)
                     yield event
                 return  # Stream completed successfully
-            except ProviderError as exc:
+            except Exception as exc:
                 if (boundary := shown.boundary()) is not None:
                     # Close this visible attempt before a retry or another
                     # provider starts, or before its failure reaches the caller.
                     yield boundary
                 if shown.emitted:
                     raise
-                if not compacted and self._is_context_overflow(exc):
+                # Overflow classification belongs to ProviderError; retryability
+                # is shared with delivery and also covers application errors.
+                if (
+                    not compacted
+                    and isinstance(exc, ProviderError)
+                    and self._is_context_overflow(exc)
+                ):
                     # One compacted replay, then ordinary retry semantics: an
                     # error that only *sounded* like an overflow keeps its
                     # retry budget and its re-routing.
@@ -200,7 +207,7 @@ class AIResilienceMixin(_AIChannelContract):
                     await self._compact_context(context)
                     continue
                 last_error = exc
-                if not exc.retryable:
+                if not _is_retryable(exc, policy):
                     raise
                 if attempt >= policy.max_retries:
                     break
@@ -217,10 +224,6 @@ class AIResilienceMixin(_AIChannelContract):
                 )
                 await asyncio.sleep(delay)
                 attempt += 1
-            except Exception:
-                if (boundary := shown.boundary()) is not None:
-                    yield boundary
-                raise
             finally:
                 await _aclose_stream(stream)
 
@@ -239,7 +242,7 @@ class AIResilienceMixin(_AIChannelContract):
         # It served the generation: the turn's later rounds stay on it.
         loop_ctx.provider = other
 
-    async def _rerouted(self, provider: AIProvider, error: ProviderError) -> AIProvider | None:
+    async def _rerouted(self, provider: AIProvider, error: Exception) -> AIProvider | None:
         """The provider the router hands a generation to once *provider*
         spent its retries on *error*; ``None`` without a router, or when it
         names none (RFC §6.4)."""
@@ -258,7 +261,7 @@ class AIResilienceMixin(_AIChannelContract):
         self,
         provider: AIProvider,
         context: AIContext,
-        error: ProviderError,
+        error: Exception,
         received: Callable[[], None] | None = None,
     ) -> AsyncGenerator[StreamEvent | _StreamRetryBoundary, None]:
         """*provider*'s stream, the one attempt the router handed it once the
@@ -275,17 +278,13 @@ class AIResilienceMixin(_AIChannelContract):
             async for event in stream:
                 shown.note(event)
                 yield event
-        except ProviderError as other_exc:
+        except Exception as other_exc:
             if (boundary := shown.boundary()) is not None:
                 yield boundary
             if shown.emitted:
                 raise
             logger.error("The provider the router handed the generation to failed: %s", other_exc)
             raise error from other_exc
-        except Exception:
-            if (boundary := shown.boundary()) is not None:
-                yield boundary
-            raise
         finally:
             await _aclose_stream(stream)
 

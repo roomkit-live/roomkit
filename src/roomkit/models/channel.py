@@ -32,7 +32,7 @@ class RateLimit(BaseModel):
 
 
 class RetryPolicy(BaseModel):
-    """Configures retry behaviour for channel delivery."""
+    """Configures retry behaviour for channel delivery and AI generation."""
 
     max_retries: int = Field(default=3, ge=0)
     base_delay_seconds: float = Field(default=1.0, gt=0.0)
@@ -42,11 +42,10 @@ class RetryPolicy(BaseModel):
     retryable_errors: list[str] | None = None
     """Exception type names that may be retried (RFC §13.2).
 
-    ``None`` retries anything the error itself does not refuse — a provider
-    that marks its exception ``retryable=False`` is believed either way, which
-    is how a permanent 4xx stops being replayed with full backoff. Naming types
-    here narrows it further: only those are retried, everything else fails on
-    its first attempt.
+    An error's boolean ``retryable`` declaration takes precedence, whether
+    true or false. For an error without that declaration, ``None`` permits
+    retries; a list permits only the named types and their subclasses.
+    Delivery and AI generation use the same rule.
     """
 
 

@@ -2219,9 +2219,16 @@ exclusive. The router is asked:
   tools unseen. It must name a provider; `None` fails the turn.
 - once a generation's retries are spent before it handed anything
   (`request.reason == "retry"`, `request.previous` the provider that refused,
-  `request.failed` its last `ProviderError`). The provider it names gets one
+  `request.failed` its original last `Exception`). The provider it names gets one
   attempt; `None`, or a provider that also fails before it hands anything,
   leaves the last error as the turn's.
+
+`request.failed` may be an application error, not only a `ProviderError`:
+check its type before reading provider-specific fields. The channel uses the
+same retry rule as delivery: an error's boolean `retryable` declaration wins;
+otherwise `RetryPolicy.retryable_errors` matches its type or base classes,
+with `None` permitting all errors. Context overflow recovery requires a
+`ProviderError`; cancellation is never retried.
 
 Every later round of the turn stays on the provider that served it: a tool
 round reads the reasoning and the prompt cache of the round before.

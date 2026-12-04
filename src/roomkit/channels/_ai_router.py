@@ -24,7 +24,7 @@ from roomkit.providers.ai.base import AITextPart
 
 if TYPE_CHECKING:
     from roomkit.models.event import RoomEvent
-    from roomkit.providers.ai.base import AIMessage, AIProvider, ProviderError
+    from roomkit.providers.ai.base import AIMessage, AIProvider
 
 RouteReason = Literal["turn", "retry"]
 """Why a router is asked: ``turn`` at a turn's start, ``retry`` once the
@@ -46,8 +46,9 @@ class RouteRequest:
     previous: AIProvider | None = None
     """For ``retry``, the provider whose retries are spent: the one the turn
     was on. ``None`` at a turn's start."""
-    failed: ProviderError | None = None
-    """For ``retry``, the last error that provider raised."""
+    failed: Exception | None = None
+    """For ``retry``, the original last error that provider raised, including
+    application errors. Check its type before reading provider-specific fields."""
 
 
 class AIRouter(ABC):

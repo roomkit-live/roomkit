@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **BREAKING — `RouteRequest.failed` is the original `Exception`, including application errors.** A router must check for `ProviderError` before reading provider-specific fields. AI generation now applies the same retry predicate as delivery: a boolean `retryable` declaration wins, otherwise `RetryPolicy.retryable_errors` matches the error's type or base classes (`None` permits all). A retryable application error previously bypassed all retries and routing. Context overflow recovery still requires `ProviderError`, and text, a tool call or a done event already handed on still prevents recovery. If the replacement provider fails before handing anything, its error is chained to the original primary error regardless of either error's type; cancellation propagates unchanged.
+
 - Deepgram streaming reports the start of speech before the first transcript and honors `utterance_end_ms` when a gap follows finalized words.
 
 - Streaming Deepgram recognition exposes a detected end of speech as `TranscriptionResult.is_speech_end`, including a pause reported after the last words.
