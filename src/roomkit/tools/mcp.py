@@ -23,6 +23,7 @@ from roomkit.core.exceptions import ToolFailedError, UnservedToolCallError
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import AITool, some_vendor_accepts_tool_name
 from roomkit.tools._mcp_capture import WireCapture
+from roomkit.tools._mcp_check_thread import off_loop
 from roomkit.tools._mcp_freshness import ListingFreshness, listing_ttl_ms
 from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
 from roomkit.tools._mcp_result import (
@@ -237,6 +238,16 @@ _STRUCTURED_CONTENT_MAX_BYTES = 512 * 1024
 def _acknowledged(_result: dict[str, Any]) -> dict[str, Any]:
     """What the SDK reads in place of a host request's result."""
     return {}
+
+
+def _keep_verdict(
+    readings: dict[str, asyncio.Task[Any]], name: str, reading: asyncio.Task[Any]
+) -> None:
+    """Forget *reading* of tool *name*'s schema unless it gave a verdict.
+    Its error is retrieved, so that it is not reported unread when every
+    call awaiting it was cancelled."""
+    if (reading.cancelled() or reading.exception() is not None) and readings.get(name) is reading:
+        del readings[name]
 
 
 def _retrieved(task: asyncio.Task[Any]) -> None:
@@ -525,8 +536,9 @@ class MCPToolProvider:
         self._apps_alone: frozenset[str] = frozenset()
         self._tool_meta: dict[str, dict[str, Any]] = {}
         self._output_schemas: dict[str, dict[str, Any]] = {}
-        # Each tool's schema as read, once per listing, at its first result.
-        self._schema_readings: dict[str, SchemaReading] = {}
+        # Each tool's schema as read, once per listing, at its first result:
+        # the reading in progress, which concurrent calls share.
+        self._schema_readings: dict[str, asyncio.Task[SchemaReading]] = {}
         self._server_extensions: dict[str, dict[str, Any]] = {}
         self._instructions: str | None = None
         self._server_info: dict[str, Any] = {}
@@ -866,12 +878,42 @@ class MCPToolProvider:
             if isinstance(schema := tool.output_schema, dict):
                 self._output_schemas.setdefault(tool.name, schema)
 
-    def _schema_reading(self, name: str, schema: dict[str, Any]) -> SchemaReading:
-        """Tool *name*'s output schema as read, once per listing (RFC §21.2)."""
-        reading = self._schema_readings.get(name)
+    def _schema_reading(self, name: str, schema: dict[str, Any]) -> asyncio.Task[SchemaReading]:
+        """Tool *name*'s output schema as read, once per listing (RFC §21.2),
+        off the event loop: the reading the calls of the tool share. Only
+        its verdict is kept, the schema read or found invalid: a reading
+        that failed otherwise, or was cancelled, is tried again at the next
+        call."""
+        readings = self._schema_readings
+        reading = readings.get(name)
         if reading is None:
-            reading = self._schema_readings[name] = read_schema(name, schema)
+            reading = asyncio.create_task(off_loop(read_schema, name, schema))
+            reading.add_done_callback(functools.partial(_keep_verdict, readings, name))
+            readings[name] = reading
         return reading
+
+    async def _check_structured_content(
+        self, name: str, schema: dict[str, Any], result: Any
+    ) -> None:
+        """Check *result* against tool *name*'s output schema, as
+        :func:`check_structured_content` does, off the event loop: each step
+        takes as long as the schema and the result make it, and every room
+        of the kit goes on meanwhile (RMK-2387). The steps of every call
+        take turns on one thread (:mod:`~roomkit.tools._mcp_check_thread`).
+
+        A cancelled call ends at once. Neither step can be stopped: the
+        reading goes on for the tool's next call, and the check runs to its
+        end, its outcome dropped.
+        """
+        # Shielded: a call cancelled while the schema is read leaves the
+        # reading to the calls that share it.
+        reading = await asyncio.shield(self._schema_reading(name, schema))
+        if result.structured_content is None or reading.invalid is not None:
+            # Always raises, at once: there is nothing to validate, so no
+            # turn on the thread to wait for.
+            check_structured_content(name, schema, result, reading)
+        else:
+            await off_loop(check_structured_content, name, schema, result, reading)
 
     def _well_headed(self, tool: Any) -> bool:
         reason = _wrongly_headed(tool.input_schema)
@@ -1243,7 +1285,7 @@ class MCPToolProvider:
         result = await self._within(sent, timeout)
         if not result.is_error:
             if (schema := self._output_schemas.get(name)) is not None:
-                check_structured_content(name, schema, result, self._schema_reading(name, schema))
+                await self._check_structured_content(name, schema, result)
             _publish_structured_content(result)
         return result
 

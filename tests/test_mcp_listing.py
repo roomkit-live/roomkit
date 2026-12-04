@@ -7,10 +7,13 @@ crosses the wire rather than what the provider believes it did.
 
 from __future__ import annotations
 
+import asyncio
+import os
 import socket
 import subprocess
 import sys
 import textwrap
+import threading
 import time
 import urllib.request
 import warnings
@@ -21,10 +24,12 @@ from typing import Any
 
 import httpx
 import jsonschema
+import jsonschema.exceptions
 import mcp.types as mt
 import pytest
 
 from roomkit.core.exceptions import UnservedToolCallError
+from roomkit.tools import _mcp_check_thread
 from roomkit.tools._mcp_output_schema import read_schema
 from roomkit.tools._mcp_result import check_structured_content
 from roomkit.tools.mcp import _MAX_LIST_PAGES, MCPToolProvider, _definition, _list_tools
@@ -539,32 +544,282 @@ def test_a_tag_a_server_wrote_badly_costs_it_no_tool(meta: Any, tags: list[str])
     assert definition.tags == tags
 
 
+def _tool(name: str, output_schema: dict[str, Any]) -> mt.Tool:
+    return mt.Tool(name=name, description="", inputSchema=_OBJECT, outputSchema=output_schema)
+
+
+def _count(required: str) -> mt.Tool:
+    schema = {"type": "object", "properties": {required: {"type": "integer"}}}
+    return _tool("count", {**schema, "required": [required]})
+
+
+class _Answering:
+    """A session that answers every call with the same structured content."""
+
+    def __init__(self, structured: dict[str, Any]) -> None:
+        self._structured = structured
+
+    async def send_request(self, request: Any, result_type: Any) -> Any:
+        # Built unvalidated: a result can nest past what pydantic walks.
+        return mt.CallToolResult.model_construct(
+            content=[], structured_content=self._structured, is_error=False
+        )
+
+
+def _listed(tools: list[mt.Tool], structured: dict[str, Any]) -> MCPToolProvider:
+    """A connected provider that listed *tools*, each call answered with
+    *structured*."""
+    provider = MCPToolProvider("http://tools.invalid/mcp")
+    provider._connected = True
+    provider._session = _Answering(structured)
+    provider._keep_listing(tools)
+    return provider
+
+
 async def test_a_name_listed_twice_keeps_its_first_output_schema() -> None:
     """The first definition of a name listed twice stands, its output schema
     with it: a result is checked against the schema the kept tool was listed
     with (RFC §21.2, RMK-1001)."""
-
-    def count(required: str) -> mt.Tool:
-        schema = {"type": "object", "properties": {required: {"type": "integer"}}}
-        return mt.Tool(
-            name="count",
-            description="",
-            inputSchema=_OBJECT,
-            outputSchema={**schema, "required": [required]},
-        )
-
-    class _Session:
-        async def send_request(self, request: Any, result_type: Any) -> Any:
-            return mt.CallToolResult(content=[], structuredContent={"n": 1}, isError=False)
-
-    provider = MCPToolProvider("http://tools.invalid/mcp")
-    provider._connected = True
-    provider._session = _Session()
-    provider._keep_listing([count("n"), count("m")])
+    provider = _listed([_count("n"), _count("m")], {"n": 1})
 
     result = await provider.call_tool_result("count", {})
 
     assert result.structured_content == {"n": 1}
+
+
+_HELD = 5.0
+"""How long a step held by :func:`_held` waits for the event loop before it
+says the loop was held."""
+
+
+def _held(
+    monkeypatch: pytest.MonkeyPatch, engine: Any, step: str
+) -> tuple[asyncio.Event, threading.Event, list[None]]:
+    """Hold *engine*'s *step* until released: it sets the first event, on the
+    event loop, then waits for the second, which another coroutine sets. On
+    the event loop, nothing else runs while it waits, so it fails. Each entry
+    is counted in the list."""
+    loop = asyncio.get_running_loop()
+    running, released = asyncio.Event(), threading.Event()
+    entries: list[None] = []
+    original = getattr(engine, step)
+
+    def held(*args: Any, **kwargs: Any) -> Any:
+        entries.append(None)
+        loop.call_soon_threadsafe(running.set)
+        if not released.wait(_HELD):
+            raise AssertionError(f"{step} held the event loop")
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(engine, step, held)
+    return running, released, entries
+
+
+_READING = (jsonschema.Draft202012Validator, "check_schema")
+_CHECK = (jsonschema.exceptions, "best_match")
+
+
+@pytest.mark.parametrize(("engine", "step"), [_READING, _CHECK], ids=["reading", "check"])
+async def test_a_slow_output_schema_check_holds_no_other_conversation(
+    monkeypatch: pytest.MonkeyPatch, engine: Any, step: str
+) -> None:
+    """A tool's output schema is read, then its result checked, off the event
+    loop, which the call awaits: while one call's check runs, the kit's other
+    conversations go on (RMK-2387). The step held here goes on only once
+    another conversation has run."""
+    running, released, _ = _held(monkeypatch, engine, step)
+
+    async def another_conversation() -> None:
+        await running.wait()
+        released.set()
+
+    provider = _listed([_count("n")], {"n": 1})
+    other = asyncio.create_task(another_conversation())
+    try:
+        result = await provider.call_tool_result("count", {})
+    finally:
+        other.cancel()
+
+    assert result.structured_content == {"n": 1}
+    assert released.is_set()
+
+
+async def test_a_call_cancelled_while_its_schema_is_read_ends_at_once(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A call cancelled while its tool's output schema is read ends at once.
+    The reading cannot be stopped: it runs to its end on its thread, and the
+    next call checks against it, the schema read once (RMK-2387)."""
+    running, released, entries = _held(monkeypatch, *_READING)
+    provider = _listed([_count("n")], {"n": 1})
+
+    call = asyncio.create_task(provider.call_tool_result("count", {}))
+    await running.wait()
+    call.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    released.set()
+    result = await provider.call_tool_result("count", {})
+
+    assert result.structured_content == {"n": 1}
+    assert len(entries) == 1
+
+
+async def test_calls_made_while_a_schema_is_read_share_that_reading(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Calls of a tool made while its output schema is still being read wait
+    for that reading, rather than each starting its own: the schema is read
+    once (RFC §21.2, RMK-2387)."""
+    running, released, entries = _held(monkeypatch, *_READING)
+    provider = _listed([_count("n")], {"n": 1})
+
+    calls = [asyncio.create_task(provider.call_tool_result("count", {})) for _ in range(2)]
+    # The reading's thread is entered after both calls reached the reading.
+    await running.wait()
+    released.set()
+    results = await asyncio.gather(*calls)
+
+    assert [result.structured_content for result in results] == [{"n": 1}, {"n": 1}]
+    assert len(entries) == 1
+
+
+async def test_a_reading_that_fails_without_a_verdict_is_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A reading that fails on its own (here out of memory), giving no
+    verdict on the schema, fails its call and is not kept: the next call
+    reads the schema again. Only a verdict, the schema read or found
+    invalid, is kept for the listing (RMK-2387)."""
+    failures = [MemoryError()]
+    check_schema = jsonschema.Draft202012Validator.check_schema
+
+    def failing_once(*args: Any, **kwargs: Any) -> Any:
+        if failures:
+            raise failures.pop()
+        return check_schema(*args, **kwargs)
+
+    monkeypatch.setattr(jsonschema.Draft202012Validator, "check_schema", failing_once)
+    provider = _listed([_count("n")], {"n": 1})
+
+    with pytest.raises(MemoryError):
+        await provider.call_tool_result("count", {})
+    result = await provider.call_tool_result("count", {})
+
+    assert result.structured_content == {"n": 1}
+
+
+async def test_a_reading_cancelled_with_its_loop_s_tasks_is_read_again(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A reading cancelled along with every task of its loop (a shutdown
+    sweep, say) is not kept: the next call reads the schema again, rather
+    than raising ``CancelledError`` until the next listing (RMK-2387)."""
+    running, released, entries = _held(monkeypatch, *_READING)
+    provider = _listed([_count("n")], {"n": 1})
+    before = asyncio.all_tasks()
+
+    call = asyncio.create_task(provider.call_tool_result("count", {}))
+    await running.wait()
+    for task in asyncio.all_tasks() - before:
+        task.cancel()
+    released.set()
+    with pytest.raises(asyncio.CancelledError):
+        await call
+    result = await provider.call_tool_result("count", {})
+
+    assert result.structured_content == {"n": 1}
+    assert len(entries) == 2
+
+
+@pytest.fixture
+def small_thread_stacks() -> Iterator[None]:
+    """New threads get 256 KiB of stack, as a process may set; restored after."""
+    previous = threading.stack_size(256 * 1024)
+    yield
+    threading.stack_size(previous)
+
+
+@pytest.fixture
+def own_check_thread(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A check thread of the test's own, started at its first check."""
+    monkeypatch.setattr(_mcp_check_thread, "_worker", _mcp_check_thread._Worker())
+
+
+@pytest.mark.usefixtures("own_check_thread")
+async def test_a_check_thread_that_meets_an_exit_takes_the_next_job(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Whatever the check thread meets between two jobs, it takes the next:
+    a call completes, rather than waiting for a thread that ended
+    (RMK-2387). Here a ``SystemExit`` reaches the thread after each job:
+    the schema's reading, then the result's check."""
+    run = _mcp_check_thread._run
+
+    def run_then_exit(job: Any) -> None:
+        run(job)
+        raise SystemExit
+
+    monkeypatch.setattr(_mcp_check_thread, "_run", run_then_exit)
+    provider = _listed([_count("n")], {"n": 1})
+
+    result = await asyncio.wait_for(provider.call_tool_result("count", {}), _HELD)
+
+    assert result.structured_content == {"n": 1}
+
+
+@pytest.mark.skipif(not hasattr(os, "fork"), reason="fork is POSIX's")
+@pytest.mark.filterwarnings("ignore:This process .* is multi-threaded:DeprecationWarning")
+@pytest.mark.usefixtures("own_check_thread")
+async def test_a_forked_child_checks_on_a_thread_of_its_own() -> None:
+    """A child forked while the parent's check thread is busy, a job queued
+    behind it, checks on a thread and a queue of its own: it never waits
+    for the parent's jobs (RMK-2387)."""
+    loop = asyncio.get_running_loop()
+    running, released = asyncio.Event(), threading.Event()
+
+    def occupy() -> None:
+        loop.call_soon_threadsafe(running.set)
+        released.wait(_HELD)
+
+    busy = asyncio.create_task(_mcp_check_thread.off_loop(occupy))
+    await running.wait()
+    queued = asyncio.create_task(_mcp_check_thread.off_loop(released.wait, _HELD))
+    await asyncio.sleep(0)  # queued behind the busy one
+
+    pid = os.fork()
+    if pid == 0:
+        code = 1
+        try:
+            check = _listed([_count("n")], {"n": 1}).call_tool_result("count", {})
+            asyncio.run(asyncio.wait_for(check, 1.0))
+            code = 0
+        finally:
+            os._exit(code)
+    _, status = await asyncio.to_thread(os.waitpid, pid, 0)
+    released.set()
+    await asyncio.gather(busy, queued)
+
+    assert os.waitstatus_to_exitcode(status) == 0
+
+
+@pytest.mark.usefixtures("small_thread_stacks", "own_check_thread")
+async def test_a_result_nesting_past_python_s_stack_fails_as_an_invalid_schema() -> None:
+    """A result nesting past Python's recursion limit fails as an invalid
+    schema on the thread its check runs on, whatever stack the process gives
+    new threads: never a crash (RMK-2387). On Python 3.12 and 3.13 this check
+    takes about 700 KiB of stack before the limit, and a musl build gives a
+    thread 128 KiB."""
+    item: dict[str, Any] = {"$ref": "#/$defs/item"}
+    nested = {"anyOf": [{"type": "integer"}, {"type": "array", "items": item}]}
+    schema = {"$defs": {"item": nested}, "type": "object", "properties": {"v": item}}
+    value: Any = 1
+    for _ in range(sys.getrecursionlimit()):
+        value = [value]
+    provider = _listed([_tool("deep", schema)], {"v": value})
+
+    with pytest.raises(RuntimeError, match="Invalid schema for tool deep: RecursionError"):
+        await provider.call_tool_result("deep", {})
 
 
 _LONG = " ".join(["lookup"] * 700)
