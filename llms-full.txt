@@ -6858,6 +6858,9 @@ whatsapp = WhatsAppPersonalChannel("wa-personal", provider=WhatsAppPersonalProvi
 
 Requires `pip install roomkit[whatsapp-personal]`. Uses the neonize library for multidevice protocol with typing indicators, read receipts, and media handling.
 
+- A `CompositeContent` is sent part by part, a message each, in order, each part as it is sent alone: a text, a rich text as its plain text, a picture, a video, a document with its caption, an audio file or a place. Inside a composite, a system message or a template goes as its text and a tool call is left out. The composite's first text is the caption of its first picture or video without one. The result names the last message, and `on_sent(event_id, wa_msg_id)` is called for each message sent, in order, also when the send fails part way; a failure once a message went out is final and names the messages sent.
+- A media is sent from an http(s) link or a `data:` URI's bytes. A reference (RFC §6.4), an event with nothing to send (`empty_message`) and another content kind alone are refused, final, before any message.
+
 ## Facebook Messenger
 
 ```python
@@ -6907,6 +6910,8 @@ await provider.set_webhook(url, secret=secret, allowed_updates=["message", "call
 await provider.answer_callback_query(cq.id, "Approved.")
 await provider.edit_message_text(chat, msg_id, "Approved", reply_markup={"inline_keyboard": []})
 ```
+
+`send` renders a `RoomEvent`. A `CompositeContent` is sent part by part, in order, each part as it is sent alone: a text (Markdown rendered to entities, split past 4096 characters), a rich text with its inline keyboard, a picture, a document, a video, an audio file or a place. A text before a picture stays a message of its own, as a caption is capped at 1024 characters. The result names the first message; a failure once a message went out is final and names every message sent. With `rich_messages`, a text falls back to `sendMessage` only when Telegram refused its first Rich Message. A media whose URL is not an http(s) link (a `data:` URI, a reference) is `invalid_media`, and an event with nothing to send `empty_message`, before any message.
 
 Also `get_updates`, `delete_webhook`, `leave_chat`, `send_message` (plain text, no Markdown pass), `send_force_reply` (its `provider_message_id` is what a later reply is matched against), `send_chat_action` and `edit_message_reply_markup`. Every call answers with a `ProviderResult`: `telegram_<code>` / `http_<status>` / `timeout` / a safe transport exception class, and Telegram's own words under `metadata["description"]`. Transport errors never echo the token-bearing request URL.
 
