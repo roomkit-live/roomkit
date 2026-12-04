@@ -9,6 +9,7 @@ REST endpoint takes. The public import path is ``roomkit.voice.stt``.
 from __future__ import annotations
 
 import io
+import json
 import wave
 from dataclasses import dataclass
 from typing import Any
@@ -171,6 +172,18 @@ def rest_result(body: dict[str, Any], *, diarized: bool) -> TranscriptionResult:
     return TranscriptionResult(text=text, segments=segments)
 
 
+def read_event(frame: str | bytes) -> dict[str, Any]:
+    """A text frame of the stream as the event it carries.
+
+    Raises:
+        MetaSTTError: The frame is no JSON object.
+    """
+    event = _json_object(frame)
+    if event is None:
+        raise MetaSTTError(f"Meta STT sent a frame that is no JSON object: {frame[:200]!r}")
+    return event
+
+
 def event_error(event: dict[str, Any]) -> MetaSTTError:
     """The error frame the service sends before closing a refused stream."""
     return MetaSTTError(
@@ -229,14 +242,19 @@ def http_error(response: Any) -> MetaSTTError:
 
 def _error_object(response: Any) -> dict[str, Any]:
     """The body's ``error`` object; ``{"message": text}`` for a bare text, else empty."""
-    try:
-        body = response.json()
-    except ValueError:
-        return {}
-    error = body.get("error") if isinstance(body, dict) else None
+    error = (_json_object(response.content) or {}).get("error")
     if isinstance(error, str):
         return {"message": error}
     return error if isinstance(error, dict) else {}
+
+
+def _json_object(text: str | bytes) -> dict[str, Any] | None:
+    """*text* read as a JSON object; ``None`` for anything else."""
+    try:
+        value = json.loads(text)
+    except ValueError:
+        return None
+    return value if isinstance(value, dict) else None
 
 
 def read_wav(data: bytes) -> tuple[bytes, int, int, int]:

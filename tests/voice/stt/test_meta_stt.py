@@ -457,6 +457,33 @@ class TestStreaming:
         assert info.value.retryable is True
 
     @pytest.mark.parametrize(
+        ("at", "frame"),
+        [
+            ("handshake", "[]"),
+            ("handshake", "nope"),
+            ("stream", "null"),
+            ("stream", '"nope"'),
+            ("stream", "nope"),
+        ],
+        ids=["ack-list", "ack-no-json", "event-null", "event-text", "event-no-json"],
+    )
+    async def test_a_frame_that_is_no_json_object_raises_the_provider_error(
+        self, at: str, frame: str
+    ) -> None:
+        async def handler(ws: ServerConnection) -> None:
+            await ws.recv()
+            if at == "stream":
+                await ws.send(json.dumps(_ACK))
+                await ws.recv()
+            await ws.send(frame)
+
+        async with _server(handler) as url:
+            with pytest.raises(MetaSTTError) as info:
+                await _collect(_provider(url), AudioChunk(data=_PCM_16K, sample_rate=16000))
+
+        assert info.value.retryable is False
+
+    @pytest.mark.parametrize(
         ("status", "retryable"),
         [(HTTPStatus.SERVICE_UNAVAILABLE, True), (HTTPStatus.UNAUTHORIZED, False)],
     )

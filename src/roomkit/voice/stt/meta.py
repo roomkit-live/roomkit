@@ -50,6 +50,7 @@ from roomkit.voice.stt.meta_protocol import (
     Turns,
     event_error,
     http_error,
+    read_event,
     read_wav,
     rest_result,
     stream_error,
@@ -294,8 +295,9 @@ class MetaSTTProvider(STTProvider):
         as they are, any other rate is resampled to 24 kHz.
 
         Raises:
-            MetaSTTError: The service refused the stream or closed it
-                abnormally; ``retryable`` says whether a new stream may work.
+            MetaSTTError: The service refused the stream, closed it
+                abnormally, or sent a frame that is no JSON object;
+                ``retryable`` says whether a new stream may work.
         """
         first = await _first_audio(audio_stream)
         if first is None:
@@ -334,13 +336,17 @@ class MetaSTTProvider(STTProvider):
         }
         try:
             await ws.send(json.dumps(handshake))
-            ack = json.loads(await asyncio.wait_for(ws.recv(), self._config.handshake_timeout_s))
+            frame = await asyncio.wait_for(ws.recv(), self._config.handshake_timeout_s)
         except Exception as exc:
             await ws.close()
             raise stream_error(exc) from exc
-        if ack.get("type") == "error":
+        try:
+            ack = read_event(frame)
+            if ack.get("type") == "error":
+                raise event_error(ack)
+        except MetaSTTError:
             await ws.close()
-            raise event_error(ack)
+            raise
         logger.debug("Meta STT stream open: session %s", ack.get("sessionId"))
         return ws
 
@@ -431,6 +437,6 @@ async def _events(ws: Any) -> AsyncGenerator[dict[str, Any], None]:
     try:
         async for message in ws:
             if isinstance(message, str):
-                yield json.loads(message)
+                yield read_event(message)
     except exceptions.ConnectionClosedError as exc:
         raise stream_error(exc) from exc
