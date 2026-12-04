@@ -142,26 +142,17 @@ class AnamAvatarProvider(AvatarProvider):
         """Connect to Anam in passthrough mode.
 
         The ``reference_image`` parameter is ignored — Anam uses the
-        configured ``avatar_id`` for the face model.
+        configured ``avatar_id`` for the face model. A call while started
+        keeps the session: nothing it is given would change it.
         """
+        if self._started:
+            return
         _ensure_deps()
+        self._closed = False
 
-        pcfg_kwargs: dict[str, Any] = {"enable_audio_passthrough": True}
-        if self._config.persona_id:
-            pcfg_kwargs["persona_id"] = self._config.persona_id
-        if self._config.avatar_id:
-            pcfg_kwargs["avatar_id"] = self._config.avatar_id
-        if self._config.avatar_model:
-            pcfg_kwargs["avatar_model"] = self._config.avatar_model
-        if self._config.voice_id:
-            pcfg_kwargs["voice_id"] = self._config.voice_id
-        if self._config.llm_id:
-            pcfg_kwargs["llm_id"] = self._config.llm_id
-
-        pcfg = _anam_mod.PersonaConfig(**pcfg_kwargs)
         self._client = _anam_mod.AnamClient(
             api_key=self._config.api_key.get_secret_value(),
-            persona_config=pcfg,
+            persona_config=self._persona_config(),
         )
 
         self._ctx = self._client.connect()
@@ -185,6 +176,15 @@ class AnamAvatarProvider(AvatarProvider):
         )
         self._started = True
         logger.info("Anam avatar started (passthrough, %dHz)", self._audio_sample_rate)
+
+    def _persona_config(self) -> Any:
+        """The SDK's persona configuration, in passthrough mode."""
+        fields: dict[str, Any] = {"enable_audio_passthrough": True}
+        for name in ("persona_id", "avatar_id", "avatar_model", "voice_id", "llm_id"):
+            value = getattr(self._config, name)
+            if value:
+                fields[name] = value
+        return _anam_mod.PersonaConfig(**fields)
 
     def feed_audio(
         self,
