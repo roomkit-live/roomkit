@@ -6,6 +6,8 @@ import json
 import logging
 import re
 import string
+from collections.abc import Generator
+from contextlib import contextmanager
 from typing import Any
 
 from roomkit.providers.ai.base import AIImagePart, AITextPart
@@ -38,6 +40,7 @@ _MODEL_IMAGE_BYTES_MAX = 5 * 1024 * 1024
 _ENGINE_FAILURES = (KeyError, AttributeError, TypeError)
 """What ``jsonschema`` or ``referencing`` raise applying a schema they cannot
 apply to a result, past what its reading foresaw."""
+_ENGINE = frozenset({"jsonschema", "referencing"})
 
 
 def _text_of(content: Any) -> str:
@@ -193,7 +196,8 @@ def check_structured_content(
         raise RuntimeError(f"Invalid schema for tool {name}: {reading.invalid}")
     with check_budget(result.structured_content) as budget:
         try:
-            error = best_match(reading.validator.iter_errors(result.structured_content))
+            with _engine_failures_as_invalid(name):
+                error = best_match(reading.validator.iter_errors(result.structured_content))
         except TooCostlyError as e:
             raise RuntimeError(
                 f"Invalid schema for tool {name}: checking this result is too costly"
@@ -204,19 +208,35 @@ def check_structured_content(
             raise RuntimeError(f"Invalid schema for tool {name}: {e}") from e
         except (RecursionError, re.error) as e:
             raise RuntimeError(f"Invalid schema for tool {name}: {type(e).__name__}") from e
-        except _ENGINE_FAILURES as e:
-            raise _cannot_apply(name, e) from e
     if error is None:
         return
-    try:
+    with _engine_failures_as_invalid(name):
         text = shown(error, result.structured_content)
-    except _ENGINE_FAILURES as e:
-        raise _cannot_apply(name, e) from e
     raise RuntimeError(f"Invalid structured content returned by tool {name}: {text}")
 
 
-def _cannot_apply(name: str, error: Exception) -> RuntimeError:
-    """The failure of a check the engine could not run, logged with its
-    trace."""
-    logger.warning("MCP tool %s's output schema cannot be applied", name, exc_info=error)
-    return RuntimeError(f"Invalid schema for tool {name}: {type(error).__name__}")
+@contextmanager
+def _engine_failures_as_invalid(name: str) -> Generator[None]:
+    """Fail the call as an invalid schema where ``jsonschema`` or
+    ``referencing`` raise applying tool *name*'s schema to a result, past
+    what its reading foresaw, logged with its trace. Raised in roomkit's own
+    code, the same exception is roomkit's bug: raised as it is."""
+    try:
+        yield
+    except _ENGINE_FAILURES as error:
+        if _raised_in(error) not in _ENGINE:
+            raise
+        logger.warning(
+            "MCP tool %r: its output schema cannot be applied to a result", name, exc_info=error
+        )
+        raise RuntimeError(f"Invalid schema for tool {name}: {type(error).__name__}") from error
+
+
+def _raised_in(error: BaseException) -> str:
+    """The package of the Python code that raised *error*."""
+    trace = error.__traceback__
+    if trace is None:
+        return ""
+    while trace.tb_next is not None:
+        trace = trace.tb_next
+    return trace.tb_frame.f_globals.get("__name__", "").partition(".")[0]

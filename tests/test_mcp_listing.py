@@ -29,7 +29,7 @@ import mcp.types as mt
 import pytest
 
 from roomkit.core.exceptions import UnservedToolCallError
-from roomkit.tools import _mcp_check_thread, _mcp_result
+from roomkit.tools import _mcp_check_budget, _mcp_check_text, _mcp_check_thread
 from roomkit.tools._mcp_output_schema import read_schema
 from roomkit.tools._mcp_result import check_structured_content
 from roomkit.tools.mcp import _MAX_LIST_PAGES, MCPToolProvider, _definition, _list_tools
@@ -582,24 +582,42 @@ def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema(
         check_structured_content("deep", {"type": "object"}, result)
 
 
-@pytest.mark.parametrize("failure", [KeyError, AttributeError, TypeError])
-@pytest.mark.parametrize("place", ["checking", "writing"])
-def test_an_engine_failing_on_a_result_fails_as_an_invalid_schema(
-    monkeypatch: pytest.MonkeyPatch, failure: type[Exception], place: str
+def test_an_engine_failing_to_write_an_error_fails_as_an_invalid_schema(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    # What the reading did not foresee jsonschema or referencing failing on,
-    # checking the result or writing its error: never their own exception.
-    def failing(*_args: Any, **_kwargs: Any) -> None:
-        raise failure("engine")
+    # jsonschema failing as it writes an error's text, which the reading did
+    # not foresee: never its own exception. Failing as it checks a result:
+    # test_a_subschema_referencing_cannot_crawl_is_checked_as_jsonschema_does.
+    best_match = jsonschema.exceptions.best_match
 
-    if place == "checking":
-        monkeypatch.setattr(jsonschema.exceptions, "best_match", failing)
-    else:
-        monkeypatch.setattr(_mcp_result, "shown", failing)
+    def unwritable(errors: Any) -> Any:
+        error = best_match(errors)
+        error.relative_schema_path = 5
+        return error
+
+    monkeypatch.setattr(jsonschema.exceptions, "best_match", unwritable)
     result = SimpleNamespace(structured_content={"n": "one"})
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("engine", {"properties": {"n": {"type": "integer"}}}, result)
-    assert str(raised.value) == f"Invalid schema for tool engine: {failure.__name__}"
+    assert str(raised.value) == "Invalid schema for tool engine: TypeError"
+
+
+@pytest.mark.parametrize("failure", [KeyError, AttributeError, TypeError])
+@pytest.mark.parametrize("place", ["checking", "writing"])
+def test_a_failure_of_roomkit_s_own_check_is_raised_as_it_is(
+    monkeypatch: pytest.MonkeyPatch, failure: type[Exception], place: str
+) -> None:
+    # roomkit's bug, not the server's schema: never an invalid schema.
+    def failing(*_args: Any, **_kwargs: Any) -> None:
+        raise failure("roomkit")
+
+    if place == "checking":
+        monkeypatch.setattr(_mcp_check_budget.Budget, "charge", failing)
+    else:
+        monkeypatch.setattr(_mcp_check_text, "_printed", failing)
+    result = SimpleNamespace(structured_content={"n": "one"})
+    with pytest.raises(failure, match="roomkit"):
+        check_structured_content("roomkit", {"properties": {"n": {"type": "integer"}}}, result)
 
 
 def test_an_unknown_dialect_is_read_once_with_a_warning_not_a_deprecation(

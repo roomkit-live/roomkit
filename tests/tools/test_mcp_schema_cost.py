@@ -20,6 +20,7 @@ from roomkit.tools._mcp_schema_graph import read_nodes
 jsonschema = pytest.importorskip("jsonschema")
 referencing = pytest.importorskip("referencing")
 
+_D4 = "http://json-schema.org/draft-04/schema#"
 _D7 = "http://json-schema.org/draft-07/schema#"
 _D2019 = "https://json-schema.org/draft/2019-09/schema"
 _D2020 = "https://json-schema.org/draft/2020-12/schema"
@@ -468,6 +469,12 @@ _UNCRAWLABLE: dict[str, tuple[dict[str, Any], dict[str, Any], list[Any]]] = {
         {"f": {"$schema": _D2020, "$anchor": "f", "type": "string"}},
         ["a", 1],
     ),
+    # sub/e, then g within it: https://schemas.invalid/sub/g.
+    "a-ref-to-a-document-a-relative-id-names": (
+        {"$ref": "sub/g"},
+        {"e": {"$id": "sub/e", "definitions": {"g": {"$id": "g", "type": "string"}}}},
+        ["a", 1],
+    ),
     "a-recursive-ref-through-a-document": (
         {"$ref": "r"},
         {
@@ -522,6 +529,36 @@ def test_a_schema_referencing_cannot_crawl_reads_and_checks_as_the_one_it_can(ca
     verdicts = [_verdict(twin, {"s": result}) for result in results]
     assert not any(verdict.startswith("Invalid schema") for verdict in verdicts)
     assert [_verdict(schema, {"s": result}) for result in results] == verdicts
+
+
+# Subschemas referencing's crawl fails on for another reason: a value no
+# schema where their dialect writes one.
+_NOT_CRAWLED = {
+    "draft-4-items-true": ({"$schema": _D4, "items": True}, [5, [1]]),
+    "a-number-in-defs": ({"$schema": _D2020, "$defs": {"x": 5}, "type": "string"}, ["a", 5]),
+}
+
+
+@pytest.mark.parametrize("case", _NOT_CRAWLED)
+def test_a_subschema_referencing_cannot_crawl_is_checked_as_jsonschema_does(case: str) -> None:
+    # Each result has jsonschema's verdict; where jsonschema raises, the call
+    # fails as an invalid schema naming its exception.
+    nested, results = _NOT_CRAWLED[case]
+    schema = {"$schema": _D7, "$id": "https://schemas.invalid/tool", "properties": {"s": nested}}
+    for result in results:
+        assert _verdict(schema, {"s": result}) == _plain_verdict(schema, {"s": result})
+
+
+def _plain_verdict(schema: dict[str, Any], result: Any) -> str:
+    """:func:`_verdict` as jsonschema alone gives it."""
+    validator = jsonschema.validators.validator_for(schema)(schema)
+    try:
+        error = jsonschema.exceptions.best_match(validator.iter_errors(result))
+    except (KeyError, AttributeError, TypeError) as failure:
+        return f"Invalid schema for tool count: {type(failure).__name__}"
+    if error is None:
+        return "valid"
+    return f"Invalid structured content returned by tool count: {error}"
 
 
 def test_a_document_a_schema_dependency_embeds_is_found_beside_an_array() -> None:

@@ -165,7 +165,9 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
 
 def _crawled(specification: Any, base: str, schema: Any) -> Any:
     """The registry ``referencing``'s crawl builds, for a schema that crawl
-    fails on: Draft 4-7 ``dependencies`` holding a schema before an array.
+    fails on: Draft 4-7 ``dependencies`` holding a schema before an array, a
+    value no schema where a dialect writes one (``items: true`` in Draft 4,
+    a number in ``$defs``).
     Every document a subschema embeds is registered at its ``$id``, and
     every anchor at the document declaring it, as that crawl does, the
     schemas of ``dependencies`` read whatever the kind of the values beside
@@ -179,6 +181,10 @@ def _crawled(specification: Any, base: str, schema: Any) -> Any:
     pending: list[tuple[str, Any, Any]] = [(base, specification, schema)]
     while pending:
         uri, dialect, contents = pending.pop()
+        if not isinstance(contents, dict):
+            # A boolean declares nothing; anything else is no schema, which
+            # jsonschema reaches, or not, as it checks a result.
+            continue
         resource = dialect.create_resource(contents)
         identifier = resource.id()
         if identifier is not None:
@@ -192,11 +198,11 @@ def _crawled(specification: Any, base: str, schema: Any) -> Any:
     return attrs.evolve(Registry(), resources=HashTrieMap(resources), anchors=HashTrieMap(anchors))
 
 
-def _written_in(dialect: Any, contents: Any) -> Iterator[Any]:
+def _written_in(dialect: Any, contents: dict[str, Any]) -> Iterator[Any]:
     """The subschemas *contents* writes in *dialect*, as ``referencing``
     finds them, the object values of Draft 4-7 ``dependencies`` all
     included."""
-    dependencies = contents.get("dependencies") if isinstance(contents, dict) else None
+    dependencies = contents.get("dependencies")
     if dialect.name not in _REF_ALONE or not isinstance(dependencies, dict):
         yield from dialect.subresources_of(contents)
         return
