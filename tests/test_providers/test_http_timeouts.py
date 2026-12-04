@@ -304,8 +304,6 @@ ON_HTTPX = {
     "telegram",
     "messenger",
     "webhook-http",
-    "sendgrid",
-    "elasticemail",
     "openrouter-image",
     "ollama",
     "polargrid-pinned",

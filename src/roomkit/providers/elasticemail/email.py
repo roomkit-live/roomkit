@@ -3,33 +3,24 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RichContent, RoomEvent, TextContent
 from roomkit.providers.elasticemail.config import ElasticEmailConfig
 from roomkit.providers.email.base import EmailProvider
-from roomkit.providers.utils import httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import http_timeout
 
 
 class ElasticEmailProvider(EmailProvider):
     """Send-only email provider using the Elastic Email REST API."""
 
     def __init__(self, config: ElasticEmailConfig) -> None:
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for ElasticEmailProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
         self._config = config
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(
-            timeout=httpx_timeout(config),
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(
+            timeout=http_timeout(config),
         )
 
     async def send(
@@ -75,13 +66,13 @@ class ElasticEmailProvider(EmailProvider):
                 attributes={"provider": "ElasticEmailProvider"},
             )
         except (
-            self._httpx.TimeoutException,
-            self._httpx.HTTPStatusError,
-            self._httpx.HTTPError,
+            httpx2.TimeoutException,
+            httpx2.HTTPStatusError,
+            httpx2.HTTPError,
         ) as exc:
             from roomkit.providers.http_errors import handle_http_error
 
-            return handle_http_error(exc, self._httpx)
+            return handle_http_error(exc, httpx2)
 
         return self._parse_response(result)
 

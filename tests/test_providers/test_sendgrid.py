@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.models.event import EventSource, RichContent, RoomEvent
@@ -22,33 +22,33 @@ def _config(**overrides: Any) -> SendGridConfig:
     return SendGridConfig(**defaults)
 
 
-class _MockTransport(httpx.AsyncBaseTransport):
+class _MockTransport(httpx2.AsyncBaseTransport):
     """Returns a 202 Accepted with X-Message-Id header (SendGrid success)."""
 
     def __init__(self, message_id: str = "msg-123", status_code: int = 202) -> None:
         self._message_id = message_id
         self._status_code = status_code
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx.Response(
+        return httpx2.Response(
             self._status_code,
             headers={"X-Message-Id": self._message_id},
             request=request,
         )
 
 
-class _ErrorTransport(httpx.AsyncBaseTransport):
+class _ErrorTransport(httpx2.AsyncBaseTransport):
     """Returns a JSON error response."""
 
     def __init__(self, status_code: int = 400, error_message: str = "Bad request") -> None:
         self._status_code = status_code
         self._error_message = error_message
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         body = {"errors": [{"message": self._error_message}]}
-        resp = httpx.Response(
+        resp = httpx2.Response(
             self._status_code,
             json=body,
             request=request,
@@ -57,14 +57,14 @@ class _ErrorTransport(httpx.AsyncBaseTransport):
         return resp  # pragma: no cover
 
 
-class _RateLimitTransport(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        return httpx.Response(429, request=request)
+class _RateLimitTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(429, request=request)
 
 
-class _TimeoutTransport(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out")
+class _TimeoutTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
 
 
 class TestSendGridConfig:
@@ -81,7 +81,7 @@ class TestSendGridProvider:
     async def test_send_success(self) -> None:
         transport = _MockTransport("msg-42")
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello!")
         result = await provider.send(event, to="user@example.com", subject="Hi")
@@ -100,7 +100,7 @@ class TestSendGridProvider:
     async def test_send_bearer_auth(self) -> None:
         transport = _MockTransport()
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="user@example.com")
@@ -112,7 +112,7 @@ class TestSendGridProvider:
     async def test_send_passes_from_name(self) -> None:
         transport = _MockTransport()
         provider = SendGridProvider(_config(from_name="RoomKit"))
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="user@example.com")
@@ -124,7 +124,7 @@ class TestSendGridProvider:
     async def test_send_overrides_from_address(self) -> None:
         transport = _MockTransport()
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="a@b.com", from_="custom@example.com")
@@ -145,7 +145,7 @@ class TestSendGridProvider:
     async def test_send_rich_content_as_html(self) -> None:
         transport = _MockTransport()
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = RoomEvent(
             room_id="r1",
@@ -161,7 +161,7 @@ class TestSendGridProvider:
     @pytest.mark.asyncio
     async def test_send_api_error(self) -> None:
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(
+        provider._client = httpx2.AsyncClient(
             transport=_ErrorTransport(400, "Invalid email address"),
         )
 
@@ -174,7 +174,7 @@ class TestSendGridProvider:
     @pytest.mark.asyncio
     async def test_send_rate_limited(self) -> None:
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_RateLimitTransport())
+        provider._client = httpx2.AsyncClient(transport=_RateLimitTransport())
 
         event = make_event(body="test")
         result = await provider.send(event, to="user@example.com")
@@ -185,7 +185,7 @@ class TestSendGridProvider:
     @pytest.mark.asyncio
     async def test_send_timeout(self) -> None:
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_TimeoutTransport())
+        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
 
         event = make_event(body="timeout")
         result = await provider.send(event, to="user@example.com")
@@ -196,7 +196,7 @@ class TestSendGridProvider:
     @pytest.mark.asyncio
     async def test_send_http_status_error(self) -> None:
         provider = SendGridProvider(_config())
-        provider._client = httpx.AsyncClient(
+        provider._client = httpx2.AsyncClient(
             transport=_ErrorTransport(503, "Service unavailable"),
         )
 

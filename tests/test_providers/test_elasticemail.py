@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.models.event import RichContent
@@ -29,29 +29,29 @@ def _error_response(error: str = "Unauthorized") -> dict[str, Any]:
     return {"success": False, "error": error}
 
 
-class _MockTransport(httpx.AsyncBaseTransport):
+class _MockTransport(httpx2.AsyncBaseTransport):
     """Captures requests and returns a canned JSON response."""
 
     def __init__(self, response_data: dict[str, Any]) -> None:
         self._data = response_data
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx.Response(200, json=self._data, request=request)
+        return httpx2.Response(200, json=self._data, request=request)
 
 
-class _TimeoutTransport(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out")
+class _TimeoutTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
 
 
-class _StatusErrorTransport(httpx.AsyncBaseTransport):
+class _StatusErrorTransport(httpx2.AsyncBaseTransport):
     def __init__(self, status_code: int = 500) -> None:
         self._status_code = status_code
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        resp = httpx.Response(self._status_code, request=request, text="error")
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        resp = httpx2.Response(self._status_code, request=request, text="error")
         resp.raise_for_status()
         return resp  # pragma: no cover
 
@@ -71,7 +71,7 @@ class TestElasticEmailProvider:
     async def test_send_success(self) -> None:
         transport = _MockTransport(_success_response("txn-42"))
         provider = ElasticEmailProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello!")
         result = await provider.send(event, to="user@example.com", subject="Hi")
@@ -87,7 +87,7 @@ class TestElasticEmailProvider:
     async def test_send_passes_from_name(self) -> None:
         transport = _MockTransport(_success_response())
         provider = ElasticEmailProvider(_config(from_name="RoomKit"))
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="user@example.com")
@@ -108,7 +108,7 @@ class TestElasticEmailProvider:
     async def test_send_api_error(self) -> None:
         transport = _MockTransport(_error_response("Invalid API key"))
         provider = ElasticEmailProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="test")
         result = await provider.send(event, to="user@example.com")
@@ -119,7 +119,7 @@ class TestElasticEmailProvider:
     @pytest.mark.asyncio
     async def test_send_timeout(self) -> None:
         provider = ElasticEmailProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_TimeoutTransport())
+        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
 
         event = make_event(body="timeout")
         result = await provider.send(event, to="user@example.com")
@@ -130,7 +130,7 @@ class TestElasticEmailProvider:
     @pytest.mark.asyncio
     async def test_send_http_status_error(self) -> None:
         provider = ElasticEmailProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_StatusErrorTransport(503))
+        provider._client = httpx2.AsyncClient(transport=_StatusErrorTransport(503))
 
         event = make_event(body="fail")
         result = await provider.send(event, to="user@example.com")
@@ -142,7 +142,7 @@ class TestElasticEmailProvider:
     async def test_send_rich_content_as_html(self) -> None:
         transport = _MockTransport(_success_response())
         provider = ElasticEmailProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         from roomkit.models.event import EventSource, RoomEvent
 
@@ -161,7 +161,7 @@ class TestElasticEmailProvider:
     async def test_send_overrides_from_address(self) -> None:
         transport = _MockTransport(_success_response())
         provider = ElasticEmailProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="a@b.com", from_="custom@example.com")

@@ -3,33 +3,24 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RichContent, RoomEvent, TextContent
 from roomkit.providers.email.base import EmailProvider
 from roomkit.providers.sendgrid.config import SendGridConfig
-from roomkit.providers.utils import httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import http_timeout
 
 
 class SendGridProvider(EmailProvider):
     """Send-only email provider using the SendGrid v3 Mail Send API."""
 
     def __init__(self, config: SendGridConfig) -> None:
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for SendGridProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
         self._config = config
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(
-            timeout=httpx_timeout(config),
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(
+            timeout=http_timeout(config),
         )
 
     async def send(
@@ -87,13 +78,13 @@ class SendGridProvider(EmailProvider):
 
             resp.raise_for_status()
         except (
-            self._httpx.TimeoutException,
-            self._httpx.HTTPStatusError,
-            self._httpx.HTTPError,
+            httpx2.TimeoutException,
+            httpx2.HTTPStatusError,
+            httpx2.HTTPError,
         ) as exc:
             from roomkit.providers.http_errors import handle_http_error, parse_sendgrid_error
 
-            return handle_http_error(exc, self._httpx, parse_400=parse_sendgrid_error)
+            return handle_http_error(exc, httpx2, parse_400=parse_sendgrid_error)
 
         message_id = resp.headers.get("X-Message-Id")
         return ProviderResult(success=True, provider_message_id=message_id)
