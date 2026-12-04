@@ -124,25 +124,48 @@ _ANSWERS: dict[str, _Answer] = {
 }
 
 
-def _serve(monkeypatch: pytest.MonkeyPatch, answer: _Answer, *, on: str) -> list[str]:
+@dataclass
+class _Hold:
+    """Holds the async client's request to *path* until ``released`` is set;
+    ``held`` is set once it is."""
+
+    path: str
+    held: asyncio.Event = field(default_factory=asyncio.Event)
+    released: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+def _serve(
+    monkeypatch: pytest.MonkeyPatch, answer: _Answer, *, on: str, hold: _Hold | None = None
+) -> list[str]:
     """Swap httpx2's clients, async and sync, for ones whose requests to *on*
-    get *answer*, and the others a plain success; returns the paths asked."""
+    get *answer*, and the others a plain success; returns the paths asked,
+    in the order they came. *hold* holds one request of the async client."""
     paths: list[str] = []
 
-    def handle(request: httpx2.Request) -> httpx2.Response:
+    def answer_to(request: httpx2.Request) -> httpx2.Response:
         path = request.url.path
-        paths.append(path)
         return (answer if path == on else _answered)(path, request)
 
-    def answering(client: type[Any]) -> type[Any]:
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        return answer_to(request)
+
+    async def handle_held(request: httpx2.Request) -> httpx2.Response:
+        paths.append(request.url.path)
+        if hold is not None and request.url.path == hold.path:
+            hold.held.set()
+            await hold.released.wait()
+        return answer_to(request)
+
+    def answering(client: type[Any], handler: Callable[..., Any]) -> type[Any]:
         class Answering(client):
             def __init__(self, **kwargs: Any) -> None:
-                super().__init__(transport=httpx2.MockTransport(handle), **kwargs)
+                super().__init__(transport=httpx2.MockTransport(handler), **kwargs)
 
         return Answering
 
-    monkeypatch.setattr(httpx2, "AsyncClient", answering(httpx2.AsyncClient))
-    monkeypatch.setattr(httpx2, "Client", answering(httpx2.Client))
+    monkeypatch.setattr(httpx2, "AsyncClient", answering(httpx2.AsyncClient, handle_held))
+    monkeypatch.setattr(httpx2, "Client", answering(httpx2.Client, handle))
     return paths
 
 
@@ -383,8 +406,13 @@ async def test_a_feed_from_a_thread_during_stop_leaves_no_socket_open(
     """A feed from a worker thread, as an AudioVideoChannel's close leaves
     its avatar worker feeding, leaves no audio socket open once stop() ends
     (RMK-2390): one that began during stop()'s threaded close, and one
-    connecting when stop() ran, each opened a socket nothing closed."""
-    paths = _serve(monkeypatch, _answered, on="/start")
+    connecting when stop() ran, each opened a socket nothing closed. The
+    one connecting fails while stop()'s POST /stop is under way, its HTTP
+    client still open: it restarts nothing."""
+    hold = _Hold("/stop")
+    paths = _serve(
+        monkeypatch, _answered, on="/start", hold=hold if story == "connecting" else None
+    )
     loop = asyncio.get_running_loop()
     sockets: list[_AudioSocket] = []
     connecting = asyncio.Event()
@@ -414,9 +442,12 @@ async def test_a_feed_from_a_thread_during_stop_leaves_no_socket_open(
     else:
         feeding = asyncio.create_task(asyncio.to_thread(avatar.feed_audio, b"\x00\x00"))
         await asyncio.wait_for(connecting.wait(), 1)
-        await asyncio.wait_for(avatar.stop(), 1)
+        stopping = asyncio.create_task(avatar.stop())
+        await asyncio.wait_for(hold.held.wait(), 1)
         may_connect.set()
         fed = await asyncio.wait_for(feeding, 1)
+        hold.released.set()
+        await asyncio.wait_for(stopping, 1)
 
     assert fed == []
     assert [socket.closed.is_set() for socket in sockets] == [True]
