@@ -147,7 +147,8 @@ def synthesis_url(region: str | None, endpoint: str | None) -> str:
         if not _REGION.match(region):
             raise ValueError(f"region must be an identifier such as swedencentral, got {region!r}")
         return f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
-    url = httpx2.URL(str(endpoint))
+    # httpx2 refuses a URL it cannot read with a piece that may be its password.
+    url = masking_url_refusal(lambda: httpx2.URL(str(endpoint)))
     if url.scheme != "https" and not (url.scheme == "http" and url.host in _LOOPBACK_HOSTS):
         raise ValueError("endpoint must use https: a plain connection would send the key in clear")
     return str(url)

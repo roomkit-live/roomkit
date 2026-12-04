@@ -246,8 +246,15 @@ class TestConfig:
         assert synthesis_url(None, "http://127.0.0.1:8080/v1") == "http://127.0.0.1:8080/v1"
 
     def test_an_endpoint_the_client_cannot_read_raises_httpx2s_invalid_url(self) -> None:
-        with pytest.raises(httpx2.InvalidURL, match="notaport"):
-            synthesis_url(None, "https://my-resource.example:notaport/v1")
+        # An unencoded "/" cuts the password, whose head httpx2 reads as the
+        # port, and repeats (RMK-2384).
+        with pytest.raises(httpx2.InvalidURL) as refused:
+            AzureSpeechTTSConfig(
+                api_key="k", endpoint="https://user:s3cr/et@my-resource.example/v1"
+            )
+        assert str(refused.value) == "Invalid port: '***'"
+        assert refused.value.__cause__ is None
+        assert refused.value.__context__ is None
 
     def test_an_unsupported_rate_is_refused(self) -> None:
         with pytest.raises(ValueError, match="sample_rate"):

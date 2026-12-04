@@ -140,7 +140,8 @@ class FishAudioTTSConfig:
 
 
 def _check_secure(url: str, name: str, *, secure: str, plain: str) -> None:
-    parsed = httpx2.URL(url)
+    # httpx2 refuses a URL it cannot read with a piece that may be its password.
+    parsed = masking_url_refusal(lambda: httpx2.URL(url))
     if parsed.scheme != secure and not (parsed.scheme == plain and parsed.host in _LOOPBACK_HOSTS):
         raise ValueError(
             f"{name} must use {secure}: a plain connection would send the key in clear"

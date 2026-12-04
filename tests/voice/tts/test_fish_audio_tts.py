@@ -138,10 +138,24 @@ class TestConfig:
         with pytest.raises(ValueError, match=match):
             FishAudioTTSConfig(**kwargs)
 
-    @pytest.mark.parametrize("field", ["base_url", "ws_url"])
-    def test_a_url_the_client_cannot_read_raises_httpx2s_invalid_url(self, field: str) -> None:
-        with pytest.raises(httpx2.InvalidURL, match="notaport"):
-            FishAudioTTSConfig(api_key="k", **{field: "https://api.fish.audio:notaport/v1"})
+    @pytest.mark.parametrize(
+        ("field", "url"),
+        [
+            ("base_url", "https://user:s3cr/et@api.fish.audio/v1"),
+            ("ws_url", "wss://user:s3cr/et@api.fish.audio/v1/tts/live"),
+        ],
+        ids=["base_url", "ws_url"],
+    )
+    def test_a_url_the_client_cannot_read_raises_httpx2s_invalid_url(
+        self, field: str, url: str
+    ) -> None:
+        # An unencoded "/" cuts the password, whose head httpx2 reads as the
+        # port, and repeats (RMK-2384).
+        with pytest.raises(httpx2.InvalidURL) as refused:
+            FishAudioTTSConfig(api_key="k", **{field: url})
+        assert str(refused.value) == "Invalid port: '***'"
+        assert refused.value.__cause__ is None
+        assert refused.value.__context__ is None
 
     def test_a_loopback_url_may_be_plain(self) -> None:
         config = FishAudioTTSConfig(
