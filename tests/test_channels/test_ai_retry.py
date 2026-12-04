@@ -53,7 +53,9 @@ class TestRetry:
         assert len(provider.calls) == 1
 
     @pytest.mark.parametrize("error_type", [ProviderError, _ApplicationError])
-    async def test_retries_on_retryable_error(self, error_type: type[Exception]) -> None:
+    async def test_retries_on_retryable_error(
+        self, error_type: type[ProviderError] | type[_ApplicationError]
+    ) -> None:
         """Retries up to max_retries on retryable errors then succeeds."""
         call_count = 0
 
@@ -80,7 +82,7 @@ class TestRetry:
 
     @pytest.mark.parametrize("error_type", [ProviderError, _ApplicationError])
     async def test_non_retryable_error_raises_immediately(
-        self, error_type: type[Exception]
+        self, error_type: type[ProviderError] | type[_ApplicationError]
     ) -> None:
         """Non-retryable errors are raised without retry."""
         call_count = 0
@@ -200,7 +202,10 @@ class TestFallbackRouter:
     @pytest.mark.parametrize("fallback_type", [ProviderError, ValueError, asyncio.CancelledError])
     @pytest.mark.parametrize("emits", [False, True], ids=["silent", "spoke"])
     async def test_fallback_failure_raises_original_error(
-        self, error_type: type[Exception], fallback_type: type[BaseException], emits: bool
+        self,
+        error_type: type[ProviderError] | type[_ApplicationError],
+        fallback_type: type[BaseException],
+        emits: bool,
     ) -> None:
         """Only a fallback that handed nothing leaves the original error;
         cancellation always propagates unchanged."""
@@ -373,7 +378,10 @@ class TestStreamRetry:
         ],
     )
     async def test_a_stream_that_handed_no_answer_is_tried_again(
-        self, first: list[StreamEvent], tries: int, error_type: type[Exception]
+        self,
+        first: list[StreamEvent],
+        tries: int,
+        error_type: type[ProviderError] | type[_ApplicationError],
     ) -> None:
         """Reasoning alone is no part of the answer handed (RFC §6.4,
         RMK-1542), nor is the input a provider tells as its stream starts
