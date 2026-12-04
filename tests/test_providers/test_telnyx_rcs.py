@@ -86,14 +86,6 @@ class TestTelnyxRCSProvider:
 
         assert result.success is True
 
-    async def test_send_empty_message(self, provider: TelnyxRCSProvider) -> None:
-        """Empty message returns error."""
-        event = make_event(body="")
-        result = await provider.send(event, to="+15145551234")
-
-        assert result.success is False
-        assert result.error == "empty_message"
-
     async def test_send_fallback_occurred(self, config: TelnyxRCSConfig) -> None:
         """Detect when SMS fallback occurred."""
         transport = httpx2.MockTransport(

@@ -128,15 +128,6 @@ class TestSendGridProvider:
         assert body["from"]["email"] == "custom@example.com"
 
     @pytest.mark.asyncio
-    async def test_send_empty_message(self) -> None:
-        provider = SendGridProvider(_config())
-        event = make_event(body="")
-        result = await provider.send(event, to="user@example.com")
-
-        assert result.success is False
-        assert result.error == "empty_message"
-
-    @pytest.mark.asyncio
     async def test_send_rich_content_as_html(self) -> None:
         transport = _MockTransport()
         provider = SendGridProvider(_config())

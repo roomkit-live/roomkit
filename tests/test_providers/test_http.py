@@ -194,20 +194,6 @@ class TestWebhookHTTPProvider:
         expected_sig = hmac.new(secret.encode(), body.encode(), hashlib.sha256).hexdigest()
         assert headers["X-RoomKit-Signature"] == expected_sig
 
-    async def test_send_empty_message(self) -> None:
-        config = HTTPProviderConfig(webhook_url="https://example.com/hook")
-        provider = WebhookHTTPProvider(config)
-
-        event = RoomEvent(
-            room_id="r1",
-            source=EventSource(channel_id="ch1", channel_type=ChannelType.WEBHOOK),
-            content=TextContent(body=""),
-        )
-        result = await provider.send(event, to="user-123")
-
-        assert result.success is False
-        assert result.error == "empty_message"
-
     async def test_send_http_error(self) -> None:
         config = HTTPProviderConfig(webhook_url="https://example.com/hook")
         provider = WebhookHTTPProvider(config)

@@ -289,6 +289,7 @@ class TestBuzzProvider:
         result = await provider.send(_make_event(TextContent(body="")), to="chan-uuid")
         assert not result.success
         assert result.error == "empty_message"
+        assert result.metadata == {"retryable": False}
 
     async def test_not_ready_guard(self) -> None:
         provider = BuzzProvider(_make_source(client=False))

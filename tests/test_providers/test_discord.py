@@ -11,6 +11,7 @@ import pytest
 
 from roomkit.channels import DiscordChannel, WebSocketChannel
 from roomkit.core.framework import RoomKit
+from roomkit.models.channel import RetryPolicy
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
@@ -292,6 +293,26 @@ class TestDiscordBotProvider:
         _, kwargs = source.client.get_channel.return_value.send.call_args
         assert kwargs["content"] == "hi there"
 
+    @pytest.mark.parametrize(
+        "content",
+        [TextContent(body=""), CompositeContent(parts=[TextContent(body="")])],
+        ids=["empty-text", "empty-composite"],
+    )
+    async def test_an_event_with_nothing_to_send_is_refused_final(
+        self, content: EventContent
+    ) -> None:
+        """Nothing to send is a refusal no retry can mend: final, and no
+        message is sent (RMK-2402)."""
+        source = _make_source()
+        provider = DiscordBotProvider(source)
+        result = await provider.send(_make_event(content), to="999")
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "empty_message",
+            {"retryable": False},
+        )
+        source.client.get_channel.return_value.send.assert_not_called()
+
     async def test_send_rich_becomes_embed(self) -> None:
         source = _make_source()
         provider = DiscordBotProvider(source)
@@ -360,6 +381,7 @@ class TestDiscordBotProvider:
         result = await provider.send(_make_event(content), to="999")
         assert not result.success
         assert result.error == "media_url_too_long"
+        assert result.metadata == {"retryable": False}
         source.client.get_channel.assert_not_called()
         source.client.fetch_channel.assert_not_called()
 
@@ -492,6 +514,53 @@ class TestDiscordBotProvider:
         assert stored.delivery_results == {}
         assert _sent(channel) == [{"content": "Here it is"}, {"content": A_PNG}]
 
+    @pytest.mark.parametrize("refusal", ["invalid_media", "channel_not_found"])
+    async def test_a_refusal_a_retry_cannot_mend_is_sent_once(
+        self, refusal: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through the kit, under a retry policy: a picture whose data: URI
+        does not decode, refused before Discord is asked, or a channel
+        Discord does not know, is tried once and recorded final, where the
+        policy tried it three times (RMK-2402)."""
+        source = _make_source()
+        content: Any = TextContent(body="hi")
+        if refusal == "invalid_media":
+            content = MediaContent(url="data:image/png;base64,abc", mime_type="image/png")
+        else:
+            source.client.get_channel = MagicMock(return_value=None)
+            source.client.fetch_channel = AsyncMock(
+                side_effect=discord.NotFound(_response(404), {"message": "Unknown", "code": 10003})
+            )
+        provider = DiscordBotProvider(source)
+        sends: list[RoomEvent] = []
+        send = provider.send
+
+        async def counted(event: RoomEvent, to: str) -> Any:
+            sends.append(event)
+            return await send(event, to)
+
+        monkeypatch.setattr(provider, "send", counted)
+        discord_channel = DiscordChannel("discord-main", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(discord_channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1",
+            "discord-main",
+            metadata={discord_channel.recipient_key: "999"},
+            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+        )
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert len(sends) == 1
+        assert stored is not None
+        failed = stored.delivery_results["discord-main"]
+        assert (failed["error"]["code"], failed["error"]["retryable"]) == (refusal, False)
+
     async def test_reply_sets_reference(self) -> None:
         source = _make_source()
         provider = DiscordBotProvider(source)
@@ -524,6 +593,7 @@ class TestDiscordBotProvider:
         result = await provider.send(_make_event(TextContent(body="hi")), to="999")
         assert not result.success
         assert result.error == "channel_not_messageable"
+        assert result.metadata == {"retryable": False}
 
     async def test_not_connected_guard(self) -> None:
         source = _make_source(connected=False)
@@ -546,6 +616,7 @@ class TestDiscordBotProvider:
         result = await provider.send(_make_event(TextContent(body="hi")), to="999")
         assert not result.success
         assert result.error == "channel_not_found"
+        assert result.metadata == {"retryable": False}
 
     @pytest.mark.parametrize(("status", "retryable"), [(400, False), (500, True), (503, True)])
     @pytest.mark.parametrize("step", ["lookup", "post"])
@@ -623,6 +694,7 @@ class TestDiscordBotProvider:
         result = await provider.send(_make_event(content), to="999")
         assert not result.success
         assert result.error == "invalid_media"
+        assert result.metadata == {"retryable": False}
         source.client.get_channel.assert_not_called()
         source.client.fetch_channel.assert_not_called()
 
@@ -637,6 +709,7 @@ class TestDiscordBotProvider:
         result = await provider.send(_make_event(TextContent(body="hi")), to=to)
         assert not result.success
         assert result.error == "invalid_recipient"
+        assert result.metadata == {"retryable": False}
         source.client.get_channel.assert_not_called()
         source.client.fetch_channel.assert_not_called()
 

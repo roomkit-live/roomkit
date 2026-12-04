@@ -24,6 +24,7 @@ from roomkit.models.event import (
     TextContent,
     VideoContent,
 )
+from roomkit.providers.http_errors import final_refusal
 from roomkit.providers.utils import parse_data_uri
 from roomkit.providers.whatsapp.base import WhatsAppProvider
 from roomkit.sources.base import SourceStatus
@@ -127,9 +128,9 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
             elif isinstance(content, LocationContent):
                 resp = await client.send_message(jid, _location_message(content))
             else:
-                return ProviderResult(
-                    success=False,
-                    error=f"Unsupported content type: {type(content).__name__}",
+                return final_refusal(
+                    f"Unsupported content type: {type(content).__name__}",
+                    result_cls=ProviderResult,
                 )
             send_ms = (time.monotonic() - t0) * 1000
 

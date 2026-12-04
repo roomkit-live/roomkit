@@ -107,20 +107,6 @@ class TestTelnyxSMSProvider:
         assert "profile-abc" in body
 
     @pytest.mark.asyncio
-    async def test_send_sms_empty_message(self) -> None:
-        transport = _MockTransport(_success_response())
-        cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=transport)
-
-        event = make_event(body="")
-        result = await provider.send(event, to="+15145559999")
-
-        assert result.success is False
-        assert result.error == "empty_message"
-        assert len(transport.requests) == 0
-
-    @pytest.mark.asyncio
     async def test_send_sms_auth_error(self) -> None:
         transport = _MockTransport({"errors": [{"detail": "Unauthorized"}]}, status_code=401)
         cfg = _config()

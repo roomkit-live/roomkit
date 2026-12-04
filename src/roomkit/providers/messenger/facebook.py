@@ -25,6 +25,7 @@ from roomkit._media import is_link
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import CompositeContent, EventContent, MediaContent, RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.http_errors import final_refusal
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.config import MessengerConfig
 from roomkit.providers.utils import http_timeout, parse_data_uri
@@ -60,9 +61,9 @@ class FacebookMessengerProvider(MessengerProvider):
         try:
             messages = _messages_of(event.content)
         except ValueError:
-            return ProviderResult(success=False, error="invalid_media")
+            return final_refusal("invalid_media", result_cls=ProviderResult)
         if not messages:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
         anchor: str | None = None
         for message in messages:
             result = await self._send_message(message, to)

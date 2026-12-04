@@ -11,6 +11,7 @@ from pydantic import BaseModel, SecretStr, field_validator
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.http_errors import final_refusal, handle_http_error, parse_twilio_error
 from roomkit.providers.rcs.base import RCSDeliveryResult, RCSProvider
 from roomkit.providers.sms.meta import (
     extract_media_urls,
@@ -85,7 +86,7 @@ class TwilioRCSProvider(RCSProvider):
         media_urls = extract_media_urls(content)
 
         if not body and not media_urls:
-            return RCSDeliveryResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=RCSDeliveryResult)
 
         auth = (self._config.account_sid, self._config.auth_token.get_secret_value())
 
@@ -132,8 +133,6 @@ class TwilioRCSProvider(RCSProvider):
             httpx2.HTTPStatusError,
             httpx2.HTTPError,
         ) as exc:
-            from roomkit.providers.http_errors import handle_http_error, parse_twilio_error
-
             return handle_http_error(  # ty: ignore[invalid-return-type]
                 exc,
                 httpx2,

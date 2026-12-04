@@ -865,6 +865,21 @@ class TestBotFrameworkSend:
         )
         assert (body["text"], body["conversation"]["id"]) == ("hello", "19:general@thread.tacv2")
 
+    async def test_a_message_with_no_text_is_refused_final_before_any_request(
+        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    ) -> None:
+        """A retry would hold the same nothing (RMK-2402)."""
+        await provider.save_conversation_reference(_channel_activity())
+
+        result = await provider.send(make_event(body=""), to="19:general@thread.tacv2")
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "empty_message",
+            {"retryable": False},
+        )
+        assert wire.connector() == []
+
     @pytest.mark.parametrize("certificate_public", [False, True])
     async def test_certificate_auth_asks_its_token_with_the_public_certificate_given(
         self, wire: _Wire, certificate: tuple[str, str, str], certificate_public: bool

@@ -11,7 +11,7 @@ from pydantic import BaseModel, SecretStr, field_validator
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
-from roomkit.providers.http_errors import refused_with_status
+from roomkit.providers.http_errors import final_refusal, refused_with_status
 from roomkit.providers.rcs.base import RCSDeliveryResult, RCSProvider
 from roomkit.providers.sms.meta import (
     build_inbound_content,
@@ -108,7 +108,7 @@ class TelnyxRCSProvider(RCSProvider):
         media_urls = extract_media_urls(content)
 
         if not body and not media_urls:
-            return RCSDeliveryResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=RCSDeliveryResult)
 
         headers = {
             "Authorization": f"Bearer {self._config.api_key.get_secret_value()}",

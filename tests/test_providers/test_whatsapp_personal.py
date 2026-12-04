@@ -282,6 +282,8 @@ class TestWhatsAppPersonalProvider:
 
         assert result.success is False
         assert "Unsupported" in (result.error or "")
+        assert result.metadata == {"retryable": False}
+        source.client.send_message.assert_not_called()
 
     async def test_send_handles_exception(self, _mock_jid: MagicMock) -> None:
         source = _make_source()

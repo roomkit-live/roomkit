@@ -22,6 +22,7 @@ from roomkit.models.event import (
     RoomEvent,
     VideoContent,
 )
+from roomkit.providers.http_errors import final_refusal
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.base import TelegramProvider
 from roomkit.providers.utils import extract_event_text as _extract_event_text
@@ -53,7 +54,7 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
     async def _send_text(self, to: str, event: RoomEvent) -> ProviderResult:
         text = self._extract_text(event)
         if not text:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
         return await self._send_markdown(to, text)
 
     async def _send_rich(self, to: str, content: RichContent) -> ProviderResult:
@@ -66,7 +67,7 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         """
         text = content.plain_text or content.body
         if not text:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
         rendered, entities = self._render(text)
         payload: dict[str, Any] = {"chat_id": to, "text": rendered}
         if entities:

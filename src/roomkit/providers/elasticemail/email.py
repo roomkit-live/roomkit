@@ -12,6 +12,7 @@ from roomkit.models.event import RichContent, RoomEvent, TextContent
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.elasticemail.config import ElasticEmailConfig
 from roomkit.providers.email.base import EmailProvider
+from roomkit.providers.http_errors import final_refusal, handle_http_error
 from roomkit.providers.utils import http_timeout
 
 
@@ -33,7 +34,7 @@ class ElasticEmailProvider(EmailProvider):
     ) -> ProviderResult:
         body_text, body_html = self._extract_body(event)
         if not body_text and not body_html:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
 
         # NOTE: Elastic Email v2 API requires the key as a form parameter.
         # This means the key may appear in proxy/application access logs.
@@ -71,8 +72,6 @@ class ElasticEmailProvider(EmailProvider):
             httpx2.HTTPStatusError,
             httpx2.HTTPError,
         ) as exc:
-            from roomkit.providers.http_errors import handle_http_error
-
             return handle_http_error(exc, httpx2)
 
         return self._parse_response(result)

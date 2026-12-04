@@ -25,7 +25,7 @@ from roomkit.models.event import (
     RoomEvent,
 )
 from roomkit.providers.discord.base import DiscordProvider
-from roomkit.providers.http_errors import refused_with_status
+from roomkit.providers.http_errors import final_refusal, refused_with_status
 from roomkit.providers.utils import exception_text
 from roomkit.sources.base import SourceStatus
 from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -83,12 +83,12 @@ class DiscordBotProvider(DiscordProvider):
         # the attach that writes it as a string, hands it as it is.
         channel_id = _snowflake(str(to))
         if channel_id is None:
-            return ProviderResult(success=False, error="invalid_recipient")
+            return final_refusal("invalid_recipient", result_cls=ProviderResult)
         media = _media_in(event.content)
         if any(_undecodable_media(item) for item in media):
-            return ProviderResult(success=False, error="invalid_media")
+            return final_refusal("invalid_media", result_cls=ProviderResult)
         if any(_url_past_content(item) for item in media):
-            return ProviderResult(success=False, error="media_url_too_long")
+            return final_refusal("media_url_too_long", result_cls=ProviderResult)
         import aiohttp
         import discord
 
@@ -101,13 +101,13 @@ class DiscordBotProvider(DiscordProvider):
             logger.warning("Discord channel lookup failed: %s", exc)
             return _failed(exc, discord)
         if channel is None:
-            return ProviderResult(success=False, error="channel_not_found")
+            return final_refusal("channel_not_found", result_cls=ProviderResult)
         if not isinstance(channel, discord.abc.Messageable):
-            return ProviderResult(success=False, error="channel_not_messageable")
+            return final_refusal("channel_not_messageable", result_cls=ProviderResult)
 
         messages = self._messages_of(event.content)
         if not messages:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
         self._apply_reference(messages[0], event, channel)
         return await self._send_all(channel, messages)
 

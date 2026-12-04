@@ -15,6 +15,7 @@ from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.http.base import HTTPProvider
 from roomkit.providers.http.config import HTTPProviderConfig
+from roomkit.providers.http_errors import final_refusal, handle_http_error
 from roomkit.providers.utils import extract_event_text as _extract_event_text
 from roomkit.providers.utils import http_timeout, refuse_httpx_transport
 
@@ -60,7 +61,7 @@ class WebhookHTTPProvider(HTTPProvider):
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         text = self._extract_text(event)
         if not text:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
 
         payload = self.build_payload(event, to, text)
         body = json.dumps(payload)
@@ -94,8 +95,6 @@ class WebhookHTTPProvider(HTTPProvider):
             httpx2.HTTPStatusError,
             httpx2.HTTPError,
         ) as exc:
-            from roomkit.providers.http_errors import handle_http_error
-
             return handle_http_error(exc, httpx2)
 
         return self._parse_response(data)

@@ -160,15 +160,6 @@ class TestFacebookMessengerProvider:
         assert "access_token" not in str(req.url)
 
     @pytest.mark.asyncio
-    async def test_send_empty_message(self) -> None:
-        provider = FacebookMessengerProvider(_config())
-        event = make_event(body="")
-        result = await provider.send(event, to="user-1")
-
-        assert result.success is False
-        assert result.error == "empty_message"
-
-    @pytest.mark.asyncio
     async def test_send_graph_api_error(self) -> None:
         transport = _MockTransport(_error_response(190, "Invalid token"), status=401)
         provider = FacebookMessengerProvider(_config())

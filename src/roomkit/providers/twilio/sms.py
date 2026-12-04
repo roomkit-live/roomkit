@@ -10,6 +10,7 @@ import httpx2
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.http_errors import final_refusal, handle_http_error, parse_twilio_error
 from roomkit.providers.sms.base import SMSProvider
 from roomkit.providers.sms.meta import (
     extract_media_urls,
@@ -46,7 +47,7 @@ class TwilioSMSProvider(SMSProvider):
         media_urls = extract_media_urls(content)
 
         if not body and not media_urls:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
 
         from_number = from_ or self._config.from_number
 
@@ -96,8 +97,6 @@ class TwilioSMSProvider(SMSProvider):
             httpx2.HTTPStatusError,
             httpx2.HTTPError,
         ) as exc:
-            from roomkit.providers.http_errors import handle_http_error, parse_twilio_error
-
             return handle_http_error(exc, httpx2, parse_400=parse_twilio_error)
 
         return ProviderResult(

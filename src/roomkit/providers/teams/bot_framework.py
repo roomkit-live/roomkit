@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
+from roomkit.providers.http_errors import final_refusal
 from roomkit.providers.teams.base import TeamsProvider
 from roomkit.providers.teams.config import TeamsConfig
 from roomkit.providers.teams.conversation_store import (
@@ -189,7 +190,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         text = self._extract_text(event)
         if not text:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
 
         ref = await self.conversation_store.get(to)
         if ref is None:

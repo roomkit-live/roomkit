@@ -8,7 +8,8 @@ left on httpx lets the failure out of the call (RMK-2376).
 
 A request the vendor answered with a refusal declares whether a retry may
 succeed: a rate limit or a server error may, any other refusal is final
-(RMK-2404).
+(RMK-2404). An event with nothing to send is refused before any request, and
+final: a retry holds the same nothing (RMK-2402).
 """
 
 from __future__ import annotations
@@ -127,3 +128,27 @@ async def test_a_refusal_declares_whether_a_retry_may_mend_it(
 
     assert result.success is False
     assert result.metadata["retryable"] is retryable
+
+
+@pytest.mark.parametrize("case", list(MESSAGING_PROVIDERS))
+async def test_an_event_with_nothing_to_send_is_refused_final(case: str) -> None:
+    requests: list[httpx2.Request] = []
+
+    def answer(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(200, json={})
+
+    provider = MESSAGING_PROVIDERS[case]()
+    await provider._client.aclose()  # noqa: SLF001
+    provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))  # noqa: SLF001
+    try:
+        result = await provider.send(make_event(body=""), _RECIPIENTS.get(case, NUMBER))
+    finally:
+        await provider.close()
+
+    assert (result.success, result.error, result.metadata) == (
+        False,
+        "empty_message",
+        {"retryable": False},
+    )
+    assert requests == []

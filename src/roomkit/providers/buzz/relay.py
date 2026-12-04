@@ -19,6 +19,7 @@ from roomkit.providers._url_refusal import (
     without_urls_user_information,
 )
 from roomkit.providers.buzz.base import BuzzRelayProvider
+from roomkit.providers.http_errors import final_refusal
 from roomkit.providers.utils import exception_text, extract_event_text
 
 if TYPE_CHECKING:
@@ -61,7 +62,7 @@ class BuzzProvider(BuzzRelayProvider):
             return ProviderResult(success=False, error="buzz_not_ready")
         text = extract_event_text(event)
         if not text:
-            return ProviderResult(success=False, error="empty_message")
+            return final_refusal("empty_message", result_cls=ProviderResult)
         thread_id = _reply_root(event)
         try:
             if thread_id:

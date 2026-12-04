@@ -76,6 +76,21 @@ def parse_sendgrid_error(body: dict[str, Any]) -> ErrorDetail:
     return "invalid_request", {}
 
 
+def final_refusal[R: ProviderResult](
+    error: str,
+    metadata: dict[str, Any] | None = None,
+    *,
+    result_cls: type[R],
+) -> R:
+    """A refusal a retry would meet again, as a *result_cls* declared not
+    retryable: an event that holds nothing the vendor takes
+    (``empty_message``), a media it cannot send, or a recipient that is no
+    destination."""
+    return result_cls(
+        success=False, error=error, metadata={**(metadata or {}), "retryable": False}
+    )
+
+
 def handle_http_error(
     exc: Exception,
     httpx_module: Any,

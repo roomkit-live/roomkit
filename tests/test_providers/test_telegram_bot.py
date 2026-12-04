@@ -105,15 +105,6 @@ class TestTelegramBotProvider:
         assert "/sendMessage" in str(req.url)
 
     @pytest.mark.asyncio
-    async def test_send_empty_message(self) -> None:
-        provider = TelegramBotProvider(_config())
-        event = make_event(body="")
-        result = await provider.send(event, to="12345")
-
-        assert result.success is False
-        assert result.error == "empty_message"
-
-    @pytest.mark.asyncio
     async def test_send_photo(self) -> None:
         transport = _MockTransport(_ok_response(43))
         provider = TelegramBotProvider(_config())
