@@ -747,6 +747,14 @@ class TestBatch:
                 "(400): " + "n" * 200,
                 False,
             ),
+            # A code or a type that is no text comes as one, cut alike.
+            (
+                400,
+                {"error": {"message": "m", "code": 190, "type": ["t" * 5000]}},
+                "190",
+                "m",
+                False,
+            ),
         ],
         ids=[
             "402",
@@ -757,6 +765,7 @@ class TestBatch:
             "body-list",
             "error-text-long",
             "error-object-long",
+            "error-object-not-text",
         ],
     )
     async def test_transcribe_maps_error_bodies(
@@ -773,6 +782,7 @@ class TestBatch:
         assert text in str(info.value)
         assert info.value.retryable is retryable
         assert len(str(info.value)) < 300
+        assert isinstance(info.value.error_type, str | None)
         assert len(info.value.error_type or "") <= 200
 
     async def test_transcribe_decodes_a_wav_data_uri_locally(self) -> None:

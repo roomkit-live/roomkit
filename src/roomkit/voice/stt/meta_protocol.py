@@ -198,9 +198,12 @@ def event_error(event: dict[str, Any]) -> MetaSTTError:
     )
 
 
-def _cut(value: Any) -> Any:
-    """A text the service sent, cut to 200 characters; another value as it is."""
-    return value[:200] if isinstance(value, str) else value
+def _cut(value: Any) -> str | None:
+    """A value the service sent, as a text cut to 200 characters; one that is
+    no text (a number, a list) as its str(), cut alike; ``None`` as it is."""
+    if value is None:
+        return None
+    return (value if isinstance(value, str) else str(value))[:200]
 
 
 def stream_error(exc: Exception) -> MetaSTTError:
