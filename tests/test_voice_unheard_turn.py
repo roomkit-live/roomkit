@@ -154,6 +154,12 @@ async def _ai_rows(kit: RoomKit, room_id: str) -> list[RoomEvent]:
     return [e for e in events if e.source.channel_id == "ai-1"]
 
 
+async def _until_stored(kit: RoomKit, room_id: str, count: int, timeout: float = 2.0) -> None:
+    async with asyncio.timeout(timeout):
+        while len(await _ai_rows(kit, room_id)) < count:
+            await asyncio.sleep(0.01)
+
+
 async def _route_first_turn(backend: MockVoiceBackend, ai: _ThinkingAI, session: Any) -> None:
     await _frame(backend, session)  # speech starts
     await _frame(backend, session)  # speech ends: FIRST is routed
@@ -162,26 +168,29 @@ async def _route_first_turn(backend: MockVoiceBackend, ai: _ThinkingAI, session:
 
 class TestResumingBeforeTheResponseIsHeard:
     async def test_the_response_waits_then_the_merged_turn_is_answered_once(self) -> None:
-        kit, backend, ai, room_id, session = await _setup([FIRST, MORE], min_speech_ms=30)
-        await _route_first_turn(backend, ai, session)
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            kit, backend, ai, room_id, session = await _setup([FIRST, MORE], min_speech_ms=30)
+            await _route_first_turn(backend, ai, session)
 
-        await _frame(backend, session)  # the user resumes
-        ai.release.set()  # the first answer is ready to be said
-        await asyncio.sleep(0.05)  # past the 30 ms that confirm the user's speech
-        assert _said(backend) == []  # nothing is said over the user
+            await _frame(backend, session)  # the user resumes
+            ai.release.set()
+            await _until_stored(kit, room_id, 1)  # the first answer is ready to be said
+            await clock.advance(50)  # past the 30 ms that confirm the user's speech
+            assert _said(backend) == []  # nothing is said over the user
 
-        await _frame(backend, session)  # speech ends: MORE
-        await _until(lambda: len(_said(backend)) == 1)
+            await _frame(backend, session)  # speech ends: MORE
+            await _until(lambda: len(_said(backend)) == 1)
 
-        assert _said(backend) == [_audio("Tu as 3 boards et 42 cartes.")]
-        second = ai.contexts[1].messages
-        assert [(m.role, m.content) for m in second] == [("user", FIRST), ("user", MORE)]
-        (cancelled, answered) = await _ai_rows(kit, room_id)
-        assert cancelled.metadata["cancelled"] is True
-        assert cancelled.metadata["cancellation_reason"] == SUPERSEDED
-        assert isinstance(answered.content, TextContent)
-        assert answered.content.body == "Tu as 3 boards et 42 cartes. "
-        await kit.close()
+            assert _said(backend) == [_audio("Tu as 3 boards et 42 cartes.")]
+            second = ai.contexts[1].messages
+            assert [(m.role, m.content) for m in second] == [("user", FIRST), ("user", MORE)]
+            (cancelled, answered) = await _ai_rows(kit, room_id)
+            assert cancelled.metadata["cancelled"] is True
+            assert cancelled.metadata["cancellation_reason"] == SUPERSEDED
+            assert isinstance(answered.content, TextContent)
+            assert answered.content.body == "Tu as 3 boards et 42 cartes. "
+            await kit.close()
 
     async def test_speech_under_way_when_the_turn_is_routed_holds_it_from_its_onset(
         self,
