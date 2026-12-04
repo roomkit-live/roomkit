@@ -82,11 +82,23 @@ def test_image_result_decodes_to_the_original_bytes() -> None:
         "https://example.com/cat.png",
         "data:image/png;base64,",  # header, no payload
         "data:image/png,notbase64",  # not declared base64
+        "data:image/png;base64;x=y,QUJD",  # the marker is not the last parameter
+        "data:image/png;base64x,QUJD",
     ],
 )
 def test_image_result_refuses_anything_but_a_data_uri(data: str) -> None:
     with pytest.raises(ValidationError):
         ImageResult(data=data, mime_type="image/png")
+
+
+@pytest.mark.parametrize("marker", ["base64", "BASE64", "Base64", " base64 "])
+def test_image_result_takes_the_base64_marker_as_its_decoder_reads_it(marker: str) -> None:
+    """The marker is read as :func:`parse_data_uri` reads it, the header's
+    last parameter in any case (RFC 2397): ``;BASE64`` was refused, and
+    ``;base64;x=y``, which decodes as text, was taken (RMK-2419)."""
+    result = ImageResult(data=f"data:image/png;{marker},QUJD", mime_type="image/png")
+
+    assert result.decoded() == b"ABC"
 
 
 def test_image_result_decoded_reports_a_corrupt_payload() -> None:

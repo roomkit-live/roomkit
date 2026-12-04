@@ -26,6 +26,7 @@ from pydantic import BaseModel, Field, field_validator
 
 from roomkit.providers.ai.base import AIImagePart, ModelInfo, ProviderError
 from roomkit.providers.image.options import ImageOptions, image_model_entry
+from roomkit.providers.utils import is_base64_data_uri
 from roomkit.providers.utils import parse_data_uri as parse_data_uri
 from roomkit.providers.utils import to_data_uri as to_data_uri
 
@@ -168,10 +169,11 @@ class ImageResult(BaseModel):
     def _validate_data_uri(cls, value: str) -> str:
         if not value.startswith("data:"):
             raise ValueError("ImageResult.data must be a data URI (data:<mime>;base64,<payload>)")
-        header, separator, payload = value.partition(",")
+        _, separator, payload = value.partition(",")
         if not separator or not payload:
             raise ValueError("ImageResult.data is missing its base64 payload")
-        if ";base64" not in header:
+        # The marker as decoded() reads it: the last parameter, in any case.
+        if not is_base64_data_uri(value):
             raise ValueError("ImageResult.data must carry a base64 payload")
         return value
 
