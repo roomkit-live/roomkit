@@ -1024,6 +1024,14 @@ class TestBuzzRelaySourceLifecycle:
                 _urllib_refusal("wss://user:se\uff20cret@relay.local\\"),
                 "netloc '***' contains invalid characters under NFKC normalization",
             ),
+            (
+                InvalidURI("ws://[::1]/relay#f", "fragment identifier is meaningless"),
+                "ws://[::1]/relay#f isn't a valid URI: fragment identifier is meaningless",
+            ),
+            (
+                InvalidURI("ws://[::1]:7777/relay#f", "fragment identifier is meaningless"),
+                "ws://*** isn't a valid URI: fragment identifier is meaningless",
+            ),
         ],
         ids=[
             "an_unanswered_auth",
@@ -1051,6 +1059,8 @@ class TestBuzzRelaySourceLifecycle:
             "a_relay_with_a_quote_and_a_fullwidth_at_in_its_password",
             "a_proxy_with_a_quote_and_a_fullwidth_colon_in_its_password",
             "a_relay_whose_authority_ends_in_a_backslash",
+            "a_relay_at_an_ipv6_address_with_a_fragment",
+            "a_relay_at_an_ipv6_address_and_a_port_with_a_fragment",
         ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(

@@ -24,6 +24,8 @@ _URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
 # Greedy up to the last "@" before the authority ends, as without_user_information
 # takes the last "@".
 _URL_USER_INFORMATION = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@")
+# What ends the authority that follows a URL's "://".
+_AUTHORITY_END = re.compile(r"[/?#]")
 # A string as repr() writes it, in either quote.
 _REPR = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
 # A URL parser's refusals that repeat, as repr() writes it, the piece of the
@@ -199,26 +201,44 @@ def _websockets_refusals() -> dict[type[Exception], tuple[str, str]]:
 def without_unread_user_information(url: str) -> str:
     """*url* without a password, for a refusal that repeats it whole. With
     an ``@``, its user information is left out
-    (:func:`without_user_information`). With none, it is kept where it reads
-    as an address (``http://proxy:8080/x``, ``proxy:3128``), and written
-    ``***`` where it can hold a password: a port that does not read, a
-    user's password with no host (``http://user:s3cr/et``, ``user:s3cret``),
-    or no scheme before its ``://`` (``user:s3cret://x``).
+    (:func:`without_user_information`). With none, it is kept where it can
+    only be an address (``http://proxy:8080``, ``http://proxy:8080/``,
+    ``http://proxy/x``, ``http://[::1]/x``, ``proxy:3128``), and written
+    ``***`` where it can hold a password:
 
-    Not masked: a password with no host whose head, before an unencoded
-    ``/``, ``?`` or ``#``, reads as a port, digits or nothing
-    (``http://user:12/s3cret``, ``http://user:/s3cret``,
-    ``wss://user:12/s3cret#f``), reads as an address, a port then a path,
-    and is kept as written."""
+    - after a scheme, ``scheme://***``: a port that does not read
+      (``http://user:s3cret``), or a ``:`` where the host stands, outside
+      an IPv6 address's brackets, followed by more than a lone ``/``. A
+      password with no host, cut on an unencoded ``/``, ``?`` or ``#``,
+      reads as a port then a path, a query or a fragment
+      (``http://user:12/s3cret``, ``http://user:/s3cret``,
+      ``http://user:12?s3cret``, ``http://:12/s3cret``,
+      ``wss://user:12/s3cret#f``), which an address cannot be told from: a
+      proxy, a relay or a redirect written with a port then a path, a
+      query or a fragment (``http://127.0.0.1:8080/x``, which websockets
+      refuses, ``ws://127.0.0.1:7777/relay#f``, ``http://[::1]:8080/x``)
+      is written ``scheme://***`` too, the refusal's words kept;
+    - ``***`` for a URL with no scheme before its ``://``
+      (``user:s3cret://x``), and for one with no ``://`` that holds a
+      ``/``, ``?`` or ``#`` or whose port does not read (``user:s3cret``)."""
     if "@" in url:
         return without_user_information(url)
-    scheme, separator, _ = url.partition("://")
+    scheme, separator, rest = url.partition("://")
     if not separator:
         address = not any(sign in url for sign in "/?#") and _port_reads(f"//{url}")
         return url if address else "***"
     if not _URI_SCHEME.fullmatch(scheme):
         return "***"
-    return url if _port_reads(url) else f"{scheme}://***"
+    host = _AUTHORITY_END.split(rest, maxsplit=1)[0]
+    cut = ":" in _past_ipv6_address(host) and rest[len(host) :] not in ("", "/")
+    return f"{scheme}://***" if cut or not _port_reads(url) else url
+
+
+def _past_ipv6_address(host: str) -> str:
+    """*host* past the IPv6 address it opens with in brackets, whose ``:``
+    are no port's: what follows its first ``]``; *host* whole otherwise."""
+    _, bracket, after = host.partition("]")
+    return after if host.startswith("[") and bracket else host
 
 
 def _port_reads(url: str) -> bool:

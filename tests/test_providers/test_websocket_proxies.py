@@ -101,6 +101,58 @@ _UNREADABLE_PROXIES: dict[str, tuple[str, str, type[Exception]]] = {
         "http://*** isn't a valid proxy: path is meaningless",
         InvalidProxy,
     ),
+    # No host, and a password cut on an unencoded "/", "?" or "#" after a
+    # head that reads as a port (digits, or nothing): a port then a path.
+    "no-host-port-then-path": (
+        "http://user:12/s3cret",
+        "http://*** isn't a valid proxy: path is meaningless",
+        InvalidProxy,
+    ),
+    "no-host-empty-port-then-path": (
+        "http://user:/s3cret",
+        "http://*** isn't a valid proxy: path is meaningless",
+        InvalidProxy,
+    ),
+    "no-host-port-then-query": (
+        "http://user:12?s3cret",
+        "http://*** isn't a valid proxy: query is meaningless",
+        InvalidProxy,
+    ),
+    "no-user-port-then-path": (
+        "http://:12/s3cret",
+        "http://*** isn't a valid proxy: hostname isn't provided",
+        InvalidProxy,
+    ),
+    "no-host-port-then-path-and-fragment": (
+        "wss://user:12/s3cret#f",
+        "wss://*** isn't a valid proxy: scheme wss isn't supported",
+        InvalidProxy,
+    ),
+    # An address with a port and a path cannot be told from those: it is
+    # written *** too, the refusal's words kept.
+    "address-with-a-path": (
+        "http://127.0.0.1:8080/path",
+        "http://*** isn't a valid proxy: path is meaningless",
+        InvalidProxy,
+    ),
+    # A port then a lone "/" can only be an address: kept as written.
+    "address-with-a-lone-slash": (
+        "ftp://proxy.example:8080/",
+        "ftp://proxy.example:8080/ isn't a valid proxy: scheme ftp isn't supported",
+        InvalidProxy,
+    ),
+    # The ":" of an IPv6 address in brackets are no port's: kept as written,
+    # but with a port.
+    "ipv6-address-with-a-path": (
+        "http://[::1]/x",
+        "http://[::1]/x isn't a valid proxy: path is meaningless",
+        InvalidProxy,
+    ),
+    "ipv6-address-with-a-port-and-a-path": (
+        "http://[::1]:8080/x",
+        "http://*** isn't a valid proxy: path is meaningless",
+        InvalidProxy,
+    ),
 }
 
 _PCM = b"\x00\x01" * 8
