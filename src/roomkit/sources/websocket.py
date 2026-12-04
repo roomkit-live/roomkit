@@ -212,21 +212,7 @@ class WebSocketSource(BaseSourceProvider):
         self._reset_stop()
         self._set_status(SourceStatus.CONNECTING)
 
-        # Build connection kwargs — only include optional keys when explicitly set
-        connect_kwargs: dict[str, Any] = {
-            "uri": self._url,
-            "ping_interval": self._ping_interval,
-            "ping_timeout": self._ping_timeout,
-            "close_timeout": self._close_timeout,
-            "max_size": self._max_size,
-        }
-        # Only include optional keys when a value was provided
-        if self._headers:
-            connect_kwargs["additional_headers"] = self._headers
-        if self._subprotocols is not None:
-            connect_kwargs["subprotocols"] = self._subprotocols
-        if self._origin is not None:
-            connect_kwargs["origin"] = self._origin
+        connect_kwargs = self._connect_kwargs()
 
         # A second, or less if the cap is: the cap bounds every wait.
         backoff = first_backoff = min(1.0, self._max_reconnect_backoff)
@@ -257,6 +243,24 @@ class WebSocketSource(BaseSourceProvider):
 
         # A stop may have raced the connection's own CONNECTED.
         self._set_status(SourceStatus.STOPPED)
+
+    def _connect_kwargs(self) -> dict[str, Any]:
+        """The arguments of ``websockets.connect``: an optional one only when
+        a value was given."""
+        connect_kwargs: dict[str, Any] = {
+            "uri": self._url,
+            "ping_interval": self._ping_interval,
+            "ping_timeout": self._ping_timeout,
+            "close_timeout": self._close_timeout,
+            "max_size": self._max_size,
+        }
+        if self._headers:
+            connect_kwargs["additional_headers"] = self._headers
+        if self._subprotocols is not None:
+            connect_kwargs["subprotocols"] = self._subprotocols
+        if self._origin is not None:
+            connect_kwargs["origin"] = self._origin
+        return connect_kwargs
 
     async def _wait_to_reconnect(self, error: Exception, backoff: float) -> float:
         """Wait *backoff* seconds before connecting again, or until
