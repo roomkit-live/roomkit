@@ -112,11 +112,13 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
 
         Returns ``None`` to signal the caller should fall back to entity
         formatting — when the converter is unavailable, conversion fails, or
-        Telegram refuses the very first send (nothing went out). Any other
-        failure is surfaced instead, so the fallback never re-sends content
-        that may have reached the chat: a first send that timed out, lost its
-        connection or got an answer the provider cannot read as it stands; a
-        later chunk's failure final, so neither does a retry.
+        the very first send was answered with a refusal, any HTTP error
+        status (a 5xx included, which RoomKit retries as a message not sent,
+        RFC §6.7). Any other failure of the first send ends the send as it
+        stands: a timeout or a lost connection, retryable, so a binding's
+        retry policy may send the text again; an answer the provider cannot
+        read, final. A later chunk's failure is final, the chunks before it
+        named.
         """
         try:
             from telegramify_markdown import telegramify_rich
