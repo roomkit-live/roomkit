@@ -461,27 +461,48 @@ class TestStreaming:
         [
             ("handshake", "[]"),
             ("handshake", "nope"),
+            ("handshake", "n" * 5000),
+            ("handshake", "[" * 20000),
             ("stream", "null"),
             ("stream", '"nope"'),
             ("stream", "nope"),
+            ("stream", "[" * 20000),
         ],
-        ids=["ack-list", "ack-no-json", "event-null", "event-text", "event-no-json"],
+        ids=[
+            "ack-list",
+            "ack-no-json",
+            "ack-long",
+            "ack-nested-past-recursion",
+            "event-null",
+            "event-text",
+            "event-no-json",
+            "event-nested-past-recursion",
+        ],
     )
     async def test_a_frame_that_is_no_json_object_raises_the_provider_error(
         self, at: str, frame: str
     ) -> None:
+        """The provider's error, its text bounded, and the socket closed
+        (RMK-2390): a value nested past the parser's recursion raised a
+        RecursionError and left the socket open."""
+        closed = asyncio.Event()
+
         async def handler(ws: ServerConnection) -> None:
             await ws.recv()
             if at == "stream":
                 await ws.send(json.dumps(_ACK))
                 await ws.recv()
             await ws.send(frame)
+            await ws.wait_closed()
+            closed.set()
 
         async with _server(handler) as url:
             with pytest.raises(MetaSTTError) as info:
                 await _collect(_provider(url), AudioChunk(data=_PCM_16K, sample_rate=16000))
+            await asyncio.wait_for(closed.wait(), timeout=1)
 
         assert info.value.retryable is False
+        assert len(str(info.value)) < 300
 
     @pytest.mark.parametrize(
         ("status", "retryable"),
@@ -686,8 +707,20 @@ class TestBatch:
             (400, {"error": "nope"}, None, "(400): nope", False),
             (400, {"error": ["nope"]}, None, "nope", False),
             (400, ["nope"], None, "nope", False),
+            # A long text is cut to 200 characters, as a frame's is.
+            (400, {"error": "n" * 5000}, None, "(400): " + "n" * 200, False),
+            (400, {"error": {"message": "n" * 5000}}, None, "(400): " + "n" * 200, False),
         ],
-        ids=["402", "429", "503", "error-text", "error-list", "body-list"],
+        ids=[
+            "402",
+            "429",
+            "503",
+            "error-text",
+            "error-list",
+            "body-list",
+            "error-text-long",
+            "error-message-long",
+        ],
     )
     async def test_transcribe_maps_error_bodies(
         self, status: int, body: Any, code: str | None, text: str, retryable: bool
@@ -702,6 +735,7 @@ class TestBatch:
         assert info.value.code == code
         assert text in str(info.value)
         assert info.value.retryable is retryable
+        assert len(str(info.value)) < 300
 
     async def test_transcribe_decodes_a_wav_data_uri_locally(self) -> None:
         buffer = io.BytesIO()

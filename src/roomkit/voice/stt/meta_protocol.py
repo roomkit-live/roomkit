@@ -231,8 +231,10 @@ def http_error(response: Any) -> MetaSTTError:
     """
     error = _error_object(response)
     status = response.status_code
+    # Bounded as a frame's text is: a gateway's body may be megabytes long.
+    message = str(error.get("message") or response.text)[:200]
     return MetaSTTError(
-        f"Meta STT request failed ({status}): {error.get('message') or response.text[:200]}",
+        f"Meta STT request failed ({status}): {message}",
         code=error.get("code"),
         error_type=error.get("type"),
         retryable=status == 429 or status >= 500,
@@ -249,10 +251,11 @@ def _error_object(response: Any) -> dict[str, Any]:
 
 
 def _json_object(text: str | bytes) -> dict[str, Any] | None:
-    """*text* read as a JSON object; ``None`` for anything else."""
+    """*text* read as a JSON object; ``None`` for anything else, a value
+    nested deeper than the parser recurses included."""
     try:
         value = json.loads(text)
-    except ValueError:
+    except (ValueError, RecursionError):
         return None
     return value if isinstance(value, dict) else None
 
