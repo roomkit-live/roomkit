@@ -665,8 +665,9 @@ class _Clock:
 
 
 class _Waits:
-    """The ``asyncio`` module as the source reads it: its sleeps recorded
-    and not taken; the source stopped at the ``stop_after``-th."""
+    """The ``asyncio`` module as the source reads it: its waits before a
+    reconnect, waits on its stop, recorded and not taken; the source stopped
+    at the ``stop_after``-th."""
 
     def __init__(self, stop_after: int, stop: Callable[[], Any]) -> None:
         self.slept: list[float] = []
@@ -676,10 +677,11 @@ class _Waits:
     def __getattr__(self, name: str) -> Any:
         return getattr(asyncio, name)
 
-    async def sleep(self, delay: float) -> None:
-        self.slept.append(delay)
+    async def wait_for(self, waited: Any, timeout: float) -> Any:
+        self.slept.append(timeout)
         if len(self.slept) == self._stop_after:
             await self._stop()
+        return await asyncio.wait_for(waited, 0)
 
 
 async def _run_source_once(
@@ -832,6 +834,48 @@ class TestBuzzRelaySourceLifecycle:
 
         await asyncio.wait_for(source.start(emit), timeout=2)
         assert waits.slept == [1.0, 2.0, 1.0, 2.0, 1.0, 2.0]
+
+    async def test_stop_ends_the_wait_before_a_reconnect(self, buzz_source, monkeypatch) -> None:
+        """A stop while the source waits to connect again ends start() at
+        once, stopped, without another attempt (RMK-2408)."""
+        monkeypatch.setattr(buzz_module, "_INITIAL_BACKOFF", 30.0)
+        source = buzz_source(
+            config=BuzzConfig(
+                relay_url="wss://relay",
+                private_key="nsec1secret",
+                auto_join=False,
+                announce_presence=False,
+            )
+        )
+        attempts: list[int] = []
+
+        async def connect() -> None:
+            attempts.append(len(attempts) + 1)
+            raise ConnectionRefusedError("nothing listens")
+
+        source.client.connect = connect
+        waiting = asyncio.Event()
+
+        def watch(status: SourceStatus) -> None:
+            if status is SourceStatus.RECONNECTING:
+                waiting.set()
+
+        source._watch_status(watch)
+
+        async def emit(message: Any) -> Any: ...
+
+        starting = asyncio.create_task(source.start(emit))
+        try:
+            # RECONNECTING and the wait it starts are one step of the source.
+            await asyncio.wait_for(waiting.wait(), 1)
+            await source.stop()
+            await asyncio.wait_for(starting, 1)
+        finally:
+            starting.cancel()
+            await asyncio.gather(starting, return_exceptions=True)
+
+        assert attempts == [1]
+        assert source.status is SourceStatus.STOPPED
 
     @pytest.mark.parametrize("closed", ["before_auth", "once_connected", "subscription_ended"])
     async def test_a_deleted_community_stops_the_source(self, buzz_source, closed) -> None:

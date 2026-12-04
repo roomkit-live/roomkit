@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import types
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
@@ -614,15 +613,10 @@ class TestReceiveLoop:
 
         import roomkit.sources.neonize as nz_module
 
-        # The source looks at its stop signal once a second: once in 10 ms here.
-        real_sleep = asyncio.sleep
-        ticking = types.SimpleNamespace(**vars(asyncio))
-        ticking.sleep = lambda delay, result=None: real_sleep(min(delay, 0.01), result)
-        monkeypatch.setattr(nz_module, "asyncio", ticking)
-
         monkeypatch.setattr(nz_module, "HAS_NEONIZE", True)
+        connected = asyncio.Event()
         mock_client = MagicMock()
-        mock_client.connect = AsyncMock()
+        mock_client.connect = AsyncMock(side_effect=connected.set)
         mock_client.disconnect = MagicMock()
         mock_client.event = lambda cls: lambda fn: fn
         monkeypatch.setattr(nz_module, "NewAClient", MagicMock(return_value=mock_client))
@@ -643,12 +637,14 @@ class TestReceiveLoop:
             return InboundResult()
 
         task = asyncio.create_task(source.start(emit))
-        await asyncio.sleep(0.05)
+        # The connection and the idle wait after it are one step of start().
+        await asyncio.wait_for(connected.wait(), 1)
 
         assert source.status in (SourceStatus.CONNECTING, SourceStatus.CONNECTED)
 
         await source.stop()
-        await asyncio.wait_for(task, 1.0)  # the loop ends at its next look
+        # At once, where it ended at its next look, up to a second later (RMK-2408).
+        await asyncio.wait_for(task, 0.5)
 
     async def test_message_counting(self) -> None:
         from roomkit.sources.neonize import WhatsAppPersonalSourceProvider

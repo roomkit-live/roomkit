@@ -543,9 +543,15 @@ class BuzzRelaySource(BaseSourceProvider):
             self._set_status(SourceStatus.RECONNECTING)
             if close_code == _CLOSE_GRACEFUL_RESTART or _lasted(connected_at):
                 backoff = _INITIAL_BACKOFF
-            await asyncio.sleep(backoff)
+            await self._wait_to_reconnect(backoff)
             backoff = min(backoff * 2, _MAX_BACKOFF)
         self._set_status(SourceStatus.STOPPED)
+
+    async def _wait_to_reconnect(self, backoff: float) -> None:
+        """Wait *backoff* seconds before connecting again, or until
+        :meth:`stop`."""
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(self._stop_event.wait(), backoff)
 
     def _report_failure(self, exc: Exception) -> None:
         """Say why the connection ended, in the status and the log: nothing

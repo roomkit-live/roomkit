@@ -565,9 +565,8 @@ class WhatsAppPersonalSourceProvider(BaseSourceProvider):
         # -- connect and idle ------------------------------------------------
         try:
             await client.connect()
-
-            while not self._should_stop():
-                await asyncio.sleep(1)
+            # The client's handlers do the work, until stop().
+            await self._stop_event.wait()
         except asyncio.CancelledError:
             raise
         except Exception as e:
