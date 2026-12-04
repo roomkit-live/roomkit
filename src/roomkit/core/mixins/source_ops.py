@@ -83,14 +83,15 @@ class SourceOpsMixin(HelpersMixin):
         Framework events tell the source's life (RFC §8.2):
         ``source_attached`` once attached; ``source_connected`` each time a
         :class:`~roomkit.sources.base.BaseSourceProvider` becomes CONNECTED
-        while attached, after ``source_attached`` reached every handler (a
-        source on the bare interface tells no connection); ``source_error``
-        each time ``start()`` raises while the kit is open, and
-        ``source_exhausted`` when the restarts are spent.
+        from another status while attached, after ``source_attached`` reached
+        every handler (a source on the bare interface tells no connection,
+        and one that reconnects without leaving CONNECTED is not announced
+        again); ``source_error`` each time ``start()`` raises while the kit
+        is open, and ``source_exhausted`` when the restarts are spent.
         ``source_disconnected`` follows ``source_detached`` at a detach or
         the kit's close, and is emitted alone when ``start()`` returns on
         its own once a connection was announced: the kit lets the source
-        go. A connection lost while the source stays attached (it
+        go. The loss of a connection while the source stays attached (it
         reconnects itself, or fails and is restarted) is not announced.
 
         Args:
