@@ -196,22 +196,29 @@ class _Entered:
 
 
 class _GatedSource(BaseSourceProvider):
-    """Connects once its gate opens, then waits to be stopped; ``reconnect``
-    drops the connection and makes it again."""
+    """Connects once its gate opens, unless told it ``connects`` not, then
+    waits to be stopped; ``reconnect`` drops the connection and makes it
+    again. ``returned`` is set once start() returns."""
 
-    def __init__(self) -> None:
+    def __init__(self, *, connects: bool = True) -> None:
         super().__init__()
         self.gate = asyncio.Event()
+        self.connects = connects
+        self.returned = asyncio.Event()
 
     @property
     def name(self) -> str:
         return "gated"
 
     async def start(self, emit: EmitCallback) -> None:
-        self._set_status(SourceStatus.CONNECTING)
-        await self.gate.wait()
-        self._set_status(SourceStatus.CONNECTED)
-        await self._stop_event.wait()
+        try:
+            self._set_status(SourceStatus.CONNECTING)
+            await self.gate.wait()
+            if self.connects:
+                self._set_status(SourceStatus.CONNECTED)
+            await self._stop_event.wait()
+        finally:
+            self.returned.set()
 
     def reconnect(self) -> None:
         self._set_status(SourceStatus.RECONNECTING)
@@ -661,15 +668,30 @@ class TestSourceFrameworkEvents:
         finally:
             await kit.close()
 
-    @pytest.mark.parametrize("news", ["connected", "disconnected"])
-    async def test_a_source_s_news_waits_for_the_attachment_s_handlers(self, news: str) -> None:
-        # The source connects, or connects and ends (RMK-2395), while a
-        # source_attached handler is suspended: the news reaches the handlers
-        # once the attachment has.
+    @pytest.mark.parametrize(
+        ("story", "told"),
+        [
+            # The close's detach tells the end of a source still attached.
+            ("connects", ["attached: end", "connected", "disconnected"]),
+            ("connects-and-ends", ["attached: end", "connected", "disconnected"]),
+            ("ends-unconnected", ["attached: end"]),
+            # The detach tells the end; the connection it cut short is no news.
+            ("connects-then-detached", ["disconnected", "attached: end"]),
+        ],
+        ids=["connects", "connects-and-ends", "ends-unconnected", "connects-then-detached"],
+    )
+    async def test_a_source_s_news_waits_for_the_attachment_s_handlers(
+        self, story: str, told: list[str]
+    ) -> None:
+        # The source connects, connects and ends, ends without having
+        # connected, or connects and is detached (RMK-2395), while a
+        # source_attached handler is suspended: its news reaches the
+        # handlers once the attachment has, a disconnection after its
+        # connection, and only for a source that was announced connected.
         kit = RoomKit()
-        source = _GatedSource()
+        source = _GatedSource(connects=story != "ends-unconnected")
         source.gate.set()
-        if news == "disconnected":
+        if story in ("connects-and-ends", "ends-unconnected"):
             source.end()
         handler_may_end = asyncio.Event()
         events: list[str] = []
@@ -680,21 +702,89 @@ class TestSourceFrameworkEvents:
             await handler_may_end.wait()
             events.append("attached: end")
 
-        @kit.on(f"source_{news}")
-        async def told(event) -> None:
-            events.append(news)
+        for name in ("source_connected", "source_disconnected"):
+
+            @kit.on(name)
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
 
         try:
             attaching = asyncio.create_task(kit.attach_source("ch1", source))
-            await until(lambda: source.status is SourceStatus.CONNECTED)
+            if source.connects:
+                await until(lambda: source.status is SourceStatus.CONNECTED)
+            else:
+                await asyncio.wait_for(source.returned.wait(), 1)
             await asyncio.sleep(0)
             assert events == ["attached: begin"]
+            if story == "connects-then-detached":
+                await kit.detach_source("ch1")
             handler_may_end.set()
             await attaching
-            await until(lambda: len(events) == 3)
-            assert events == ["attached: begin", "attached: end", news]
+            if "connected" in told:
+                await until(lambda: "connected" in events)
         finally:
             await kit.close()
+
+        assert events == ["attached: begin", *told]
+
+    async def test_a_connection_a_thread_tells_after_the_source_ended_is_no_news(
+        self,
+    ) -> None:
+        # A source may tell its status from a thread, whose news reaches the
+        # kit's loop later: once the source has ended on its own and left the
+        # kit, a connection told that late is no news (RMK-2395).
+        kit = RoomKit()
+        source = _GatedSource(connects=False)
+        source.gate.set()
+        events: list[str] = []
+        for name in ("source_connected", "source_disconnected"):
+
+            @kit.on(name)
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        try:
+            await kit.attach_source("ch1", source)
+            listener = source._status_listener
+            assert listener is not None
+            source.end()
+            await asyncio.wait_for(source.returned.wait(), 1)
+            await until(lambda: kit.list_sources() == {})
+            await asyncio.to_thread(listener, SourceStatus.CONNECTED)
+        finally:
+            await kit.close()
+
+        assert events == []
+
+    @pytest.mark.parametrize("news", ["connected", "disconnected"])
+    async def test_a_source_s_news_still_told_at_the_close_is_cut_after_the_grace(
+        self, news: str
+    ) -> None:
+        # The kit tells a source's connection, and its own end (RMK-2395), as
+        # its running work: the close gives a handler still running its
+        # grace, then cuts it (RFC §12.10.4), and nothing is left running.
+        kit = RoomKit(close_grace=0.01)
+        source = _GatedSource()
+        source.gate.set()
+        if news == "disconnected":
+            source.end()
+        entered = asyncio.Event()
+        outcome: list[str] = []
+
+        @kit.on(f"source_{news}")
+        async def slow(event) -> None:
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                outcome.append("cut")
+                raise
+
+        await kit.attach_source("ch1", source)
+        await asyncio.wait_for(entered.wait(), 1)
+        await kit.close()
+
+        assert outcome == ["cut"]
 
     async def test_a_connection_told_from_another_thread_is_announced_on_the_kit_s_loop(
         self,

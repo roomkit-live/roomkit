@@ -130,14 +130,12 @@ class SourceOpsMixin(HelpersMixin):
                 return await self.process_inbound(msg)
 
         self._sources[channel_id] = source
-        attached = asyncio.Event()
-        self._announce_connections(channel_id, source, attached)
+        announcer = self._announce_connections(channel_id, source)
         self._source_tasks[channel_id] = asyncio.create_task(
             self._run_source(
                 channel_id,
                 source,
                 emit,
-                attached,
                 auto_restart,
                 restart_delay,
                 max_restart_delay,
@@ -157,27 +155,34 @@ class SourceOpsMixin(HelpersMixin):
                 data={"source_name": source.name},
             )
         finally:
-            attached.set()
+            if announcer is not None:
+                announcer.attached.set()
 
     def _announce_connections(
-        self, channel_id: str, source: SourceProvider, attached: asyncio.Event
-    ) -> None:
+        self, channel_id: str, source: SourceProvider
+    ) -> _ConnectionAnnouncer | None:
         """Emit ``source_connected`` each time *source* becomes CONNECTED
-        while attached to *channel_id*, once *attached* is set (RFC §8.2): a
+        while attached to *channel_id* (RFC §8.2): a
         :class:`~roomkit.sources.base.BaseSourceProvider` tells its changes of
         status through ``_set_status``. A source on the bare interface tells
         none, and is never announced connected."""
-        if isinstance(source, BaseSourceProvider):
-            source._watch_status(_ConnectionAnnouncer(self, channel_id, source, attached))
-
-    def _stop_announcing(self, source: SourceProvider) -> None:
-        """Stop listening to *source*, which left this kit, unless a kit it
-        was attached to since listens to it now."""
         if not isinstance(source, BaseSourceProvider):
-            return
+            return None
+        announcer = _ConnectionAnnouncer(self, channel_id, source)
+        source._watch_status(announcer)
+        return announcer
+
+    def _stop_announcing(self, source: SourceProvider) -> _ConnectionAnnouncer | None:
+        """Stop listening to *source*, which left this kit, unless a kit it
+        was attached to since listens to it now; the listener stopped, if any."""
+        if not isinstance(source, BaseSourceProvider):
+            return None
         listener = source._status_listener
-        if isinstance(listener, _ConnectionAnnouncer) and listener.kit is self:
-            source._watch_status(None)
+        if not (isinstance(listener, _ConnectionAnnouncer) and listener.kit is self):
+            return None
+        source._watch_status(None)
+        listener.listening = False
+        return listener
 
     async def detach_source(self, channel_id: str) -> None:
         """Detach and stop an event-driven source.
@@ -197,7 +202,10 @@ class SourceOpsMixin(HelpersMixin):
         task = self._source_tasks.pop(channel_id, None)
         if source is None:
             raise SourceNotFoundError(f"No source attached to channel {channel_id}")
-        self._stop_announcing(source)
+        announcer = self._stop_announcing(source)
+        if announcer is not None:
+            # A connection not told yet is no news: the detach tells the end.
+            announcer.dropped = True
 
         # The source stops first, then its runner task. A cut (the kit's
         # close once its grace ran out, RFC §12.10.4) stops waiting for
@@ -232,7 +240,6 @@ class SourceOpsMixin(HelpersMixin):
         channel_id: str,
         source: SourceProvider,
         emit: Callable[[InboundMessage], Awaitable[InboundResult]],
-        attached: asyncio.Event,
         auto_restart: bool,
         restart_delay: float,
         max_restart_delay: float,
@@ -254,7 +261,7 @@ class SourceOpsMixin(HelpersMixin):
                 await source.start(emit)
                 # Clean exit - source stopped normally
                 logger.info("Source %s stopped cleanly", source.name)
-                self._let_ended_source_go(channel_id, source, attached)
+                self._let_ended_source_go(channel_id, source)
                 break
             except asyncio.CancelledError:
                 logger.debug("Source %s cancelled", source.name)
@@ -308,30 +315,33 @@ class SourceOpsMixin(HelpersMixin):
                 # Exponential backoff: double delay, cap at max
                 current_delay = min(current_delay * 2, max_restart_delay)
 
-    def _let_ended_source_go(
-        self, channel_id: str, source: SourceProvider, attached: asyncio.Event
-    ) -> None:
+    def _let_ended_source_go(self, channel_id: str, source: SourceProvider) -> None:
         """*source*'s start() returned on its own: the kit lets it go, and
-        emits ``source_disconnected`` for it (RFC §8.2), once *attached* is
-        set, as the kit's running work, which its close waits for or cuts
-        (RFC §12.10.4). A start() that a detach or the close ended is theirs
-        to tell: they took the source back first."""
+        announces it disconnected (RFC §8.2) as its running work, which the
+        close waits for or cuts (RFC §12.10.4). A start() that a detach or the
+        close ended is theirs to tell: they took the source back first."""
         if self._sources.get(channel_id) is not source:
             return
         del self._sources[channel_id]
         self._source_tasks.pop(channel_id, None)
-        self._stop_announcing(source)
+        announcer = self._stop_announcing(source)
+        if announcer is None:
+            return  # never announced connected, so never disconnected
         task = start_named(
-            self._announce_disconnection(channel_id, source, attached),
+            self._announce_disconnection(channel_id, source, announcer),
             name=f"roomkit-source-disconnected-{channel_id}",
         )
         task.add_done_callback(self._pending_hook_tasks.discard)
         self._pending_hook_tasks.add(task)
 
     async def _announce_disconnection(
-        self, channel_id: str, source: SourceProvider, attached: asyncio.Event
+        self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer
     ) -> None:
-        await attached.wait()
+        """Emit ``source_disconnected`` after the news of *source*'s
+        connections, and only if one was told: a source never announced
+        connected is not announced disconnected."""
+        if not await announcer.told():
+            return
         await self._emit_framework_event(
             "source_disconnected",
             channel_id=channel_id,
@@ -367,16 +377,18 @@ class _ConnectionAnnouncer:
     the kit's loop each time the source becomes CONNECTED, once the
     attachment's ``source_attached`` has reached every handler."""
 
-    def __init__(
-        self,
-        kit: SourceOpsMixin,
-        channel_id: str,
-        source: SourceProvider,
-        attached: asyncio.Event,
-    ) -> None:
+    def __init__(self, kit: SourceOpsMixin, channel_id: str, source: SourceProvider) -> None:
         self.kit = kit
-        self.attached = attached
+        self.attached = asyncio.Event()
         """Set once ``source_attached`` was emitted: a connection waits for it."""
+        self.listening = True
+        """False once the source left the kit: a connection it told from a
+        thread, not scheduled yet, is no news."""
+        self.dropped = False
+        """Set by a detach or the close, which tell the end: a connection not
+        announced yet is no news then."""
+        self._announced = False
+        self._pending: set[asyncio.Task[None]] = set()
         self._channel_id = channel_id
         self._source = source
         self._loop = asyncio.get_running_loop()
@@ -399,19 +411,31 @@ class _ConnectionAnnouncer:
     def _schedule(self) -> None:
         """Start this connection's announcement, held as the kit's running
         work, which its close waits for or cuts (RFC §12.10.4)."""
+        if not self.listening:
+            return
         task = self._loop.create_task(
             self._announce(), name=f"roomkit-source-connected-{self._channel_id}"
         )
-        task.add_done_callback(self.kit._pending_hook_tasks.discard)
-        self.kit._pending_hook_tasks.add(task)
+        for held in (self.kit._pending_hook_tasks, self._pending):
+            task.add_done_callback(held.discard)
+            held.add(task)
 
     async def _announce(self) -> None:
         await self.attached.wait()
         kit = self.kit
-        if kit._closed or kit._sources.get(self._channel_id) is not self._source:
-            return  # the source left, or the kit closes: no news of it
+        if kit._closed or self.dropped:
+            return  # the kit took the source back, or closes: no news of it
+        self._announced = True
         await kit._emit_framework_event(
             "source_connected",
             channel_id=self._channel_id,
             data={"source_name": self._source.name},
         )
+
+    async def told(self) -> bool:
+        """Wait for the connections not announced yet; whether one was. A
+        source that ended on its own is announced disconnected after them,
+        and only then."""
+        if self._pending:
+            await asyncio.wait(set(self._pending))
+        return self._announced
