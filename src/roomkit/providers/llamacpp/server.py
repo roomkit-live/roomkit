@@ -18,6 +18,7 @@ import httpx2
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp.binary import LlamaBinary, resolve_binary
 from roomkit.providers.llamacpp.config import LlamaCppConfig
+from roomkit.providers.utils import masking_url_refusal
 
 logger = logging.getLogger("roomkit.providers.llamacpp")
 
@@ -111,7 +112,7 @@ class LlamaServer:
 
     async def _wait_ready(self, process: asyncio.subprocess.Process) -> None:
         deadline = time.monotonic() + self._config.startup_timeout
-        async with httpx2.AsyncClient(timeout=5) as client:
+        async with masking_url_refusal(lambda: httpx2.AsyncClient(timeout=5)) as client:
             while time.monotonic() < deadline:
                 if process.returncode is not None:
                     await self._drain_output()

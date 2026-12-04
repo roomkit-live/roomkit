@@ -68,6 +68,7 @@ from roomkit.providers.openai.models import MODELS
 from roomkit.providers.utils import (
     _aclose_stream,
     import_openai,
+    masking_url_refusal,
     openai_http_client,
     openai_timeout,
 )
@@ -152,13 +153,15 @@ class OpenAIAIProvider(AIProvider):
         self._config = config
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = _openai.APIConnectionError
-        self._client = _openai.AsyncOpenAI(
-            api_key=config.api_key.get_secret_value(),
-            base_url=config.base_url,
-            timeout=openai_timeout(_openai, config),
-            max_retries=config.max_retries,
-            default_headers=config.default_headers,
-            http_client=openai_http_client(_openai, transport),
+        self._client = masking_url_refusal(
+            lambda: _openai.AsyncOpenAI(
+                api_key=config.api_key.get_secret_value(),
+                base_url=config.base_url,
+                timeout=openai_timeout(_openai, config),
+                max_retries=config.max_retries,
+                default_headers=config.default_headers,
+                http_client=openai_http_client(_openai, transport),
+            )
         )
 
     @property

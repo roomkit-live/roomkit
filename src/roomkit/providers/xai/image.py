@@ -30,7 +30,12 @@ from roomkit.providers.image.base import (
     payload_mime_type,
     to_data_uri,
 )
-from roomkit.providers.utils import import_openai, openai_http_client, openai_timeout
+from roomkit.providers.utils import (
+    import_openai,
+    masking_url_refusal,
+    openai_http_client,
+    openai_timeout,
+)
 from roomkit.providers.xai.config import XAIImageConfig
 from roomkit.providers.xai.image_models import MODELS
 
@@ -87,14 +92,16 @@ class XAIImageProvider(ImageProvider):
         # The client openai 3.x runs on, installed with it: its errors are read.
         self._httpx2 = import_module("httpx2")
         self._images_response_cls = _openai.types.ImagesResponse
-        self._client = _openai.AsyncOpenAI(
-            api_key=config.api_key.get_secret_value(),
-            base_url=config.base_url,
-            timeout=openai_timeout(_openai, config),
-            # No SDK retry: a paid generation is never retried automatically
-            # (RFC §25.2).
-            max_retries=0,
-            http_client=openai_http_client(_openai, transport),
+        self._client = masking_url_refusal(
+            lambda: _openai.AsyncOpenAI(
+                api_key=config.api_key.get_secret_value(),
+                base_url=config.base_url,
+                timeout=openai_timeout(_openai, config),
+                # No SDK retry: a paid generation is never retried automatically
+                # (RFC §25.2).
+                max_retries=0,
+                http_client=openai_http_client(_openai, transport),
+            )
         )
 
     @property

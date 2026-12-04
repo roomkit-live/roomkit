@@ -48,7 +48,7 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
-from roomkit.providers.utils import http_timeout, parse_data_uri
+from roomkit.providers.utils import http_timeout, masking_url_refusal, parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
@@ -194,7 +194,9 @@ class VoxtralSTTProvider(STTProvider):
 
     def _http_client(self) -> httpx2.AsyncClient:
         if self._http is None:
-            self._http = httpx2.AsyncClient(timeout=http_timeout(self._config))
+            self._http = masking_url_refusal(
+                lambda: httpx2.AsyncClient(timeout=http_timeout(self._config))
+            )
         return self._http
 
     # ------------------------------------------------------------------

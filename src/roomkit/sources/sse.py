@@ -13,6 +13,7 @@ import httpx2
 from roomkit.models.channel import RateLimit
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
+from roomkit.providers.utils import masking_url_refusal
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 from roomkit.telemetry.redaction import safe_url
 
@@ -181,11 +182,7 @@ class SSESource(BaseSourceProvider):
         backoff = 1.0
         while not self._should_stop():
             try:
-                # ``read=None`` keeps the stream open through idle periods
-                # between events; the connect is bounded on its own so a dead
-                # host is given up on in seconds, not after ``timeout``.
-                timeout = httpx2.Timeout(self._timeout, connect=self._connect_timeout, read=None)
-                async with httpx2.AsyncClient(timeout=timeout) as client:
+                async with self._connection_client() as client:
                     self._client = client
 
                     # No bound on an event's size: httpx2's default refuses
@@ -221,6 +218,13 @@ class SSESource(BaseSourceProvider):
 
         # A stop may have raced the connection's own CONNECTED.
         self._set_status(SourceStatus.STOPPED)
+
+    def _connection_client(self) -> httpx2.AsyncClient:
+        """The client for one connection. ``read=None`` keeps the stream open
+        through idle periods between events; the connect is bounded on its
+        own so a dead host is given up on in seconds, not after ``timeout``."""
+        timeout = httpx2.Timeout(self._timeout, connect=self._connect_timeout, read=None)
+        return masking_url_refusal(lambda: httpx2.AsyncClient(timeout=timeout))
 
     def _request_headers(self) -> dict[str, str]:
         """The caller's headers, with Last-Event-ID for resumption. The

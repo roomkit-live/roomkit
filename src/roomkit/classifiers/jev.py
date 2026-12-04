@@ -29,6 +29,7 @@ from roomkit.classifiers.base import (
     YesNoAnswer,
     check_answers,
 )
+from roomkit.providers.utils import masking_url_refusal
 
 
 def _import_sdk() -> Any:
@@ -69,8 +70,8 @@ class JevClassifier(Classifier):
         self._model = model
         self._timeout = timeout
         self._owns_client = client is None
-        self._client = client or self._sdk.AsyncTypeSafeClient(
-            api_key=api_key, model=model, timeout=timeout
+        self._client = client or masking_url_refusal(
+            lambda: self._sdk.AsyncTypeSafeClient(api_key=api_key, model=model, timeout=timeout)
         )
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:

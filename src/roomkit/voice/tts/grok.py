@@ -15,7 +15,7 @@ from urllib.parse import urlencode
 import httpx2
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import http_timeout, masking_url_refusal
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import streamed_format
 from roomkit.voice.tts.base import TTSProvider
@@ -103,13 +103,15 @@ class GrokTTSProvider(TTSProvider):
 
     def _get_client(self) -> httpx2.AsyncClient:
         if self._client is None:
-            self._client = httpx2.AsyncClient(
-                base_url=self._config.base_url,
-                headers={
-                    "Authorization": f"Bearer {self._config.api_key}",
-                    "Content-Type": "application/json",
-                },
-                timeout=http_timeout(self._config),
+            self._client = masking_url_refusal(
+                lambda: httpx2.AsyncClient(
+                    base_url=self._config.base_url,
+                    headers={
+                        "Authorization": f"Bearer {self._config.api_key}",
+                        "Content-Type": "application/json",
+                    },
+                    timeout=http_timeout(self._config),
+                )
             )
         return self._client
 

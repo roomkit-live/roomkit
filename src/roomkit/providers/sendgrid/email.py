@@ -11,7 +11,7 @@ from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RichContent, RoomEvent, TextContent
 from roomkit.providers.email.base import EmailProvider
 from roomkit.providers.sendgrid.config import SendGridConfig
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import http_timeout, masking_url_refusal
 
 
 class SendGridProvider(EmailProvider):
@@ -19,8 +19,8 @@ class SendGridProvider(EmailProvider):
 
     def __init__(self, config: SendGridConfig) -> None:
         self._config = config
-        self._client: httpx2.AsyncClient = httpx2.AsyncClient(
-            timeout=http_timeout(config),
+        self._client: httpx2.AsyncClient = masking_url_refusal(
+            lambda: httpx2.AsyncClient(timeout=http_timeout(config))
         )
 
     async def send(

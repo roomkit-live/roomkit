@@ -36,7 +36,7 @@ from roomkit.providers.image.base import (
 )
 from roomkit.providers.openrouter.config import OpenRouterImageConfig
 from roomkit.providers.openrouter.image_models import MODELS
-from roomkit.providers.utils import http_timeout, refuse_httpx_transport
+from roomkit.providers.utils import http_timeout, masking_url_refusal, refuse_httpx_transport
 
 
 class OpenRouterImageProvider(ImageProvider):
@@ -53,11 +53,13 @@ class OpenRouterImageProvider(ImageProvider):
         transport built on ``httpx`` raises ``TypeError``."""
         refuse_httpx_transport(transport, type(self).__name__)
         self._config = config
-        self._http = httpx2.AsyncClient(
-            base_url=config.base_url.rstrip("/"),
-            timeout=http_timeout(config),
-            headers=self._headers(config),
-            transport=transport,
+        self._http = masking_url_refusal(
+            lambda: httpx2.AsyncClient(
+                base_url=config.base_url.rstrip("/"),
+                timeout=http_timeout(config),
+                headers=self._headers(config),
+                transport=transport,
+            )
         )
 
     @staticmethod

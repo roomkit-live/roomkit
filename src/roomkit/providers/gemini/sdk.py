@@ -46,7 +46,7 @@ from typing import Any, NamedTuple
 
 import httpx2
 
-from roomkit.providers.utils import HTTPTimeouts, http_timeout
+from roomkit.providers.utils import HTTPTimeouts, http_timeout, masking_url_refusal
 
 logger = logging.getLogger("roomkit.providers.gemini.sdk")
 
@@ -203,33 +203,37 @@ def _build_client(
     # first because the SDK takes it as an argument; should ``genai.Client``
     # then reject the key, a client that never sent a request holds nothing
     # to release.
-    http = httpx2.AsyncClient(
-        timeout=timeout,
-        follow_redirects=True,
-        event_hooks={"request": [_restore_client_timeout(timeout)]},
+    http = masking_url_refusal(
+        lambda: httpx2.AsyncClient(
+            timeout=timeout,
+            follow_redirects=True,
+            event_hooks={"request": [_restore_client_timeout(timeout)]},
+        )
     )
     with _without_env_key_warning(explicit_key="api_key" in client_kwargs):
-        client = genai.Client(
-            **client_kwargs,
-            http_options=genai.types.HttpOptions(
-                api_version=api_version,
-                # The sync client is built by the SDK regardless; same budget.
-                # It is built on httpx when GOOGLE_GENAI_HTTP_CLIENT says so,
-                # and httpx cannot read httpx2's Timeout: as a tuple, each
-                # package reads the budget into its own.
-                client_args={
-                    "timeout": (timeout.connect, timeout.read, timeout.write, timeout.pool)
-                },
-                httpx_async_client=http,
-                # One attempt, so no retry, on the classic and the Interactions
-                # paths alike; an impossible HTTP status keeps any status from
-                # being retried, so a paid POST is never sent twice.
-                **(
-                    {"retry_options": {"attempts": 1, "http_status_codes": [0]}}
-                    if disable_retries
-                    else {}
+        client = masking_url_refusal(
+            lambda: genai.Client(
+                **client_kwargs,
+                http_options=genai.types.HttpOptions(
+                    api_version=api_version,
+                    # The sync client is built by the SDK regardless; same budget.
+                    # It is built on httpx when GOOGLE_GENAI_HTTP_CLIENT says so,
+                    # and httpx cannot read httpx2's Timeout: as a tuple, each
+                    # package reads the budget into its own.
+                    client_args={
+                        "timeout": (timeout.connect, timeout.read, timeout.write, timeout.pool)
+                    },
+                    httpx_async_client=http,
+                    # One attempt, so no retry, on the classic and the Interactions
+                    # paths alike; an impossible HTTP status keeps any status from
+                    # being retried, so a paid POST is never sent twice.
+                    **(
+                        {"retry_options": {"attempts": 1, "http_status_codes": [0]}}
+                        if disable_retries
+                        else {}
+                    ),
                 ),
-            ),
+            )
         )
     return GenaiClient(client, http, genai.types)
 

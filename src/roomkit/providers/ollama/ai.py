@@ -13,6 +13,7 @@ want real-time thinking or explicit control over the reasoning phase.
 from __future__ import annotations
 
 import asyncio
+import importlib
 import time
 from collections.abc import AsyncIterator
 from typing import Any
@@ -55,7 +56,7 @@ from roomkit.providers.ai.tool_declaration import chat_tool_declarations
 from roomkit.providers.ollama import sdk_patch
 from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.ollama.models import MODELS
-from roomkit.providers.utils import _aclose_stream, httpx_timeout
+from roomkit.providers.utils import _aclose_stream, httpx_timeout, masking_url_refusal
 
 # Bounded parallelism for the per-model ``/api/show`` fan-out in
 # ``list_models``. Local Ollama serialises heavy work anyway; 8 keeps the
@@ -97,7 +98,9 @@ class OllamaAIProvider(AIProvider):
 
     def __init__(self, config: OllamaConfig) -> None:
         try:
-            import ollama as _ollama
+            # The SDK builds a client of its own when imported, so a proxy
+            # variable it cannot read is refused there first.
+            _ollama = masking_url_refusal(lambda: importlib.import_module("ollama"))
         except ImportError as exc:
             raise ImportError(
                 "ollama is required for OllamaAIProvider. "
@@ -107,10 +110,12 @@ class OllamaAIProvider(AIProvider):
         self._response_error = _ollama.ResponseError
         # The module the client comes from, for the SDK patch (sdk_patch.py).
         self._sdk = _ollama
-        self._client = _ollama.AsyncClient(
-            host=config.host,
-            timeout=httpx_timeout(config),
-            headers=self._build_headers(config),
+        self._client = masking_url_refusal(
+            lambda: _ollama.AsyncClient(
+                host=config.host,
+                timeout=httpx_timeout(config),
+                headers=self._build_headers(config),
+            )
         )
 
     @staticmethod

@@ -43,6 +43,7 @@ from roomkit.providers.ai.response_schema import check_schema_answer, check_sche
 from roomkit.providers.openai.config import refuses_custom_temperature, refuses_max_tokens
 from roomkit.providers.utils import (
     import_openai,
+    masking_url_refusal,
     openai_http_client,
     openai_timeout,
     refuse_httpx_transport,
@@ -145,11 +146,13 @@ class OpenAIVisionProvider(VisionProvider):
         """Lazy-init the AsyncOpenAI client."""
         if self._client is None:
             openai = import_openai("OpenAIVisionProvider", "openai")
-            self._client = openai.AsyncOpenAI(
-                api_key=self._config.api_key,
-                base_url=self._config.base_url,
-                timeout=openai_timeout(openai, self._config),
-                http_client=openai_http_client(openai, self._transport),
+            self._client = masking_url_refusal(
+                lambda: openai.AsyncOpenAI(
+                    api_key=self._config.api_key,
+                    base_url=self._config.base_url,
+                    timeout=openai_timeout(openai, self._config),
+                    http_client=openai_http_client(openai, self._transport),
+                )
             )
         return self._client
 

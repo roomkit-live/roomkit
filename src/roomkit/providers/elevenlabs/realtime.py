@@ -31,6 +31,7 @@ from typing import Any, NoReturn, cast
 from roomkit.providers.elevenlabs import sdk_patch
 from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.providers.elevenlabs.voices import VOICES as _VOICES
+from roomkit.providers.utils import masking_url_refusal
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
@@ -119,7 +120,9 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         """List voices the account exposes via the ElevenLabs voices API."""
         from elevenlabs import ElevenLabs
 
-        client = ElevenLabs(api_key=self._config.api_key.get_secret_value())
+        client = masking_url_refusal(
+            lambda: ElevenLabs(api_key=self._config.api_key.get_secret_value())
+        )
         resp = await asyncio.to_thread(client.voices.get_all)
         live = [
             VoiceInfo(
@@ -225,7 +228,9 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
 
         # Create SDK client (pass base_url for regional endpoints)
         base_url = self._config.base_url.replace("wss://", "https://").replace("ws://", "http://")
-        client = ElevenLabs(api_key=self._config.api_key.get_secret_value(), base_url=base_url)
+        client = masking_url_refusal(
+            lambda: ElevenLabs(api_key=self._config.api_key.get_secret_value(), base_url=base_url)
+        )
 
         conversation = sdk_patch.conversation(AsyncConversation)(
             client,

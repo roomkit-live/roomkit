@@ -22,7 +22,7 @@ from roomkit.providers.sms.meta import (
     extract_media_urls,
     extract_text_body,
 )
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import http_timeout, masking_url_refusal
 from roomkit.providers.voicemeup.config import VoiceMeUpConfig
 
 logger = logging.getLogger(__name__)
@@ -115,7 +115,9 @@ class VoiceMeUpSMSProvider(SMSProvider):
 
     def __init__(self, config: VoiceMeUpConfig) -> None:
         self._config = config
-        self._client: httpx2.AsyncClient = httpx2.AsyncClient(timeout=http_timeout(config))
+        self._client: httpx2.AsyncClient = masking_url_refusal(
+            lambda: httpx2.AsyncClient(timeout=http_timeout(config))
+        )
         # Per-instance MMS aggregation state
         self._mms_buffer: dict[str, _PendingMMS] = {}
         self._mms_timeout_seconds: float = 5.0

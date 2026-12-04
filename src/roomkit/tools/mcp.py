@@ -21,6 +21,7 @@ from pydantic import ValidationError
 from roomkit._text import bounded_text, is_label
 from roomkit.core.exceptions import ToolFailedError, UnservedToolCallError
 from roomkit.providers.ai.base import AITool, some_vendor_accepts_tool_name
+from roomkit.providers.utils import masking_url_refusal
 from roomkit.tools._mcp_capture import WireCapture
 from roomkit.tools._mcp_freshness import ListingFreshness, listing_ttl_ms
 from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
@@ -72,6 +73,20 @@ the one of whichever the server answered."""
 async def _opened(read: Any, write: Any) -> AsyncGenerator[tuple[Any, Any]]:
     """A transport already open, as the SDK's client enters one: its streams."""
     yield read, write
+
+
+def _http_client(
+    headers: dict[str, str] | None = None, timeout: Any = None, auth: Any = None
+) -> Any:
+    """The SDK's HTTP client (``create_mcp_http_client``), built through
+    :func:`masking_url_refusal`: a proxy variable it cannot read is refused
+    without the piece of it the refusal repeats. Both HTTP transports build
+    their client here, the SSE one as its ``httpx_client_factory``."""
+    from mcp.client.streamable_http import create_mcp_http_client
+
+    return masking_url_refusal(
+        lambda: create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
+    )
 
 
 def _leaf(failures: BaseExceptionGroup[Any]) -> BaseException:
@@ -924,13 +939,15 @@ class MCPToolProvider:
         if self._transport == "sse":
             from mcp.client.sse import sse_client
 
-            client = sse_client(self._url or "", headers=self._headers)
+            client = sse_client(
+                self._url or "", headers=self._headers, httpx_client_factory=_http_client
+            )
             read, write = await stack.enter_async_context(client)
             return read, write
-        from mcp.client.streamable_http import create_mcp_http_client, streamable_http_client
+        from mcp.client.streamable_http import streamable_http_client
 
         # The SDK leaves a client it is handed open: the stack closes it.
-        http = await stack.enter_async_context(create_mcp_http_client(headers=self._headers))
+        http = await stack.enter_async_context(_http_client(headers=self._headers))
         client = streamable_http_client(
             self._url or "", http_client=http, max_sse_event_size=_MESSAGE_LIMIT
         )

@@ -26,6 +26,7 @@ import httpx2
 
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp._builds import ASSETS, BUILD
+from roomkit.providers.utils import masking_url_refusal
 
 logger = logging.getLogger("roomkit.providers.llamacpp")
 
@@ -140,6 +141,19 @@ def _download_build(target: Path, variant: str) -> None:
 
 def _download(url: str, dest: Path, sha256: str) -> None:
     logger.info("Downloading %s", url)
+    # httpx2.stream() builds its client: a proxy variable it cannot read is
+    # refused there.
+    digest = masking_url_refusal(lambda: _fetch(url, dest))
+    if digest != sha256:
+        dest.unlink(missing_ok=True)
+        raise _error(
+            f"{dest.name}: SHA-256 {digest} does not match the pinned {sha256}; "
+            "refusing to install it"
+        )
+
+
+def _fetch(url: str, dest: Path) -> str:
+    """Write what *url* answers to *dest*; return its SHA-256, in hex."""
     digest = hashlib.sha256()
     with (
         httpx2.stream("GET", url, follow_redirects=True, timeout=60) as response,
@@ -149,12 +163,7 @@ def _download(url: str, dest: Path, sha256: str) -> None:
         for chunk in response.iter_bytes(1 << 20):
             digest.update(chunk)
             out.write(chunk)
-    if digest.hexdigest() != sha256:
-        dest.unlink(missing_ok=True)
-        raise _error(
-            f"{dest.name}: SHA-256 {digest.hexdigest()} does not match the pinned {sha256}; "
-            "refusing to install it"
-        )
+    return digest.hexdigest()
 
 
 def _extract(archive: Path, dest: Path) -> None:

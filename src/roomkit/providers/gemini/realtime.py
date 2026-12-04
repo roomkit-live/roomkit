@@ -32,6 +32,7 @@ from roomkit.providers.gemini.realtime_tools import GeminiLiveToolsMixin
 from roomkit.providers.gemini.realtime_transcription import GeminiLiveTranscriptionMixin
 from roomkit.providers.gemini.sdk import DEVELOPER_API_VERSION
 from roomkit.providers.gemini.voices import VOICES as _VOICES
+from roomkit.providers.utils import masking_url_refusal
 from roomkit.telemetry.noop import NoopTelemetryProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
@@ -84,15 +85,17 @@ class GeminiLiveProvider(
 
         # Tighter WebSocket keepalive to detect dead connections faster
         # (defaults are 20s interval / 20s timeout — too slow for realtime audio)
-        self._client = _genai.Client(
-            api_key=self._api_key.get_secret_value(),
-            http_options=_types.HttpOptions(
-                api_version=DEVELOPER_API_VERSION,
-                async_client_args={
-                    "ping_interval": 10,
-                    "ping_timeout": 10,
-                },
-            ),
+        self._client = masking_url_refusal(
+            lambda: _genai.Client(
+                api_key=self._api_key.get_secret_value(),
+                http_options=_types.HttpOptions(
+                    api_version=DEVELOPER_API_VERSION,
+                    async_client_args={
+                        "ping_interval": 10,
+                        "ping_timeout": 10,
+                    },
+                ),
+            )
         )
         self._model = model
 

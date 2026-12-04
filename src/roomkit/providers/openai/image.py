@@ -28,7 +28,12 @@ from roomkit.providers.image.usage import openai_image_usage
 from roomkit.providers.openai.config import OpenAIImageConfig
 from roomkit.providers.openai.image_models import MODELS
 from roomkit.providers.openai.image_stream import consume_image_stream
-from roomkit.providers.utils import import_openai, openai_http_client, openai_timeout
+from roomkit.providers.utils import (
+    import_openai,
+    masking_url_refusal,
+    openai_http_client,
+    openai_timeout,
+)
 
 if TYPE_CHECKING:
     import httpx2
@@ -56,15 +61,17 @@ class OpenAIImageProvider(ImageProvider):
         self._httpx2 = import_module("httpx2")
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = (_openai.APIConnectionError, self._httpx2.TransportError)
-        self._client = _openai.AsyncOpenAI(
-            api_key=config.api_key.get_secret_value(),
-            base_url=config.base_url,
-            timeout=openai_timeout(_openai, config),
-            # No SDK retry: a paid generation is never retried automatically
-            # (RFC §25.2).
-            max_retries=0,
-            default_headers=config.default_headers,
-            http_client=openai_http_client(_openai, transport),
+        self._client = masking_url_refusal(
+            lambda: _openai.AsyncOpenAI(
+                api_key=config.api_key.get_secret_value(),
+                base_url=config.base_url,
+                timeout=openai_timeout(_openai, config),
+                # No SDK retry: a paid generation is never retried automatically
+                # (RFC §25.2).
+                max_retries=0,
+                default_headers=config.default_headers,
+                http_client=openai_http_client(_openai, transport),
+            )
         )
 
     @property

@@ -33,6 +33,7 @@ from roomkit.classifiers.base import (
     YesNoAnswer,
     check_answers,
 )
+from roomkit.providers.utils import masking_url_refusal
 
 _NO_KEY = "no-key"
 """What a server that asks for no key is sent: the SDK insists on one."""
@@ -94,8 +95,10 @@ class SystemOneClassifier(Classifier):
             raise ValueError(
                 "SystemOneClassifier needs the server's base_url and a model, or a client"
             )
-        self._client = client or self._sdk.AsyncTypeSafeClient(
-            base_url=base_url, api_key=api_key or _NO_KEY, timeout=timeout
+        self._client = client or masking_url_refusal(
+            lambda: self._sdk.AsyncTypeSafeClient(
+                base_url=base_url, api_key=api_key or _NO_KEY, timeout=timeout
+            )
         )
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:

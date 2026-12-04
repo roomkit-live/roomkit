@@ -25,7 +25,7 @@ from typing import TYPE_CHECKING
 import httpx2
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import http_timeout, masking_url_refusal
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content, whole_samples
 from roomkit.voice.tts.base import TTSProvider
@@ -206,12 +206,14 @@ class AzureSpeechTTSProvider(TTSProvider):
 
     def _get_client(self) -> httpx2.AsyncClient:
         if self._client is None:
-            self._client = httpx2.AsyncClient(
-                headers={
-                    "Ocp-Apim-Subscription-Key": self._config.api_key,
-                    "User-Agent": "roomkit",
-                },
-                timeout=http_timeout(self._config),
+            self._client = masking_url_refusal(
+                lambda: httpx2.AsyncClient(
+                    headers={
+                        "Ocp-Apim-Subscription-Key": self._config.api_key,
+                        "User-Agent": "roomkit",
+                    },
+                    timeout=http_timeout(self._config),
+                )
             )
         return self._client
 

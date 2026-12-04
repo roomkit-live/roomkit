@@ -10,6 +10,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import cancel_and_wait
+from roomkit.providers.utils import masking_url_refusal
 from roomkit.voice.base import (
     AudioChunk,
     SpeakerSegment,
@@ -241,7 +242,9 @@ class DeepgramSTTProvider(STTProvider):
     def __init__(self, config: DeepgramConfig) -> None:
         self._config = config
         self._dg = _import_deepgram()
-        self._client = self._dg.AsyncDeepgramClient(api_key=config.api_key)
+        self._client = masking_url_refusal(
+            lambda: self._dg.AsyncDeepgramClient(api_key=config.api_key)
+        )
 
     @property
     def name(self) -> str:
@@ -419,7 +422,9 @@ class DeepgramSTTProvider(STTProvider):
         )
 
         # Fresh client per stream to avoid stale SDK state
-        client = self._dg.AsyncDeepgramClient(api_key=self._config.api_key)
+        client = masking_url_refusal(
+            lambda: self._dg.AsyncDeepgramClient(api_key=self._config.api_key)
+        )
 
         # Results queue — SDK callbacks push, our async generator pulls
         result_queue: asyncio.Queue[TranscriptionResult | None] = asyncio.Queue()

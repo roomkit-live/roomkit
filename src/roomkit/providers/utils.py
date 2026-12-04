@@ -112,15 +112,40 @@ def _proxy_without_user_information(refusal: re.Match[str]) -> str:
 
 
 def masking_url_refusal[T](read: Callable[[], T]) -> T:
-    """``read()``, a URL parser's refusal raised again with
-    :func:`without_refused_url_pieces` applied. It is raised once the
-    refusal is no longer handled, so neither its ``__cause__`` nor its
-    ``__context__`` holds the refusal it replaces."""
+    """``read()``, a URL parser's refusal that repeats a piece of the URL
+    raised again, of its class, with :func:`without_refused_url_pieces`
+    applied: urllib's ``ValueError``, and the ``InvalidURL`` of httpx2 or
+    httpx, or httpx2's ``ValueError`` for a proxy's scheme, which building
+    an HTTP client raises for a proxy variable it cannot read
+    (``ALL_PROXY=http://user:s3cr/et@proxy:8080`` gives ``Invalid port:
+    's3cr'``, the head of the password). RoomKit builds its HTTP clients
+    through it, and has the SDKs build theirs through it.
+
+    The new refusal is raised once the old one is no longer handled, so
+    neither its ``__cause__`` nor its ``__context__`` holds it, nor its
+    traceback the parser's frames. Any other exception, and a refusal that
+    repeats no piece, is raised as it is.
+    """
     try:
         return read()
-    except ValueError as refusal:
-        masked = without_refused_url_pieces(str(refusal))
-    raise ValueError(masked)
+    except Exception as failure:
+        refusal = type(failure)
+        if refusal not in _url_refusals():
+            raise
+        masked = without_refused_url_pieces(str(failure))
+        if masked == str(failure):
+            raise
+    raise refusal(masked)
+
+
+def _url_refusals() -> tuple[type[Exception], ...]:
+    """The classes :func:`masking_url_refusal` raises again: exactly these,
+    each built from its message alone. httpx is read only if already
+    imported: its ``InvalidURL`` cannot be raised otherwise."""
+    legacy = sys.modules.get("httpx")
+    if legacy is None:
+        return (ValueError, httpx2.InvalidURL)
+    return (ValueError, httpx2.InvalidURL, legacy.InvalidURL)
 
 
 def exception_text(exc: BaseException) -> str:

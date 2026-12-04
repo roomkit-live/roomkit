@@ -17,7 +17,7 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.twilio._signature import verify_twilio_signature
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout, masking_url_refusal
 
 
 class TwilioRCSConfig(BaseModel):
@@ -54,7 +54,9 @@ class TwilioRCSProvider(RCSProvider):
 
     def __init__(self, config: TwilioRCSConfig) -> None:
         self._config = config
-        self._client: httpx2.AsyncClient = httpx2.AsyncClient(timeout=http_timeout(config))
+        self._client: httpx2.AsyncClient = masking_url_refusal(
+            lambda: httpx2.AsyncClient(timeout=http_timeout(config))
+        )
 
     @property
     def sender_id(self) -> str:

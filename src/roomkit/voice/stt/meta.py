@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any, Literal
 import httpx2
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import parse_data_uri
+from roomkit.providers.utils import masking_url_refusal, parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
@@ -269,7 +269,9 @@ class MetaSTTProvider(STTProvider):
 
     def _http_client(self) -> httpx2.AsyncClient:
         if self._http is None:
-            self._http = httpx2.AsyncClient(timeout=self._config.timeout_s)
+            self._http = masking_url_refusal(
+                lambda: httpx2.AsyncClient(timeout=self._config.timeout_s)
+            )
         return self._http
 
     # ------------------------------------------------------------------

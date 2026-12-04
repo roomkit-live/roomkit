@@ -33,7 +33,7 @@ from urllib.parse import urlparse, urlunparse
 
 import httpx2
 
-from roomkit.providers.utils import http_timeout_from
+from roomkit.providers.utils import http_timeout_from, masking_url_refusal
 from roomkit.video.avatar.base import AvatarProvider
 
 if TYPE_CHECKING:
@@ -125,7 +125,9 @@ class WebSocketAvatarProvider(AvatarProvider):
 
         payload = self._build_start_payload()
         try:
-            async with httpx2.AsyncClient(timeout=self._http_timeout()) as client:
+            async with masking_url_refusal(
+                lambda: httpx2.AsyncClient(timeout=self._http_timeout())
+            ) as client:
                 resp = await client.post(f"{self._base_url}/start", json=payload)
             resp.raise_for_status()
             self._fps = resp.json().get("fps", self._fps)
@@ -143,7 +145,7 @@ class WebSocketAvatarProvider(AvatarProvider):
             )
 
         # Sync client for thread-pool operations (get_idle_frame, _try_restart)
-        self._http = httpx2.Client(timeout=self._http_timeout())
+        self._http = masking_url_refusal(lambda: httpx2.Client(timeout=self._http_timeout()))
         self._started = True
         self._idle_frame_cache = None
         self._idle_error_logged = False
@@ -310,7 +312,9 @@ class WebSocketAvatarProvider(AvatarProvider):
         self._close_ws()
         if self._http is not None:
             with contextlib.suppress(Exception):
-                async with httpx2.AsyncClient(timeout=self._http_timeout()) as client:
+                async with masking_url_refusal(
+                    lambda: httpx2.AsyncClient(timeout=self._http_timeout())
+                ) as client:
                     await client.post(f"{self._base_url}/stop")
             self._http.close()
             self._http = None

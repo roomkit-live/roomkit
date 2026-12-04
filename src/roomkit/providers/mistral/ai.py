@@ -38,7 +38,7 @@ from roomkit.providers.ai.response_schema import checked_stream, schema_for_gene
 from roomkit.providers.ai.tool_declaration import ToolNameRule, chat_tool_declarations
 from roomkit.providers.mistral.config import MistralConfig
 from roomkit.providers.mistral.models import MODELS
-from roomkit.providers.utils import _aclose_stream
+from roomkit.providers.utils import _aclose_stream, masking_url_refusal
 from roomkit.providers.vendor_endpoint import MISTRAL_BASE_URL, is_vendor_endpoint
 
 MISTRAL_CHAT = ChatDialect(names_tool_results=True)
@@ -85,7 +85,7 @@ class MistralAIProvider(AIProvider):
         }
         if config.server_url is not None:
             client_kwargs["server_url"] = config.server_url
-        self._client = _Mistral(**client_kwargs)
+        self._client = masking_url_refusal(lambda: _Mistral(**client_kwargs))
 
     @property
     def model_name(self) -> str:

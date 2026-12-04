@@ -10,7 +10,12 @@ from roomkit.providers.ai.reasoning import thinking_switch, turn_setting
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openrouter.config import OpenRouterConfig
 from roomkit.providers.openrouter.models import MODELS
-from roomkit.providers.utils import import_openai, openai_http_client, openai_timeout
+from roomkit.providers.utils import (
+    import_openai,
+    masking_url_refusal,
+    openai_http_client,
+    openai_timeout,
+)
 
 if TYPE_CHECKING:
     import httpx2
@@ -39,13 +44,15 @@ class OpenRouterAIProvider(OpenAIAIProvider):
         self._config = config
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = _openai.APIConnectionError
-        self._client = _openai.AsyncOpenAI(
-            api_key=config.api_key.get_secret_value(),
-            base_url=config.base_url,
-            timeout=openai_timeout(_openai, config),
-            max_retries=config.max_retries,
-            default_headers=self._merged_headers(config),
-            http_client=openai_http_client(_openai, transport),
+        self._client = masking_url_refusal(
+            lambda: _openai.AsyncOpenAI(
+                api_key=config.api_key.get_secret_value(),
+                base_url=config.base_url,
+                timeout=openai_timeout(_openai, config),
+                max_retries=config.max_retries,
+                default_headers=self._merged_headers(config),
+                http_client=openai_http_client(_openai, transport),
+            )
         )
 
     @staticmethod

@@ -16,7 +16,7 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.twilio._signature import verify_twilio_signature
 from roomkit.providers.twilio.config import TwilioConfig
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import http_timeout, masking_url_refusal
 
 if TYPE_CHECKING:
     from roomkit.telemetry.base import TelemetryProvider
@@ -31,7 +31,9 @@ class TwilioSMSProvider(SMSProvider):
 
     def __init__(self, config: TwilioConfig) -> None:
         self._config = config
-        self._client: httpx2.AsyncClient = httpx2.AsyncClient(timeout=http_timeout(config))
+        self._client: httpx2.AsyncClient = masking_url_refusal(
+            lambda: httpx2.AsyncClient(timeout=http_timeout(config))
+        )
 
     @property
     def from_number(self) -> str:

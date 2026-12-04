@@ -15,7 +15,7 @@ from roomkit.models.event import RoomEvent
 from roomkit.providers.http.base import HTTPProvider
 from roomkit.providers.http.config import HTTPProviderConfig
 from roomkit.providers.utils import extract_event_text as _extract_event_text
-from roomkit.providers.utils import http_timeout, refuse_httpx_transport
+from roomkit.providers.utils import http_timeout, masking_url_refusal, refuse_httpx_transport
 
 
 class WebhookHTTPProvider(HTTPProvider):
@@ -44,9 +44,11 @@ class WebhookHTTPProvider(HTTPProvider):
     ) -> None:
         refuse_httpx_transport(transport, type(self).__name__)
         self._config = config
-        self._client: httpx2.AsyncClient = httpx2.AsyncClient(
-            timeout=http_timeout(config),
-            transport=transport,
+        self._client: httpx2.AsyncClient = masking_url_refusal(
+            lambda: httpx2.AsyncClient(
+                timeout=http_timeout(config),
+                transport=transport,
+            )
         )
 
     @property

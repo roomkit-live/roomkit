@@ -15,29 +15,63 @@ httpx 0.28 refuses an IPv6 range outright: a client built on it under
 not. Each provider whose client RoomKit builds on httpx2 is built under one,
 and the client it builds on first use opened: the voice providers, the SSE
 source and the WebSocket avatar with them.
+
+A proxy variable the client cannot read is refused when the client is built,
+in words that repeat the piece of the URL refused, which can be a password's
+(RMK-2384). Each class that builds an HTTP client, or has an SDK build one,
+is built under one and refused without it.
 """
 
 from __future__ import annotations
 
 import base64
 import json
+import logging
 import sys
-from collections.abc import Awaitable, Callable
+import tempfile
+import traceback
+from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
+import httpx
+import httpx2
 import pytest
 
+from roomkit.classifiers import JevClassifier, OpenAIClassifier, SystemOneClassifier
 from roomkit.models.delivery import InboundMessage, InboundResult
 from roomkit.providers.ai.base import AIContext, AIMessage
-from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
+from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
+from roomkit.providers.azure import (
+    AzureAIConfig,
+    AzureAIProvider,
+    AzureImageConfig,
+    AzureImageProvider,
+)
+from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRealtimeProvider
+from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig, GeminiLiveProvider
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
+from roomkit.providers.llamacpp import binary as llama_binary
 from roomkit.providers.llamacpp import server as llama_server
+from roomkit.providers.meta import MetaImageConfig, MetaImageProvider
+from roomkit.providers.mistral import MistralAIProvider, MistralConfig
+from roomkit.providers.ollama import OllamaAIProvider, OllamaConfig
+from roomkit.providers.openai import OpenAIImageConfig, OpenAIImageProvider
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
-from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
+from roomkit.providers.openrouter import (
+    OpenRouterAIProvider,
+    OpenRouterConfig,
+    OpenRouterImageConfig,
+    OpenRouterImageProvider,
+)
 from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
+from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
 from roomkit.sources.sse import SSESource
+from roomkit.tools import MCPToolProvider
+from roomkit.video.vision import OpenAIVisionConfig, OpenAIVisionProvider
+from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
+from roomkit.voice.tts import ElevenLabsConfig, ElevenLabsTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL
 from tests.conftest import make_event
@@ -216,6 +250,73 @@ async def test_llama_cpp_polls_its_own_server_directly(
     assert proxy.requests == []
 
 
+async def _built(provider: Any) -> Any:
+    return provider
+
+
+async def _first_use(provider: Any) -> Any:
+    provider._get_client()  # noqa: SLF001
+    return provider
+
+
+async def _mcp_connects(transport: str) -> Any:
+    async with MCPToolProvider.from_url("https://mcp.example/mcp", transport=transport) as mcp:
+        return mcp
+
+
+async def _elevenlabs_lists_voices() -> Any:
+    provider = ElevenLabsRealtimeProvider(ElevenLabsRealtimeConfig(api_key="k", agent_id="a"))
+    await provider.list_voices()
+    return provider
+
+
+async def _deepgram_built() -> Any:
+    pytest.importorskip("deepgram", reason="roomkit[deepgram] is not installed")
+    return DeepgramSTTProvider(DeepgramConfig(api_key="k"))
+
+
+async def _llama_cpp_downloads_its_build() -> Any:
+    """Unreached through the providers, which build their client first."""
+    with tempfile.TemporaryDirectory() as cache:
+        return llama_binary.resolve_binary(binary=None, variant="linux-x64-cpu", cache_dir=cache)
+
+
+# The other classes that build an HTTP client, each through the SDK it is
+# built on but for llama.cpp's download of its build: one per place a client
+# is built. The OpenAI derivatives that build none of their own (DeepSeek,
+# vLLM, xAI's and Meta's chat...) build OpenAIAIProvider's. Walked only
+# under a proxy the client refuses: none is built, so none is closed.
+_SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
+    "openai": lambda: _built(OpenAIAIProvider(OpenAIConfig(api_key="k", model="m"))),
+    "azure": lambda: _built(
+        AzureAIProvider(AzureAIConfig(api_key="k", azure_endpoint="https://az.example", model="d"))
+    ),
+    "openrouter": lambda: _built(OpenRouterAIProvider(OpenRouterConfig(api_key="k", model="v/m"))),
+    "openai-image": lambda: _built(OpenAIImageProvider(OpenAIImageConfig(api_key="k", model="m"))),
+    "azure-image": lambda: _built(
+        AzureImageProvider(
+            AzureImageConfig(api_key="k", azure_endpoint="https://az.example", model="d")
+        )
+    ),
+    "meta-image": lambda: _built(MetaImageProvider(MetaImageConfig(api_key="k"))),
+    "xai-image": lambda: _built(XAIImageProvider(XAIImageConfig(api_key="k"))),
+    "openai-vision": lambda: _first_use(OpenAIVisionProvider(OpenAIVisionConfig(api_key="k"))),
+    "openai-classifier": lambda: _built(OpenAIClassifier("k")),
+    "anthropic": lambda: _built(AnthropicAIProvider(AnthropicConfig(api_key="k", model="m"))),
+    "mistral": lambda: _built(MistralAIProvider(MistralConfig(api_key="k"))),
+    "mcp-streamable-http": lambda: _mcp_connects("streamable_http"),
+    "mcp-sse": lambda: _mcp_connects("sse"),
+    "jev-classifier": lambda: _built(JevClassifier("k")),
+    "system-one-classifier": lambda: _built(SystemOneClassifier("https://s1.example", model="m")),
+    "ollama": lambda: _built(OllamaAIProvider(OllamaConfig(model="m"))),
+    "gemini-live": lambda: _built(GeminiLiveProvider(api_key="k")),
+    "elevenlabs-tts": lambda: _first_use(ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k"))),
+    "elevenlabs-realtime": _elevenlabs_lists_voices,
+    "deepgram-stt": _deepgram_built,
+    "llamacpp-download": _llama_cpp_downloads_its_build,
+}
+
+
 async def _built_and_opened(case: str) -> Any:
     """The provider of *case*, its client opened: a messaging provider builds
     it when it is built."""
@@ -223,6 +324,8 @@ async def _built_and_opened(case: str) -> Any:
         return MESSAGING_PROVIDERS[case]()
     if case in AI_IMAGE_PROVIDERS:
         return await AI_IMAGE_PROVIDERS[case]()
+    if case in _SDK_CLIENTS:
+        return await _SDK_CLIENTS[case]()
     return await VOICE_VIDEO_SOURCE_PROVIDERS[case]()
 
 
@@ -237,3 +340,80 @@ async def test_a_provider_builds_under_an_ipv6_range_in_no_proxy(
     provider = await _built_and_opened(case)
 
     await provider.close()
+
+
+# A proxy variable the client cannot read, in each variable a client reads,
+# and how it is refused. "s3c" is the password's head.
+_UNREADABLE_PROXIES: dict[str, tuple[str, str, str, tuple[type[Exception], ...]]] = {
+    # An unencoded "/" in the password cuts the authority, and its head
+    # reads as the port.
+    "password-cut": (
+        "HTTPS_PROXY",
+        "http://user:s3cr/et@proxy.example:8080",
+        "Invalid port: '***'",
+        (httpx2.InvalidURL, httpx.InvalidURL),
+    ),
+    # Written with no host: the password reads as the port.
+    "no-host": (
+        "HTTP_PROXY",
+        "http://user:s3cret",
+        "Invalid port: '***'",
+        (httpx2.InvalidURL, httpx.InvalidURL),
+    ),
+    # A scheme httpx refuses, named with the URL, where a "/" in the user
+    # leaves the password out of what httpx masks.
+    "refused-scheme": (
+        "ALL_PROXY",
+        "socks4://us/er:s3cret@proxy.example:1080",
+        "Unknown scheme for proxy URL URL('socks4://proxy.example:1080')",
+        (ValueError,),
+    ),
+}
+
+
+def _chained(exc: BaseException | None) -> Iterator[BaseException]:
+    while exc is not None:
+        yield exc
+        exc = exc.__cause__ or exc.__context__
+
+
+# anthropic's client, half built when its proxy is refused, fails in its own
+# __del__ (``is_closed`` reads a state httpx2 had not set yet), which Python
+# prints as an exception ignored: the SDK's, with nothing of the proxy in it.
+_HALF_BUILT_CLIENT_FAILS_TO_DELETE = pytest.mark.filterwarnings(
+    "ignore::pytest.PytestUnraisableExceptionWarning"
+)
+
+
+@pytest.mark.parametrize("proxy", list(_UNREADABLE_PROXIES))
+@pytest.mark.parametrize(
+    "case",
+    [
+        pytest.param(case, marks=_HALF_BUILT_CLIENT_FAILS_TO_DELETE)
+        if case == "anthropic"
+        else case
+        for case in (
+            *MESSAGING_PROVIDERS,
+            *AI_IMAGE_PROVIDERS,
+            *VOICE_VIDEO_SOURCE_PROVIDERS,
+            *_SDK_CLIENTS,
+        )
+    ],
+)
+async def test_an_unreadable_proxy_is_refused_without_its_password(
+    case: str, proxy: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    variable, url, refusal, classes = _UNREADABLE_PROXIES[proxy]
+    set_proxy_environment(monkeypatch)
+    monkeypatch.setenv(variable, url)
+    caplog.set_level(logging.DEBUG)
+
+    with pytest.raises(classes) as refused:
+        await _built_and_opened(case)
+
+    # Of its class still, which a caller may catch.
+    assert type(refused.value) in classes
+    assert str(refused.value) == refusal
+    assert "s3c" not in "".join(traceback.format_exception(refused.value))
+    assert not [exc for exc in _chained(refused.value) if "s3c" in str(exc)]
+    assert "s3c" not in caplog.text

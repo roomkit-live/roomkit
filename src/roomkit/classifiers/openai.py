@@ -39,7 +39,7 @@ from roomkit.classifiers.base import (
     check_answers,
 )
 from roomkit.providers.ai.openai_dialect import status_error_text
-from roomkit.providers.utils import import_openai
+from roomkit.providers.utils import import_openai, masking_url_refusal
 
 DEFAULT_MODEL = "gpt-6-luna"
 """The one model the Decisions API takes in its beta."""
@@ -69,7 +69,9 @@ class OpenAIClassifier(Classifier):
         self._model = model
         self._timeout = timeout
         self._owns_client = client is None
-        self._client = client or self._sdk.AsyncOpenAI(api_key=api_key, timeout=timeout)
+        self._client = client or masking_url_refusal(
+            lambda: self._sdk.AsyncOpenAI(api_key=api_key, timeout=timeout)
+        )
 
     async def classify(self, state: State, questions: Mapping[str, Question]) -> Answers:
         body = {
