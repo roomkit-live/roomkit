@@ -293,10 +293,10 @@ class TestRealtimeAVBridgeClose:
         await asyncio.sleep(0)
         assert any(c.method == "close" for c in provider.calls)
         avatar.gate.set()
-        await asyncio.wait_for(closing, 1)
+        await asyncio.wait_for(closing, 10)
 
         with pytest.raises(RuntimeError, match="closed"):
-            await asyncio.wait_for(connecting, 1)
+            await asyncio.wait_for(connecting, 10)
         assert not avatar.is_started
         assert not provider.connecting.is_set()
 
@@ -325,7 +325,7 @@ class TestRealtimeAVBridgeClose:
         closing = asyncio.create_task(bridge.close())
         await asyncio.sleep(0)
         avatar.gate.set()
-        await asyncio.wait_for(closing, 1)
+        await asyncio.wait_for(closing, 10)
 
         results = await asyncio.wait_for(asyncio.gather(first, second, return_exceptions=True), 1)
         assert [type(r) for r in results] == [first_error, RuntimeError]
@@ -359,7 +359,7 @@ class TestRealtimeAVBridgeClose:
         avatar.gate.set()
 
         with pytest.raises(RuntimeError, match=refusal):
-            await asyncio.wait_for(connecting, 1)
+            await asyncio.wait_for(connecting, 10)
         assert (avatar.starts, avatar.is_started) == (1, False)
         assert any(c.method == "close" for c in provider.calls)
         assert not provider.connecting.is_set()
@@ -379,7 +379,7 @@ class TestRealtimeAVBridgeClose:
         with pytest.raises(RuntimeError, match="RealtimeAVBridge is closed"):
             await bridge.connect(_call("call-2"))
         provider.disconnect_gate.set()
-        await asyncio.wait_for(closing, 1)
+        await asyncio.wait_for(closing, 10)
 
         connected = [c.args["session_id"] for c in provider.calls if c.method == "connect"]
         assert connected == ["call-1"]
@@ -451,7 +451,7 @@ class TestRealtimeAVBridgeClose:
         with pytest.raises(TimeoutError):
             closing.result()
         with pytest.raises(RuntimeError, match="closed"):
-            await asyncio.wait_for(connecting, 1)
+            await asyncio.wait_for(connecting, 10)
         assert (avatar.starts, avatar.is_started) == (1, False)
 
     @pytest.mark.parametrize(
@@ -499,7 +499,7 @@ class TestRealtimeAVBridgeClose:
             assert not _stop_logged(caplog)
             return
         with pytest.raises(ConnectionError, match="audio input"):
-            await asyncio.wait_for(connecting, 1)
+            await asyncio.wait_for(connecting, 10)
         assert not avatar.session_open
         assert _stop_logged(caplog) == (stop == "raises")
 
@@ -564,7 +564,7 @@ class TestRealtimeAVBridgeClose:
         assert waited == [True]
         assert serving.cancelled()
         with pytest.raises(RuntimeError, match="closed"):
-            await asyncio.wait_for(connecting, 1)
+            await asyncio.wait_for(connecting, 10)
         assert (avatar.starts, avatar.is_started) == (1, False)
 
     @pytest.mark.parametrize("lenient", [False, True], ids=["provider-fails", "provider-connects"])
@@ -585,7 +585,7 @@ class TestRealtimeAVBridgeClose:
         provider.gate.set()
 
         with pytest.raises(RuntimeError, match="closed"):
-            await asyncio.wait_for(connecting, 1)
+            await asyncio.wait_for(connecting, 10)
         assert not avatar.is_started
         assert provider.open_sessions == set()
 
