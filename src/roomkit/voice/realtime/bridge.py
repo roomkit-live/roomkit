@@ -344,24 +344,30 @@ class RealtimeAVBridge:
         which a provider whose close chains several waits (OpenAI Live's)
         can outlast.
 
-        The connects of one session id run one at a time, as a provider
-        keys a session by its id: a connect waits until the one under way
-        on its session id has ended, connected, failed, cancelled, or hung
-        up and its provider session disconnected. It waits as well for the
-        provider's disconnect of a call of its session id that ended while
-        the provider connected it or once connected (hung up, disconnected,
-        or its backend session gone): run by the id beside it, that
-        disconnect would close the new call's connection. A ``close()``
-        ends that wait at once. A call hung up while it waits is never
-        connected: its provider session is returned as it was built. A
-        cancellation ends the wait at once.
+        A provider keys a session by its id, so one session id holds one
+        call: a connect of a session id whose call is connected or still
+        connecting is refused, not reconciled, as SIP's backend refuses an
+        INVITE for a session id in use (RMK-2479). It raises at once,
+        connects nothing, and leaves that call as it is. A call ended
+        (hung up, disconnected, its backend session gone, or its connect
+        failed or cancelled) frees its session id: a connect of the id
+        then waits until the ended call's connect has rolled back and the
+        provider's disconnect of its session has ended, as that
+        disconnect, run by the id beside the new call, would close the new
+        call's connection. A ``close()`` ends that wait at once. A call
+        hung up while it waits is never connected: its provider session is
+        returned as it was built. A cancellation ends the wait at once. A
+        call SIP's backend hands the bridge (``on_call``) is not refused
+        here: the backend refuses an INVITE for a session id it holds.
 
         Returns:
             The provider-side VoiceSession.
 
         Raises:
-            RuntimeError: The bridge is closed, or closed before the call
-                connected, or while it waited for another connect of its
+            RuntimeError: A call of the session id is connected or
+                connecting; nothing is connected, and that call is left as
+                it is. Or the bridge is closed, or closed before the call
+                connected, or while it waited for the ended call of its
                 session id; the call is dropped and the avatar left as
                 ``close()`` leaves it, stopped.
             Exception: The avatar's start failed: its error. Or the bridge
@@ -373,9 +379,29 @@ class RealtimeAVBridge:
                 disconnect's error, logged instead once connect() is
                 cancelled.
         """
+        session_id = backend_session.id
+        if self._in_use(session_id):
+            raise RuntimeError(
+                f"RealtimeAVBridge: session id {session_id!r} is in use by a call "
+                "connected or connecting; refused, not reconciled"
+            )
         state = _new_call(backend_session, participant_id)
         await self._connect(state)
         return state.provider_session
+
+    def _in_use(self, session_id: str) -> bool:
+        """Whether a call of *session_id* is connected or connecting: one of
+        the calls, or waiting for its session id's turn, and not ended. A
+        call that ended does not count while its connect rolls back, the
+        provider disconnects its session, or, its backend session gone, it
+        waits for its hang-up: :meth:`connect` waits for the first two. A
+        call woken from that wait and not yet run still waits: its turn
+        stays (:meth:`_forget_turn_if_idle`)."""
+        call = self._calls.get(session_id)
+        if call is not None and not call.closed:
+            return True
+        turn = self._turns.get(session_id)
+        return turn is not None and any(not waiting.closed for waiting in turn.waiting)
 
     async def _connect(self, state: _CallState) -> None:
         """Connect *state*'s call as :meth:`connect` does, *state* built by

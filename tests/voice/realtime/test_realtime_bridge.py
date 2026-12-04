@@ -1453,9 +1453,9 @@ class TestRealtimeAVBridgeOneConnectPerSession:
     async def test_a_hang_up_as_a_failed_connect_rolls_back_ends_the_call_waiting(
         self,
     ) -> None:
-        """Two connect() calls of one session id: the first's handshake
-        fails and, while the bridge rolls it back, the session hangs up. The
-        hang-up is the waiting call's, as a call waits only once its
+        """A connect()'s handshake fails and, while the bridge rolls it
+        back, a new call of its session id connects, then the session hangs
+        up. The hang-up is the waiting call's, as a call waits only once its
         session's earlier call has ended: it is never connected, and its end
         is reported. Before, the first call, out of the calls as it rolled
         back, took the hang-up, and the waiting call connected to a session
@@ -1469,9 +1469,10 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         handshake = provider.hold()
         first = asyncio.create_task(bridge.connect(_call()))
         await asyncio.wait_for(provider.connecting.wait(), 1)
-        waiting = asyncio.create_task(bridge.connect(_call()))
         rollback = provider.disconnect_gate = asyncio.Event()
         handshake.set()
+        await _loop_turns()
+        waiting = asyncio.create_task(bridge.connect(_call()))
         await _loop_turns()
         await backend.simulate_client_disconnected(_call())
         rollback.set()
@@ -1539,48 +1540,6 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         assert provider.connections == {}
         assert provider.leaked() == []
 
-    async def test_a_connect_begun_as_the_one_under_way_ends_waits_for_the_next(
-        self,
-    ) -> None:
-        """A connect() begun in the loop step where the connect under way on
-        its session id ends, before the call that connect woke has run,
-        waits for that call's connect: the turn stays while a woken call
-        has not taken it, or the new connect's handshake would run beside
-        the woken call's."""
-        provider = _IdKeyedProvider()
-        backend = MockVoiceBackend()
-        bridge = RealtimeAVBridge(provider, backend)
-        first_handshake = provider.hold()
-        next_handshakes = [provider.hold(), provider.hold()]
-        first = asyncio.create_task(bridge.connect(_call()))
-        await asyncio.wait_for(provider.connecting.wait(), 1)
-        woken = asyncio.create_task(bridge.connect(_call()))
-
-        async def call_again_as_the_first_connects() -> VoiceSession:
-            # Woken with the first handshake, after it: run in the step
-            # where the first connect ends, before the call it woke. The
-            # first call hangs up, then its caller calls again.
-            await first_handshake.wait()
-            await backend.simulate_client_disconnected(_call())
-            return await bridge.connect(_call())
-
-        last = asyncio.create_task(call_again_as_the_first_connects())
-        await _loop_turns()
-        first_handshake.set()
-        await asyncio.wait_for(first, 1)
-        await _loop_turns()
-        # The woken call hangs up as the provider connects it, so that the
-        # last call's connect takes the place of no live call.
-        await backend.simulate_client_disconnected(_call())
-        for handshake in next_handshakes:
-            handshake.set()
-        await asyncio.wait_for(asyncio.gather(woken, last), 1)
-
-        assert provider.most_at_once == 1
-        assert provider.connections == {"call-1": "conn3"}
-        assert provider.leaked() == []
-        await bridge.close()
-
     async def test_a_connect_under_way_holds_up_no_other_session(self) -> None:
         """Only the connects of one session id wait for each other."""
         provider = _IdKeyedProvider()
@@ -1595,6 +1554,126 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         await asyncio.wait_for(first, 1)
 
         assert provider.connections == {"call-1": "conn1", "call-2": "conn2"}
+        await bridge.close()
+
+
+class TestRealtimeAVBridgeSessionInUse:
+    """A connect() of a session id whose call is connected or connecting is
+    refused, as SIP's backend refuses an INVITE for a session id in use
+    (RMK-2479). A provider keys a session by its id: the second connect
+    took the call's place, and the connection it replaced was left open."""
+
+    async def test_a_connect_of_a_session_whose_call_is_up_is_refused(self) -> None:
+        """connect() called three times on one session id: the first call
+        connects, the next two are refused, and the call is left as it was:
+        one handshake, its audio reaching its connection, its hang-up
+        closing it and reported once. A connect of the id after that
+        hang-up connects. Before, each connect returned and took the call's
+        place: three handshakes, the first two connections left open."""
+        provider = _IdKeyedProvider()
+        backend = MockVoiceBackend()
+        ended: list[str] = []
+        bridge = RealtimeAVBridge(
+            provider, backend, on_call_ended=lambda sid, *_: ended.append(sid)
+        )
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+
+        for _ in range(2):
+            with pytest.raises(RuntimeError, match="session id 'call-1' is in use"):
+                await asyncio.wait_for(bridge.connect(_call()), 1)
+        await backend.simulate_audio_received(_call(), AudioFrame(data=b"\x00\x00"))
+        await asyncio.sleep(0)
+        await backend.simulate_client_disconnected(_call())
+        await _loop_turns()
+
+        assert provider.handshakes == 1
+        assert provider.audio_to == ["conn1"]
+        assert provider.closed == ["conn1"]
+        assert ended == ["call-1"]
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+        assert provider.connections == {"call-1": "conn2"}
+        assert provider.leaked() == []
+        await bridge.close()
+
+    @pytest.mark.parametrize("connecting", ["handshaking", "waiting"])
+    async def test_a_connect_of_a_session_whose_call_connects_is_refused(
+        self, connecting: str
+    ) -> None:
+        """A connect() of a session id whose call still connects is refused
+        at once: the provider's handshake under way, or the call waiting for
+        the provider's disconnect of the id's ended call (RMK-2480). The
+        connecting call then connects, and keeps its connection. Before, the
+        refused connect waited for the id's turn, then connected and took
+        the call's place, the call's connection left open."""
+        provider = _IdKeyedProvider()
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        if connecting == "handshaking":
+            opened = provider.hold()
+            call = asyncio.create_task(bridge.connect(_call()))
+            await asyncio.wait_for(provider.connecting.wait(), 1)
+        else:
+            await asyncio.wait_for(bridge.connect(_call()), 1)
+            opened = provider.hold_disconnect()
+            await backend.simulate_client_disconnected(_call())
+            await _loop_turns()
+            call = asyncio.create_task(bridge.connect(_call()))
+            await _loop_turns()
+
+        with pytest.raises(RuntimeError, match="session id 'call-1' is in use"):
+            await asyncio.wait_for(bridge.connect(_call()), 1)
+        opened.set()
+        await asyncio.wait_for(call, 1)
+        await backend.simulate_audio_received(_call(), AudioFrame(data=b"\x00\x00"))
+        await asyncio.sleep(0)
+
+        connected = "conn1" if connecting == "handshaking" else "conn2"
+        assert provider.audio_to == [connected]
+        assert provider.connections == {"call-1": connected}
+        assert provider.leaked() == []
+        await bridge.close()
+
+    async def test_a_connect_as_the_one_under_way_ends_is_refused_while_the_call_it_woke_waits(
+        self,
+    ) -> None:
+        """A caller hangs up while the provider connects their call, then
+        calls twice on the same session id: the first new call hangs up as
+        it waits, which frees the id, and the second waits behind it. A
+        connect() of the id begun in the step where the hung-up call's
+        connect ends, before the calls it woke have run, is refused: the
+        id's turn stays while a woken call has not taken it. The second new
+        call then connects, and keeps its connection. Before, that connect
+        waited for the woken calls, then connected and took the second new
+        call's place."""
+        provider = _IdKeyedProvider()
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        handshake = provider.hold()
+        first = asyncio.create_task(bridge.connect(_call()))
+        await asyncio.wait_for(provider.connecting.wait(), 1)
+        await backend.simulate_client_disconnected(_call())
+        await _loop_turns()
+        hung_up = asyncio.create_task(bridge.connect(_call()))
+        await _loop_turns()
+        await backend.simulate_client_disconnected(_call())
+        call = asyncio.create_task(bridge.connect(_call()))
+        await _loop_turns()
+
+        async def connect_as_the_first_ends() -> VoiceSession:
+            # Woken as the first connect ends, after the call it woke.
+            await first
+            return await bridge.connect(_call())
+
+        again = asyncio.create_task(connect_as_the_first_ends())
+        await _loop_turns()
+        handshake.set()
+        with pytest.raises(RuntimeError, match="session id 'call-1' is in use"):
+            await asyncio.wait_for(again, 1)
+        await asyncio.wait_for(asyncio.gather(hung_up, call), 1)
+
+        assert provider.handshakes == 2
+        assert provider.connections == {"call-1": "conn2"}
+        assert provider.leaked() == []
         await bridge.close()
 
 
