@@ -188,6 +188,7 @@ class TestFacebookMessengerProvider:
             ("video/mp4", "video"),
             ("audio/mpeg", "audio"),
             ("application/pdf", "file"),
+            (" Image/PNG", "image"),
         ],
     )
     async def test_a_media_is_sent_as_an_attachment_of_its_kind(
@@ -203,15 +204,18 @@ class TestFacebookMessengerProvider:
         assert result.provider_message_id == "mid.7"
         assert _messages(transport) == [_attachment(kind, url)]
 
+    @pytest.mark.parametrize("nested", [False, True])
     async def test_a_composite_sends_its_parts_in_order_a_caption_after_its_media(
-        self,
+        self, nested: bool
     ) -> None:
         """A message carries a text or an attachment, never both: each part
-        of a composite is a message, in order, and a media's caption the
-        text after its attachment. The result names the first message."""
+        of a composite is a message, in order, a composite's own parts
+        included, and a media's caption the text after its attachment. The
+        result names the first message."""
         transport = _Graph((200, _success_response("mid.1")), (200, _success_response("mid.2")))
         media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
-        content = CompositeContent(parts=[TextContent(body="Here it is"), media])
+        parts: list[EventContent] = [TextContent(body="Here it is"), media]
+        content = CompositeContent(parts=[CompositeContent(parts=parts)] if nested else parts)
         result = await _provider(transport).send(_event(content), to="user-1")
         assert result.success
         assert result.provider_message_id == "mid.1"
@@ -220,6 +224,31 @@ class TestFacebookMessengerProvider:
             _attachment("image", PICTURE),
             {"text": "Look"},
         ]
+
+    @pytest.mark.parametrize(
+        "first",
+        [{"recipient_id": "user-1"}, {"message_id": None}, {"message_id": ""}],
+    )
+    async def test_the_result_names_the_first_message_meta_gives_an_id(
+        self, first: dict[str, Any]
+    ) -> None:
+        """A first message Meta answers without an id names nothing: the
+        result names the next one that has an id."""
+        transport = _Graph((200, first), (200, _success_response("mid.2")))
+        media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
+        result = await _provider(transport).send(_event(media), to="user-1")
+        assert result.success
+        assert result.provider_message_id == "mid.2"
+
+    @pytest.mark.parametrize("caption", [None, ""])
+    async def test_a_media_without_a_caption_is_its_attachment_alone(
+        self, caption: str | None
+    ) -> None:
+        transport = _MockTransport(_success_response())
+        media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption=caption)
+        result = await _provider(transport).send(_event(media), to="user-1")
+        assert result.success
+        assert _messages(transport) == [_attachment("image", PICTURE)]
 
     async def test_a_message_refused_ends_the_send_with_its_failure(self) -> None:
         """A message the Send API refuses ends the send: its failure is the
@@ -232,11 +261,25 @@ class TestFacebookMessengerProvider:
         assert result.error == "graph_100"
         assert _messages(transport) == [_attachment("image", PICTURE), {"text": "Look"}]
 
-    async def test_a_data_uri_is_uploaded_as_the_attachment_s_file(self) -> None:
+    @pytest.mark.parametrize(
+        ("url", "mime_type", "filename", "kind", "uploaded"),
+        [
+            (f"data:image/png;base64,{PNG}", "image/png", None, "image", "attachment.png"),
+            (f"data:image/png;base64,{PNG}", "image/png", "photo.png", "image", "photo.png"),
+            # A data: URI that names no type is uploaded as the media's.
+            (f"data:;base64,{PNG}", "application/pdf", None, "file", "attachment.pdf"),
+            # A tab is the one control character a form part's header holds.
+            (f"data:image/png\t;base64,{PNG}", "image/png", "photo.png", "image", "photo.png"),
+        ],
+    )
+    async def test_a_data_uri_is_uploaded_as_the_attachment_s_file(
+        self, url: str, mime_type: str, filename: str | None, kind: str, uploaded: str
+    ) -> None:
         """A ``data:`` URI is no URL the Send API fetches: its bytes are
-        uploaded with the message, as the form's ``filedata``."""
+        uploaded with the message, as the form's ``filedata``, under the
+        media's name or ``attachment.<subtype>``."""
         transport = _MockTransport(_success_response("mid.9"))
-        content = MediaContent(url=f"data:image/png;base64,{PNG}", mime_type="image/png")
+        content = MediaContent(url=url, mime_type=mime_type, filename=filename)
         result = await _provider(transport).send(_event(content), to="user-1")
         assert result.success
         assert result.provider_message_id == "mid.9"
@@ -246,16 +289,32 @@ class TestFacebookMessengerProvider:
         assert list(form) == ["recipient", "messaging_type", "message", "filedata"]
         assert json.loads(form["recipient"].get_content()) == {"id": "user-1"}
         assert form["messaging_type"].get_content() == "RESPONSE"
-        message = json.loads(form["message"].get_content())
-        assert message == {"attachment": {"type": "image", "payload": {}}}
+        # The message as Python's json.dumps writes it, which Rust mirrors.
+        message = f'{{"attachment": {{"type": "{kind}", "payload": {{}}}}}}'
+        assert form["message"].get_content() == message
         upload = form["filedata"]
-        assert upload.get_filename() == "attachment.png"
-        assert upload.get_content_type() == "image/png"
+        assert upload.get_filename() == uploaded
+        assert upload.get_content_type() == mime_type
         assert upload.get_content() == base64.b64decode(PNG)
 
-    async def test_an_undecodable_data_uri_is_refused_before_any_request(self) -> None:
+    @pytest.mark.parametrize(
+        ("url", "mime_type"),
+        [
+            ("data:image/png;base64,@@", "image/png"),
+            # A reference (RFC §6.4) the application resolves: Meta cannot fetch it.
+            ("media-store://pictures/0", "image/png"),
+            # A media type no form part's header can hold.
+            (f"data:image/png\x01;base64,{PNG}", "image/png"),
+            (f"data:;base64,{PNG}", "image/png\x7f"),
+        ],
+    )
+    async def test_a_media_meta_cannot_take_is_refused_before_any_request(
+        self, url: str, mime_type: str
+    ) -> None:
+        """A media Meta cannot be sent fails the event with ``invalid_media``
+        before any request, the parts before it in a composite unsent."""
         transport = _MockTransport(_success_response())
-        media = MediaContent(url="data:image/png;base64,@@", mime_type="image/png")
+        media = MediaContent(url=url, mime_type=mime_type)
         content = CompositeContent(parts=[TextContent(body="Here it is"), media])
         result = await _provider(transport).send(_event(content), to="user-1")
         assert result.success is False

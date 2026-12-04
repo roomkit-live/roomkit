@@ -6867,11 +6867,10 @@ from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConf
 messenger = MessengerChannel("messenger", provider=FacebookMessengerProvider(MessengerConfig(
     page_access_token="...",
     app_secret="...",
-    verify_token="...",
 )))
 ```
 
-- Capabilities: text + rich + media + template, `max_length=2000`, buttons (3), quick replies. A Send API message carries a text or an attachment, never both: a `MediaContent` goes out as an attachment of the type its MIME type names (`image`, `video`, `audio`, else `file`), linked by its http(s) URL or, for a `data:` URI, its bytes uploaded as `filedata`, and its caption is the text message after it; a `CompositeContent` is sent part by part, in order. The result names the first message; a `data:` URI that does not decode is `invalid_media`.
+- Capabilities: text + rich + media + template, `max_length=2000`, buttons (3), quick replies. A Send API message carries a text or an attachment, never both: a `MediaContent` goes out as an attachment of the type its MIME type names (`image`, `video`, `audio`, else `file`), linked by its http(s) URL or, for a `data:` URI, its bytes uploaded as `filedata`, and its caption is the text message after it; a `CompositeContent` is sent part by part, in order. The result names the first message that Meta gives an id. A media Meta cannot be sent — a reference (RFC §6.4), a `data:` URI that does not decode, a media type holding a control character — is `invalid_media`, before any message is sent. The webhook's verify token is the application's: `MessengerConfig` takes none.
 
 Webhook parser: `parse_messenger_webhook(request_data, channel_id="messenger")` — returns `list[InboundMessage]`.
 

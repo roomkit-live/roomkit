@@ -5,6 +5,8 @@ sent as one message or several, in order: a text; a ``MediaContent`` as an
 attachment of the type its MIME type names, its caption the text after it;
 a ``CompositeContent`` part by part. A media linked by URL is fetched by
 Meta; a ``data:`` URI's bytes are uploaded with the message (``filedata``).
+A media Meta cannot be sent, a reference (RFC §6.4) among them, fails the
+whole event with ``invalid_media`` before any message is sent.
 """
 
 from __future__ import annotations
@@ -12,12 +14,14 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
+import re
 import time
 from dataclasses import dataclass
 from typing import Any
 
 import httpx2
 
+from roomkit._media import is_link
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import CompositeContent, EventContent, MediaContent, RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
@@ -28,6 +32,10 @@ from roomkit.telemetry.noop import NoopTelemetryProvider
 
 # The attachment types a MIME type's top-level type names; any other is a file.
 _ATTACHMENT_TYPES = frozenset({"image", "video", "audio"})
+
+# What a form part's header cannot hold, as httpx2 refuses it: a control
+# character but a tab.
+_HEADER_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 
 
 @dataclass(frozen=True)
@@ -64,25 +72,7 @@ class FacebookMessengerProvider(MessengerProvider):
         return ProviderResult(success=True, provider_message_id=anchor)
 
     async def _send_message(self, message: _Message, to: str) -> ProviderResult:
-        """Send one message to *to*: JSON, or a form with its upload."""
-        request: dict[str, Any]
-        if message.upload is None:
-            request = {
-                "json": {
-                    "recipient": {"id": to},
-                    "messaging_type": "RESPONSE",
-                    "message": message.message,
-                }
-            }
-        else:
-            request = {
-                "data": {
-                    "recipient": json.dumps({"id": to}),
-                    "messaging_type": "RESPONSE",
-                    "message": json.dumps(message.message),
-                },
-                "files": {"filedata": message.upload},
-            }
+        """Send one message to *to*."""
         try:
             t0 = time.monotonic()
             resp = await self._client.post(
@@ -90,7 +80,7 @@ class FacebookMessengerProvider(MessengerProvider):
                 headers={
                     "Authorization": f"Bearer {self._config.page_access_token.get_secret_value()}",
                 },
-                **request,
+                **_request_of(message, to),
             )
             resp.raise_for_status()
             send_ms = (time.monotonic() - t0) * 1000
@@ -177,12 +167,33 @@ class FacebookMessengerProvider(MessengerProvider):
         await self._client.aclose()
 
 
+def _request_of(message: _Message, to: str) -> dict[str, Any]:
+    """The body of the request sending *message* to *to*: JSON, or a form
+    with its upload."""
+    if message.upload is None:
+        return {
+            "json": {
+                "recipient": {"id": to},
+                "messaging_type": "RESPONSE",
+                "message": message.message,
+            }
+        }
+    return {
+        "data": {
+            "recipient": json.dumps({"id": to}),
+            "messaging_type": "RESPONSE",
+            "message": json.dumps(message.message),
+        },
+        "files": {"filedata": message.upload},
+    }
+
+
 def _messages_of(content: EventContent) -> list[_Message]:
     """The messages *content* is sent as, in order; none for a content
     with nothing to send.
 
     Raises:
-        ValueError: A media's ``data:`` URI does not decode.
+        ValueError: A media Meta cannot be sent (:func:`_attachment_of`).
     """
     if isinstance(content, CompositeContent):
         return [message for part in content.parts for message in _messages_of(part)]
@@ -199,11 +210,20 @@ def _messages_of(content: EventContent) -> list[_Message]:
 
 def _attachment_of(media: MediaContent) -> _Message:
     """*media* as an attachment: linked by its URL, or its ``data:`` URI's
-    bytes uploaded, under the name it has or ``attachment.<subtype>``."""
+    bytes uploaded, under the name it has or ``attachment.<subtype>``.
+
+    Raises:
+        ValueError: *media* is a reference (RFC §6.4), which Meta cannot
+            fetch; its ``data:`` URI does not decode; or the media type it
+            is uploaded as holds a control character.
+    """
     top = media.mime_type.split("/", 1)[0].strip().lower()
     kind = top if top in _ATTACHMENT_TYPES else "file"
-    if not media.url.startswith("data:"):
+    if is_link(media.url):
         return _Message({"attachment": {"type": kind, "payload": {"url": media.url}}})
+    # Any other URL is a data: URI or a reference, which parse_data_uri refuses.
     mime_type, data = parse_data_uri(media.url, fallback_mime=media.mime_type)
+    if _HEADER_CONTROL.search(mime_type):
+        raise ValueError("a media type holding a control character")
     name = media.filename or f"attachment.{mime_type.partition('/')[2] or 'bin'}"
     return _Message({"attachment": {"type": kind, "payload": {}}}, (name, data, mime_type))
