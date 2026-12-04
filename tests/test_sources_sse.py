@@ -266,6 +266,13 @@ class TestSSESourceInit:
         assert source._timeout == 60.0
         assert source.last_event_id == "evt-100"
 
+    @pytest.mark.parametrize("cap", [0, -1.0, float("nan")], ids=["zero", "negative", "nan"])
+    def test_a_backoff_cap_not_above_zero_is_refused(self, cap: float) -> None:
+        """A source without a wait between attempts would reconnect in a
+        busy loop (RMK-2389)."""
+        with pytest.raises(ValueError, match="max_reconnect_backoff"):
+            SSESource("https://example.com/events", "sse", max_reconnect_backoff=cap)
+
 
 # =============================================================================
 # Test the receive loop on events handed to it
@@ -672,12 +679,18 @@ class TestSSESourceOnTheWire:
         assert seen == [SourceStatus.CONNECTING, SourceStatus.ERROR]
         assert source.status is SourceStatus.STOPPED
 
+    @pytest.mark.parametrize(
+        ("cap", "expected"),
+        [(30.0, [1.0, 2.0, 4.0, 1.0]), (3.0, [1.0, 2.0, 3.0, 1.0]), (0.25, [0.25] * 4)],
+        ids=["default-cap", "cap-3s", "cap-under-1s"],
+    )
     async def test_each_refused_answer_doubles_the_wait_and_is_no_connection(
-        self, waits: _Waits
+        self, waits: _Waits, cap: float, expected: list[float]
     ) -> None:
         """An answer that is no event stream fails its attempt: the wait
-        before the next doubles, and the kit hears of no connection. An
-        accepted stream is one, and starts the waits over (RMK-2389)."""
+        before the next doubles, up to ``max_reconnect_backoff`` from the
+        first, and the kit hears of no connection. An accepted stream is
+        one, and starts the waits over (RMK-2389)."""
         busy = _Answer(b"busy", status=b"503 Service Unavailable", content_type=b"text/plain")
         json_answer = _Answer(b"{}", content_type=b"application/json")
         texts: list[str] = []
@@ -703,13 +716,15 @@ class TestSSESourceOnTheWire:
         answers = (busy, json_answer, busy, _event("e1", "first"), busy, _event("e2", "second"))
         try:
             async with _event_stream(*answers) as stream:
-                source = SSESource(stream.url, "sse", parser=parser, reconnect=True)
+                source = SSESource(
+                    stream.url, "sse", parser=parser, reconnect=True, max_reconnect_backoff=cap
+                )
                 await kit.attach_source("sse", source, auto_restart=False)
                 await asyncio.wait_for(both.wait(), 1)
         finally:
             await kit.close()
 
-        assert waits.seconds == [1.0, 2.0, 4.0, 1.0]
+        assert waits.seconds == expected
         assert connected == ["sse", "sse"]
 
 

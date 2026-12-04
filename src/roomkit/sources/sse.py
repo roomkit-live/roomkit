@@ -162,11 +162,21 @@ class SSESource(BaseSourceProvider):
                 unbounded so the stream survives idle periods between events.
             connect_timeout: TCP connect timeout in seconds, apart from ``timeout``.
             last_event_id: Resume from this event ID (sent as Last-Event-ID header).
-            reconnect: Automatically reconnect with exponential backoff on errors.
-                When enabled, ``Last-Event-ID`` is sent on reconnection for resumption.
-            max_reconnect_backoff: Maximum backoff between reconnect attempts in seconds.
+            reconnect: Connect again after an error, with exponential backoff,
+                and at once after a stream the server ended. When enabled,
+                ``Last-Event-ID`` is sent on reconnection for resumption.
+            max_reconnect_backoff: Maximum backoff between reconnect attempts in
+                seconds, the first one included.
             rate_limit: Optional rate limit to drop excess messages before emitting.
+
+        Raises:
+            ValueError: ``max_reconnect_backoff`` is not above zero: the source
+                would reconnect without waiting.
         """
+        if not max_reconnect_backoff > 0:
+            raise ValueError(
+                f"max_reconnect_backoff must be above zero, got {max_reconnect_backoff!r}"
+            )
         super().__init__()
         self._url = url
         self._channel_id = channel_id
@@ -201,7 +211,8 @@ class SSESource(BaseSourceProvider):
         self._reset_stop()
         self._set_status(SourceStatus.CONNECTING)
 
-        backoff = 1.0
+        # A second, or less if the cap is: the cap bounds every wait.
+        backoff = first_backoff = min(1.0, self._max_reconnect_backoff)
         while not self._should_stop():
             try:
                 async with self._connection_client() as client:
@@ -218,7 +229,7 @@ class SSESource(BaseSourceProvider):
                         _accept(event_source.response)
                         self._set_status(SourceStatus.CONNECTED)
                         logger.info("Connected to SSE endpoint: %s", safe_url(self._url))
-                        backoff = 1.0  # Reset once a stream is accepted
+                        backoff = first_backoff  # Reset once a stream is accepted
 
                         await self._receive_loop(event_source, emit)
                         if self._should_stop() or not self._reconnect:
