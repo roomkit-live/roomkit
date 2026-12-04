@@ -469,7 +469,8 @@ class TestARefusedValueFailsClosed:
         self, tmp_path: Any, rebuilt: bool, refused: str, log: list[str]
     ) -> None:
         # Item 7: the refused session's close is waited for before the room's
-        # next session, a cancel landing meanwhile included; the turn ends.
+        # next session, a cancel landing meanwhile included. The turn waits
+        # for it too, unlike a cut one's (RMK-2483), until that cancel.
         agent = _CutSetupAgent(refused, refuses=True)
         async with _served(agent, invalidates_first_prompt=rebuilt) as transport:
             channel = ACPChannel(
@@ -479,7 +480,8 @@ class TestARefusedValueFailsClosed:
             try:
                 first = asyncio.create_task(_say(kit, "hello"))
                 await asyncio.wait_for(agent.closing.wait(), 1)
-                await channel.cancel(ROOM)
+                assert not first.done()
+                assert await channel.cancel(ROOM) is True
                 await asyncio.wait_for(first, 1)
 
                 second = asyncio.create_task(_say(kit, "again"))
@@ -703,11 +705,13 @@ class TestACancelReachesATurnWhileItsSessionOpens:
         ],
         ids=["first", "rebuild"],
     )
-    async def test_a_second_cancel_never_opens_the_next_session_before_the_cut_one_is_closed(
+    async def test_the_cut_turn_ends_at_once_and_the_next_session_waits_for_its_close(
         self, tmp_path: Any, rebuilt: bool, cut: str, log: list[str]
     ) -> None:
-        # The cut session's close is waited for whatever cancel lands
-        # meanwhile (item 7); the cancelled turn still ends without it.
+        # The cancelled turn ends without the cut session's close, which the
+        # room's next opening waits for, whatever cancel reaches it, and a call
+        # closing the room's session waits for that turn, not for the close
+        # (item 7).
         agent = _CutSetupAgent(cut)
         async with _served(agent, invalidates_first_prompt=rebuilt) as transport:
             channel = ACPChannel(
@@ -719,15 +723,23 @@ class TestACancelReachesATurnWhileItsSessionOpens:
                 await asyncio.wait_for(agent.configuring.wait(), 1)
                 assert await channel.cancel(ROOM) is True
                 await asyncio.wait_for(agent.closing.wait(), 1)
-                await channel.cancel(ROOM)  # again, while the agent holds the close
-                await asyncio.wait_for(first, 1)
+                await asyncio.wait_for(first, 1)  # the agent still holds the close
 
                 second = asyncio.create_task(_say(kit, "again"))
                 # Nothing can be awaited for a request that must not come: bounded.
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(agent.reopened.wait(), 0.05)
-                agent.answer_close.set()
+                closing = asyncio.create_task(channel.close_session(ROOM))
+                done, _ = await asyncio.wait({closing}, timeout=0.05)
+                assert not done  # it waits for the turn waiting for the close
+                assert await channel.cancel(ROOM) is True  # the next turn, as it waits
                 await asyncio.wait_for(second, 1)
+                assert await asyncio.wait_for(closing, 1) is False  # the close still held
+
+                third = asyncio.create_task(_say(kit, "once more"))
+                agent.answer_close.set()
+                await asyncio.wait_for(third, 1)
+                assert not agent.reopened.is_set()
                 assert agent.log == log
             finally:
                 agent.answer_close.set()

@@ -226,20 +226,29 @@ class ACPSessionsMixin:
             options = await self._configure_session(
                 connection, session_id, room_id, _reported_options(response), overlay
             )
+        except asyncio.CancelledError:
+            # A cut setup: the cancelled turn ends now, and the room's next
+            # opening waits for the close in its place.
+            self._release_room_session(room_id, connection, session_id)
+            raise
         except BaseException:
-            await self._release_room_session(room_id, connection, session_id)
+            # A failed setup is closed before its error is raised; a
+            # cancellation ends this wait, never the close.
+            await asyncio.wait({self._release_room_session(room_id, connection, session_id)})
             raise
         self._sessions[room_id] = session_id
         self._session_rooms[session_id] = room_id
         self._session_options[session_id] = options
         return session_id
 
-    async def _release_room_session(self, room_id: str, connection: Any, session_id: str) -> None:
-        """Release the room's session whose setup failed or was cut, and wait for it.
+    def _release_room_session(
+        self, room_id: str, connection: Any, session_id: str
+    ) -> asyncio.Task[None]:
+        """Start releasing the room's session whose setup failed or was cut.
 
-        The release runs in a task of its own, the room's until it ends: a
-        cancellation ends this wait, never the close, and the room's next
-        opening waits for that close in its place.
+        The release runs in a task of its own, the room's until it ends,
+        which the room's next opening waits for: no cancellation of a turn
+        ends the close, only the channel's teardown.
         """
         release = asyncio.get_running_loop().create_task(
             self._release_unset_session(connection, session_id),
@@ -247,7 +256,7 @@ class ACPSessionsMixin:
         )
         self._releases[room_id] = release
         release.add_done_callback(lambda _: self._forget_release(room_id, release))
-        await asyncio.wait({release})
+        return release
 
     def _forget_release(self, room_id: str, release: asyncio.Task[None]) -> None:
         if self._releases.get(room_id) is release:
