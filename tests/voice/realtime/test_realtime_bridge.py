@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Callable
 from typing import Any
 from unittest.mock import MagicMock
@@ -1273,26 +1274,120 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         assert provider.leaked() == []
         await bridge.close()
 
+    async def test_a_hang_up_reported_off_the_loop_s_thread_is_run_on_the_loop(self) -> None:
+        """A backend reports a hang-up from a thread of its own: the bridge
+        runs it on the loop its calls connect on. The call ends, its end is
+        reported, the provider disconnects its session, and a new call of
+        the session id connects. Before, it ran on the backend's thread,
+        where no loop ran the provider's disconnect: the disconnect was
+        lost, its error raised to the backend, the session left open."""
+        provider = _IdKeyedProvider()
+        backend = _HangsUpOnAThread()
+        ended: list[str] = []
+        bridge = RealtimeAVBridge(
+            provider, backend, on_call_ended=lambda sid, *_: ended.append(sid)
+        )
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+
+        await backend.hang_up_on_a_thread(_call())
+        await _loop_turns()
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+
+        assert ended == ["call-1"]
+        assert provider.closed == ["conn1"]
+        assert provider.connections == {"call-1": "conn2"}
+        await bridge.close()
+        assert provider.connections == {}
+
+    async def test_a_hang_up_reported_on_a_loop_of_the_backend_s_own_is_run_on_the_bridge_s(
+        self,
+    ) -> None:
+        """A backend reports a hang-up from a thread that runs an event loop
+        of its own: the bridge runs it on the loop its calls connect on, and
+        a new call of the session id, waiting for the provider's disconnect
+        of the ended call, connects once that disconnect has ended. Before,
+        the disconnect ran on the backend's loop, and ended there by setting
+        the bridge's event from the wrong thread: the waiting connect was
+        not woken (under ``-X dev``, the set raised)."""
+        let_go = threading.Event()
+        provider = _DisconnectsWhenLetGo(let_go)
+        backend = _HangsUpOnALoopOfItsOwn()
+        bridge = RealtimeAVBridge(provider, backend)
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+        reporting = asyncio.create_task(backend.hang_up_on_a_loop_of_its_own(_call()))
+        await asyncio.to_thread(backend.reported.wait, 1)
+        await _loop_turns()
+
+        new_call = asyncio.create_task(bridge.connect(_call()))
+        await _loop_turns()
+        handshakes_while_it_disconnects = provider.handshakes
+        let_go.set()
+        try:
+            await asyncio.wait_for(new_call, 1)
+        finally:
+            backend.released.set()
+            await asyncio.wait_for(reporting, 3)
+
+        assert handshakes_while_it_disconnects == 1
+        assert provider.closed == ["conn1"]
+        assert provider.connections == {"call-1": "conn2"}
+        await bridge.close()
+
+    def test_a_hang_up_reported_off_the_loop_once_it_closed_ends_nothing(self) -> None:
+        """A backend's thread reports a hang-up once the event loop the
+        calls connected on has closed, its application ended: the report
+        ends nothing and raises nothing to the backend. Before, it was
+        handed to the closed loop, which raised ``Event loop is closed`` to
+        the backend's thread."""
+        provider = _IdKeyedProvider()
+        backend = _HangsUpOnAThread()
+
+        async def connect_then_close() -> None:
+            bridge = RealtimeAVBridge(provider, backend)
+            await bridge.connect(_call())
+            await bridge.close()
+
+        asyncio.run(connect_then_close())
+        raised: list[BaseException] = []
+
+        def report() -> None:
+            try:
+                for callback in backend._disconnect_callbacks:
+                    callback(_call())
+            except BaseException as exc:
+                raised.append(exc)
+
+        reporting = threading.Thread(target=report)
+        reporting.start()
+        reporting.join(1)
+
+        assert raised == []
+
     # Python 3.14 deprecates the policy the bridge looks a loop up by, off
     # the loop's thread.
     @pytest.mark.filterwarnings(
         "ignore:'asyncio.get_event_loop_policy' is deprecated:DeprecationWarning"
     )
-    async def test_a_hang_up_reported_off_the_loop_s_thread_leaves_its_session_id_usable(
+    async def test_a_session_found_gone_off_the_loop_s_thread_leaves_its_id_usable(
         self,
     ) -> None:
-        """A backend reports a hang-up from a thread of its own, where no
-        event loop runs the provider's disconnect: the disconnect is lost
-        and the error raised to the backend, as before RMK-2480, and a new
-        call of the session id connects. Before, the disconnect stayed
-        counted, and the new call's connect waited for it for good."""
+        """A provider reports audio from a thread of its own, where the
+        bridge finds the call's backend session gone: no task can be made
+        there for the provider's disconnect, which is lost and its error
+        raised to the provider, and a new call of the session id connects.
+        Counted, that disconnect would hold the id for good (RMK-2480)."""
         provider = _IdKeyedProvider()
-        backend = _HangsUpOnAThread()
+        backend = _AnsweringBackend()
         bridge = RealtimeAVBridge(provider, backend)
-        await asyncio.wait_for(bridge.connect(_call()), 1)
+        await asyncio.wait_for(backend.answer(_call()), 1)
+        backend.drop(_call())
+
+        def report_audio() -> None:
+            for callback in provider._audio_callbacks:
+                callback(_call(), b"\x00\x00")
 
         with pytest.raises(RuntimeError, match="no current event loop"):
-            await backend.hang_up_on_a_thread(_call())
+            await asyncio.to_thread(report_audio)
         await asyncio.wait_for(bridge.connect(_call()), 1)
 
         assert provider.connections == {"call-1": "conn2"}
@@ -1318,6 +1413,23 @@ class TestRealtimeAVBridgeOneConnectPerSession:
 
         assert provider.connections == {"call-1": "conn2"}
         await bridge.close()
+
+    async def test_a_connect_during_close_of_a_call_it_has_not_reached_says_closed(self) -> None:
+        """close() disconnects its calls one by one: a connect() meanwhile of
+        the session id of a call it has not reached yet is refused as the
+        bridge is closed, not as the id is in use."""
+        provider = _IdKeyedProvider()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend())
+        await asyncio.wait_for(bridge.connect(_call("a")), 1)
+        await asyncio.wait_for(bridge.connect(_call("b")), 1)
+        first_disconnect = provider.hold_disconnect()
+        closing = asyncio.create_task(bridge.close())
+        await _loop_turns()
+
+        with pytest.raises(RuntimeError, match="RealtimeAVBridge is closed"):
+            await bridge.connect(_call("b"))
+        first_disconnect.set()
+        await asyncio.wait_for(closing, 1)
 
     async def test_a_close_refuses_at_once_a_connect_waiting_for_a_disconnect(self) -> None:
         """close() refuses a connect() waiting for the provider's disconnect
@@ -1746,6 +1858,42 @@ class _HangsUpOnAThread(MockVoiceBackend):
                 callback(session)
 
         await asyncio.to_thread(report)
+
+
+class _HangsUpOnALoopOfItsOwn(MockVoiceBackend):
+    """A backend that reports a hang-up from a thread running an event loop
+    of its own, which runs the tasks made on it, then goes on running, as a
+    backend's does, until ``released``: its end wakes no other loop."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reported = threading.Event()
+        self.released = threading.Event()
+
+    async def hang_up_on_a_loop_of_its_own(self, session: VoiceSession) -> None:
+        async def report() -> None:
+            for callback in self._disconnect_callbacks:
+                callback(session)
+            self.reported.set()
+            others = asyncio.all_tasks() - {asyncio.current_task()}
+            await asyncio.gather(*others, return_exceptions=True)
+            self.released.wait(2)
+
+        await asyncio.to_thread(asyncio.run, report())
+
+
+class _DisconnectsWhenLetGo(_IdKeyedProvider):
+    """A provider whose disconnect ends once *let_go*, a thread's event, is
+    set, on whichever loop runs it."""
+
+    def __init__(self, let_go: threading.Event) -> None:
+        super().__init__()
+        self._let_go = let_go
+
+    async def disconnect(self, session: VoiceSession) -> None:
+        while not self._let_go.is_set():
+            await asyncio.sleep(0.001)
+        await super().disconnect(session)
 
 
 class _CallsById(_AnsweringBackend):

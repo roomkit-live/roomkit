@@ -258,6 +258,9 @@ class RealtimeAVBridge:
         self._turns: dict[str, _ConnectTurn] = {}
         # Set at the start of close(): a closed bridge connects no call.
         self._closed = False
+        # The event loop the calls connect on, where a hang-up a backend
+        # reports from a thread of its own is run (RMK-2495).
+        self._loop: asyncio.AbstractEventLoop | None = None
         # Held while the avatar starts or closes, so that two calls start
         # it once and close() ends with it stopped.
         self._avatar_lock = asyncio.Lock()
@@ -380,6 +383,8 @@ class RealtimeAVBridge:
                 cancelled.
         """
         session_id = backend_session.id
+        if self._closed:
+            raise RuntimeError("RealtimeAVBridge is closed")
         if self._in_use(session_id):
             raise RuntimeError(
                 f"RealtimeAVBridge: session id {session_id!r} is in use by a call "
@@ -407,6 +412,7 @@ class RealtimeAVBridge:
         """Connect *state*'s call as :meth:`connect` does, *state* built by
         the caller, who can then tell a call refused from one hung up
         meanwhile (``state.closed``)."""
+        self._loop = asyncio.get_running_loop()
         if self._closed:
             raise RuntimeError("RealtimeAVBridge is closed")
         async with self._turn(state):
@@ -505,10 +511,11 @@ class RealtimeAVBridge:
         own, counted from now (:meth:`_count_disconnect`): a hang-up's, or
         that of a call whose backend session is gone. The count ends with
         the task even when the disconnect never ran, its task cancelled
-        before its first step. Where no task can be made, a hang-up reported
-        off the loop's thread finding no loop there, the count is undone and
-        the error raised: the disconnect is lost, as it was before the
-        count, but the session id is not held for good."""
+        before its first step. Where no task can be made, a provider's audio
+        reported from a thread of its own finding the backend's session gone
+        (a hang-up is run on the loop), the count is undone and the error
+        raised: the disconnect is lost, as it was before the count, but the
+        session id is not held for good."""
         end = self._count_disconnect(state)
         disconnect = self._disconnect_counted(state, end)
         try:
@@ -795,6 +802,19 @@ class RealtimeAVBridge:
         return self._calls.get(state.backend_session.id) is state and not state.closed
 
     def _on_backend_disconnect(self, session: object) -> None:
+        """A backend's report that *session*'s caller hung up, run on the
+        loop the calls connect on (:meth:`_end_backend_call`). A backend
+        that reports it from a thread of its own (SIP's, WebRTC's) has it
+        run there: on that thread, the bookkeeping raced the loop's, and no
+        loop ran the provider's disconnect, which was lost and its session
+        left open (RMK-2495). A report once that loop has closed ends
+        nothing (:func:`_run_on`)."""
+        _run_on(self._loop, self._end_backend_call, session)
+
+    def _end_backend_call(self, session: object) -> None:
+        """End the call of *session*, whose caller hung up: forget it, have
+        the provider disconnect its session, and report its end; or end the
+        call of its id that is not connected (:meth:`_end_unregistered_call`)."""
         sid = getattr(session, "id", None)
         if sid is None:
             return
@@ -874,7 +894,7 @@ class RealtimeAVBridge:
             if on_done is not None:
                 task.add_done_callback(on_done)
         except RuntimeError:
-            # Called from a sync callback thread (e.g. SIP/WebRTC disconnect)
+            # Called from a sync callback thread (a provider's or a backend's)
             loop = asyncio.get_event_loop_policy().get_event_loop()
 
             def _create_tracked(c: Any) -> None:
@@ -1148,6 +1168,27 @@ def _log_release_of_cancelled(task: asyncio.Task[None], what: str) -> None:
             what,
             exc_info=error,
         )
+
+
+def _runs(loop: asyncio.AbstractEventLoop) -> bool:
+    """Whether *loop* is the one running this thread's code."""
+    try:
+        return asyncio.get_running_loop() is loop
+    except RuntimeError:
+        return False
+
+
+def _run_on[T](loop: asyncio.AbstractEventLoop | None, run: Callable[[T], None], arg: T) -> None:
+    """``run(arg)`` on *loop*, the one the bridge's calls connect on: at
+    once when *loop* runs this thread's code, or when no call has connected
+    yet; handed to *loop* from any other thread. Nothing once *loop* has
+    closed: its application has ended, no call is left on it to end, and a
+    backend's thread reporting then was raised ``Event loop is closed``."""
+    if loop is None or _runs(loop):
+        run(arg)
+    elif not loop.is_closed():
+        with contextlib.suppress(RuntimeError):  # the loop closed meanwhile
+            loop.call_soon_threadsafe(run, arg)
 
 
 async def _awaited(awaitable: Awaitable[Any]) -> None:
