@@ -7,8 +7,8 @@ import json
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
-from unittest.mock import AsyncMock, MagicMock
 
+import httpx2
 import pytest
 
 from roomkit import InboundMessage, RoomKit, TextContent
@@ -16,6 +16,14 @@ from roomkit.models.delivery import InboundResult
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.sse import SSESource
 from tests.environment_proxies import set_proxy_environment
+from tests.voice_video_source_providers import refusing_url
+
+
+@pytest.fixture
+def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No proxy variable: the source reaches the loopback server itself."""
+    set_proxy_environment(monkeypatch)
+
 
 # =============================================================================
 # Test default_json_parser
@@ -274,16 +282,12 @@ class TestSSESourceReceiveLoop:
             return InboundResult()
 
         # Create mock event source
-        mock_event_source = MagicMock()
-
         async def mock_aiter():
             for event in events:
                 yield event
 
-        mock_event_source.aiter_sse = mock_aiter
-
         # Call receive loop directly
-        await source._receive_loop(mock_event_source, emit)
+        await source._receive_loop(mock_aiter(), emit)
 
         assert len(received) == 2
         assert received[0].sender_id == "user1"
@@ -314,15 +318,11 @@ class TestSSESourceReceiveLoop:
 
             return InboundResult()
 
-        mock_event_source = MagicMock()
-
         async def mock_aiter():
             for event in events:
                 yield event
 
-        mock_event_source.aiter_sse = mock_aiter
-
-        await source._receive_loop(mock_event_source, emit)
+        await source._receive_loop(mock_aiter(), emit)
 
         assert len(received) == 1
         assert received[0].sender_id == "user1"
@@ -347,15 +347,11 @@ class TestSSESourceReceiveLoop:
 
             return InboundResult()
 
-        mock_event_source = MagicMock()
-
         async def mock_aiter():
             for i in range(10):
                 yield MockSSEEvent("message", json.dumps({"sender_id": f"u{i}"}))
 
-        mock_event_source.aiter_sse = mock_aiter
-
-        await source._receive_loop(mock_event_source, emit)
+        await source._receive_loop(mock_aiter(), emit)
 
         # Should have stopped after first message
         assert events_processed == 1
@@ -371,11 +367,17 @@ class _EventStream:
     """A server's URL, and the ``Last-Event-ID`` each request to it carried."""
 
     url: str
-    last_event_ids: list[str | None] = field(default_factory=list)
+    requests: list[dict[str, str]] = field(default_factory=list)
+
+    @property
+    def last_event_ids(self) -> list[str | None]:
+        return [headers.get("last-event-id") for headers in self.requests]
 
 
 @asynccontextmanager
-async def _event_stream(*bodies: bytes) -> AsyncIterator[_EventStream]:
+async def _event_stream(
+    *bodies: bytes, content_type: bytes = b"text/event-stream"
+) -> AsyncIterator[_EventStream]:
     """A server on loopback that answers its n-th request with the n-th of
     *bodies*, as an event stream it then closes."""
     stream = _EventStream("")
@@ -385,12 +387,14 @@ async def _event_stream(*bodies: bytes) -> AsyncIterator[_EventStream]:
         try:
             head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
             lines = (line.partition(":") for line in head.split("\r\n")[1:] if line)
-            fields = {name.strip().lower(): value.strip() for name, _, value in lines}
-            stream.last_event_ids.append(fields.get("last-event-id"))
+            stream.requests.append(
+                {name.strip().lower(): value.strip() for name, _, value in lines}
+            )
             body = left.pop(0)
             writer.write(
-                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
-                b"Content-Length: %d\r\nConnection: close\r\n\r\n%s" % (len(body), body)
+                b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
+                b"Content-Length: %d\r\nConnection: close\r\n\r\n%s"
+                % (content_type, len(body), body)
             )
             await writer.drain()
         finally:
@@ -412,12 +416,9 @@ def _event(event_id: str, text: str) -> bytes:
     )
 
 
+@pytest.mark.usefixtures("no_proxy")
 class TestSSESourceOnTheWire:
     """What an SSE server sends reaches the parser as the stream wrote it."""
-
-    @pytest.fixture(autouse=True)
-    def _no_proxy(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        set_proxy_environment(monkeypatch)
 
     async def test_a_reconnect_resumes_from_the_last_event_id(self) -> None:
         received: list[str] = []
@@ -468,62 +469,42 @@ class TestSSESourceOnTheWire:
 
         assert received == [text]
 
+    async def test_the_stream_is_asked_for_events_whatever_the_callers_headers(self) -> None:
+        headers = {"Accept": "application/json", "Cache-Control": "max-age=60", "X-Key": "k"}
+        async with _event_stream(_event("e1", "hi")) as stream:
+            await asyncio.wait_for(SSESource(stream.url, "sse", headers=headers).start(_emit), 1)
+
+        [sent] = stream.requests
+        assert (sent["accept"], sent["cache-control"], sent["x-key"]) == (
+            "text/event-stream",
+            "no-store",
+            "k",
+        )
+
 
 async def _emit(message: InboundMessage) -> InboundResult:
     return InboundResult()
 
 
+@pytest.mark.usefixtures("no_proxy")
 class TestSSESourceErrorHandling:
-    """Test error handling scenarios."""
+    """Without reconnect, start() raises httpx2's error and the status says so."""
 
-    async def test_status_changes_to_error_on_exception(self) -> None:
-        import roomkit.sources.sse as sse_module
-        from roomkit.sources.sse import SSESource
+    async def test_a_refused_connection_raises_httpx2s_connect_error(self) -> None:
+        with refusing_url() as url:
+            source = SSESource(f"{url}/events", channel_id="test")
+            with pytest.raises(httpx2.ConnectError):
+                await source.start(_emit)
 
-        source = SSESource(
-            url="https://example.com/events",
-            channel_id="test",
-        )
+        assert source.status == SourceStatus.ERROR
 
-        original_httpx = sse_module.httpx
-        original_aconnect = sse_module.aconnect_sse
-        original_has_sse = sse_module.HAS_SSE
+    async def test_a_response_that_is_no_event_stream_raises_httpx2s_sse_error(self) -> None:
+        async with _event_stream(b"{}", content_type=b"application/json") as stream:
+            source = SSESource(stream.url, channel_id="test")
+            with pytest.raises(httpx2.SSEError, match="text/event-stream"):
+                await source.start(_emit)
 
-        # Mock to raise error
-        mock_httpx = MagicMock()
-        mock_client = MagicMock()
-        mock_client_ctx = MagicMock()
-        mock_client_ctx.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client_ctx.__aexit__ = AsyncMock(return_value=None)
-        mock_httpx.AsyncClient.return_value = mock_client_ctx
-
-        mock_sse_ctx = MagicMock()
-        mock_sse_ctx.__aenter__ = AsyncMock(
-            side_effect=ConnectionRefusedError("Connection refused")
-        )
-        mock_sse_ctx.__aexit__ = AsyncMock(return_value=None)
-
-        mock_aconnect = MagicMock(return_value=mock_sse_ctx)
-
-        sse_module.httpx = mock_httpx
-        sse_module.aconnect_sse = mock_aconnect
-        sse_module.HAS_SSE = True
-
-        try:
-
-            async def emit(msg):
-                from roomkit.models.delivery import InboundResult
-
-                return InboundResult()
-
-            with pytest.raises(ConnectionRefusedError):
-                await source.start(emit)
-
-            assert source.status == SourceStatus.ERROR
-        finally:
-            sse_module.httpx = original_httpx
-            sse_module.aconnect_sse = original_aconnect
-            sse_module.HAS_SSE = original_has_sse
+        assert source.status == SourceStatus.ERROR
 
 
 # =============================================================================
@@ -558,92 +539,27 @@ class TestSSESourceHealth:
 
 
 # =============================================================================
-# Test SSESource import error handling
-# =============================================================================
-
-
-class TestSSESourceImportError:
-    async def test_raises_import_error_when_deps_missing(self) -> None:
-        import roomkit.sources.sse as sse_module
-        from roomkit.sources.sse import SSESource
-
-        source = SSESource(
-            url="https://example.com/events",
-            channel_id="test",
-        )
-
-        # Temporarily disable SSE deps
-        original_has = sse_module.HAS_SSE
-        sse_module.HAS_SSE = False
-
-        try:
-
-            async def emit(msg):
-                from roomkit.models.delivery import InboundResult
-
-                return InboundResult()
-
-            with pytest.raises(ImportError, match="httpx and httpx-sse are required"):
-                await source.start(emit)
-        finally:
-            sse_module.HAS_SSE = original_has
-
-
-# =============================================================================
 # Integration test with RoomKit
 # =============================================================================
 
 
+@pytest.mark.usefixtures("no_proxy")
 class TestSSESourceIntegration:
     async def test_attach_sse_source_to_roomkit(self) -> None:
-        import roomkit.sources.sse as sse_module
-        from roomkit.sources.sse import SSESource
-
         kit = RoomKit()
-        source = SSESource(
-            url="https://example.com/events",
-            channel_id="sse-channel",
-        )
-
-        # Patch to avoid actual connection
-        original_httpx = sse_module.httpx
-        original_aconnect = sse_module.aconnect_sse
-
-        mock_httpx = MagicMock()
-        mock_client = MagicMock()
-        mock_client_ctx = MagicMock()
-        mock_client_ctx.__aenter__ = AsyncMock(return_value=mock_client)
-        mock_client_ctx.__aexit__ = AsyncMock(return_value=None)
-        mock_httpx.AsyncClient.return_value = mock_client_ctx
-
-        mock_sse_ctx = MagicMock()
-        mock_sse_ctx.__aenter__ = AsyncMock(side_effect=asyncio.CancelledError())
-        mock_sse_ctx.__aexit__ = AsyncMock(return_value=None)
-
-        mock_aconnect = MagicMock(return_value=mock_sse_ctx)
-
-        sse_module.httpx = mock_httpx
-        sse_module.aconnect_sse = mock_aconnect
-
-        try:
+        with refusing_url() as url:
+            source = SSESource(f"{url}/events", channel_id="sse-channel")
             await kit.attach_source("sse-channel", source, auto_restart=False)
 
             # Verify source is tracked
-            assert "sse-channel" in kit._sources
             assert kit._sources["sse-channel"] is source
 
             # Wait for its task to fail on connecting
             async with asyncio.timeout(1):
-                while not mock_sse_ctx.__aenter__.await_count:
+                while source.status is not SourceStatus.ERROR:
                     await asyncio.sleep(0.005)
-            await asyncio.sleep(0)
 
-            # Detach
             await kit.detach_source("sse-channel")
 
-            assert "sse-channel" not in kit._sources
-        finally:
-            sse_module.httpx = original_httpx
-            sse_module.aconnect_sse = original_aconnect
-
+        assert "sse-channel" not in kit._sources
         await kit.close()

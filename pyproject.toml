@@ -151,7 +151,9 @@ realtime-gemini = ["google-genai>=3.2,<4"]
 realtime-elevenlabs = ["elevenlabs>=2.40,<2.72"]
 realtime-deepgram = ["websockets>=14.2"]
 websocket = ["websockets>=14.2"]
-sse = ["httpx>=0.27", "httpx-sse>=0.4"]
+# Empty: SSESource reads the stream with httpx2, a base dependency. Kept so an
+# install line naming it still resolves.
+sse = []
 gradium = ["gradium>=0.5.7"]
 meta-stt = ["websockets>=14.2"]
 # Microsoft Foundry speech: MAI-Transcribe (realtime WebSocket) and Azure Speech

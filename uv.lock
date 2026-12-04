@@ -2149,15 +2149,6 @@ wheels = [
 ]
 
 [[package]]
-name = "httpx-sse"
-version = "0.4.3"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/0f/4c/751061ffa58615a32c31b2d82e8482be8dd4a89154f003147acee90f2be9/httpx_sse-0.4.3.tar.gz", hash = "sha256:9b1ed0127459a66014aec3c56bebd93da3c1bc8bb6618c8082039a44889a755d", size = 15943, upload-time = "2025-10-10T21:48:22.271Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/d2/fd/6668e5aec43ab844de6fc74927e155a3b37bf40d7c3790e49fc0406b6578/httpx_sse-0.4.3-py3-none-any.whl", hash = "sha256:0ac1c9fe3c0afad2e0ebb25a934a59f4c7823b60792691f779fad2c5568830fc", size = 8960, upload-time = "2025-10-10T21:48:21.158Z" },
-]
-
-[[package]]
 name = "httpx2"
 version = "2.17.1"
 source = { registry = "https://pypi.org/simple" }
@@ -5892,7 +5883,6 @@ all = [
     { name = "google-genai" },
     { name = "gradium" },
     { name = "httpx" },
-    { name = "httpx-sse" },
     { name = "librosa", version = "1.0.0", source = { registry = "https://pypi.org/simple" } },
     { name = "mcp" },
     { name = "mistralai" },
@@ -5964,7 +5954,6 @@ dev = [
     { name = "google-genai" },
     { name = "gradium" },
     { name = "httpx" },
-    { name = "httpx-sse" },
     { name = "livekit" },
     { name = "livekit-api" },
     { name = "mcp" },
@@ -6184,14 +6173,8 @@ smart-turn = [
     { name = "transformers", version = "5.15.0", source = { registry = "https://pypi.org/simple" } },
 ]
 sources = [
-    { name = "httpx" },
-    { name = "httpx-sse" },
     { name = "neonize" },
     { name = "websockets" },
-]
-sse = [
-    { name = "httpx" },
-    { name = "httpx-sse" },
 ]
 teams = [
     { name = "botbuilder-core" },
@@ -6305,12 +6288,6 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'httpx'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'providers'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'sources'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'sse'", specifier = ">=0.27" },
-    { name = "httpx-sse", marker = "extra == 'all'", specifier = ">=0.4" },
-    { name = "httpx-sse", marker = "extra == 'dev'", specifier = ">=0.4" },
-    { name = "httpx-sse", marker = "extra == 'sources'", specifier = ">=0.4" },
-    { name = "httpx-sse", marker = "extra == 'sse'", specifier = ">=0.4" },
     { name = "httpx2", specifier = ">=2.17,<3" },
     { name = "librosa", marker = "extra == 'all'", specifier = ">=0.10" },
     { name = "librosa", marker = "extra == 'fastrtc'", specifier = ">=0.10" },

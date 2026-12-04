@@ -35,7 +35,6 @@ from roomkit.providers.gemini.config import GeminiConfig, GeminiImageConfig
 from roomkit.providers.gemini.image import GeminiImageProvider
 from roomkit.providers.gemini.sdk import _restore_client_timeout, close_genai_client
 from roomkit.providers.gemini.vertex import GeminiVertexConfig, GeminiVertexProvider
-from roomkit.sources import sse as sse_module
 from roomkit.sources.sse import SSESource
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
@@ -140,13 +139,16 @@ async def _avatar_stop() -> Any:
     return RecordingAsyncClient.calls[-1]["timeout"]
 
 
+class _StreamRefused(RecordingAsyncClient):
+    def sse(self, *args: Any, **kwargs: Any) -> Any:
+        raise RuntimeError("stop here")
+
+
 async def _sse() -> Any:
-    pytest.importorskip("httpx_sse")
     source = SSESource(_SSE_URL, channel_id="sse", **_TIMEOUTS)
     RecordingAsyncClient.calls.clear()
     with (
-        patch("httpx.AsyncClient", RecordingAsyncClient),
-        patch.object(sse_module, "aconnect_sse", side_effect=RuntimeError("stop here")),
+        patch("httpx2.AsyncClient", _StreamRefused),
         pytest.raises(RuntimeError, match="stop here"),
     ):
         await source.start(_never_emit)
@@ -247,7 +249,6 @@ ON_HTTPX = {
     "websocket-avatar-start",
     "websocket-avatar-sync",
     "websocket-avatar-stop",
-    "sse",
 }
 
 

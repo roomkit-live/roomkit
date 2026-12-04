@@ -5,30 +5,16 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from collections.abc import Callable
-from typing import TYPE_CHECKING, Any
+from collections.abc import AsyncIterable, Callable
+from typing import Any
+
+import httpx2
 
 from roomkit.models.channel import RateLimit
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 from roomkit.telemetry.redaction import safe_url
-
-# Optional dependency. The type checker reads the real names; a `None` fallback
-# visible to it would type `aconnect_sse` as possibly-None at the one place that
-# calls it. Runtime keeps the fallback, and HAS_SSE reports which branch ran.
-if TYPE_CHECKING:
-    import httpx
-    from httpx_sse import aconnect_sse
-else:
-    try:
-        import httpx
-        from httpx_sse import aconnect_sse
-    except ImportError:
-        httpx = None
-        aconnect_sse = None
-
-HAS_SSE = aconnect_sse is not None
 
 logger = logging.getLogger("roomkit.sources.sse")
 
@@ -184,19 +170,15 @@ class SSESource(BaseSourceProvider):
 
     async def start(self, emit: EmitCallback) -> None:
         """Connect and start receiving SSE events."""
-        if not HAS_SSE:
-            raise ImportError(
-                "httpx and httpx-sse are required for SSESource. "
-                "Install with: pip install roomkit[sse]"
-            )
-
         self._reset_stop()
         self._set_status(SourceStatus.CONNECTING)
 
         backoff = 1.0
         while True:
-            # Build headers with Last-Event-ID for resumption
-            headers = dict(self._headers)
+            # Build headers with Last-Event-ID for resumption. The stream is
+            # asked for events whatever the caller's headers say, as
+            # httpx-sse did; httpx2's own defaults yield to the caller's.
+            headers = {**self._headers, "Accept": "text/event-stream", "Cache-Control": "no-store"}
             if self._last_event_id:
                 headers["Last-Event-ID"] = self._last_event_id
 
@@ -204,16 +186,17 @@ class SSESource(BaseSourceProvider):
                 # ``read=None`` keeps the stream open through idle periods
                 # between events; the connect is bounded on its own so a dead
                 # host is given up on in seconds, not after ``timeout``.
-                timeout = httpx.Timeout(self._timeout, connect=self._connect_timeout, read=None)
-                async with httpx.AsyncClient(timeout=timeout) as client:
+                timeout = httpx2.Timeout(self._timeout, connect=self._connect_timeout, read=None)
+                async with httpx2.AsyncClient(timeout=timeout) as client:
                     self._client = client
 
-                    async with aconnect_sse(
-                        client,
-                        "GET",
+                    # No bound on an event's size: httpx2's default refuses
+                    # one over 1 MiB, which httpx-sse never did.
+                    async with client.sse(
                         self._url,
                         headers=headers,
                         params=self._params,
+                        max_event_size=None,
                     ) as event_source:
                         self._set_status(SourceStatus.CONNECTED)
                         logger.info("Connected to SSE endpoint: %s", safe_url(self._url))
@@ -242,9 +225,11 @@ class SSESource(BaseSourceProvider):
             finally:
                 self._client = None
 
-    async def _receive_loop(self, event_source: Any, emit: EmitCallback) -> None:
+    async def _receive_loop(
+        self, event_source: AsyncIterable[httpx2.ServerSentEvent], emit: EmitCallback
+    ) -> None:
         """Main receive loop - reads SSE events and emits them."""
-        async for sse in event_source.aiter_sse():
+        async for sse in event_source:
             if self._should_stop():
                 break
 
