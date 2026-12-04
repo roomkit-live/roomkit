@@ -705,13 +705,35 @@ class TestSSESourceErrorHandling:
 
         assert source.status == SourceStatus.ERROR
 
-    async def test_a_response_that_is_no_event_stream_raises_httpx2s_sse_error(self) -> None:
-        async with _event_stream(_Answer(b"{}", content_type=b"application/json")) as stream:
+    @pytest.mark.parametrize(
+        ("answer", "refusal"),
+        [
+            (
+                _Answer(b"{}", content_type=b"application/json"),
+                "content type 'text/event-stream', got 'application/json'",
+            ),
+            # A stream is read off a 200 alone (RMK-2389), its status told first.
+            (_Answer(_event("e1", "hi"), status=b"503 Service Unavailable"), "200, got 503"),
+            (_Answer(b"{}", b"401 Unauthorized", b"application/json"), "200, got 401"),
+        ],
+        ids=["json", "503-stream", "401-json"],
+    )
+    async def test_a_response_that_is_no_event_stream_raises_httpx2s_sse_error(
+        self, answer: _Answer, refusal: str
+    ) -> None:
+        received: list[InboundMessage] = []
+
+        async def emit(message: InboundMessage) -> InboundResult:
+            received.append(message)
+            return InboundResult()
+
+        async with _event_stream(answer) as stream:
             source = SSESource(stream.url, channel_id="test")
-            with pytest.raises(httpx2.SSEError, match="text/event-stream"):
-                await source.start(_emit)
+            with pytest.raises(httpx2.SSEError, match=refusal):
+                await source.start(emit)
 
         assert source.status == SourceStatus.ERROR
+        assert received == []
 
 
 # =============================================================================

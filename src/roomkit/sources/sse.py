@@ -72,7 +72,17 @@ def default_json_parser(channel_id: str) -> SSEEventParser:
 def _accept(response: httpx2.Response) -> None:
     """Refuse an answer that is no event stream, as httpx2 does at the
     first read, but before the source calls itself connected: a refused
-    answer is a failed attempt, which no connection resets the backoff of."""
+    answer is a failed attempt, which no connection resets the backoff of.
+
+    A stream is read off a 200 alone, as a browser's EventSource does; the
+    status is told first, so a 401 reads as one. The URL stays out of the
+    message, which the source's health and the kit's ``source_error`` carry.
+    """
+    if response.status_code != 200:
+        raise httpx2.SSEError(
+            f"Expected response with status 200, got {response.status_code}.",
+            request=response.request,
+        )
     content_type = response.headers.get("content-type", "").partition(";")[0].strip()
     if content_type.lower() != "text/event-stream":
         raise httpx2.SSEError(
