@@ -129,12 +129,29 @@ class _CallState:
 @dataclass
 class _ConnectTurn:
     """The connects of one session id, which run one at a time: the lock
-    the connect under way holds, the call that connect is for, and the
-    calls waiting for it, oldest first."""
+    the connect under way holds, the call that connect is for, the calls
+    waiting for it, oldest first, and the provider's disconnects under way
+    of the id's calls that ended once registered, each counted by a token
+    of its own, which the next connect waits for (RMK-2480)."""
 
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     holder: _CallState | None = None
     waiting: list[_CallState] = field(default_factory=list)
+    disconnects: set[object] = field(default_factory=set)
+    disconnected: asyncio.Event = field(default_factory=asyncio.Event)
+
+    def idle(self) -> bool:
+        """Whether nothing holds the turn, waits for it, or disconnects."""
+        return not self.waiting and not self.lock.locked() and not self.disconnects
+
+    async def wait_disconnected(self, closed: Callable[[], bool]) -> None:
+        """Wait until no disconnect the turn counts is under way, or until
+        *closed* says the bridge closed, which sets the event: nothing
+        connects after a close. Only the connect holding the lock waits
+        here, so it alone clears the event."""
+        while self.disconnects and not closed():
+            self.disconnected.clear()
+            await self.disconnected.wait()
 
 
 # ---------------------------------------------------------------------------
@@ -330,9 +347,14 @@ class RealtimeAVBridge:
         The connects of one session id run one at a time, as a provider
         keys a session by its id: a connect waits until the one under way
         on its session id has ended, connected, failed, cancelled, or hung
-        up and its provider session disconnected. A call hung up while it
-        waits is never connected: its provider session is returned as it
-        was built. A cancellation ends the wait at once.
+        up and its provider session disconnected. It waits as well for the
+        provider's disconnect of a call of its session id that ended while
+        the provider connected it or once connected (hung up, disconnected,
+        or its backend session gone): run by the id beside it, that
+        disconnect would close the new call's connection. A ``close()``
+        ends that wait at once. A call hung up while it waits is never
+        connected: its provider session is returned as it was built. A
+        cancellation ends the wait at once.
 
         Returns:
             The provider-side VoiceSession.
@@ -383,13 +405,21 @@ class RealtimeAVBridge:
         call a hang-up of its session id ends; while it holds the turn out
         of the calls (its failed connect rolling back, or dropped by close()
         or disconnect()), it is when no call waits
-        (:meth:`_end_unregistered_call`)."""
+        (:meth:`_end_unregistered_call`). Once the lock is held, *state* still
+        waits, as such, for the provider's disconnects under way of the id's
+        calls that ended once registered (:meth:`_count_disconnect`), or
+        until the bridge closes."""
         session_id = state.backend_session.id
         turn = self._turns.setdefault(session_id, _ConnectTurn())
         turn.waiting.append(state)
         try:
             try:
                 await turn.lock.acquire()
+                try:
+                    await turn.wait_disconnected(lambda: self._closed)
+                except BaseException:
+                    turn.lock.release()
+                    raise
             finally:
                 turn.waiting.remove(state)
             turn.holder = state
@@ -400,8 +430,67 @@ class RealtimeAVBridge:
                 turn.lock.release()
         finally:
             # A call woken but not yet run is still waiting: the turn stays.
-            if not turn.waiting and not turn.lock.locked():
-                del self._turns[session_id]
+            self._forget_turn_if_idle(session_id, turn)
+
+    def _forget_turn_if_idle(self, session_id: str, turn: _ConnectTurn) -> None:
+        """Drop *turn*, *session_id*'s, once nothing holds it, waits for it,
+        or disconnects under it."""
+        if turn.idle() and self._turns.get(session_id) is turn:
+            del self._turns[session_id]
+
+    def _count_disconnect(self, state: _CallState) -> Callable[..., None]:
+        """Count the provider's disconnect of *state*'s call, which ended
+        once registered (hung up, during its handshake too; disconnected; or
+        its backend session gone), in its session id's turn, from now: the
+        next connect of that id waits for it to end (RMK-2480). A provider
+        runs a disconnect by the session's id: beside a new call's connect
+        of that id, it closed the new call's connection once its own awaits
+        had ended, and left the ended call's open. Counted now rather than
+        when it runs, as a hang-up runs it on a task of its own. Returns
+        what ends the count, once however often it is called: the
+        disconnect's end, or its task's when it never ran."""
+        session_id = state.backend_session.id
+        turn = self._turns.setdefault(session_id, _ConnectTurn())
+        disconnect = object()
+        turn.disconnects.add(disconnect)
+
+        def end(*_: object) -> None:
+            turn.disconnects.discard(disconnect)
+            turn.disconnected.set()
+            self._forget_turn_if_idle(session_id, turn)
+
+        return end
+
+    async def _disconnect_counted(self, state: _CallState, end: Callable[..., None]) -> None:
+        """Disconnect *state*'s provider session, then *end* its count
+        (:meth:`_count_disconnect`), whatever the disconnect raised."""
+        try:
+            await self._provider.disconnect(state.provider_session)
+        finally:
+            end()
+
+    def _disconnecting(self, state: _CallState) -> Coroutine[Any, Any, None]:
+        """The provider's disconnect of *state*'s call, counted from now
+        (:meth:`_count_disconnect`), for its caller to await."""
+        return self._disconnect_counted(state, self._count_disconnect(state))
+
+    def _disconnect_on_a_task(self, state: _CallState) -> None:
+        """Run the provider's disconnect of *state*'s call on a task of its
+        own, counted from now (:meth:`_count_disconnect`): a hang-up's, or
+        that of a call whose backend session is gone. The count ends with
+        the task even when the disconnect never ran, its task cancelled
+        before its first step. Where no task can be made, a hang-up reported
+        off the loop's thread finding no loop there, the count is undone and
+        the error raised: the disconnect is lost, as it was before the
+        count, but the session id is not held for good."""
+        end = self._count_disconnect(state)
+        disconnect = self._disconnect_counted(state, end)
+        try:
+            self._safe_create_task(disconnect, on_done=end)
+        except BaseException:
+            disconnect.close()
+            end()
+            raise
 
     async def _connect_call(self, state: _CallState, caller: str) -> None:
         """Start the avatar, then connect *state*'s call to the provider."""
@@ -535,12 +624,13 @@ class RealtimeAVBridge:
             await cancel_and_wait(placeholder_task)
 
     async def disconnect(self, session_id: str) -> None:
-        """Disconnect a bridged session."""
+        """Disconnect a bridged session. A ``connect()`` of the session id
+        connects once this disconnect has ended."""
         state = self._calls.pop(session_id, None)
         if state is None:
             return
         self._forget_video(state)
-        await self._provider.disconnect(state.provider_session)
+        await self._disconnecting(state)
         logger.info(
             "Bridge disconnected: %s (video=%d, audio=%d)",
             session_id[:8],
@@ -554,17 +644,22 @@ class RealtimeAVBridge:
         A closed bridge connects no call: a ``connect()`` after this, or one
         under way, raises, and the avatar ends stopped, after a start under
         way. A ``connect()`` waiting for another connect of its session id
-        raises once the one it waits for has ended: close() does not wait
-        for it. The provider is closed and the avatar stopped whatever a
-        disconnect or the provider's close raises, and when close() is
-        cancelled (a timeout around it). The caller gets the last error
-        raised, the one before it as its ``__context__``: the provider's
-        error, or the avatar's when its stop fails too. A close() cancelled
+        raises once that connect has ended: close() does not wait for it.
+        One waiting for the provider's disconnect of an ended call of that
+        id raises at once. The
+        provider is closed and the avatar stopped whatever a disconnect or
+        the provider's close raises, and when close() is cancelled (a
+        timeout around it). The caller gets the last error raised, the one
+        before it as its ``__context__``: the provider's error, or the
+        avatar's when its stop fails too. A close() cancelled
         while the avatar stops waits for that stop, 5 s at most, so that the
         avatar's session ends, then raises the cancellation; a stop that
         stalls longer is cut.
         """
         self._closed = True
+        # A connect waiting for a disconnect raises rather than wait for it.
+        for turn in self._turns.values():
+            turn.disconnected.set()
         # A task already cancelled may await close() as its cleanup (a
         # shutdown's): only a cancellation of close() itself counts.
         since = _cancel_requests()
@@ -689,7 +784,7 @@ class RealtimeAVBridge:
             state.frame_count,
             state.audio_out_count,
         )
-        self._safe_create_task(self._provider.disconnect(state.provider_session))
+        self._disconnect_on_a_task(state)
         self._report_end(state)
 
     def _end_unregistered_call(self, session_id: str) -> None:
@@ -742,11 +837,16 @@ class RealtimeAVBridge:
             self._safe_create_task(_awaited(result))
 
     @staticmethod
-    def _safe_create_task(coro: Any) -> None:
-        """Create an asyncio task, safely handling calls from non-async threads."""
+    def _safe_create_task(
+        coro: Any, on_done: Callable[[asyncio.Task[Any]], None] | None = None
+    ) -> None:
+        """Create an asyncio task, safely handling calls from non-async
+        threads; *on_done*, when given, is called once the task is done."""
         try:
             task = asyncio.get_running_loop().create_task(coro)
             task.add_done_callback(log_task_exception)
+            if on_done is not None:
+                task.add_done_callback(on_done)
         except RuntimeError:
             # Called from a sync callback thread (e.g. SIP/WebRTC disconnect)
             loop = asyncio.get_event_loop_policy().get_event_loop()
@@ -754,6 +854,8 @@ class RealtimeAVBridge:
             def _create_tracked(c: Any) -> None:
                 t = loop.create_task(c)
                 t.add_done_callback(log_task_exception)
+                if on_done is not None:
+                    t.add_done_callback(on_done)
 
             loop.call_soon_threadsafe(_create_tracked, coro)
 
@@ -771,7 +873,7 @@ class RealtimeAVBridge:
         if backend_tracks and self._backend.get_session(state.backend_session.id) is None:
             state.closed = True
             logger.info("Backend session gone, stopping bridge: %s", session.id[:8])
-            self._safe_create_task(self._provider.disconnect(state.provider_session))
+            self._disconnect_on_a_task(state)
             return
         state.audio_out_count += 1
 

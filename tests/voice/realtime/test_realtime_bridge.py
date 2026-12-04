@@ -1030,9 +1030,10 @@ class _IdKeyedProvider(MockRealtimeProvider):
     ``conn1``, ``conn2``…, registered under its session's id once its
     handshake ends, in the place of any; disconnect() closes the one
     registered under the id once its own close ends, after
-    ``disconnect_gate`` when set. A connect() waits for its handshake's gate
-    when ``hold()`` queued one; with *connect_error*, a held one raises it
-    once its gate opens."""
+    ``disconnect_gate`` when set, or the gate ``hold_disconnect()`` queued
+    for it. A connect() waits for its handshake's gate when ``hold()``
+    queued one; with *connect_error*, a held one raises it once its gate
+    opens."""
 
     def __init__(self, *, connect_error: Exception | None = None) -> None:
         super().__init__()
@@ -1046,12 +1047,19 @@ class _IdKeyedProvider(MockRealtimeProvider):
         self.audio_to: list[str] = []
         self._under_way = 0
         self._held: list[asyncio.Event] = []
+        self._held_disconnects: list[asyncio.Event] = []
         self._connect_error = connect_error
 
     def hold(self) -> asyncio.Event:
         """Hold the next connect()'s handshake until the gate returned opens."""
         gate = asyncio.Event()
         self._held.append(gate)
+        return gate
+
+    def hold_disconnect(self) -> asyncio.Event:
+        """Hold the next disconnect() until the gate returned opens."""
+        gate = asyncio.Event()
+        self._held_disconnects.append(gate)
         return gate
 
     async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
@@ -1072,8 +1080,9 @@ class _IdKeyedProvider(MockRealtimeProvider):
         self.connections[session.id] = name
 
     async def disconnect(self, session: VoiceSession) -> None:
-        if self.disconnect_gate is not None:
-            await self.disconnect_gate.wait()
+        gate = self._held_disconnects.pop(0) if self._held_disconnects else self.disconnect_gate
+        if gate is not None:
+            await gate.wait()
         name = self.connections.pop(session.id, None)
         if name is not None:
             self.closed.append(name)
@@ -1151,6 +1160,187 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         assert handed == ["call-1"]
         assert ended == ["call-1", "call-1"]
         assert provider.most_at_once == 1
+
+    @pytest.mark.parametrize("ended_by", ["caller", "application", "backend"])
+    async def test_a_new_call_of_a_session_waits_for_its_ended_call_s_disconnect(
+        self, ended_by: str
+    ) -> None:
+        """A connected call ends, and its caller calls again on the same
+        session id while the provider disconnects the ended call's session.
+        The new call's handshake begins once that disconnect has ended: its
+        audio then reaches its own connection, and its hang-up closes it.
+        The call ends by its caller's hang-up, by the application's
+        ``disconnect()``, or as the provider's audio finds the backend's
+        session gone. Before, the new call connected at once, and the
+        disconnect, which a provider runs by the session id, closed the new
+        call's connection and left the ended call's open (RMK-2480)."""
+        provider = _IdKeyedProvider()
+        backend = _AnsweringBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        await asyncio.wait_for(backend.answer(_call()), 1)
+        provider.disconnect_gate = asyncio.Event()
+
+        async def end_and_call_again() -> VoiceSession:
+            # A hang-up's disconnect runs on a task of its own: the new
+            # call's connect begins in the step of the hang-up, before it.
+            if ended_by == "caller":
+                await backend.simulate_client_disconnected(_call())
+            elif ended_by == "backend":
+                backend.drop(_call())
+                await provider.simulate_audio(_call(), b"\x00\x00")
+            return await bridge.connect(_call())
+
+        ending: list[asyncio.Task[None]] = []
+        if ended_by == "application":
+            ending.append(asyncio.create_task(bridge.disconnect("call-1")))
+            await _loop_turns()
+        second = asyncio.create_task(end_and_call_again())
+        await _loop_turns()
+
+        assert provider.handshakes == 1
+        provider.disconnect_gate.set()
+        await asyncio.wait_for(asyncio.gather(second, *ending), 1)
+        await backend.simulate_audio_received(_call(), AudioFrame(data=b"\x00\x00"))
+        await asyncio.sleep(0)
+        await backend.simulate_client_disconnected(_call())
+        await _loop_turns()
+
+        assert provider.audio_to == ["conn2"]
+        assert provider.opened == provider.closed == ["conn1", "conn2"]
+        await bridge.close()
+
+    async def test_a_hang_up_s_disconnect_that_outlives_the_connect_it_cut_holds_the_next(
+        self,
+    ) -> None:
+        """A caller hangs up while the provider connects their call. The
+        hang-up's disconnect of the session is slow: the connect ends, and
+        disconnects the session itself, before it. The caller calls again on
+        the same session id: the new call connects once the hang-up's
+        disconnect has ended, and keeps its connection. Before, it connected
+        once the first call's connect had ended, and the hang-up's
+        disconnect then closed the new call's connection (RMK-2480)."""
+        provider = _IdKeyedProvider()
+        backend = _AnsweringBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        handshake = provider.hold()
+        first = backend.answer(_call())
+        await asyncio.wait_for(provider.connecting.wait(), 1)
+        hang_up_s_disconnect = provider.hold_disconnect()
+        await backend.simulate_client_disconnected(_call())
+        handshake.set()
+        await asyncio.wait_for(first, 1)
+        second = backend.answer(_call())
+        await _loop_turns()
+
+        assert provider.handshakes == 1
+        hang_up_s_disconnect.set()
+        await asyncio.wait_for(second, 1)
+        await backend.simulate_audio_received(_call(), AudioFrame(data=b"\x00\x00"))
+        await asyncio.sleep(0)
+
+        assert provider.audio_to == ["conn2"]
+        assert provider.connections == {"call-1": "conn2"}
+        assert provider.leaked() == []
+        await bridge.close()
+
+    async def test_a_new_call_of_a_session_waits_for_each_disconnect_of_its_ended_call(
+        self,
+    ) -> None:
+        """The backend forgets a connected call, the provider's audio finds
+        its session gone, then the backend reports the hang-up: the provider
+        disconnects the session twice. A new call of the session id
+        connects once both disconnects have ended, not once the first has:
+        the second, run by the id, would close the new call's connection
+        (RMK-2480)."""
+        provider = _IdKeyedProvider()
+        backend = _AnsweringBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        await asyncio.wait_for(backend.answer(_call()), 1)
+        disconnects = [provider.hold_disconnect(), provider.hold_disconnect()]
+        backend.drop(_call())
+        await provider.simulate_audio(_call(), b"\x00\x00")
+        await backend.simulate_client_disconnected(_call())
+        second = asyncio.create_task(bridge.connect(_call()))
+        await _loop_turns()
+
+        disconnects[0].set()
+        await _loop_turns()
+        assert provider.handshakes == 1
+        disconnects[1].set()
+        await asyncio.wait_for(second, 1)
+
+        assert provider.connections == {"call-1": "conn2"}
+        assert provider.leaked() == []
+        await bridge.close()
+
+    # Python 3.14 deprecates the policy the bridge looks a loop up by, off
+    # the loop's thread.
+    @pytest.mark.filterwarnings(
+        "ignore:'asyncio.get_event_loop_policy' is deprecated:DeprecationWarning"
+    )
+    async def test_a_hang_up_reported_off_the_loop_s_thread_leaves_its_session_id_usable(
+        self,
+    ) -> None:
+        """A backend reports a hang-up from a thread of its own, where no
+        event loop runs the provider's disconnect: the disconnect is lost
+        and the error raised to the backend, as before RMK-2480, and a new
+        call of the session id connects. Before, the disconnect stayed
+        counted, and the new call's connect waited for it for good."""
+        provider = _IdKeyedProvider()
+        backend = _HangsUpOnAThread()
+        bridge = RealtimeAVBridge(provider, backend)
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+
+        with pytest.raises(RuntimeError, match="no current event loop"):
+            await backend.hang_up_on_a_thread(_call())
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+
+        assert provider.connections == {"call-1": "conn2"}
+        await bridge.close()
+
+    async def test_a_hang_up_s_disconnect_cancelled_before_it_ran_leaves_its_session_id_usable(
+        self,
+    ) -> None:
+        """The task of a hang-up's disconnect is cancelled before its first
+        step, as a shutdown cancels every task: a new call of the session id
+        connects. Before, the disconnect that never ran stayed counted, and
+        the new call's connect waited for it for good."""
+        provider = _IdKeyedProvider()
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+        running = asyncio.all_tasks()
+
+        await backend.simulate_client_disconnected(_call())
+        for task in asyncio.all_tasks() - running:
+            task.cancel()
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+
+        assert provider.connections == {"call-1": "conn2"}
+        await bridge.close()
+
+    async def test_a_close_refuses_at_once_a_connect_waiting_for_a_disconnect(self) -> None:
+        """close() refuses a connect() waiting for the provider's disconnect
+        of its session id's ended call at once, not once that disconnect
+        ends: nothing connects after a close. Before, the connect waited for
+        the disconnect, and an answered call's handler with it."""
+        provider = _IdKeyedProvider()
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+        hang_up_s_disconnect = provider.hold_disconnect()
+        await backend.simulate_client_disconnected(_call())
+        waiting = asyncio.create_task(bridge.connect(_call()))
+        await _loop_turns()
+
+        await asyncio.wait_for(bridge.close(), 1)
+        with pytest.raises(RuntimeError, match="closed"):
+            await asyncio.wait_for(waiting, 1)
+        hang_up_s_disconnect.set()
+        await _loop_turns()
+
+        assert provider.handshakes == 1
+        assert provider.connections == {}
 
     @pytest.mark.parametrize("hung_up", ["while-the-provider-connects", "while-it-waits"])
     async def test_a_call_hung_up_before_it_connected_is_not_handed_to_on_call(
@@ -1456,10 +1646,27 @@ class _AnsweringBackend(MockVoiceBackend):
         task.add_done_callback(log_fire_and_forget_exception)
         return task
 
+    def drop(self, session: VoiceSession) -> None:
+        """Forget the call, as SIP's backend can before it reports the
+        hang-up: ``get_session()`` no longer finds it."""
+        del self._sessions[session.id]
+
     async def disconnect(self, session: VoiceSession) -> None:
         await super().disconnect(session)
         if self._hang_up_error is not None:
             raise self._hang_up_error
+
+
+class _HangsUpOnAThread(MockVoiceBackend):
+    """A backend that reports a hang-up from a thread of its own, as a SIP
+    or WebRTC stack's callback thread does: off the event loop's thread."""
+
+    async def hang_up_on_a_thread(self, session: VoiceSession) -> None:
+        def report() -> None:
+            for callback in self._disconnect_callbacks:
+                callback(session)
+
+        await asyncio.to_thread(report)
 
 
 class _CallsById(_AnsweringBackend):
