@@ -1046,6 +1046,15 @@ class TestBuzzRelaySourceLifecycle:
                 ),
                 "relay refused: '***' does not appear to be an IPv4 or IPv6 address",
             ),
+            # http.client writes a port between bare quotes (RMK-2497).
+            (
+                RuntimeError("NIP-42 auth rejected: nonnumeric port: 'se'cret'"),
+                "NIP-42 auth rejected: nonnumeric port: '***'",
+            ),
+            (
+                RuntimeError("NIP-42 auth rejected: nonnumeric port: 'secret\\'"),
+                "NIP-42 auth rejected: nonnumeric port: '***'",
+            ),
         ],
         ids=[
             "an_unanswered_auth",
@@ -1078,6 +1087,8 @@ class TestBuzzRelaySourceLifecycle:
             "a_proxy_whose_credentials_are_in_brackets",
             "a_relay_with_an_at_and_a_bracket_in_its_password",
             "a_failure_whose_words_name_a_host_as_no_address",
+            "a_failure_whose_words_name_a_port_with_a_quote",
+            "a_failure_whose_words_name_a_port_with_a_closing_backslash",
         ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(

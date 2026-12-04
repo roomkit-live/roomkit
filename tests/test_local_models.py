@@ -239,6 +239,13 @@ class TestDownload:
             # Written with no host, the proxy's password reads as its port,
             # which http.client repeats (RMK-2384): "nonnumeric port: 's3cret'".
             ("http://user:s3cret", "nonnumeric port: '***'"),
+            # http.client writes that port between bare quotes, not as repr()
+            # does (RMK-2497): a quote in it, or a closing backslash, ended
+            # the masked piece before the password's tail.
+            ("http://user:s3c'ret", "nonnumeric port: '***'"),
+            ("http://user:s3cret\\", "nonnumeric port: '***'"),
+            # urllib's opener decodes the proxy's host and port: a line feed.
+            ("http://user:s3c%0Aret", "nonnumeric port: '***'"),
             # Credentials in brackets read as the host, which http.client
             # repeats where a sign of it is a control character (RMK-2484).
             (
@@ -246,7 +253,13 @@ class TestDownload:
                 "URL can't contain control characters. '***' (found at least ' ')",
             ),
         ],
-        ids=["port", "bracketed-host"],
+        ids=[
+            "port",
+            "port-with-a-quote",
+            "port-with-a-closing-backslash",
+            "port-with-a-line-feed",
+            "bracketed-host",
+        ],
     )
     def test_a_proxy_urllib_cannot_read_is_a_download_error_without_its_password(
         self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, proxy: str, refusal: str
