@@ -37,6 +37,13 @@ class TestDeepgramSTTProvider:
         assert provider._config.model == "nova-2"
         dg.AsyncDeepgramClient.assert_called_once_with(api_key="test-key")
 
+    def test_nova_keeps_its_connection_without_an_explicit_end_signal(self) -> None:
+        provider = _make_provider(
+            _mock_deepgram_module(), api_key="fixture", endpointing=False, utterance_end_ms=None
+        )
+        assert provider.keeps_stream_across_turns is True
+        assert provider.supports_speech_end is False
+
     def test_name(self) -> None:
         dg = _mock_deepgram_module()
         provider = _make_provider(dg, api_key="k")

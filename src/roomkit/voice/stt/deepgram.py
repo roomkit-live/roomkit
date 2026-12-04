@@ -257,7 +257,7 @@ class DeepgramSTTProvider(STTProvider):
 
     @property
     def keeps_stream_across_turns(self) -> bool:
-        return self.supports_speech_end
+        return True
 
     @property
     def supports_streaming(self) -> bool:
