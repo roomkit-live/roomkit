@@ -129,10 +129,11 @@ class _CallState:
 @dataclass
 class _ConnectTurn:
     """The connects of one session id, which run one at a time: the lock
-    the connect under way holds, and the calls waiting for it, oldest
-    first."""
+    the connect under way holds, the call that connect is for, and the
+    calls waiting for it, oldest first."""
 
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    holder: _CallState | None = None
     waiting: list[_CallState] = field(default_factory=list)
 
 
@@ -379,7 +380,10 @@ class RealtimeAVBridge:
         one id at once raced: a provider keys a session by its id, so the
         later handshake to end took the other call's place, and the
         connection it replaced stayed open. While it waits, *state* is the
-        call a hang-up of its session id ends (:meth:`_end_waiting_call`)."""
+        call a hang-up of its session id ends; while it holds the turn out
+        of the calls (its failed connect rolling back, or dropped by close()
+        or disconnect()), it is when no call waits
+        (:meth:`_end_unregistered_call`)."""
         session_id = state.backend_session.id
         turn = self._turns.setdefault(session_id, _ConnectTurn())
         turn.waiting.append(state)
@@ -388,9 +392,11 @@ class RealtimeAVBridge:
                 await turn.lock.acquire()
             finally:
                 turn.waiting.remove(state)
+            turn.holder = state
             try:
                 yield
             finally:
+                turn.holder = None
                 turn.lock.release()
         finally:
             # A call woken but not yet run is still waiting: the turn stays.
@@ -547,7 +553,9 @@ class RealtimeAVBridge:
 
         A closed bridge connects no call: a ``connect()`` after this, or one
         under way, raises, and the avatar ends stopped, after a start under
-        way. The provider is closed and the avatar stopped whatever a
+        way. A ``connect()`` waiting for another connect of its session id
+        raises once the one it waits for has ended: close() does not wait
+        for it. The provider is closed and the avatar stopped whatever a
         disconnect or the provider's close raises, and when close() is
         cancelled (a timeout around it). The caller gets the last error
         raised, the one before it as its ``__context__``: the provider's
@@ -671,7 +679,7 @@ class RealtimeAVBridge:
             return
         state = self._calls.pop(sid, None)
         if state is None:
-            self._end_waiting_call(sid)
+            self._end_unregistered_call(sid)
             return
         state.closed = True
         self._forget_video(state)
@@ -684,21 +692,34 @@ class RealtimeAVBridge:
         self._safe_create_task(self._provider.disconnect(state.provider_session))
         self._report_end(state)
 
-    def _end_waiting_call(self, session_id: str) -> None:
-        """End the oldest call of *session_id* waiting for the connect under
-        way on its id: a hang-up that finds no call of its id connected or
-        connecting is that call's. Its connect then returns without
-        connecting it, and ``on_call_ended`` reports its end, as for a call
-        hung up while the provider connected it."""
+    def _end_unregistered_call(self, session_id: str) -> None:
+        """End the call of *session_id* a hang-up that finds no call of its
+        id connected or connecting is for: the oldest call waiting for the
+        connect under way on that id, its connect then connecting nothing
+        and ``on_call_ended`` reporting its end, as for a call hung up while
+        the provider connected it. A call waits there only once its
+        session's earlier call has ended, so the hang-up is the waiting
+        call's.
+
+        With no call waiting, the call whose connect holds the turn out of
+        the calls (its failed connect rolling back, or dropped by close() or
+        disconnect() as it connects) is marked ended. It is then not
+        declined: a backend hangs up a call by its session id, which a new
+        call of its caller may hold. Its end is not reported, as it was
+        forgotten before."""
         turn = self._turns.get(session_id)
         if turn is None:
             return
         state = next((waiting for waiting in turn.waiting if not waiting.closed), None)
-        if state is None:
+        if state is not None:
+            state.closed = True
+            logger.info("Call ended while it waited to connect: %s", session_id[:8])
+            self._report_end(state)
             return
-        state.closed = True
-        logger.info("Call ended while it waited to connect: %s", session_id[:8])
-        self._report_end(state)
+        holder = turn.holder
+        if holder is not None and not holder.closed:
+            holder.closed = True
+            logger.info("Call ended as its connect rolled back or was dropped: %s", session_id[:8])
 
     def _report_end(self, state: _CallState) -> None:
         """Hand the end of *state*'s call to ``on_call_ended``."""
