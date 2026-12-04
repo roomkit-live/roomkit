@@ -251,7 +251,7 @@ class MetaSTTProvider(STTProvider):
                 fetching a caller's URL from here would make RoomKit the
                 client of whatever it names; a ``data:`` URI needs no fetch.
             MetaSTTError: The service refused or failed the request, or
-                answered a transcript that is no text.
+                answered something that is not of the documented shape.
         """
         data, sample_rate, channels, width = _clip_pcm(audio)
         rate = sample_rate if sample_rate in _ENCODINGS else _NATIVE_RATE
@@ -268,7 +268,7 @@ class MetaSTTProvider(STTProvider):
         )
         if response.status_code >= 400:
             raise http_error(response)
-        return rest_result(response.json(), diarized=self.supports_diarization)
+        return rest_result(response.content, diarized=self.supports_diarization)
 
     def _http_client(self) -> httpx2.AsyncClient:
         if self._http is None:
@@ -297,9 +297,9 @@ class MetaSTTProvider(STTProvider):
 
         Raises:
             MetaSTTError: The service refused the stream, closed it
-                abnormally, or sent a frame that is no JSON object or a
-                transcript that is no text; ``retryable`` says whether a new
-                stream may work.
+                abnormally, or sent a frame that is no JSON object, a
+                transcript that is no text or a speaker that is no label;
+                ``retryable`` says whether a new stream may work.
         """
         first = await _first_audio(audio_stream)
         if first is None:

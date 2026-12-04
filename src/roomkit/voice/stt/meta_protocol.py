@@ -39,7 +39,15 @@ WAV_MIME_TYPES: frozenset[str] = frozenset(
 
 
 def label_of(value: Any) -> str | None:
-    """Meta's speaker label as RoomKit carries it (RFC §12.2.3)."""
+    """Meta's speaker label as RoomKit carries it (RFC §12.2.3).
+
+    Raises:
+        MetaSTTError: It is neither text nor a whole number (a list, an
+            object): no label can be told from it, and the text of one nested
+            deep enough overflows the stack.
+    """
+    if value is not None and (isinstance(value, bool) or not isinstance(value, str | int)):
+        raise MetaSTTError(f"Meta STT sent a speaker that is no label: {_text(value)}")
     return speaker_label(value, unattributed=_UNATTRIBUTED)
 
 
@@ -132,7 +140,8 @@ def to_result(event: dict[str, Any], turns: Turns | None = None) -> Transcriptio
     and each final then carries its turn as its one speaker segment.
 
     Raises:
-        MetaSTTError: The event is an error, or its transcript is no text.
+        MetaSTTError: The event is an error, its transcript is no text, or its
+            speaker no label.
     """
     kind = event.get("type")
     if kind == "error":
@@ -156,30 +165,68 @@ def to_result(event: dict[str, Any], turns: Turns | None = None) -> Transcriptio
     return TranscriptionResult(text=text, is_final=is_final)
 
 
-def rest_result(body: dict[str, Any], *, diarized: bool) -> TranscriptionResult:
+def rest_result(content: bytes, *, diarized: bool) -> TranscriptionResult:
     """The REST answer ``{transcript, turns: [{speaker, transcript, startMs, endMs}]}``.
 
     Turns become speaker segments when the request asked for ``DIARIZATION``;
-    in the other modes the service answers no speaker and none is invented.
+    in the other modes the service answers no speaker, none is invented, and
+    the turns are not read.
 
     Raises:
-        MetaSTTError: The answer's or a turn's transcript is no text.
+        MetaSTTError: The answer is not of that shape: no JSON object, turns
+            that are no list, a turn that is no object, or a value in it of
+            another kind. The service broke its protocol, and no result can be
+            told from the answer.
     """
+    body = _json_object(content)
+    if body is None:
+        shown = content[:200].decode("utf-8", "replace")
+        raise MetaSTTError(f"Meta STT answered no JSON object: {_text(shown)}")
     text = _transcript(body.get("transcript"))
     if not diarized:
         return TranscriptionResult(text=text)
-    segments = [
-        SpeakerSegment(
-            label_of(turn.get("speaker")), turn_text, turn.get("startMs"), turn.get("endMs")
-        )
-        for turn in body.get("turns") or []
-        if (turn_text := _transcript(turn.get("transcript")))
-    ]
+    segments = _segments(body.get("turns"))
     if text and not segments:
         # Every diarized final names its segments (RFC §12.2.3): text the
         # service answered with no turn is attributed to nobody, not dropped.
         segments = [SpeakerSegment(None, text)]
     return TranscriptionResult(text=text, segments=segments)
+
+
+def _segments(turns: Any) -> list[SpeakerSegment]:
+    """The REST answer's turns that carry words, as speaker segments.
+
+    Each turn is checked whole, so one without words is dropped only once it
+    is of the documented shape.
+    """
+    if turns is None:
+        return []
+    if not isinstance(turns, list):
+        raise MetaSTTError(f"Meta STT sent turns that are no list: {_text(turns)}")
+    segments: list[SpeakerSegment] = []
+    for turn in turns:
+        if not isinstance(turn, dict):
+            raise MetaSTTError(f"Meta STT sent a turn that is no object: {_text(turn)}")
+        segment = SpeakerSegment(
+            label_of(turn.get("speaker")),
+            _transcript(turn.get("transcript")),
+            _offset(turn.get("startMs")),
+            _offset(turn.get("endMs")),
+        )
+        if segment.text:
+            segments.append(segment)
+    return segments
+
+
+def _offset(value: Any) -> int | None:
+    """An offset in milliseconds the service sent; ``None`` for none.
+
+    Raises:
+        MetaSTTError: It is no whole number.
+    """
+    if value is None or (isinstance(value, int) and not isinstance(value, bool)):
+        return value
+    raise MetaSTTError(f"Meta STT sent an offset that is no whole number: {_text(value)}")
 
 
 def _transcript(value: Any) -> str:

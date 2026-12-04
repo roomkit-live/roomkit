@@ -125,6 +125,8 @@ _PCM_16K = b"\x01\x00" * 1600  # 100 ms of 16 kHz mono
 # has no code. Rendered within bounds, it is _DEEP_RENDERED.
 _DEEP = "[" * 58_000 + "]" * 58_000
 _DEEP_RENDERED = "[[[[[[[...]]]]]]]"
+# A diarized REST answer with the one turn given.
+_ONE_TURN = b'{"transcript": "A", "turns": [%s]}'
 
 
 # ---------------------------------------------------------------------------
@@ -280,6 +282,23 @@ class TestEventMapping:
         result = to_result({"type": "speechComplete", "transcript": "Oui."}, turns)
         assert result is not None
         assert result.segments == [SpeakerSegment(None, "Oui.", 1000, None)]
+
+    @pytest.mark.parametrize("label", [["A"], True, "deep"], ids=["list", "bool", "nested-deep"])
+    def test_a_speaker_that_is_no_label_raises_the_provider_error(self, label: Any) -> None:
+        """A speaker that is neither text nor a whole number breaks the
+        protocol: the provider's error, not retryable (RMK-2431). It became its
+        str() ("['A']"), and nested deep raised RecursionError."""
+        if label == "deep":
+            label = []
+            for _ in range(58_000):
+                label = [label]
+        turns = Turns()
+        to_result({"type": "speechStart", "audioProcessedMs": 0, "turnId": 0}, turns)
+        with pytest.raises(MetaSTTError) as info:
+            to_result({"type": "speaker", "label": label}, turns)
+
+        assert info.value.retryable is False
+        assert len(str(info.value)) < 300
 
     def test_partials_carry_no_speaker(self) -> None:
         result = to_result({"type": "transcript", "transcript": "Bon", "final": False}, Turns())
@@ -691,7 +710,8 @@ _BILLING = {
 
 class TestBatch:
     async def test_transcribe_uploads_a_wav_and_returns_the_transcript(self) -> None:
-        answer = {"sessionId": "s", "transcript": " Bonjour. ", "turns": []}
+        # Outside DIARIZATION the turns are not read, whatever their shape.
+        answer = {"sessionId": "s", "transcript": " Bonjour. ", "turns": 5}
         with _rest(lambda _: httpx2.Response(200, json=answer)) as seen:
             provider = _provider("ws://unused", language_bias=["French"])
             result = await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
@@ -749,8 +769,13 @@ class TestBatch:
             SpeakerSegment(None, "Parfait.", 9660, 11000),
         ]
 
-    async def test_diarized_text_without_turns_is_attributed_to_nobody(self) -> None:
-        answer = {"sessionId": "s", "transcript": "Bonjour.", "turns": []}
+    @pytest.mark.parametrize(
+        "turns", [{"turns": []}, {"turns": None}, {}], ids=["empty", "null", "absent"]
+    )
+    async def test_diarized_text_without_turns_is_attributed_to_nobody(
+        self, turns: dict[str, Any]
+    ) -> None:
+        answer = {"sessionId": "s", "transcript": "Bonjour.", **turns}
         with _rest(lambda _: httpx2.Response(200, json=answer)):
             provider = _provider("ws://unused", mode="DIARIZATION")
             result = await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
@@ -851,37 +876,59 @@ class TestBatch:
         assert len(str(info.value)) < 300
 
     @pytest.mark.parametrize(
-        ("mode", "answer"),
+        ("mode", "content"),
         [
-            ("ENDPOINTING", {"sessionId": "s", "transcript": 123}),
-            ("ENDPOINTING", {"sessionId": "s", "transcript": ["Bonjour."]}),
+            ("ENDPOINTING", b"<html>Bad gateway</html>"),
+            ("ENDPOINTING", b"[]"),
+            ("ENDPOINTING", b"null"),
+            ("ENDPOINTING", b'"Bonjour."'),
+            ("ENDPOINTING", _DEEP.encode()),
+            ("DIARIZATION", b'{"transcript": "Bonjour.", "turns": 5}'),
+            ("DIARIZATION", b'{"transcript": "Bonjour.", "turns": ["x"]}'),
+            # A turn without words is still read whole.
+            ("DIARIZATION", _ONE_TURN % b'{"transcript": "", "speaker": ["A"]}'),
+            ("DIARIZATION", _ONE_TURN % b'{"transcript": "A", "speaker": %s}' % _DEEP.encode()),
+            ("DIARIZATION", _ONE_TURN % b'{"transcript": "A", "startMs": "0"}'),
+            ("DIARIZATION", _ONE_TURN % b'{"transcript": "A", "endMs": true}'),
+            ("ENDPOINTING", b'{"sessionId": "s", "transcript": 123}'),
+            ("ENDPOINTING", b'{"sessionId": "s", "transcript": ["Bonjour."]}'),
             # Not none, as an empty transcript is: 0 read as none.
-            ("ENDPOINTING", {"sessionId": "s", "transcript": 0}),
-            (
-                "DIARIZATION",
-                {
-                    "sessionId": "s",
-                    "transcript": "Bonjour.",
-                    "turns": [{"speaker": "A", "transcript": ["Bonjour."]}],
-                },
-            ),
+            ("ENDPOINTING", b'{"sessionId": "s", "transcript": 0}'),
+            ("DIARIZATION", _ONE_TURN % b'{"speaker": "A", "transcript": ["Bonjour."]}'),
         ],
-        ids=["number", "list", "zero", "turn-list"],
+        ids=[
+            "not-json",
+            "list",
+            "null",
+            "text",
+            "nested-deep",
+            "turns-number",
+            "turn-text",
+            "speaker-list",
+            "speaker-deep",
+            "offset-text",
+            "offset-bool",
+            "transcript-number",
+            "transcript-list",
+            "transcript-zero",
+            "turn-transcript-list",
+        ],
     )
-    async def test_transcribe_refuses_a_transcript_that_is_no_text(
-        self, mode: str, answer: dict[str, Any]
+    async def test_transcribe_refuses_an_answer_not_of_the_documented_shape(
+        self, mode: str, content: bytes
     ) -> None:
-        """An answer, or a turn of it, whose transcript is no text breaks the
-        protocol: the provider's error, not retryable (RMK-2428). It came as
-        its str() ("123")."""
-        with _rest(lambda _: httpx2.Response(200, json=answer)):
+        """A 200 whose body is not ``{transcript, turns: [{speaker, transcript,
+        startMs, endMs}]}`` breaks the protocol: the provider's error, not
+        retryable (RMK-2431). Reading it raised what it hit (a JSON, attribute,
+        type or recursion error), or passed a text offset on as one; a
+        transcript that is no text came as its str() ("123") (RMK-2428)."""
+        with _rest(lambda _: httpx2.Response(200, content=content)):
             provider = _provider("ws://unused", mode=mode)
             with pytest.raises(MetaSTTError) as info:
                 await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
             await provider.close()
 
         assert info.value.retryable is False
-        assert "transcript that is no text" in str(info.value)
 
     async def test_transcribe_decodes_a_wav_data_uri_locally(self) -> None:
         buffer = io.BytesIO()
