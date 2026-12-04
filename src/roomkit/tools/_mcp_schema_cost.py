@@ -21,8 +21,8 @@ roomkit-rs keeps too:
   those the references reach or a dynamic reference may land on: not a
   definition, ``contentSchema``, or a ``then`` or ``else`` without ``if``;
   a ``$ref``'s siblings are read in every dialect;
-- a schema holding an object below its root that writes ``$schema``,
-  whatever keyword holds it, is read whole with every dialect's keywords
+- a schema holding any object below its root with a member named
+  ``$schema``, data included, is read whole with every dialect's keywords
   (:mod:`~roomkit.tools._mcp_schema_graph`).
 
 The schema is too costly to check when that count passes :data:`BASE` plus

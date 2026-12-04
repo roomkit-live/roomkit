@@ -255,7 +255,13 @@ _PAST_ITS_BUDGET = {
         },
         [{"k": 0}],
     ),
-    # Its error's text: the subschema it failed, every property shown.
+}
+
+# An invalid result whose error's text runs past a budget of its own, or
+# nests deeper than pprint writes: the subschema, its value and the message
+# they show alone.
+_TEXT_PAST_ITS_BUDGET = {
+    # The subschema it failed, every property shown.
     "an-error-showing-a-wide-schema": (
         {
             "$schema": _D7,
@@ -263,16 +269,24 @@ _PAST_ITS_BUDGET = {
             "required": ["missing"],
         },
         {},
+        "'missing' is a required property",
     ),
     # A string pprint wraps word by word.
     "an-error-showing-a-string-of-many-words": (
         {"$schema": _D7, "properties": {"p": {"description": "a " * 4000, "type": "string"}}},
         {"p": 0},
+        "0 is not of type 'string'",
     ),
     # Each level's text built again at each level above it.
     "an-error-showing-a-value-nested-deep": (
         {"$schema": _D7, "properties": {"p": {"type": "string"}}},
         {"p": _nested_list(100)},
+        f"{_nested_list(100)!r} is not of type 'string'",
+    ),
+    "an-error-showing-a-value-deeper-than-pprint-writes": (
+        {"$schema": _D7, "properties": {"p": {"type": "string"}}},
+        {"p": _nested_list(600)},
+        f"{_nested_list(600)!r} is not of type 'string'",
     ),
 }
 
@@ -283,6 +297,45 @@ def test_a_check_past_its_budget_fails_the_call(schema: dict[str, Any], result: 
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, SimpleNamespace(structured_content=result))
     assert str(raised.value).startswith(_TOO_COSTLY)
+
+
+def test_an_invalid_result_shows_its_error_as_jsonschema_writes_it() -> None:
+    schema = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
+    result = {"n": "one"}
+    error = jsonschema.exceptions.best_match(
+        jsonschema.Draft202012Validator(schema).iter_errors(result)
+    )
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("count", schema, SimpleNamespace(structured_content=result))
+    assert str(raised.value) == f"Invalid structured content returned by tool count: {error}"
+    assert "Failed validating 'type' in schema['properties']['n']" in str(raised.value)
+
+
+@pytest.mark.usefixtures("small_check_budget")
+@pytest.mark.parametrize(
+    ("schema", "result", "message"), _TEXT_PAST_ITS_BUDGET.values(), ids=_TEXT_PAST_ITS_BUDGET
+)
+def test_an_error_whose_text_runs_past_its_budget_shows_its_message_alone(
+    schema: dict[str, Any], result: Any, message: str
+) -> None:
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("count", schema, SimpleNamespace(structured_content=result))
+    assert str(raised.value) == f"Invalid structured content returned by tool count: {message}"
+
+
+def test_a_long_string_failing_its_type_fails_as_invalid() -> None:
+    # Its text, about 1 MB, takes more than the 50 200 steps of a result of
+    # two values to write: the result is invalid all the same.
+    long = "x" * 1_000_000
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content(
+            "count",
+            {"properties": {"p": {"type": "integer"}}},
+            SimpleNamespace(structured_content={"p": long}),
+        )
+    assert str(raised.value) == (
+        f"Invalid structured content returned by tool count: {long!r} is not of type 'integer'"
+    )
 
 
 @pytest.mark.parametrize(

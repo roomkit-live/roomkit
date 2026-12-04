@@ -17,7 +17,7 @@ from roomkit.tools._mcp_result import check_structured_content
 from roomkit.tools._mcp_schema_cost import BASE, PER, _gathered
 from roomkit.tools._mcp_schema_graph import read_nodes
 
-pytest.importorskip("jsonschema")
+jsonschema = pytest.importorskip("jsonschema")
 referencing = pytest.importorskip("referencing")
 
 _D7 = "http://json-schema.org/draft-07/schema#"
@@ -353,6 +353,62 @@ def test_a_schema_referencing_cannot_crawl_is_read_in_one_crawl(
     monkeypatch.setattr(referencing.Resource, "subresources", counted)
     assert read_schema("count", schema).invalid is None
     assert len(crawls) == 1
+
+
+# Under a Draft 7 root with an $id whose dependencies referencing cannot
+# crawl: a meta-schema walking the dynamic scope, and nested gatherers
+# looking up, or declaring, the meta-schema's anchor.
+_UNCRAWLED = {
+    "a-meta-schema-walking-the-scope": {"$ref": _D2020},
+    "a-gatherer-looking-up-the-meta-anchor": {
+        "$schema": _D2020,
+        "$dynamicRef": _D2020 + "#meta",
+        "unevaluatedProperties": False,
+    },
+    "a-gatherer-declaring-the-meta-anchor": {
+        "$schema": _D2020,
+        "$id": "https://schemas.invalid/n",
+        "$dynamicAnchor": "meta",
+        "$ref": _D2020,
+        "unevaluatedProperties": False,
+    },
+    "a-recursive-gatherer": {
+        "$schema": _D2019,
+        "$recursiveAnchor": True,
+        "$ref": _D2019,
+        "unevaluatedProperties": False,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "content",
+    [{"type": "string"}, {"type": 5}, {"x": 1}],
+    ids=["a-schema", "not-a-schema", "an-unknown-member"],
+)
+@pytest.mark.parametrize("nested", _UNCRAWLED.values(), ids=_UNCRAWLED)
+def test_a_schema_referencing_cannot_crawl_has_the_plain_engine_s_verdict(
+    nested: dict[str, Any], content: dict[str, Any]
+) -> None:
+    # Read in a registry holding its root as crawled, a dynamic reference
+    # goes on past the root where a crawl failed: the verdict stays
+    # jsonschema's own.
+    schema = {
+        "$schema": _D7,
+        "$id": "https://schemas.invalid/tool",
+        "dependencies": {"a": ["b"], "c": {"properties": {}}},
+        "properties": {"s": nested},
+    }
+    result = {"s": content}
+    errors = jsonschema.Draft7Validator(schema).iter_errors(result)
+    plain = jsonschema.exceptions.best_match(errors)
+    checked = SimpleNamespace(structured_content=result)
+    if plain is None:
+        check_structured_content("count", schema, checked)
+        return
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("count", schema, checked)
+    assert str(raised.value) == f"Invalid structured content returned by tool count: {plain}"
 
 
 def _counted(schema: dict[str, Any]) -> int | None:

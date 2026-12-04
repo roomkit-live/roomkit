@@ -22,8 +22,10 @@ work:
 - each pattern a check searches, compiled once per check;
 - in ``unevaluatedProperties`` and ``unevaluatedItems``, each subschema
   their gathering of what was evaluated visits, with the work it does there
-  on the value's members or items;
-- the text of the error a failed check shows, as it is written.
+  on the value's members or items.
+
+The text of the error an invalid result shows is written under a budget of
+its own, the same (:mod:`~roomkit.tools._mcp_check_text`).
 
 A value's size is one, plus its members' and items' sizes, plus one for every
 :data:`CHARS` characters of a string or a member's name.

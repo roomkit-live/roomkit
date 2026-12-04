@@ -1,16 +1,19 @@
-"""The text of the error a failed check shows, counted before it is written
-(:mod:`~roomkit.tools._mcp_check_budget`).
+"""The text of the error an invalid result shows, written under a budget of
+its own (:mod:`~roomkit.tools._mcp_check_budget`).
 
 ``jsonschema`` writes it with :mod:`pprint`: the failing subschema and the
 value, a line for each of their members and items, each indented as deep as
 it nests and by the names above it, and each object's and array's own text
 written again at each level above it, a string wrapped word by word. That
 grows with the depth, the names and the words, past what the value's size
-counts. So the text is first written here and counted, the check stopped as
-soon as it runs past its budget: each object's, array's and value's text
-pprint builds, each piece of the lines it writes, by its length, and each
-word of a string it wraps. Then ``jsonschema`` writes it again, as the
-message shows it: what a step stands for covers both.
+counts. So the text is first written here and counted, against a budget the
+check's formula gives the same result, stopped as soon as it runs past it:
+each object's, array's and value's text pprint builds, each piece of the
+lines it writes, by its length, and each word of a string it wraps. Where it
+fits, ``jsonschema`` writes it again, as the message shows it: what a step
+stands for covers both. Past it, the message is the error's own, which grows
+only with what it names. The result is invalid either way: its text never
+decides that.
 """
 
 from __future__ import annotations
@@ -19,7 +22,7 @@ import io
 import pprint
 from typing import Any
 
-from roomkit.tools._mcp_check_budget import charge
+from roomkit.tools._mcp_check_budget import TooCostlyError, charge, check_budget
 
 BUILT = 4096
 """Characters of the text pprint builds for an object, array or value, in
@@ -54,9 +57,21 @@ class _CountedLines(io.StringIO):
         return len(text)
 
 
-def charge_text(error: Any) -> None:
-    """Count the text *error* shows: its message, counted as it was written,
-    the subschema it failed and the value, as ``jsonschema`` prints them."""
+def shown(error: Any, result: Any) -> str:
+    """*error*'s text, as ``jsonschema`` writes it, where writing it fits a
+    budget of its own, the check's on *result*; its message alone past it,
+    or where the value nests deeper than pprint can write."""
+    with check_budget(result):
+        try:
+            _printed(error)
+        except (TooCostlyError, RecursionError):
+            return error.message
+    return str(error)
+
+
+def _printed(error: Any) -> None:
+    """Write, and count, the subschema *error* failed and its value, as
+    ``jsonschema`` prints them beside its message."""
     printer = _CountedPrinter(width=72, sort_dicts=False, stream=_CountedLines())
     printer.pprint(error.schema)
     printer.pprint(error.instance)

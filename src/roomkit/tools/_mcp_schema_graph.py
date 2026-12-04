@@ -118,8 +118,8 @@ def read_nodes(specification: Any, resolver: Any, schema: dict[str, Any]) -> lis
 class _Reading:
     """The subschemas a schema's root applies, and what each reaches in place.
 
-    A schema holding an object below its root that writes ``$schema``,
-    whatever keyword holds it, is read whole with every dialect's keywords:
+    A schema holding any object below its root with a member named
+    ``$schema``, data included, is read whole with every dialect's keywords:
     ``jsonschema`` switches dialect at a subschema writing its own, and so
     does what that subschema references, so no gathering hides in a dialect
     the reading did not take.
@@ -254,7 +254,7 @@ def _held(shape: _Shape, value: Any) -> Iterator[Any]:
 
 def _containers(schema: dict[str, Any]) -> tuple[set[int], bool]:
     """The ids of every object and array *schema* holds, itself included,
-    and whether an object below it writes ``$schema``."""
+    and whether any object below it has a member named ``$schema``."""
     held: set[int] = {id(schema)}
     nested = False
     pending = list(schema.values())
