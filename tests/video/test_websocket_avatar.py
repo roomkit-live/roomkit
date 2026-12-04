@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import importlib
+import json
 import struct
 import sys
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from types import SimpleNamespace
 from typing import Any
 from unittest.mock import MagicMock, patch
@@ -14,6 +18,7 @@ import httpx2
 import pytest
 
 from roomkit.video.avatar.websocket import WebSocketAvatarProvider
+from tests.environment_proxies import set_proxy_environment
 
 
 def _make_frame_bytes(w: int, h: int) -> bytes:
@@ -174,13 +179,83 @@ async def test_an_idle_frame_without_an_answer_is_none(
     assert paths == ["/start", "/idle_frame", *again, "/stop"]
 
 
-async def test_an_idle_frame_is_read_from_the_service(monkeypatch: pytest.MonkeyPatch) -> None:
-    _serve(monkeypatch, _answered, on="/idle_frame")
-    avatar = WebSocketAvatarProvider("http://avatar.test")
-    await avatar.start(b"png")
+@dataclass
+class _Service:
+    """An avatar service's URL, and the connections to it still open."""
+
+    url: str
+    open: int = 0
+    none_open: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+_BODIES = {"/start": json.dumps({"fps": 25}).encode(), "/idle_frame": _FRAME, "/stop": b"{}"}
+
+
+def _content_length(head: str) -> int:
+    for line in head.split("\r\n"):
+        name, _, value = line.partition(":")
+        if name.strip().lower() == "content-length":
+            return int(value)
+    return 0
+
+
+@asynccontextmanager
+async def _avatar_service() -> AsyncIterator[_Service]:
+    """An avatar service on loopback: it answers ``POST /start``, ``GET
+    /idle_frame`` and ``POST /stop`` on connections it keeps alive, and counts
+    the connections the clients have not closed."""
+    service = _Service("")
+    service.none_open.set()
+    writers: list[asyncio.StreamWriter] = []
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.append(writer)
+        service.open += 1
+        service.none_open.clear()
+        try:
+            while True:
+                head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
+                await reader.readexactly(_content_length(head))
+                body = _BODIES[head.split(" ", 2)[1]]
+                writer.write(
+                    b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n%s" % (len(body), body)
+                )
+                await writer.drain()
+        except (asyncio.IncompleteReadError, ConnectionError):
+            pass  # the client closed the connection
+        finally:
+            service.open -= 1
+            if service.open == 0:
+                service.none_open.set()
+            writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
     try:
-        frame = avatar.get_idle_frame()
+        service.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+        yield service
     finally:
+        for writer in writers:
+            writer.close()
+        server.close()
+        await server.wait_closed()
+
+
+async def test_an_idle_frame_is_read_and_stop_closes_every_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    set_proxy_environment(monkeypatch)
+    async with _avatar_service() as service:
+        avatar = WebSocketAvatarProvider(service.url)
+        await avatar.start(b"png")
+        # Held here, so that only the sync client's close(), not the
+        # collector, can end the connection it keeps alive.
+        kept = avatar._http
+        frame = await asyncio.to_thread(avatar.get_idle_frame)
+        assert service.open == 1
+
         await avatar.stop()
+
+        await asyncio.wait_for(service.none_open.wait(), 1)
+        del kept
 
     assert frame is not None and (frame.width, frame.height) == (2, 2)
