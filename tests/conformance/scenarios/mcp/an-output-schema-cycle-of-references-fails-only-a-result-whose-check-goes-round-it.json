@@ -1,0 +1,1293 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-cycle-of-references-fails-only-a-result-whose-check-goes-round-it",
+  "title": "A tool listed with an output schema whose references lead back to the same subschema at the same place of the result fails a result whose check goes round them, and succeeds with one whose check never does",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-030",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_result.py check_structured_content; roomkit-rs: roomkit-mcp's result check (RMK-2255, HITL bebe9512). Each tool answers with the structured content written, the server validating nothing; every call is a success on the server's side, so a failure is the host's check of the result against the schema the tool was listed with. A cycle of references that comes back to a subschema without stepping into the result (into an object's member or an array's item) never ends for the value it is applied to: a result whose check goes round it fails, the schema read as invalid for that result. A result the cycle is never applied to (no `x`), or one a condition keeps out of it (`1` does not pass the `if` that leads into it, `\"s\"` does), is checked against the rest. A recursive schema that steps into the result at each turn (a list of nested `next`, 60 deep) is no such cycle. The cycle runs through `$ref` at the root, through two members, through `$dynamicRef` (2020-12) and `$recursiveRef` (2019-09), through a `$ref` with siblings (2019-09) and a Draft 7 `$ref` alone, and in Draft 4 and 6, which have no `if`: there an `anyOf` whose first branch fails lets `1` into the cycle its second branch holds (whether an engine goes into a branch it need not evaluate, a passing earlier branch, is left to it); `branching` (and `draft4_branching`) nests ten such targets in one another and applies them all at each level, which an engine evaluating every path round them would take exponential time on.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "self_at_root",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "cycle_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "cycle_reached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "two_members",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "guard_kept_out",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "guard_let_in",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "dynamic_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "dynamic_reached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "recursive_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "recursive_reached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "ref_with_siblings",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "draft7_ref_alone",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "branching",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "list_steps_in",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "draft4_unreached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-16",
+                  "name": "draft4_reached",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-17",
+                  "name": "draft6_let_in_by_any_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-18",
+                  "name": "draft4_branching",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "self_at_root",
+                "description": "Count.",
+                "output_schema": {
+                  "$ref": "#"
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "cycle_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/a"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{\"y\": 1}",
+                "structured_content": {
+                  "y": 1
+                }
+              },
+              {
+                "name": "cycle_reached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/a"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "two_members",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/b"
+                        }
+                      ]
+                    },
+                    "b": {
+                      "not": {
+                        "not": {
+                          "$ref": "#/$defs/a"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "guard_kept_out",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "a": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/a"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "guard_let_in",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "a": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/a"
+                      }
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": \"s\"}",
+                "structured_content": {
+                  "x": "s"
+                }
+              },
+              {
+                "name": "dynamic_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "d": {
+                      "$dynamicAnchor": "d",
+                      "allOf": [
+                        {
+                          "$dynamicRef": "#d"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/d"
+                    }
+                  }
+                },
+                "returns": "{\"y\": 1}",
+                "structured_content": {
+                  "y": 1
+                }
+              },
+              {
+                "name": "dynamic_reached",
+                "description": "Count.",
+                "output_schema": {
+                  "type": "object",
+                  "$defs": {
+                    "d": {
+                      "$dynamicAnchor": "d",
+                      "allOf": [
+                        {
+                          "$dynamicRef": "#d"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/d"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "recursive_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "type": "object",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$recursiveAnchor": true,
+                      "allOf": [
+                        {
+                          "$recursiveRef": "#"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "https://schemas.invalid/r"
+                    }
+                  }
+                },
+                "returns": "{\"y\": 1}",
+                "structured_content": {
+                  "y": 1
+                }
+              },
+              {
+                "name": "recursive_reached",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "type": "object",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$recursiveAnchor": true,
+                      "allOf": [
+                        {
+                          "$recursiveRef": "#"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "https://schemas.invalid/r"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "ref_with_siblings",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "type": "object",
+                  "$defs": {
+                    "a": {
+                      "$ref": "#/$defs/a",
+                      "type": "integer"
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "draft7_ref_alone",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "type": "object",
+                  "definitions": {
+                    "a": {
+                      "$ref": "#/definitions/a"
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/definitions/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "branching",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a1": {
+                      "$anchor": "a1",
+                      "not": {
+                        "$ref": "#a2"
+                      }
+                    },
+                    "a2": {
+                      "$anchor": "a2",
+                      "not": {
+                        "$ref": "#a3"
+                      }
+                    },
+                    "a3": {
+                      "$anchor": "a3",
+                      "not": {
+                        "$ref": "#a4"
+                      }
+                    },
+                    "a4": {
+                      "$anchor": "a4",
+                      "not": {
+                        "$ref": "#a5"
+                      }
+                    },
+                    "a5": {
+                      "$anchor": "a5",
+                      "not": {
+                        "$ref": "#a6"
+                      }
+                    },
+                    "a6": {
+                      "$anchor": "a6",
+                      "not": {
+                        "$ref": "#a7"
+                      }
+                    },
+                    "a7": {
+                      "$anchor": "a7",
+                      "not": {
+                        "$ref": "#a8"
+                      }
+                    },
+                    "a8": {
+                      "$anchor": "a8",
+                      "not": {
+                        "$ref": "#a9"
+                      }
+                    },
+                    "a9": {
+                      "$anchor": "a9",
+                      "not": {
+                        "$ref": "#a10"
+                      }
+                    },
+                    "a10": {
+                      "$anchor": "a10",
+                      "allOf": [
+                        {
+                          "$ref": "#a1"
+                        },
+                        {
+                          "$ref": "#a2"
+                        },
+                        {
+                          "$ref": "#a3"
+                        },
+                        {
+                          "$ref": "#a4"
+                        },
+                        {
+                          "$ref": "#a5"
+                        },
+                        {
+                          "$ref": "#a6"
+                        },
+                        {
+                          "$ref": "#a7"
+                        },
+                        {
+                          "$ref": "#a8"
+                        },
+                        {
+                          "$ref": "#a9"
+                        },
+                        {
+                          "$ref": "#a10"
+                        },
+                        {
+                          "properties": {
+                            "x": {
+                              "$ref": "#a1"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#a1"
+                    }
+                  }
+                },
+                "returns": "{\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": 0}}}}}}}}}}}}}}}}}}}}",
+                "structured_content": {
+                  "x": {
+                    "x": {
+                      "x": {
+                        "x": {
+                          "x": {
+                            "x": {
+                              "x": {
+                                "x": {
+                                  "x": {
+                                    "x": {
+                                      "x": {
+                                        "x": {
+                                          "x": {
+                                            "x": {
+                                              "x": {
+                                                "x": {
+                                                  "x": {
+                                                    "x": {
+                                                      "x": {
+                                                        "x": 0
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "list_steps_in",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "n": {
+                      "type": "object",
+                      "properties": {
+                        "next": {
+                          "$ref": "#/$defs/n"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "#/$defs/n"
+                },
+                "returns": "{\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}",
+                "structured_content": {
+                  "next": {
+                    "next": {
+                      "next": {
+                        "next": {
+                          "next": {
+                            "next": {
+                              "next": {
+                                "next": {
+                                  "next": {
+                                    "next": {
+                                      "next": {
+                                        "next": {
+                                          "next": {
+                                            "next": {
+                                              "next": {
+                                                "next": {
+                                                  "next": {
+                                                    "next": {
+                                                      "next": {
+                                                        "next": {
+                                                          "next": {
+                                                            "next": {
+                                                              "next": {
+                                                                "next": {
+                                                                  "next": {
+                                                                    "next": {
+                                                                      "next": {
+                                                                        "next": {
+                                                                          "next": {
+                                                                            "next": {
+                                                                              "next": {
+                                                                                "next": {
+                                                                                  "next": {
+                                                                                    "next": {
+                                                                                      "next": {
+                                                                                        "next": {
+                                                                                          "next": {
+                                                                                            "next": {
+                                                                                              "next": {
+                                                                                                "next": {
+                                                                                                  "next": {
+                                                                                                    "next": {
+                                                                                                      "next": {
+                                                                                                        "next": {
+                                                                                                          "next": {
+                                                                                                            "next": {
+                                                                                                              "next": {
+                                                                                                                "next": {
+                                                                                                                  "next": {
+                                                                                                                    "next": {
+                                                                                                                      "next": {
+                                                                                                                        "next": {
+                                                                                                                          "next": {
+                                                                                                                            "next": {
+                                                                                                                              "next": {
+                                                                                                                                "next": {
+                                                                                                                                  "next": {
+                                                                                                                                    "next": {
+                                                                                                                                      "next": {
+                                                                                                                                        "next": {}
+                                                                                                                                      }
+                                                                                                                                    }
+                                                                                                                                  }
+                                                                                                                                }
+                                                                                                                              }
+                                                                                                                            }
+                                                                                                                          }
+                                                                                                                        }
+                                                                                                                      }
+                                                                                                                    }
+                                                                                                                  }
+                                                                                                                }
+                                                                                                              }
+                                                                                                            }
+                                                                                                          }
+                                                                                                        }
+                                                                                                      }
+                                                                                                    }
+                                                                                                  }
+                                                                                                }
+                                                                                              }
+                                                                                            }
+                                                                                          }
+                                                                                        }
+                                                                                      }
+                                                                                    }
+                                                                                  }
+                                                                                }
+                                                                              }
+                                                                            }
+                                                                          }
+                                                                        }
+                                                                      }
+                                                                    }
+                                                                  }
+                                                                }
+                                                              }
+                                                            }
+                                                          }
+                                                        }
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "draft4_unreached",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "type": "object",
+                  "definitions": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "$ref": "#/definitions/a"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/definitions/a"
+                    }
+                  }
+                },
+                "returns": "{\"y\": 1}",
+                "structured_content": {
+                  "y": 1
+                }
+              },
+              {
+                "name": "draft4_reached",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "type": "object",
+                  "definitions": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "$ref": "#/definitions/a"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/definitions/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "draft6_let_in_by_any_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-06/schema#",
+                  "type": "object",
+                  "definitions": {
+                    "a": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "$ref": "#/definitions/a"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/definitions/a"
+                    }
+                  }
+                },
+                "returns": "{\"x\": 1}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "draft4_branching",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "definitions": {
+                    "a1": {
+                      "not": {
+                        "$ref": "#/definitions/a2"
+                      }
+                    },
+                    "a2": {
+                      "not": {
+                        "$ref": "#/definitions/a3"
+                      }
+                    },
+                    "a3": {
+                      "not": {
+                        "$ref": "#/definitions/a4"
+                      }
+                    },
+                    "a4": {
+                      "not": {
+                        "$ref": "#/definitions/a5"
+                      }
+                    },
+                    "a5": {
+                      "not": {
+                        "$ref": "#/definitions/a6"
+                      }
+                    },
+                    "a6": {
+                      "not": {
+                        "$ref": "#/definitions/a7"
+                      }
+                    },
+                    "a7": {
+                      "not": {
+                        "$ref": "#/definitions/a8"
+                      }
+                    },
+                    "a8": {
+                      "not": {
+                        "$ref": "#/definitions/a9"
+                      }
+                    },
+                    "a9": {
+                      "not": {
+                        "$ref": "#/definitions/a10"
+                      }
+                    },
+                    "a10": {
+                      "allOf": [
+                        {
+                          "$ref": "#/definitions/a1"
+                        },
+                        {
+                          "$ref": "#/definitions/a2"
+                        },
+                        {
+                          "$ref": "#/definitions/a3"
+                        },
+                        {
+                          "$ref": "#/definitions/a4"
+                        },
+                        {
+                          "$ref": "#/definitions/a5"
+                        },
+                        {
+                          "$ref": "#/definitions/a6"
+                        },
+                        {
+                          "$ref": "#/definitions/a7"
+                        },
+                        {
+                          "$ref": "#/definitions/a8"
+                        },
+                        {
+                          "$ref": "#/definitions/a9"
+                        },
+                        {
+                          "$ref": "#/definitions/a10"
+                        },
+                        {
+                          "properties": {
+                            "x": {
+                              "$ref": "#/definitions/a1"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "x": {
+                      "$ref": "#/definitions/a1"
+                    }
+                  }
+                },
+                "returns": "{\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": {\"x\": 0}}}}}}}}}}}}}}}}}}}}",
+                "structured_content": {
+                  "x": {
+                    "x": {
+                      "x": {
+                        "x": {
+                          "x": {
+                            "x": {
+                              "x": {
+                                "x": {
+                                  "x": {
+                                    "x": {
+                                      "x": {
+                                        "x": {
+                                          "x": {
+                                            "x": {
+                                              "x": {
+                                                "x": {
+                                                  "x": {
+                                                    "x": {
+                                                      "x": {
+                                                        "x": 0
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "self_at_root",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "cycle_unreached",
+              "is_error": false,
+              "content": "{\"y\": 1}"
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "cycle_reached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "two_members",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "guard_kept_out",
+              "is_error": false,
+              "content": "{\"x\": 1}"
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "guard_let_in",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "dynamic_unreached",
+              "is_error": false,
+              "content": "{\"y\": 1}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "dynamic_reached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "recursive_unreached",
+              "is_error": false,
+              "content": "{\"y\": 1}"
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "recursive_reached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "ref_with_siblings",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "draft7_ref_alone",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "branching",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "list_steps_in",
+              "is_error": false,
+              "content": "{\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {\"next\": {}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}}"
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "draft4_unreached",
+              "is_error": false,
+              "content": "{\"y\": 1}"
+            },
+            {
+              "tool_call_id": "call-16",
+              "name": "draft4_reached",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-17",
+              "name": "draft6_let_in_by_any_of",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-18",
+              "name": "draft4_branching",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "audit": {
+        "$unordered": [
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "self_at_root",
+              "tool_call_id": "call-1",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "cycle_unreached",
+              "tool_call_id": "call-2",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "cycle_reached",
+              "tool_call_id": "call-3",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "two_members",
+              "tool_call_id": "call-4",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "guard_kept_out",
+              "tool_call_id": "call-5",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "guard_let_in",
+              "tool_call_id": "call-6",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "dynamic_unreached",
+              "tool_call_id": "call-7",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "dynamic_reached",
+              "tool_call_id": "call-8",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "recursive_unreached",
+              "tool_call_id": "call-9",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "recursive_reached",
+              "tool_call_id": "call-10",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "ref_with_siblings",
+              "tool_call_id": "call-11",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft7_ref_alone",
+              "tool_call_id": "call-12",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "branching",
+              "tool_call_id": "call-13",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "list_steps_in",
+              "tool_call_id": "call-14",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft4_unreached",
+              "tool_call_id": "call-15",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft4_reached",
+              "tool_call_id": "call-16",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft6_let_in_by_any_of",
+              "tool_call_id": "call-17",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "draft4_branching",
+              "tool_call_id": "call-18",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          }
+        ]
+      }
+    }
+  }
+}
