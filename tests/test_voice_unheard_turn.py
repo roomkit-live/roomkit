@@ -188,16 +188,18 @@ class TestResumingBeforeTheResponseIsHeard:
     ) -> None:
         """The user speaks again before their turn is routed: the response is
         held from that speech's onset on the media clock, and the speech
-        supersedes the turn once it has lasted ``min_speech_ms``."""
+        supersedes the turn once it has lasted ``min_speech_ms`` from its
+        onset, not from the routing."""
         stt, clock = _HeldSTT([FIRST, MORE]), VirtualClock()
         with _clock.installed(clock):
             kit, backend, ai, room_id, session = await _setup([FIRST, MORE], stt=stt)
             await _frame(backend, session)  # speech starts
             await _frame(backend, session)  # speech ends: FIRST is being transcribed
             await _frame(backend, session)  # the user speaks again
+            await clock.advance(200)  # their speech has lasted 200 ms
             stt.release.set()  # FIRST is routed while they speak
             await _until(lambda: len(ai.contexts) == 1)
-            await clock.advance(400)  # past min_speech_ms, from the speech's onset
+            await clock.advance(150)  # 350 ms from the onset, 150 from the routing
             await _frame(backend, session)  # speech ends: MORE
             ai.release.set()
             await _until(lambda: len(_said(backend)) == 1)

@@ -472,31 +472,39 @@ class TestIncompleteTurnWait:
     async def test_an_endless_wait_holds_the_turn_for_the_users_next_words(self):
         """A wait of ``inf`` ms is no deadline: the turn is routed with the
         user's next words, and the wait waits on, never failing, until the
-        session ends it (the review of RMK-2411)."""
-        channel, backend, session, fw = _wired_channel(
-            MockTurnDetector(
-                decisions=[_INCOMPLETE, TurnDecision(is_complete=True, confidence=0.9)]
-            ),
-            [
-                VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio1"),
-                VADEvent(type=VADEventType.SPEECH_START),
-                VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio2"),
-            ],
-            ["Combien de boards je vois,", "et lequel a le plus de cartes ?"],
-            turn_incomplete_wait_ms=math.inf,
-        )
-        await backend.simulate_audio(session, AudioFrame(data=b"\x00\x00"))
-        await _judged_incomplete(fw)
-        await _until(lambda: "s1" in channel._turn_wait_tasks)
-        wait = channel._turn_wait_tasks["s1"]
-        await backend.simulate_audio(session, AudioFrame(data=b"\x01\x00"))  # speech starts
-        await backend.simulate_audio(session, AudioFrame(data=b"\x02\x00"))  # speech ends
-        await _routed(fw, ["Combien de boards je vois, et lequel a le plus de cartes ?"])
-        assert not wait.done()
+        session ends it (the review of RMK-2411). It waits on the media
+        clock, as a timed wait does, and is never due there: a harness that
+        settles the work not waiting on its clock is not held by it."""
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            channel, backend, session, fw = _wired_channel(
+                MockTurnDetector(
+                    decisions=[_INCOMPLETE, TurnDecision(is_complete=True, confidence=0.9)]
+                ),
+                [
+                    VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio1"),
+                    VADEvent(type=VADEventType.SPEECH_START),
+                    VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio2"),
+                ],
+                ["Combien de boards je vois,", "et lequel a le plus de cartes ?"],
+                turn_incomplete_wait_ms=math.inf,
+            )
+            await backend.simulate_audio(session, AudioFrame(data=b"\x00\x00"))
+            await _judged_incomplete(fw)
+            await _until(lambda: "s1" in channel._turn_wait_tasks)
+            wait = channel._turn_wait_tasks["s1"]
+            await _until(lambda: clock.waits(wait), timeout=0.5)
+            await clock.advance(86_400_000)  # a day
+            assert _routed_texts(fw) == []
 
-        channel.unbind_session(session)
-        await asyncio.wait({wait}, timeout=1)
-        assert wait.cancelled()
+            await backend.simulate_audio(session, AudioFrame(data=b"\x01\x00"))  # speech starts
+            await backend.simulate_audio(session, AudioFrame(data=b"\x02\x00"))  # speech ends
+            await _routed(fw, ["Combien de boards je vois, et lequel a le plus de cartes ?"])
+            assert not wait.done()
+
+            channel.unbind_session(session)
+            await asyncio.wait({wait}, timeout=1)
+            assert wait.cancelled()
 
     # A NaN wait is no wait: the turn is routed at once (the review of RMK-2411).
     @pytest.mark.parametrize("suggested_ms", [50, math.nan], ids=["50ms", "nan"])

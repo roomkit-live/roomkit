@@ -580,7 +580,8 @@ class VoiceTurnMixin:
 async def _wait_no_silence_measures(wait_s: float) -> None:
     """A turn's wait that is no number of seconds (``turn_incomplete_wait_ms``
     and ``suggested_wait_ms`` are floats): an endless one holds the turn until
-    its wait is called off, when the user speaks again or the session ends; a
-    NaN one is over at once."""
-    if math.isinf(wait_s):
-        await asyncio.Event().wait()
+    its wait is called off, when the user speaks again or the session ends,
+    waiting on the media clock as a timed wait does; a NaN one is over at
+    once."""
+    if wait_s == math.inf:
+        await _clock.sleep(wait_s)
