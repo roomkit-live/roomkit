@@ -26,6 +26,7 @@ from roomkit.telemetry.redaction import redact
 from roomkit.voice.base import AudioChunk, SpeakerSegment, TranscriptionResult
 from roomkit.voice.events import SpeakerChangeEvent, TranscriptionEvent
 from roomkit.voice.interruption import echoes, echoes_nearly
+from roomkit.voice.stt._utterance import Utterance
 from roomkit.voice.stt.base import diarizes, keeps_stream
 from roomkit.voice.utils import pcm16_rms
 
@@ -996,9 +997,16 @@ class VoiceSTTMixin:
                         if keep_stream
                         else audio_gen(first_chunk)
                     )
+                    utterance = (
+                        Utterance()
+                        if getattr(self._stt, "supports_speech_end", False) is True
+                        else None
+                    )
                     async for result in self._stt.transcribe_stream(
                         stream_audio, **self._stt_call_kwargs(session.id)
                     ):
+                        if utterance is not None:
+                            result = utterance.receive(result)
                         if state.cancelled:
                             break
                         with self._state_lock:

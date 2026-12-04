@@ -267,3 +267,32 @@ class TestVoiceChannelKeepsTheStream:
 
         assert stt.languages == [None, "fr"]
         assert messages == ["Hello.", "Bonjour."]
+
+
+def test_explicit_boundary_retains_terminal_words_language_and_speaker_segments() -> None:
+    from roomkit.voice.base import SpeakerSegment, TranscriptionResult
+    from roomkit.voice.stt._utterance import Utterance
+
+    pending = Utterance()
+    first = SpeakerSegment(speaker="0", text="good")
+    assert not pending.receive(
+        TranscriptionResult("good", segments=[first], words=[{"word": "good"}])
+    ).is_final
+    assert not pending.receive(TranscriptionResult("mor", is_final=False)).is_final
+    last = SpeakerSegment(speaker="0", text="morning")
+    complete = pending.receive(
+        TranscriptionResult(
+            "morning",
+            is_final=False,
+            is_speech_end=True,
+            language="en",
+            segments=[last],
+            words=[{"word": "morning"}],
+        )
+    )
+    assert complete.text == "good morning"
+    assert complete.is_final and complete.is_speech_end
+    assert complete.language == "en"
+    assert complete.segments == [first, last]
+    assert complete.words == [{"word": "good"}, {"word": "morning"}]
+    assert pending.receive(TranscriptionResult("", is_speech_end=True)).text == ""

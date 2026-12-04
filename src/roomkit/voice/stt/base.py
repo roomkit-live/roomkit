@@ -70,6 +70,11 @@ class STTProvider(ABC):
         return False
 
     @property
+    def supports_speech_end(self) -> bool:
+        """Whether a continuous stream marks complete utterances with is_speech_end."""
+        return False
+
+    @property
     def keeps_stream_across_turns(self) -> bool:
         """Whether one stream carries turn after turn, with a final for each.
 

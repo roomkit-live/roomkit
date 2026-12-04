@@ -45,6 +45,7 @@ def _result(spec: Mapping[str, Any]) -> TranscriptionResult:
         language=spec.get("language"),
         segments=segments,
         is_speech_start=spec.get("speech_start", False),
+        is_speech_end=spec.get("speech_end", False),
     )
 
 
@@ -78,6 +79,10 @@ class ScriptedSTT(STTProvider):
     @property
     def supports_diarization(self) -> bool:
         return bool(self._spec.get("supports_diarization", False))
+
+    @property
+    def supports_speech_end(self) -> bool:
+        return bool(self._spec.get("supports_speech_end", False))
 
     @property
     def keeps_stream_across_turns(self) -> bool:

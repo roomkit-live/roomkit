@@ -251,6 +251,15 @@ class DeepgramSTTProvider(STTProvider):
         return "DeepgramSTT"
 
     @property
+    def supports_speech_end(self) -> bool:
+        """Nova sends boundaries when endpointing or the word-gap event is enabled."""
+        return bool(self._config.endpointing or self._config.utterance_end_ms)
+
+    @property
+    def keeps_stream_across_turns(self) -> bool:
+        return self.supports_speech_end
+
+    @property
     def supports_streaming(self) -> bool:
         return True
 
