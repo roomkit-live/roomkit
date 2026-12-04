@@ -25,6 +25,7 @@ from roomkit.models.event import (
     RoomEvent,
 )
 from roomkit.providers.discord.base import DiscordProvider
+from roomkit.providers.http_errors import refused_with_status
 from roomkit.providers.utils import exception_text
 from roomkit.sources.base import SourceStatus
 from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -98,7 +99,7 @@ class DiscordBotProvider(DiscordProvider):
             channel = None
         except (discord.DiscordException, *unanswered) as exc:
             logger.warning("Discord channel lookup failed: %s", exc)
-            return ProviderResult(success=False, error=exception_text(exc))
+            return _failed(exc, discord)
         if channel is None:
             return ProviderResult(success=False, error="channel_not_found")
         if not isinstance(channel, discord.abc.Messageable):
@@ -123,7 +124,7 @@ class DiscordBotProvider(DiscordProvider):
                 sent = await channel.send(**kwargs)
             except (discord.DiscordException, aiohttp.ClientError, TimeoutError) as exc:
                 logger.warning("Discord send failed: %s", exc)
-                return ProviderResult(success=False, error=exception_text(exc))
+                return _failed(exc, discord)
             self._record_send_ms((time.monotonic() - t0) * 1000)
             anchor = anchor or str(sent.id)
         return ProviderResult(success=True, provider_message_id=anchor)
@@ -224,6 +225,15 @@ class DiscordBotProvider(DiscordProvider):
             unit="ms",
             attributes={"provider": "DiscordBotProvider"},
         )
+
+
+def _failed(exc: BaseException, discord: Any) -> ProviderResult:
+    """The send *exc* failed, with the error's text: declared retryable by
+    the HTTP status where Discord answered (``discord.HTTPException``), and
+    undeclared where no answer came."""
+    if isinstance(exc, discord.HTTPException):
+        return refused_with_status(exc.status, exception_text(exc), result_cls=ProviderResult)
+    return ProviderResult(success=False, error=exception_text(exc))
 
 
 def _snowflake(text: str) -> int | None:

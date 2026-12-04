@@ -5,6 +5,10 @@ that timed out, or a connection that failed, into the ``ProviderResult`` a
 channel reads, and the reads beside a send into ``False`` or ``None``. Each
 catches the errors of the package its client runs on, httpx2: an ``except``
 left on httpx lets the failure out of the call (RMK-2376).
+
+A request the vendor answered with a refusal declares whether a retry may
+succeed: a rate limit or a server error may, any other refusal is final
+(RMK-2404).
 """
 
 from __future__ import annotations
@@ -98,3 +102,28 @@ async def test_a_request_without_an_answer_is_a_result(call: str, failure: str) 
         await provider.close()
 
     assert _answer(result) == answers[failure]
+
+
+# Messenger reads Graph's refusals on its own and declares nothing yet: Graph
+# may answer a rate limit with a 400.
+_DECLARING = [case for case in MESSAGING_PROVIDERS if case != "messenger"]
+
+
+@pytest.mark.parametrize(
+    ("status", "retryable"), [(400, False), (403, False), (429, True), (503, True)]
+)
+@pytest.mark.parametrize("case", _DECLARING)
+async def test_a_refusal_declares_whether_a_retry_may_mend_it(
+    case: str, status: int, retryable: bool
+) -> None:
+    provider = MESSAGING_PROVIDERS[case]()
+    await provider._client.aclose()  # noqa: SLF001
+    refusing = httpx2.MockTransport(lambda request: httpx2.Response(status, json={}))
+    provider._client = httpx2.AsyncClient(transport=refusing)  # noqa: SLF001
+    try:
+        result = await _send(case)(provider)
+    finally:
+        await provider.close()
+
+    assert result.success is False
+    assert result.metadata["retryable"] is retryable

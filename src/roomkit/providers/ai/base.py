@@ -21,6 +21,7 @@ from roomkit.models.task import Observation, Task
 from roomkit.providers.ai.finish_reason import FinishReason
 from roomkit.providers.ai.json_schema import check_portable_schema
 from roomkit.providers.ai.model_tags import with_speech_tags
+from roomkit.providers.http_errors import RETRYABLE_STATUS_CODES
 
 if TYPE_CHECKING:
     from roomkit.telemetry.base import TelemetryProvider
@@ -309,11 +310,6 @@ def is_transport_failure(exc: BaseException) -> bool:
         current = current.__cause__
     return False
 
-
-# HTTP statuses a failed request is retried on, on every AI provider (RFC
-# §6.7): the transient ones the vendors' own SDKs retry — a timeout, a
-# conflict, a rate limit and any server error, an overload's 529 included.
-RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({408, 409, 429, *range(500, 600)})
 
 # What an error message that came with no status says of a transient failure,
 # for an SDK that lost the status: a status number, or the words of a rate

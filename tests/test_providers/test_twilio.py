@@ -7,6 +7,9 @@ from typing import Any
 import httpx2
 import pytest
 
+from roomkit import RoomKit
+from roomkit.channels import SMSChannel, WebSocketChannel
+from roomkit.models.channel import RetryPolicy
 from roomkit.models.event import CompositeContent, MediaContent, TextContent
 from roomkit.providers.twilio import (
     TwilioConfig,
@@ -211,6 +214,44 @@ class TestTwilioSMSProvider:
         assert "MediaUrl0=" in body
         # No Body param when no caption
         assert "Body=" not in body
+
+
+class TestTwilioThroughTheKit:
+    @pytest.mark.parametrize(
+        ("status", "requests", "retryable"),
+        [(400, 1, False), (403, 1, False), (429, 3, True), (503, 3, True)],
+    )
+    async def test_a_retry_policy_replays_only_a_failure_a_retry_may_mend(
+        self, status: int, requests: int, retryable: bool
+    ) -> None:
+        """A refusal of the message itself is sent once and recorded final; a
+        rate limit or a server error is retried, and recorded retryable when
+        the retries are spent (RMK-2404)."""
+        transport = _MockTransport({"code": 21211, "message": "no"}, status_code=status)
+        provider = TwilioSMSProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        sms = SMSChannel("sms", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(sms)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1",
+            "sms",
+            metadata={sms.recipient_key: "+15145559999"},
+            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+        )
+
+        sent = await kit.send_event("r1", "app", TextContent(body="hi"), participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert len(transport.requests) == requests
+        assert stored is not None
+        failed = stored.delivery_results["sms"]
+        assert failed["status"] == "failed"
+        assert failed["error"]["retryable"] is retryable
 
 
 class TestTwilioSignatureVerification:

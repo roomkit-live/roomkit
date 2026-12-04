@@ -547,16 +547,26 @@ class TestDiscordBotProvider:
         assert not result.success
         assert result.error == "channel_not_found"
 
-    async def test_channel_read_failing_otherwise_is_a_failed_send(self) -> None:
+    @pytest.mark.parametrize(("status", "retryable"), [(400, False), (500, True), (503, True)])
+    @pytest.mark.parametrize("step", ["lookup", "post"])
+    async def test_a_request_discord_refused_is_a_failed_send(
+        self, status: int, retryable: bool, step: str
+    ) -> None:
+        """Discord's refusal is a failed send with its text, declared
+        retryable by its status: a server error may pass on a retry, a
+        refusal of the request itself is final (RMK-2404)."""
         source = _make_source()
-        source.client.get_channel = MagicMock(return_value=None)
-        source.client.fetch_channel = AsyncMock(
-            side_effect=discord.HTTPException(_response(500), "Internal Server Error")
-        )
+        refusal = discord.HTTPException(_response(status), "Refused")
+        if step == "lookup":
+            source.client.get_channel = MagicMock(return_value=None)
+            source.client.fetch_channel = AsyncMock(side_effect=refusal)
+        else:
+            source.client.get_channel.return_value.send = AsyncMock(side_effect=refusal)
         provider = DiscordBotProvider(source)
         result = await provider.send(_make_event(TextContent(body="hi")), to="999")
         assert not result.success
-        assert result.error == str(source.client.fetch_channel.side_effect)
+        assert result.error == str(refusal)
+        assert result.metadata == {"retryable": retryable}
 
     @pytest.mark.parametrize(
         ("failure", "error"),
@@ -590,6 +600,7 @@ class TestDiscordBotProvider:
         result = await provider.send(_make_event(TextContent(body="hi")), to="999")
         assert not result.success
         assert result.error == error
+        assert "retryable" not in result.metadata
 
     @pytest.mark.parametrize("in_composite", [False, True])
     async def test_data_uri_that_does_not_decode_is_invalid_media(

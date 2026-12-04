@@ -218,9 +218,24 @@ class TestTelegramBotProvider:
         assert body["audio"] == "https://example.com/audio.mp3"
         assert "/sendAudio" in str(req.url)
 
-    @pytest.mark.asyncio
-    async def test_send_api_error(self) -> None:
-        transport = _MockTransport(_error_response(401, "Unauthorized"), status=401)
+    @pytest.mark.parametrize(
+        ("error_code", "status", "retryable"),
+        [
+            (401, 401, False),
+            (400, 400, False),
+            (403, 403, False),
+            (429, 429, True),
+            (502, 502, True),
+            (400, 200, False),
+            (429, 200, True),
+        ],
+        ids=["401", "400", "403", "429", "502", "400-in-a-200", "429-in-a-200"],
+    )
+    async def test_send_api_error(self, error_code: int, status: int, retryable: bool) -> None:
+        """Telegram's refusal, declared retryable by the status it stands
+        for: a rate limit or a server error may pass on a retry, any other
+        refusal is final (RMK-2404)."""
+        transport = _MockTransport(_error_response(error_code, "Unauthorized"), status=status)
         provider = TelegramBotProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
 
@@ -228,8 +243,8 @@ class TestTelegramBotProvider:
         result = await provider.send(event, to="12345")
 
         assert result.success is False
-        assert result.error == "telegram_401"
-        assert result.metadata["description"] == "Unauthorized"
+        assert result.error == f"telegram_{error_code}"
+        assert result.metadata == {"description": "Unauthorized", "retryable": retryable}
 
     @pytest.mark.asyncio
     async def test_close(self) -> None:

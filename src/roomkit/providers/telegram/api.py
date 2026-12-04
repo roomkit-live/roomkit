@@ -21,6 +21,7 @@ import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.http_errors import refused_with_status
 from roomkit.providers.telegram.config import TelegramConfig
 from roomkit.providers.utils import http_timeout
 from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -375,10 +376,12 @@ class TelegramBotAPI:
             description = body.get("description")
             if not isinstance(error_code, int) or isinstance(error_code, bool):
                 return ProviderResult(success=False, error="invalid_response")
-            return ProviderResult(
-                success=False,
-                error=f"telegram_{error_code}",
-                metadata={"description": description if isinstance(description, str) else ""},
+            # Telegram's error_code is the HTTP status it stands for.
+            return refused_with_status(
+                error_code,
+                f"telegram_{error_code}",
+                {"description": description if isinstance(description, str) else ""},
+                result_cls=ProviderResult,
             )
         if "result" not in body:
             return ProviderResult(success=False, error="invalid_response")
@@ -420,21 +423,21 @@ class TelegramBotAPI:
 
     @staticmethod
     def _parse_error(exc: Any) -> ProviderResult:
-        """Extract a Telegram Bot API error when available."""
+        """Extract a Telegram Bot API error when available, declared
+        retryable by the answer's HTTP status."""
+        status = exc.response.status_code
         try:
             body = exc.response.json()
-            error_code = body.get("error_code", exc.response.status_code)
+            error_code = body.get("error_code", status)
             description = body.get("description", "")
-            return ProviderResult(
-                success=False,
-                error=f"telegram_{error_code}",
-                metadata={"description": description},
+            return refused_with_status(
+                status,
+                f"telegram_{error_code}",
+                {"description": description},
+                result_cls=ProviderResult,
             )
         except Exception:
-            return ProviderResult(
-                success=False,
-                error=f"http_{exc.response.status_code}",
-            )
+            return refused_with_status(status, f"http_{status}", result_cls=ProviderResult)
 
     async def close(self) -> None:
         await self._client.aclose()

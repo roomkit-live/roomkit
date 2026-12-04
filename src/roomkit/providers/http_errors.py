@@ -1,4 +1,9 @@
-"""Shared HTTP error handling for delivery providers."""
+"""Shared HTTP error handling for delivery providers.
+
+A provider's refusal declares whether a retry may succeed in its result's
+``metadata["retryable"]``, which the delivery's error carries and its retry
+policy believes (RFC §5.13, §13.2); one that declares nothing is retried.
+"""
 
 from __future__ import annotations
 
@@ -16,6 +21,27 @@ from roomkit.models.delivery import ProviderResult
 
 ErrorDetail = tuple[str, dict[str, Any]]
 """``(error_code, metadata)`` extracted from a provider's 400 response."""
+
+RETRYABLE_STATUS_CODES: frozenset[int] = frozenset({408, 409, 429, *range(500, 600)})
+"""The HTTP statuses a failed request may succeed on when sent again, on
+every provider (RFC §6.7): the transient ones the vendors' own SDKs retry, a
+timeout, a conflict, a rate limit and any server error, an overload's 529
+included. Any other status refuses the request itself, and a retry meets the
+same refusal."""
+
+
+def refused_with_status[R: ProviderResult](
+    status: int,
+    error: str,
+    metadata: dict[str, Any] | None = None,
+    *,
+    result_cls: type[R],
+) -> R:
+    """A vendor's refusal of a request it answered with HTTP *status*, as a
+    *result_cls*: *error* and *metadata*, declared retryable when *status*
+    is transient (:data:`RETRYABLE_STATUS_CODES`), final otherwise."""
+    declared = {**(metadata or {}), "retryable": status in RETRYABLE_STATUS_CODES}
+    return result_cls(success=False, error=error, metadata=declared)
 
 
 def parse_twilio_error(body: dict[str, Any]) -> ErrorDetail:
@@ -69,6 +95,9 @@ def handle_http_error(
     - Other ``HTTPStatusError`` → ``"http_{status_code}"``
     - Other ``HTTPError`` → ``str(exc)``
 
+    A refusal with a status declares whether a retry may succeed
+    (:func:`refused_with_status`); a failure without one declares nothing.
+
     Args:
         exc: The caught httpx exception.
         httpx_module: The package of the client that raised it: ``httpx2``,
@@ -85,15 +114,8 @@ def handle_http_error(
 
     if isinstance(exc, httpx_module.HTTPStatusError):
         status: int = exc.response.status_code
-
-        if status == 401:
-            return result_cls(success=False, error="auth_error")
-        if status == 429:
-            return result_cls(success=False, error="rate_limit")
-        if status == 400:
-            return _handle_400(exc, parse_400, result_cls)
-
-        return result_cls(success=False, error=f"http_{status}")
+        error, metadata = _status_detail(exc, status, parse_400)
+        return refused_with_status(status, error, metadata, result_cls=result_cls)
 
     if isinstance(exc, httpx_module.HTTPError):
         return result_cls(success=False, error=str(exc))
@@ -101,17 +123,29 @@ def handle_http_error(
     return result_cls(success=False, error=str(exc))
 
 
-def _handle_400(
+def _status_detail(
+    exc: Any,
+    status: int,
+    parse_400: Callable[[dict[str, Any]], ErrorDetail] | None,
+) -> ErrorDetail:
+    """The error a refusal with *status* reads as, and its metadata."""
+    if status == 401:
+        return "auth_error", {}
+    if status == 429:
+        return "rate_limit", {}
+    if status == 400:
+        return _read_400(exc, parse_400)
+    return f"http_{status}", {}
+
+
+def _read_400(
     exc: Any,
     parse_400: Callable[[dict[str, Any]], ErrorDetail] | None,
-    result_cls: type[ProviderResult],
-) -> ProviderResult:
+) -> ErrorDetail:
     """Extract a structured error from a 400 response."""
     if parse_400 is not None:
         try:
-            body = exc.response.json()
-            error, metadata = parse_400(body)
-            return result_cls(success=False, error=error, metadata=metadata)
+            return parse_400(exc.response.json())
         except Exception:  # nosec B110  # best-effort body parsing
             pass
-    return result_cls(success=False, error="invalid_request")
+    return "invalid_request", {}

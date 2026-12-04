@@ -11,6 +11,7 @@ from pydantic import BaseModel, SecretStr, field_validator
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.http_errors import refused_with_status
 from roomkit.providers.rcs.base import RCSDeliveryResult, RCSProvider
 from roomkit.providers.sms.meta import (
     build_inbound_content,
@@ -156,9 +157,9 @@ class TelnyxRCSProvider(RCSProvider):
         except httpx2.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 401:
-                return RCSDeliveryResult(success=False, error="auth_error")
+                return refused_with_status(status, "auth_error", result_cls=RCSDeliveryResult)
             if status == 429:
-                return RCSDeliveryResult(success=False, error="rate_limit")
+                return refused_with_status(status, "rate_limit", result_cls=RCSDeliveryResult)
             if status == 400:
                 try:
                     error_data = exc.response.json()
@@ -169,14 +170,17 @@ class TelnyxRCSProvider(RCSProvider):
                     else:
                         error_code = "invalid_request"
                         error_msg = ""
-                    return RCSDeliveryResult(
-                        success=False,
-                        error=f"telnyx_{error_code}",
-                        metadata={"message": error_msg},
+                    return refused_with_status(
+                        status,
+                        f"telnyx_{error_code}",
+                        {"message": error_msg},
+                        result_cls=RCSDeliveryResult,
                     )
                 except Exception:
-                    return RCSDeliveryResult(success=False, error="invalid_request")
-            return RCSDeliveryResult(success=False, error=f"http_{status}")
+                    return refused_with_status(
+                        status, "invalid_request", result_cls=RCSDeliveryResult
+                    )
+            return refused_with_status(status, f"http_{status}", result_cls=RCSDeliveryResult)
         except httpx2.HTTPError as exc:
             return RCSDeliveryResult(success=False, error=str(exc))
 

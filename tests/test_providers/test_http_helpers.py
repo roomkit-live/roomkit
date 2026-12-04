@@ -34,6 +34,12 @@ def _status_error(http: ModuleType, status: int, body: dict[str, Any]) -> Except
     return error
 
 
+def _refused(error: str, *, retryable: bool, **metadata: Any) -> ProviderResult:
+    return ProviderResult(
+        success=False, error=error, metadata={**metadata, "retryable": retryable}
+    )
+
+
 _DELIVERY_FAILURES: dict[str, tuple[Any, ProviderResult]] = {
     "timeout": (
         lambda http: http.ReadTimeout("slow"),
@@ -41,20 +47,37 @@ _DELIVERY_FAILURES: dict[str, tuple[Any, ProviderResult]] = {
     ),
     "401": (
         lambda http: _status_error(http, 401, {}),
-        ProviderResult(success=False, error="auth_error"),
+        _refused("auth_error", retryable=False),
     ),
     "429": (
         lambda http: _status_error(http, 429, {}),
-        ProviderResult(success=False, error="rate_limit"),
+        _refused("rate_limit", retryable=True),
     ),
     "400": (
         lambda http: _status_error(http, 400, {"code": 21211, "message": "bad number"}),
-        ProviderResult(success=False, error="twilio_21211", metadata={"message": "bad number"}),
+        _refused("twilio_21211", retryable=False, message="bad number"),
     ),
-    "500": (
-        lambda http: _status_error(http, 500, {}),
-        ProviderResult(success=False, error="http_500"),
+    "400-unread": (
+        lambda http: _status_error(http, 400, {}),
+        _refused("twilio_invalid_request", retryable=False, message=""),
     ),
+    **{
+        str(status): (
+            lambda http, status=status: _status_error(http, status, {}),
+            _refused(f"http_{status}", retryable=retryable),
+        )
+        for status, retryable in [
+            (403, False),
+            (404, False),
+            (408, True),
+            (409, True),
+            (413, False),
+            (422, False),
+            (425, False),
+            (500, True),
+            (503, True),
+        ]
+    },
     "transport": (
         lambda http: http.ConnectError("refused"),
         ProviderResult(success=False, error="refused"),

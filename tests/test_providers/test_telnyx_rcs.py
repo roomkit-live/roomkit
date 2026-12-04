@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from typing import Any
+
 import httpx2
 import pytest
 
@@ -115,11 +117,33 @@ class TestTelnyxRCSProvider:
         assert result.channel_used == "sms"
         assert result.fallback is True
 
-    async def test_send_auth_error(self, config: TelnyxRCSConfig) -> None:
-        """401 returns auth_error."""
-        transport = httpx2.MockTransport(
-            lambda req: httpx2.Response(401, json={"error": "Unauthorized"})
-        )
+    @pytest.mark.parametrize(
+        ("status", "body", "error", "metadata"),
+        [
+            (401, {"error": "Unauthorized"}, "auth_error", {"retryable": False}),
+            (
+                400,
+                {"errors": [{"code": "10015", "detail": "Bad"}]},
+                "telnyx_10015",
+                {"message": "Bad", "retryable": False},
+            ),
+            (404, {}, "http_404", {"retryable": False}),
+            (429, {}, "rate_limit", {"retryable": True}),
+            (503, {}, "http_503", {"retryable": True}),
+        ],
+    )
+    async def test_send_refused(
+        self,
+        config: TelnyxRCSConfig,
+        status: int,
+        body: dict[str, Any],
+        error: str,
+        metadata: dict[str, Any],
+    ) -> None:
+        """A refusal is declared retryable by its status: a rate limit or a
+        server error may pass on a retry, any other refusal is final
+        (RMK-2404)."""
+        transport = httpx2.MockTransport(lambda req: httpx2.Response(status, json=body))
         provider = TelnyxRCSProvider(config)
         provider._client = httpx2.AsyncClient(transport=transport)
 
@@ -127,7 +151,8 @@ class TestTelnyxRCSProvider:
         result = await provider.send(event, to="+15145551234")
 
         assert result.success is False
-        assert result.error == "auth_error"
+        assert result.error == error
+        assert result.metadata == metadata
 
     async def test_check_capability_supported(self, config: TelnyxRCSConfig) -> None:
         """check_capability returns True when RCS is supported."""
