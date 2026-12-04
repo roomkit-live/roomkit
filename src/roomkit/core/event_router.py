@@ -416,6 +416,16 @@ def _leaves_no_result(exc: BaseException, binding: ChannelBinding) -> bool:
     return cancels_current_task(exc) or binding.category == ChannelCategory.INTELLIGENCE
 
 
+def _declared_final(exc: BaseException) -> bool:
+    """Whether *exc* declares that no retry of its delivery can succeed, as
+    the retry loop reads it (RFC §13.2): a provider's refusal marked
+    ``retryable=False``, a missing recipient's among them (§10.2 step 3d).
+    It says the request was wrong, not that the provider is down, so the
+    channel's breaker, which every room on the channel shares, counts it
+    neither as a failure nor as a success (§13.1)."""
+    return getattr(exc, "retryable", None) is False
+
+
 def _refuse_without_recipient(channel: Channel, binding: ChannelBinding) -> None:
     """Refuse, before any send, a delivery whose *binding* holds no recipient
     under *channel*'s recipient key (RFC §5.7, §10.2 step 3d): no value and a
@@ -787,7 +797,7 @@ class EventRouter:
                         except (Exception, asyncio.CancelledError) as exc:
                             if _leaves_no_result(exc, binding):
                                 raise
-                            if isinstance(exc, NoRecipientError):
+                            if _declared_final(exc):
                                 breaker._release_probe(probe)
                             else:
                                 breaker.record_failure()

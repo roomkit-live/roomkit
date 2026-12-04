@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Callable
 
 import pytest
 
@@ -15,6 +16,7 @@ from roomkit import (
     InboundMessage,
     NoRecipientError,
     ProviderDeliveryError,
+    ProviderResult,
     RoomContext,
     RoomEvent,
     RoomKit,
@@ -27,10 +29,13 @@ from tests.media_clock import SetClock
 
 
 @pytest.mark.parametrize("reported_by_provider", [False, True], ids=["before-send", "provider"])
-async def test_application_recipient_refusal_and_provider_answer_have_distinct_breaker_effects(
+async def test_application_recipient_refusal_and_provider_answer_spare_the_breaker(
     reported_by_provider: bool,
     caplog: pytest.LogCaptureFixture,
 ) -> None:
+    """A missing recipient, refused before the send or by the provider, is
+    final: it is not retried and counts for no breaker (RFC §13.1, RMK-2413);
+    only the refusal before the send says which key the binding lacks."""
     error = NoRecipientError("app", "customer")
     assert error.channel_id == "app" and error.recipient_key == "customer"
     assert str(error) == error.code == "no_recipient"
@@ -77,27 +82,40 @@ async def test_application_recipient_refusal_and_provider_answer_have_distinct_b
             )
             result = await kit.process_inbound(message, room_id="support")
             results.append(result.delivery_results["app"])
-        failures = 5 if reported_by_provider else 6
-        assert application.attempts == (5 if reported_by_provider else 7)
-        for delivery in results[:failures]:
+        assert application.attempts == 7
+        for delivery in results[:6]:
             assert delivery.error is not None
             assert delivery.error.code == delivery.error.message == "no_recipient"
             assert delivery.error.retryable is False
             assert delivery.provider_result == error.provider_result
-        if reported_by_provider:
-            assert all(d.error and d.error.message == "circuit_breaker_open" for d in results[5:])
-        else:
-            assert results[-1].status == "sent"
-            warnings = [
-                r for r in caplog.records if "the binding has no customer" in r.getMessage()
-            ]
-            assert len(warnings) == 6
-            assert all(r.levelno == logging.WARNING and r.exc_info is None for r in warnings)
+        assert results[-1].status == "sent"
+        warnings = [r for r in caplog.records if "the binding has no customer" in r.getMessage()]
+        assert len(warnings) == (0 if reported_by_provider else 6)
+        assert all(r.levelno == logging.WARNING and r.exc_info is None for r in warnings)
     finally:
         await kit.close()
 
 
-async def test_missing_recipient_releases_the_probe_for_the_next_send() -> None:
+def _final_refusal() -> ProviderDeliveryError:
+    return ProviderDeliveryError(
+        ProviderResult(
+            success=False,
+            error="the number is not valid",
+            metadata={"code": "400", "retryable": False},
+        )
+    )
+
+
+@pytest.mark.parametrize(
+    "refusal",
+    [lambda: NoRecipientError("app", "customer"), _final_refusal],
+    ids=["missing-recipient", "final-refusal"],
+)
+async def test_a_final_refusal_releases_the_probe_for_the_next_send(
+    refusal: Callable[[], ProviderDeliveryError],
+) -> None:
+    """A refusal declared final, met by the half-open breaker's probe, gives
+    the probe back: the next delivery is the probe (RFC §13.1, RMK-2413)."""
     # The breaker's cooldown is measured on roomkit's clock seam: the test moves it.
     clock = SetClock(now=100.0)
     transitions: list[str] = []
@@ -113,9 +131,9 @@ async def test_missing_recipient_releases_the_probe_for_the_next_send() -> None:
         ) -> ChannelOutput:
             self.attempts += 1
             if self.attempts <= 5:
-                raise ProviderDeliveryError(NoRecipientError("app", "customer").provider_result)
+                raise RuntimeError("provider busy")
             if self.attempts == 6:
-                raise NoRecipientError("app", "customer")
+                raise refusal()
             return ChannelOutput.empty()
 
     kit = RoomKit()
@@ -147,8 +165,8 @@ async def test_missing_recipient_releases_the_probe_for_the_next_send() -> None:
             assert application.attempts == 5
 
             clock.now += 1
-            refused = await send("missing recipient")
-            assert refused.provider_result == NoRecipientError("app", "customer").provider_result
+            refused = await send("refused")
+            assert refused.provider_result == refusal().provider_result
             await asyncio.sleep(0)
             assert transitions == ["circuit_breaker_opened"]
 

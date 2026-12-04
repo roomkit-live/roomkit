@@ -7473,8 +7473,15 @@ RoomKit keeps one circuit breaker per transport channel. Five consecutive
 failed deliveries (each after its binding's retries) open it: deliveries to
 that channel are then skipped, without calling the provider, for 60 seconds;
 after that one probe delivery goes through, and a success closes the breaker.
-A delivery refused for having no recipient does not count. Each transition is
-a framework event:
+The breaker is shared by every room on the channel, so a failure that says
+nothing about the provider does not count, neither opening it nor resetting
+its count: a delivery refused for having no recipient, and a refusal its
+provider declares final (`retryable=False` in its result's metadata, a number
+the carrier refuses). A half-open breaker's probe that ends so is given back:
+the breaker stays half-open and the next delivery is its probe. The cost: a
+provider that marks a revoked credential (401, 403) final never opens the
+breaker, so each delivery is tried and refused. Each transition is a
+framework event:
 
 ```python
 @kit.on("circuit_breaker_opened")

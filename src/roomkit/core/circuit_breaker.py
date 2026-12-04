@@ -83,7 +83,11 @@ class CircuitBreaker:
         return False, None
 
     def _release_probe(self, probe: object | None) -> None:
-        """A request refused before sending gives its own probe back."""
+        """A request that ends with a refusal saying nothing about the provider
+        gives its own probe back: one refused before sending, for want of a
+        recipient, and one its provider answered with a final refusal
+        (``retryable=False``). A half-open breaker stays half-open, and the
+        next request is its probe (RFC §13.1)."""
         if probe is not None and probe is self._half_open_probe:
             self._half_open_probe = None
 

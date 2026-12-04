@@ -13,7 +13,7 @@ import pytest
 from roomkit.channels.base import Channel
 from roomkit.core.circuit_breaker import CircuitBreaker
 from roomkit.core.event_router import EventRouter
-from roomkit.core.exceptions import KitClosedError
+from roomkit.core.exceptions import KitClosedError, ProviderDeliveryError
 from roomkit.core.framework import RoomKit
 from roomkit.core.rate_limiter import TokenBucketRateLimiter
 from roomkit.core.retry import retry_with_backoff
@@ -26,7 +26,7 @@ from roomkit.models.channel import (
     RetryPolicy,
 )
 from roomkit.models.context import RoomContext
-from roomkit.models.delivery import InboundMessage
+from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.enums import (
     ChannelCategory,
     ChannelMediaType,
@@ -452,6 +452,44 @@ class TestRouterCircuitBreaker:
         await router.broadcast(event, b1, _make_context([b1, b2]))
         breaker = router._get_breaker("ch2")
         assert breaker._failure_count == 1
+
+    @pytest.mark.parametrize(
+        ("declared", "opens"),
+        [(False, False), (True, True), (None, True)],
+        ids=["final", "retryable", "undeclared"],
+    )
+    async def test_only_a_refusal_that_may_be_retried_counts(
+        self, declared: bool | None, opens: bool
+    ) -> None:
+        """RFC §13.1: a refusal its provider declares final (``retryable``
+        false, a wrong number) says nothing of the provider, and the breaker
+        is shared by every room on the channel: five of them leave it
+        closed. Five that may be retried, a 5xx, open it (RMK-2413)."""
+        metadata = {"code": "400"} if declared is None else {"code": "400", "retryable": declared}
+
+        class RefusingChannel(StubChannel):
+            async def deliver(
+                self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+            ) -> ChannelOutput:
+                self.delivered.append(event)
+                if len(self.delivered) <= 5:
+                    raise ProviderDeliveryError(
+                        ProviderResult(success=False, error="refused", metadata=metadata)
+                    )
+                return ChannelOutput.empty()
+
+        ch2 = RefusingChannel("ch2")
+        router = EventRouter(channels={"ch1": StubChannel("ch1"), "ch2": ch2})
+        b1 = make_binding("ch1")
+        b2 = make_binding("ch2")
+        results = [
+            await router.broadcast(make_event(channel_id="ch1"), b1, _make_context([b1, b2]))
+            for _ in range(6)
+        ]
+        assert [result.errors.get("ch2") for result in results] == ["refused"] * 5 + [
+            "circuit_breaker_open" if opens else None
+        ]
+        assert len(ch2.delivered) == (5 if opens else 6)
 
 
 class TestRouterRetry:
