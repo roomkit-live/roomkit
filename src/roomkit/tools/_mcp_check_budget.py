@@ -5,20 +5,25 @@ check exponential: subschemas that each apply the next one twice, a cycle
 the engine goes round, a meta-schema that lands back in the schema. So the
 engine counts its own work as it checks, in steps, and stops at once past
 :data:`BASE` steps plus :data:`PER` for each value the result holds (its
-members' and items' values, not their names). What counts, each weighed
-so that a step is about a microsecond of the engine's work:
+members' and items' values, not their names), never past :data:`CAP`. What
+counts, each weighed so that a step is about a microsecond of the engine's
+work:
 
-- a subschema applied to a value, its validator built;
+- a subschema applied to a value, its validator built, with each of its
+  members, a keyword no validator knows included;
 - a keyword applied to a value, plus the work it does inside: each entry of
   its own it walks (``allOf``'s branches, ``properties``' names, ``required``),
   each member or item of the value it walks (``items``, ``contains``,
   ``propertyNames``, ``additionalProperties``, ``patternProperties`` once per
-  pattern), a reference's lookup, the values ``enum`` and ``const`` compare,
-  the comparisons ``uniqueItems`` makes, and each error it writes, with the
-  size of what the error shows;
+  pattern), a reference's lookup and, for a dynamic one, each entry of the
+  dynamic scope it walks, the values ``enum`` and ``const`` compare, the
+  comparisons ``uniqueItems`` makes, and each error it writes, by the length
+  of its message;
+- each pattern a check searches, compiled once per check;
 - in ``unevaluatedProperties`` and ``unevaluatedItems``, each subschema
   their gathering of what was evaluated visits, with the work it does there
-  on the value's members or items.
+  on the value's members or items;
+- the text of the error a failed check shows, as it is written.
 
 A value's size is one, plus its members' and items' sizes, plus one for every
 :data:`CHARS` characters of a string or a member's name.
@@ -35,14 +40,18 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
+import re
 from collections.abc import Generator
 from typing import Any
 
 BASE = 50_000
 """What any check may spend, in steps."""
 
-PER = 25
+PER = 100
 """What each value of the result adds to what its check may spend."""
+
+CAP = 5_000_000
+"""What no check may spend past, whatever the result holds."""
 
 CHARS = 64
 """How many characters of a string, or of a member's name, count as one."""
@@ -64,6 +73,11 @@ APPLIED = 2
 """The steps a subschema applied to a value takes, its validator built."""
 LOOKUP = 3
 """The steps a reference's lookup takes, and each step of its pointer."""
+SCOPED = 6
+"""The steps a dynamic reference's lookup takes at each entry of the dynamic
+scope it walks, an anchor looked up there."""
+COMPILED = 16
+"""The steps compiling a pattern takes, beside one for each of its characters."""
 
 
 class TooCostlyError(Exception):
@@ -71,15 +85,17 @@ class TooCostlyError(Exception):
 
 
 class Budget:
-    """The steps a check may spend and has spent, and the sizes of the
-    values it measured: the result's, alive as long as the check."""
+    """The steps a check may spend and has spent, the sizes of the values it
+    measured, the result's, alive as long as the check, and the patterns it
+    compiled."""
 
-    __slots__ = ("limit", "sizes", "spent")
+    __slots__ = ("limit", "patterns", "sizes", "spent")
 
     def __init__(self, limit: int) -> None:
         self.limit = limit
         self.spent = 0
         self.sizes: dict[int, int] = {}
+        self.patterns: dict[str, re.Pattern[str]] = {}
 
     def charge(self, steps: int) -> None:
         self.spent += steps
@@ -117,6 +133,16 @@ class Budget:
             self.sizes[id(each)] = size
         return self.sizes[id(value)]
 
+    def compiled(self, pattern: str) -> re.Pattern[str]:
+        """*pattern*, compiled at its first search in the check, then kept:
+        ``re`` keeps 512, and more searched in turn would each be compiled
+        again at each search."""
+        compiled = self.patterns.get(pattern)
+        if compiled is None:
+            self.charge(COMPILED + len(pattern))
+            compiled = self.patterns[pattern] = re.compile(pattern)
+        return compiled
+
 
 _BUDGET: contextvars.ContextVar[Budget | None] = contextvars.ContextVar(
     "roomkit_mcp_check_budget", default=None
@@ -127,7 +153,7 @@ _BUDGET: contextvars.ContextVar[Budget | None] = contextvars.ContextVar(
 def check_budget(result: Any) -> Generator[int]:
     """Count the steps of a check of *result* run within: past its budget, a
     counted validator raises :class:`TooCostlyError`. Gives the budget."""
-    budget = Budget(BASE + PER * values(result))
+    budget = Budget(min(BASE + PER * values(result), CAP))
     token = _BUDGET.set(budget)
     try:
         yield budget.limit
@@ -144,6 +170,14 @@ def charge(steps: int) -> None:
     budget = _BUDGET.get()
     if budget is not None:
         budget.charge(steps)
+
+
+def search(pattern: str, string: str) -> re.Match[str] | None:
+    """``re.search``, as a check searches a schema's pattern."""
+    budget = _BUDGET.get()
+    if budget is None:
+        return re.search(pattern, string)
+    return budget.compiled(pattern).search(string)
 
 
 def charge_shown(value: Any) -> None:

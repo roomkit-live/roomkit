@@ -28,6 +28,7 @@ from roomkit.models.room import Room
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
 from roomkit.store.sqlite import SQLiteStore
+from roomkit.tools import _mcp_check_budget
 from roomkit.turns import InMemoryTurnBackend
 from roomkit.turns.base import TurnBackend
 from roomkit.turns.redis import RedisTurnBackend
@@ -112,6 +113,16 @@ async def contract_store(request: pytest.FixtureRequest) -> AsyncIterator[Conver
 @pytest.fixture
 def store() -> InMemoryStore:
     return InMemoryStore()
+
+
+@pytest.fixture
+def small_check_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Checking an MCP tool's result against its output schema may spend
+    2 000 steps plus 10 per value, never past 1 000 000: a check past it
+    fails in a few milliseconds."""
+    monkeypatch.setattr(_mcp_check_budget, "BASE", 2_000)
+    monkeypatch.setattr(_mcp_check_budget, "PER", 10)
+    monkeypatch.setattr(_mcp_check_budget, "CAP", 1_000_000)
 
 
 @pytest.fixture

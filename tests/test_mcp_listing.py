@@ -552,12 +552,17 @@ _READINGS = {
 
 @pytest.mark.parametrize(("schema", "content", "outcome"), _READINGS.values(), ids=_READINGS)
 def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
-    schema: dict[str, Any], content: dict[str, Any], outcome: str | None
+    schema: dict[str, Any],
+    content: dict[str, Any],
+    outcome: str | None,
+    request: pytest.FixtureRequest,
 ) -> None:
     result = SimpleNamespace(structured_content=content)
     if outcome is None:
         check_structured_content("count", schema, result)
         return
+    # A check past its budget fails as soon past a small one.
+    request.getfixturevalue("small_check_budget")
     with pytest.raises(RuntimeError, match=outcome):
         check_structured_content("count", schema, result)
 

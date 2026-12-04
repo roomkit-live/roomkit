@@ -5,7 +5,9 @@ jsonschema 4.26's own keywords, gathering what was evaluated with the
 function the dialect's keyword calls, but testing it in a set, where
 ``jsonschema`` tests a list, which made each quadratic in the value's
 members or items. The gathering walks with a validator that counts each
-subschema it visits, with the work it does there on each member or item.
+subschema it visits, with the work it does there on each member or item
+and the references it looks up there; it searches with the check's
+patterns (:mod:`~roomkit.tools._mcp_check_patterns`).
 ``jsonschema`` comes with the ``mcp`` extra: imported where it is used.
 """
 
@@ -14,7 +16,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from typing import Any
 
-from roomkit.tools._mcp_check_budget import MATCHED, SCANNED, WALKED, charge
+from roomkit.tools._mcp_check_budget import LOOKUP, MATCHED, SCANNED, SCOPED, WALKED, charge
+from roomkit.tools._mcp_check_patterns import searching_once
 
 type Keyword = Callable[[Any, Any, Any, dict[str, Any]], Any]
 
@@ -41,6 +44,10 @@ _VISIT_ENTRIES = frozenset(
 )
 """What a gathering walks entry by entry, at a subschema writing it."""
 
+_VISIT_SCOPED = frozenset({"$dynamicRef", "$recursiveRef"})
+"""The references a gathering looks up walking the dynamic scope, a lookup
+at each entry, at a subschema writing them."""
+
 
 def own_keywords(validator: type) -> dict[str, Keyword]:
     """``unevaluatedProperties`` and ``unevaluatedItems``, with the gathering
@@ -51,7 +58,7 @@ def own_keywords(validator: type) -> dict[str, Keyword]:
         function = getattr(validator, "VALIDATORS", {}).get(keyword)
         gather = getattr(function, "__globals__", {}).get(name)
         if gather is not None:
-            owned[keyword] = _OWN[keyword](gather)
+            owned[keyword] = _OWN[keyword](searching_once(gather))
     return owned
 
 
@@ -69,7 +76,7 @@ class _Gathering:
 
     def is_type(self, instance: Any, type: str) -> bool:
         if type == "boolean" and isinstance(instance, dict):
-            charge(_visited(instance, self._width))
+            charge(_visited(self._validator, instance, self._width))
         return self._validator.is_type(instance, type)
 
     def evolve(self, **changes: Any) -> _Gathering:
@@ -79,18 +86,31 @@ class _Gathering:
         return getattr(self._validator, name)
 
 
-def _visited(schema: dict[str, Any], width: int) -> int:
+def _visited(validator: Any, schema: dict[str, Any], width: int) -> int:
+    """What a gathering does at *schema*: the keywords it looks up there,
+    not every member (applying a subschema counts those, in ``evolve``)."""
     steps = 1
-    for keyword, value in schema.items():
-        if keyword in _VISIT_WALKED:
-            steps += width // WALKED
-        elif keyword in _VISIT_APPLIED:
-            steps += width
-        if keyword in _VISIT_ENTRIES and isinstance(value, dict | list):
+    steps += sum(keyword in schema for keyword in _VISIT_WALKED) * (width // WALKED)
+    steps += sum(keyword in schema for keyword in _VISIT_APPLIED) * width
+    for keyword in _VISIT_ENTRIES:
+        value = schema.get(keyword)
+        if isinstance(value, dict | list):
             steps += len(value) // SCANNED
-        elif keyword == "patternProperties" and isinstance(value, dict):
-            steps += width * len(value) // MATCHED
+    patterns = schema.get("patternProperties")
+    if isinstance(patterns, dict):
+        steps += width * len(patterns) // MATCHED
+    reference = schema.get("$ref")
+    if isinstance(reference, str):
+        steps += LOOKUP * (1 + reference.partition("#")[2].count("/"))
+    if any(keyword in schema for keyword in _VISIT_SCOPED):
+        steps += LOOKUP + SCOPED * scope(validator)
     return steps
+
+
+def scope(validator: Any) -> int:
+    """The entries of the dynamic scope *validator* resolves in, each looked
+    up by a dynamic reference."""
+    return sum(1 for _ in validator._resolver.dynamic_scope())
 
 
 def _extras(extras: list[Any]) -> tuple[str, str]:

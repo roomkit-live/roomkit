@@ -1,23 +1,30 @@
 """What checking a result may spend (RFC §21.2, RMK-2336).
 
 Python's engine counts its own work and stops at once past its budget,
-50 000 steps plus 25 per value of the result: a shape that makes the check
-exponential, or amplifies what one keyword does, fails the call quickly,
-and an ordinary large result passes. roomkit-rs counts with its own engine;
-the two agree far from the budget (``tests/test_mcp_listing.py``).
+50 000 steps plus 100 per value of the result, never past 5 000 000: a
+shape that makes the check exponential, or amplifies what one keyword does,
+fails the call quickly, and an ordinary large result passes. roomkit-rs
+counts with its own engine; the two agree far from the budget
+(``tests/test_mcp_listing.py``). Past one formula test, the checks past
+their budget run on one of 2 000 steps plus 10 per value, so that each
+fails in a few milliseconds, read as Draft 7 where they can: jsonschema
+checks a schema against its meta-schema faster.
 """
 
 from __future__ import annotations
 
+import re
 from types import SimpleNamespace
 from typing import Any
 
 import pytest
 
+from roomkit.tools._mcp_check_budget import check_budget
 from roomkit.tools._mcp_output_schema import read_schema
 from roomkit.tools._mcp_result import check_structured_content
 
 jsonschema = pytest.importorskip("jsonschema")
+referencing = pytest.importorskip("referencing")
 
 _D4 = "http://json-schema.org/draft-04/schema#"
 _D7 = "http://json-schema.org/draft-07/schema#"
@@ -34,6 +41,68 @@ def _diamonds(levels: int, key: str = "$defs") -> dict[str, Any]:
     }
     defs[f"l{levels}"] = {"type": "object"}
     return defs
+
+
+def _nested_defs(depth: int) -> dict[str, Any]:
+    """Objects nested *depth* deep, each under ``b``: a pointer's segments."""
+    inner: dict[str, Any] = {}
+    for _ in range(depth):
+        inner = {"b": inner}
+    return inner
+
+
+# Two resources each referencing the other: the dynamic scope grows by one
+# at each, and each item's $dynamicRef walks all of it.
+_SCOPE_WALK = {
+    "$id": "https://schemas.invalid/a",
+    "$dynamicAnchor": "n",
+    "properties": {
+        "x": {"$ref": "https://schemas.invalid/c"},
+        "items": {"items": {"$dynamicRef": "#n"}},
+    },
+    "$defs": {
+        "c": {
+            "$id": "https://schemas.invalid/c",
+            "properties": {"x": {"$ref": "https://schemas.invalid/a"}},
+        }
+    },
+}
+
+
+# The same, in 2019-09: each item's $recursiveRef walks the scope while each
+# resource it holds declares $recursiveAnchor.
+_RECURSIVE_SCOPE_WALK = {
+    "$schema": _D2019,
+    "$id": "https://schemas.invalid/a",
+    "$recursiveAnchor": True,
+    "properties": {
+        "x": {"$ref": "https://schemas.invalid/c"},
+        "items": {"items": {"$recursiveRef": "#"}},
+    },
+    "$defs": {
+        "c": {
+            "$id": "https://schemas.invalid/c",
+            "$recursiveAnchor": True,
+            "properties": {"x": {"$ref": "https://schemas.invalid/a"}},
+        }
+    },
+}
+
+
+def _nested_list(depth: int) -> Any:
+    """A list holding a list, *depth* deep."""
+    value: Any = 0
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
+def _scope_result(depth: int, items: int) -> dict[str, Any]:
+    """*items* items, *depth* resources deep."""
+    result: dict[str, Any] = {"items": [{} for _ in range(items)]}
+    for _ in range(depth):
+        result = {"x": result}
+    return result
 
 
 def _landing_back(dialect: str, anchor: dict[str, Any]) -> dict[str, Any]:
@@ -115,9 +184,100 @@ _PAST_ITS_BUDGET = {
         {"$schema": _D7, "anyOf": [{"type": "string"} for _ in range(700)]},
         {f"k{i}": i for i in range(1000)},
     ),
+    # Each charge below is what alone stops its check.
+    "a-subschema-walked-whole-at-each-item": (
+        {"$schema": _D7, "items": {f"x-{i}": 0 for i in range(800)}},
+        [0] * 100,
+    ),
+    # Each entry equal to the value but for its last item, the value valid.
+    "enum-compared-by-size": (
+        {
+            "$schema": _D7,
+            "enum": [{"k": [*range(199), -j]} for j in range(1, 51)] + [{"k": list(range(200))}],
+        },
+        {"k": list(range(200))},
+    ),
+    "errors-written-by-the-length-of-their-message": (
+        {"$schema": _D7, "items": {"anyOf": [{"type": "string"}] * 100}},
+        [["x" * 40] * 100],
+    ),
+    "a-false-subschema-showing-the-value-at-each-branch": (
+        {"$schema": _D7, "anyOf": [False] * 100},
+        list(range(2000)),
+    ),
+    "an-if-false-showing-the-value-at-each-branch": (
+        {"$schema": _D7, "allOf": [{"if": False}] * 100},
+        list(range(2000)),
+    ),
+    "property-dependencies-walked-at-each-item": (
+        {
+            "$schema": _D7,
+            "items": {"dependencies": {f"p{i}": [f"a{j}" for j in range(50)] for i in range(100)}},
+        },
+        [{}] * 50,
+    ),
+    "patterns-matched-against-each-member": (
+        {"$schema": _D7, "items": {"patternProperties": {f"^p{i}$": True for i in range(100)}}},
+        [{f"k{j}": 0 for j in range(20)}] * 50,
+    ),
+    "a-pointer-followed-segment-by-segment-at-each-item": (
+        {
+            "$defs": {"a": _nested_defs(50)},
+            "items": {"$ref": "#/$defs/a" + "/b" * 50},
+        },
+        [0] * 100,
+    ),
+    "a-dynamic-scope-walked-at-each-item": (_SCOPE_WALK, _scope_result(20, 100)),
+    "a-recursive-scope-walked-at-each-item": (_RECURSIVE_SCOPE_WALK, _scope_result(20, 100)),
+    # A gathering looks up again each reference the check followed.
+    "a-gathering-following-a-pointer-at-each-item": (
+        {
+            "$defs": {"a": _nested_defs(50)},
+            "items": {"$ref": "#/$defs/a" + "/b" * 50, "unevaluatedProperties": False},
+        },
+        [{} for _ in range(10)],
+    ),
+    "a-gathering-walking-the-dynamic-scope-at-each-item": (
+        {
+            **_SCOPE_WALK,
+            "properties": {
+                **_SCOPE_WALK["properties"],
+                "items": {"items": {"$dynamicRef": "#n", "unevaluatedProperties": False}},
+            },
+        },
+        _scope_result(20, 10),
+    ),
+    # More patterns than re keeps: each is compiled once per check, counted.
+    "more-patterns-than-re-keeps": (
+        {
+            "$schema": _D7,
+            "items": {"patternProperties": {f"^{i:06d}{'a' * 200}$": True for i in range(600)}},
+        },
+        [{"k": 0}],
+    ),
+    # Its error's text: the subschema it failed, every property shown.
+    "an-error-showing-a-wide-schema": (
+        {
+            "$schema": _D7,
+            "properties": {f"p{i}": {"description": "x" * 400} for i in range(200)},
+            "required": ["missing"],
+        },
+        {},
+    ),
+    # A string pprint wraps word by word.
+    "an-error-showing-a-string-of-many-words": (
+        {"$schema": _D7, "properties": {"p": {"description": "a " * 4000, "type": "string"}}},
+        {"p": 0},
+    ),
+    # Each level's text built again at each level above it.
+    "an-error-showing-a-value-nested-deep": (
+        {"$schema": _D7, "properties": {"p": {"type": "string"}}},
+        {"p": _nested_list(100)},
+    ),
 }
 
 
+@pytest.mark.usefixtures("small_check_budget")
 @pytest.mark.parametrize(("schema", "result"), _PAST_ITS_BUDGET.values(), ids=_PAST_ITS_BUDGET)
 def test_a_check_past_its_budget_fails_the_call(schema: dict[str, Any], result: Any) -> None:
     with pytest.raises(RuntimeError) as raised:
@@ -125,11 +285,93 @@ def test_a_check_past_its_budget_fails_the_call(schema: dict[str, Any], result: 
     assert str(raised.value).startswith(_TOO_COSTLY)
 
 
-def test_the_budget_is_50_000_steps_plus_25_per_value() -> None:
+@pytest.mark.parametrize(
+    ("result", "budget"),
+    [({"a": [1]}, 50_300), (list(range(49_498)), 4_999_900), (list(range(60_000)), 5_000_000)],
+    ids=["three-values", "below-the-cap", "past-the-cap"],
+)
+def test_the_budget_is_50_000_steps_plus_100_per_value_up_to_5_000_000(
+    result: Any, budget: int
+) -> None:
+    with check_budget(result) as limit:
+        assert limit == budget
+
+
+def test_a_check_past_its_budget_names_it() -> None:
     schema = {"$defs": _diamonds(14), "$ref": "#/$defs/l0"}
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, SimpleNamespace(structured_content={"a": [1]}))
-    assert str(raised.value) == f"{_TOO_COSTLY} (more than 50075 validation steps)"
+    assert str(raised.value) == f"{_TOO_COSTLY} (more than 50300 validation steps)"
+
+
+@pytest.mark.usefixtures("small_check_budget")
+def test_a_check_s_budget_ends_with_it() -> None:
+    reading = read_schema("count", {"$defs": _diamonds(10), "$ref": "#/$defs/l0"})
+    with pytest.raises(RuntimeError, match=_TOO_COSTLY):
+        check_structured_content("count", {}, SimpleNamespace(structured_content={}), reading)
+    # Outside a check, its validator counts nothing.
+    assert reading.validator.is_valid({})
+
+
+@pytest.mark.parametrize("dialect", [_D2019, _D2020])
+def test_a_check_searches_no_pattern_through_re_s_cache(
+    dialect: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # re keeps 512 patterns: each keyword and gathering searching one
+    # searches it compiled once for the check, never through re.search.
+    schema = {
+        "$schema": dialect,
+        "properties": {"p": {"pattern": "^a"}},
+        "patternProperties": {"^x": {}},
+        "additionalProperties": {"type": "integer"},
+        "allOf": [{"patternProperties": {"^y": {}}}],
+        "unevaluatedProperties": False,
+    }
+    reading = read_schema("count", schema)
+    searched: list[str] = []
+    search = re.search
+
+    def counted(pattern: Any, string: str, flags: int = 0) -> Any:
+        searched.append(pattern)
+        return search(pattern, string, flags)
+
+    monkeypatch.setattr(re, "search", counted)
+    result = SimpleNamespace(structured_content={"p": "b", "xa": 1, "ya": 2, "z": 3})
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("count", schema, result, reading)
+    assert searched == []
+    assert str(raised.value).startswith("Invalid structured content returned by tool count")
+
+
+def test_an_invalid_result_missing_many_properties_fails_as_invalid() -> None:
+    schema = {"required": [f"p{i}" for i in range(1000)]}
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("count", schema, SimpleNamespace(structured_content={}))
+    assert str(raised.value).startswith(
+        "Invalid structured content returned by tool count: 'p0' is a required property"
+    )
+
+
+def test_a_check_crawls_no_schema_again(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A dynamic reference walks the dynamic scope, an anchor looked up at
+    # each entry: in a registry crawled once, never crawled again.
+    schema = {
+        "$id": "https://schemas.invalid/root",
+        "$ref": "https://json-schema.org/draft/2020-12/schema",
+        "$defs": {f"d{i}": {"type": "string"} for i in range(20)},
+    }
+    reading = read_schema("count", schema)
+    crawled: list[Any] = []
+    subresources = referencing.Resource.subresources
+
+    def counted(resource: Any) -> Any:
+        crawled.append(resource)
+        return subresources(resource)
+
+    monkeypatch.setattr(referencing.Resource, "subresources", counted)
+    result = SimpleNamespace(structured_content={"properties": {f"p{j}": {} for j in range(5)}})
+    check_structured_content("count", schema, result, reading)
+    assert crawled == []
 
 
 def _union(variants: int, fields: int) -> dict[str, Any]:
@@ -158,7 +400,7 @@ def _union(variants: int, fields: int) -> dict[str, Any]:
 _WITHIN_ITS_BUDGET = {
     "a-pydantic-style-union": (
         _union(4, 6),
-        [{**{f"f{j}": j for j in range(6)}, "kind": f"k{i % 4}"} for i in range(200)],
+        [{**{f"f{j}": j for j in range(6)}, "kind": f"k{i % 4}"} for i in range(100)],
     ),
     "a-strict-array-gathered-once": (
         {"prefixItems": [{}], "contains": True, "unevaluatedItems": False},
@@ -177,8 +419,9 @@ def test_an_ordinary_large_result_passes(schema: dict[str, Any], result: Any) ->
 
 
 # unevaluatedItems and unevaluatedProperties are jsonschema's, a set where
-# it scans a list: each schema, and a result each fails the same way.
-_UNEVALUATED = {
+# it scans a list, and what searches a pattern searches with the check's:
+# each schema, and a result the check fails as jsonschema does.
+_AS_JSONSCHEMA = {
     "items-not-allowed": ({"prefixItems": [{}], "unevaluatedItems": False}, [1, "a", None]),
     "draft-2019-09-items": (
         {"$schema": _D2019, "items": [{}], "unevaluatedItems": False},
@@ -201,16 +444,33 @@ _UNEVALUATED = {
         },
         {"a": 1, "t": 2, "x": 3},
     ),
+    "pattern": ({"items": {"pattern": "^a"}}, ["ab", "b", 3]),
+    "pattern-properties": (
+        {"patternProperties": {"^a": {"type": "string"}, "b$": {"type": "integer"}}},
+        {"ab": 1, "cb": "x", "z": 0},
+    ),
+    "additional-properties-past-the-patterns": (
+        {"properties": {"p": {}}, "patternProperties": {"^x": {}}, "additionalProperties": False},
+        {"p": 1, "xa": 2, "y": 3, "z": 4},
+    ),
+    "gathered-by-pattern": (
+        {"patternProperties": {"^x": {}}, "unevaluatedProperties": False},
+        {"xa": 1, "b": 2},
+    ),
+    "draft-2019-09-gathered-by-pattern": (
+        {"$schema": _D2019, "patternProperties": {"^x": {}}, "unevaluatedProperties": False},
+        {"xa": 1, "b": 2},
+    ),
 }
 
 
-@pytest.mark.parametrize(("schema", "result"), _UNEVALUATED.values(), ids=_UNEVALUATED)
-def test_unevaluated_keywords_fail_as_jsonschema_s_own(
-    schema: dict[str, Any], result: Any
-) -> None:
+@pytest.mark.parametrize(("schema", "result"), _AS_JSONSCHEMA.values(), ids=_AS_JSONSCHEMA)
+def test_a_check_fails_as_jsonschema_s_own(schema: dict[str, Any], result: Any) -> None:
     counted = read_schema("count", schema).validator
     plain = jsonschema.validators.validator_for(schema)(schema)
-    assert _errors(counted, result) == _errors(plain, result) != []
+    with check_budget(result):
+        errors = _errors(counted, result)
+    assert errors == _errors(plain, result) != []
 
 
 def _errors(validator: Any, result: Any) -> list[tuple[str, list[Any], list[Any]]]:

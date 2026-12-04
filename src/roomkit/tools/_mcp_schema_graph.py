@@ -84,11 +84,10 @@ _REFERENCES = {
 }
 _EVERY_REFERENCE = ("$ref", "$recursiveRef", "$dynamicRef")
 
-_IN_PLACE = frozenset(
-    {"allOf", "anyOf", "oneOf", "if", "then", "else", "dependentSchemas", "dependencies"}
-)
+_IN_PLACE = frozenset({"allOf", "anyOf", "oneOf", "if", "then", "else", "dependentSchemas"})
 """Where a subschema is reached in place, as a gathering follows it. ``not``
-applies its subschema in place too, but no gathering looks into it."""
+and ``dependencies`` apply theirs in place too, but no gathering looks into
+them, in either engine: ``dependencies`` is no keyword where a gathering is."""
 
 _GATHERING = ("unevaluatedProperties", "unevaluatedItems")
 
@@ -119,22 +118,27 @@ def read_nodes(specification: Any, resolver: Any, schema: dict[str, Any]) -> lis
 class _Reading:
     """The subschemas a schema's root applies, and what each reaches in place.
 
-    A schema with a subschema below its root that writes its own ``$schema``
-    is read with every dialect's keywords: ``jsonschema`` switches dialect
-    there, and so does what that subschema references, so no gathering hides
-    in a dialect the reading did not take.
+    A schema holding an object below its root that writes ``$schema``,
+    whatever keyword holds it, is read whole with every dialect's keywords:
+    ``jsonschema`` switches dialect at a subschema writing its own, and so
+    does what that subschema references, so no gathering hides in a dialect
+    the reading did not take.
     """
 
     def __init__(self, specification: Any, resolver: Any, schema: dict[str, Any]) -> None:
+        from referencing.exceptions import Unresolvable
+
         self._specification = specification
-        self._held = _containers(schema)
+        self._misses = (Unresolvable, ValueError, TypeError, KeyError, AttributeError)
+        self._held, nested = _containers(schema)
         self._nodes: list[Node] = []
         self._index: dict[int, int] = {}
         self._pending: list[tuple[int, dict[str, Any], Any]] = []
         self._dynamic: dict[str, list[tuple[Any, Any]]] = {}
         self._recursive: list[tuple[Any, Any]] = []
         self._landings: dict[str | None, int] = {}
-        if self._find_anchors(resolver, schema):
+        self._find_anchors(resolver, schema)
+        if nested:
             self._applied, self._references = _EVERY_DIALECT, _EVERY_REFERENCE
         else:
             self._applied = _APPLIED[specification.name]
@@ -210,24 +214,19 @@ class _Reading:
     def _reached(self, resolver: Any, reference: str) -> int:
         """The node *reference* resolves to, or a leaf: a document not held,
         or a reference outside where the reading resolves them."""
-        from referencing.exceptions import Unresolvable
-
         try:
             resolved = resolver.lookup(reference)
-        except (Unresolvable, ValueError, TypeError, KeyError, AttributeError):
+        except self._misses:
             return LEAF
         return self._target(resolved.contents, resolved.resolver)
 
-    def _find_anchors(self, resolver: Any, schema: dict[str, Any]) -> bool:
+    def _find_anchors(self, resolver: Any, schema: dict[str, Any]) -> None:
         """Find where a dynamic reference may land: every subschema the
         schema writes declaring a ``$dynamicAnchor``, or
-        ``$recursiveAnchor: true``, with its resolver. Whether one below
-        the root writes its own ``$schema``."""
-        nested = False
+        ``$recursiveAnchor: true``, with its resolver."""
         pending: list[tuple[dict[str, Any], Any]] = [(schema, resolver)]
         while pending:
             contents, at = pending.pop()
-            nested = nested or (contents is not schema and "$schema" in contents)
             anchor = contents.get("$dynamicAnchor")
             if isinstance(anchor, str):
                 self._dynamic.setdefault(anchor, []).append((contents, at))
@@ -239,7 +238,6 @@ class _Reading:
                     if isinstance(written, dict):
                         resource = self._specification.create_resource(written)
                         pending.append((written, at.in_subresource(resource)))
-        return nested
 
 
 def _held(shape: _Shape, value: Any) -> Iterator[Any]:
@@ -254,78 +252,19 @@ def _held(shape: _Shape, value: Any) -> Iterator[Any]:
     yield from (each for each in many if isinstance(each, dict | bool))
 
 
-def _containers(schema: Any) -> set[int]:
-    """The ids of every object and array *schema* holds, itself included."""
-    held: set[int] = set()
-    pending = [schema]
+def _containers(schema: dict[str, Any]) -> tuple[set[int], bool]:
+    """The ids of every object and array *schema* holds, itself included,
+    and whether an object below it writes ``$schema``."""
+    held: set[int] = {id(schema)}
+    nested = False
+    pending = list(schema.values())
     while pending:
         each = pending.pop()
         if isinstance(each, dict):
             held.add(id(each))
+            nested = nested or "$schema" in each
             pending.extend(each.values())
         elif isinstance(each, list):
             held.add(id(each))
             pending.extend(each)
-    return held
-
-
-def components(nodes: list[Node]) -> tuple[list[int], list[list[int]]]:
-    """The strongly connected components of what *nodes* reach in place:
-    each node's component, and each component's nodes, a component after
-    every component it reaches (Tarjan's algorithm, without recursion)."""
-    search = _Tarjan(nodes)
-    for start in range(len(nodes)):
-        if search.order[start] == -1:
-            search.visit(start)
-    return search.component, search.members
-
-
-class _Tarjan:
-    """Tarjan's search, each node's frame on a stack of its own."""
-
-    def __init__(self, nodes: list[Node]) -> None:
-        self._nodes = nodes
-        self.order = [-1] * len(nodes)
-        self._low = [0] * len(nodes)
-        self._on_stack = [False] * len(nodes)
-        self._stack: list[int] = []
-        self._entered = 0
-        self.component = [-1] * len(nodes)
-        self.members: list[list[int]] = []
-
-    def visit(self, start: int) -> None:
-        frames = [self._enter(start)]
-        while frames:
-            node, successors = frames[-1]
-            successor = next(successors, None)
-            if successor is None:
-                frames.pop()
-                if frames:
-                    parent = frames[-1][0]
-                    self._low[parent] = min(self._low[parent], self._low[node])
-                self._close(node)
-            elif self.order[successor] == -1:
-                frames.append(self._enter(successor))
-            elif self._on_stack[successor]:
-                self._low[node] = min(self._low[node], self.order[successor])
-
-    def _enter(self, node: int) -> tuple[int, Iterator[int]]:
-        self.order[node] = self._low[node] = self._entered
-        self._entered += 1
-        self._stack.append(node)
-        self._on_stack[node] = True
-        return node, self._nodes[node].in_place()
-
-    def _close(self, node: int) -> None:
-        """Close *node*'s component, if *node* is its root."""
-        if self._low[node] != self.order[node]:
-            return
-        closed: list[int] = []
-        while True:
-            member = self._stack.pop()
-            self._on_stack[member] = False
-            self.component[member] = len(self.members)
-            closed.append(member)
-            if member == node:
-                break
-        self.members.append(closed)
+    return held, nested

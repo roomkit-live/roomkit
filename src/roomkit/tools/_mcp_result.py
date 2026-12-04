@@ -11,6 +11,7 @@ from typing import Any
 from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.utils import parse_data_uri
 from roomkit.tools._mcp_check_budget import TooCostlyError, check_budget
+from roomkit.tools._mcp_check_text import charge_text
 from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
 from roomkit.tools.compose import ToolResult
 from roomkit.tools.result import cut_result
@@ -189,6 +190,9 @@ def check_structured_content(
     with check_budget(result.structured_content) as budget:
         try:
             error = best_match(reading.validator.iter_errors(result.structured_content))
+            if error is not None:
+                # Its text, counted before it is written below.
+                charge_text(error)
         except TooCostlyError as e:
             raise RuntimeError(
                 f"Invalid schema for tool {name}: checking this result is too costly"

@@ -12,11 +12,13 @@ from typing import Any
 
 import pytest
 
-from roomkit.tools._mcp_output_schema import _check_references, _dialect
+from roomkit.tools._mcp_output_schema import _check_references, _dialect, read_schema
 from roomkit.tools._mcp_result import check_structured_content
-from roomkit.tools._mcp_schema_cost import BASE, PER, gathered
+from roomkit.tools._mcp_schema_cost import BASE, PER, _gathered
+from roomkit.tools._mcp_schema_graph import read_nodes
 
 pytest.importorskip("jsonschema")
+referencing = pytest.importorskip("referencing")
 
 _D7 = "http://json-schema.org/draft-07/schema#"
 _D2019 = "https://json-schema.org/draft/2019-09/schema"
@@ -64,11 +66,18 @@ _COUNTS = {
         3,
     ),
     "a-document-held-one": ({"$ref": _D2020, "unevaluatedProperties": False}, 2),
-    # #n lands on the root, which declares n, or on t: the costlier, t.
+    # #n resolves to the root, which declares n, or lands on t, a document
+    # of its own declaring it too: the costlier, t (2 for the root alone).
     "a-dynamic-ref-the-costliest-landing": (
         {
             "$dynamicAnchor": "n",
-            "$defs": {"t": {"$dynamicAnchor": "n", "allOf": [{}, {}, {}]}},
+            "$defs": {
+                "t": {
+                    "$id": "https://schemas.invalid/t",
+                    "$dynamicAnchor": "n",
+                    "allOf": [{}, {}, {}],
+                }
+            },
             "properties": {"c": {"$dynamicRef": "#n", "unevaluatedProperties": False}},
         },
         5,
@@ -107,6 +116,24 @@ _COUNTS = {
         },
         7,
     ),
+    # Whatever keyword holds it: a dialect jsonschema may switch to.
+    "a-dialect-written-anywhere-read-with-every-dialect": (
+        {
+            "$schema": _D7,
+            "x-dialect": {"$schema": _D2020},
+            "properties": {"p": {**_diamond(2), "unevaluatedProperties": False}},
+        },
+        7,
+    ),
+    # No gathering follows dependencies, read with every dialect or not.
+    "dependencies-unfollowed": (
+        {
+            "properties": {"z": {"$schema": _D7}},
+            "dependencies": {"a": {"allOf": [{}, {}]}},
+            "unevaluatedProperties": False,
+        },
+        1,
+    ),
     "a-cycle-reached-in-place": (
         {
             "$defs": {"a": {"allOf": [{"$ref": "#/$defs/a"}]}},
@@ -129,8 +156,22 @@ _COUNTS = {
         },
         None,
     ),
+    "else-without-an-if-no-cycle": (
+        {
+            "$defs": {"a": {"else": {"$ref": "#/$defs/a"}}},
+            "allOf": [{"$ref": "#/$defs/a"}],
+            "unevaluatedItems": False,
+        },
+        3,
+    ),
+    # The reference's target is o; it may land on the root, the gatherer.
     "a-cycle-through-a-landing": (
-        {"$dynamicAnchor": "n", "allOf": [{"$dynamicRef": "#n"}], "unevaluatedProperties": False},
+        {
+            "$defs": {"o": {"$id": "https://schemas.invalid/o", "$dynamicAnchor": "n"}},
+            "$dynamicAnchor": "n",
+            "allOf": [{"$dynamicRef": "https://schemas.invalid/o#n"}],
+            "unevaluatedProperties": False,
+        },
         None,
     ),
     "a-cycle-no-gatherer-reaches": (
@@ -147,7 +188,7 @@ _COUNTS = {
 def test_a_reading_counts_what_its_gatherers_reach(
     schema: dict[str, Any], count: int | None
 ) -> None:
-    assert _gathered(schema) == count
+    assert _counted(schema) == count
 
 
 _CYCLE = {"$ref": "#/$defs/cycle", "unevaluatedProperties": False}
@@ -192,7 +233,7 @@ def test_a_reading_is_bounded_by_the_subschemas_applied(
     )
 
 
-def read_pair(past: bool) -> dict[str, Any]:
+def _read_pair(past: bool, aspect: str | None = None) -> dict[str, Any]:
     """A gatherer under a property no result holds, read in 94 subschemas:
     the root, the gatherer, its 39 references to ``many``, ``many``, its 45
     references to ``one``, ``one``, and the gatherer's ``if``, ``then``,
@@ -202,9 +243,14 @@ def read_pair(past: bool) -> dict[str, Any]:
     for its ``true``, then ``if``, ``then``, ``else`` and both dependent
     schemas: 128 200, the bound; ``not`` and ``contentSchema`` count
     nothing. *past* writes a second ``true``: 128 201.
+
+    An *aspect* of the rule (:data:`_ASPECTS`) is written beside, with as
+    many more ``true`` as keep the count on the bound.
     """
+    entries, defs, root, read, count = _ASPECTS[aspect] if aspect else ([], {}, {}, 0, 0)
+    trues = 1 + PER * read - count + past
     gatherer = {
-        "allOf": [{"$ref": "#/$defs/many"} for _ in range(39)] + [True] * (2 if past else 1),
+        "allOf": [{"$ref": "#/$defs/many"} for _ in range(39)] + entries + [True] * trues,
         "if": {},
         "then": {},
         "else": {},
@@ -214,41 +260,103 @@ def read_pair(past: bool) -> dict[str, Any]:
         "unevaluatedProperties": False,
     }
     return {
+        **root,
         "$defs": {
             "many": {"allOf": [{"$ref": "#/$defs/one"} for _ in range(45)]},
             "one": {"anyOf": [True] * 71},
+            **defs,
         },
         "properties": {"p": gatherer},
     }
 
 
-@pytest.mark.parametrize(
-    ("past", "error"),
-    [
-        (False, None),
-        (
-            True,
-            "Invalid schema for tool count: it is too costly to check"
-            " (more than 128200 subschema applications)",
-        ),
-    ],
-    ids=["at-its-bound", "past-its-bound"],
-)
+# Each aspect of the rule: what it writes in the gatherer's allOf, in $defs
+# and at the root, then the subschemas it adds to those read, and what it
+# adds to the count.
+_ASPECTS: dict[str, tuple[list[Any], dict[str, Any], dict[str, Any], int, int]] = {
+    # The reference, o its target and t, where it may land: 1 + max(1, 1 + 50).
+    "a-dynamic-ref-its-costliest-landing": (
+        [{"$dynamicRef": "https://schemas.invalid/o#n"}],
+        {
+            "o": {"$id": "https://schemas.invalid/o", "$dynamicAnchor": "n"},
+            "t": {
+                "$id": "https://schemas.invalid/t",
+                "$dynamicAnchor": "n",
+                "anyOf": [True] * 50,
+            },
+        },
+        {},
+        3,
+        52,
+    ),
+    # Read as draft-07, nothing would gather: a $schema below the root, in
+    # a keyword no dialect knows, has the whole schema read with every one.
+    "a-dialect-below-the-root": (
+        [],
+        {},
+        {"$schema": _D7, "x-dialect": {"$schema": _D2020}},
+        0,
+        0,
+    ),
+    # The subschema alone: its then and else, without an if, unread.
+    "then-and-else-without-an-if": (
+        [{"then": {"anyOf": [True] * 50}, "else": {"anyOf": [True] * 50}}],
+        {},
+        {},
+        1,
+        1,
+    ),
+}
+
+
+@pytest.mark.parametrize("aspect", [None, *_ASPECTS], ids=["the-pair", *_ASPECTS])
+@pytest.mark.parametrize("past", [False, True], ids=["at-its-bound", "past-its-bound"])
 def test_a_reading_at_its_bound_passes_and_one_past_it_fails_the_call(
-    past: bool, error: str | None
+    past: bool, aspect: str | None
 ) -> None:
-    schema = read_pair(past)
-    assert _gathered(schema) == BASE + PER * 94 + past
+    schema = _read_pair(past, aspect)
+    read = 94 + (_ASPECTS[aspect][3] if aspect else 0)
+    assert _counted(schema) == BASE + PER * read + past
     checked = SimpleNamespace(structured_content={})
-    if error is None:
+    if not past:
         check_structured_content("count", schema, checked)
         return
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, checked)
-    assert str(raised.value) == error
+    assert str(raised.value) == (
+        "Invalid schema for tool count: it is too costly to check"
+        f" (more than {BASE + PER * read} subschema applications)"
+    )
 
 
-def _gathered(schema: dict[str, Any]) -> int | None:
+def test_a_schema_referencing_cannot_crawl_is_read_in_one_crawl(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Draft 7 dependencies mixing a schema and an array: referencing's crawl
+    # from the root fails there. Each anchor the reading misses fails at
+    # once, the crawl not tried again.
+    schema = {
+        "$schema": _D7,
+        "$ref": "#/definitions/x",
+        "definitions": {"x": {}},
+        "properties": {"bad": {"dependencies": {"a": {}, "b": ["c"]}}},
+        "allOf": [{"$ref": f"#nope{i}"} for i in range(40)],
+    }
+    crawls: list[Any] = []
+    subresources = referencing.Resource.subresources
+
+    def counted(resource: Any) -> Any:
+        if resource.contents is schema:
+            crawls.append(resource)
+        return subresources(resource)
+
+    monkeypatch.setattr(referencing.Resource, "subresources", counted)
+    assert read_schema("count", schema).invalid is None
+    assert len(crawls) == 1
+
+
+def _counted(schema: dict[str, Any]) -> int | None:
+    """What reading *schema* counts, unbounded."""
     _, specification = _dialect("count", schema)
-    _, resolver = _check_references(schema, specification)
-    return gathered(specification, resolver, schema)
+    _, _, reading = _check_references(schema, specification)
+    return _gathered(read_nodes(specification, reading, schema), 1 << 62)

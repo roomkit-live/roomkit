@@ -11,18 +11,19 @@ roomkit-rs keeps too:
   ``unevaluatedItems``, counts the subschemas it reaches in place, path by
   path: itself, then those of ``allOf``, ``anyOf`` and ``oneOf``, ``if``,
   ``then`` and ``else`` (both, beside an ``if``), every entry of
-  ``dependentSchemas`` (and of ``dependencies``, read with every dialect),
-  and the target of a reference; a dynamic reference
+  ``dependentSchemas``, and the target of a reference; a dynamic reference
   (``$dynamicRef`` with an anchor's name, ``$recursiveRef``) the costliest
   of its target and the subschemas declaring that anchor (as
   ``$dynamicAnchor``, or ``$recursiveAnchor: true``). A boolean, or a
-  document other than the schema, counts one; ``not`` is not followed;
+  document other than the schema, counts one; ``not`` is not followed, nor
+  ``dependencies``, which no gathering follows in either engine;
 - the subschemas read are the objects the root applies, in its dialect, and
   those the references reach or a dynamic reference may land on: not a
   definition, ``contentSchema``, or a ``then`` or ``else`` without ``if``;
   a ``$ref``'s siblings are read in every dialect;
-- a schema with a subschema below its root writing its own ``$schema`` is
-  read with every dialect's keywords (:mod:`~roomkit.tools._mcp_schema_graph`).
+- a schema holding an object below its root that writes ``$schema``,
+  whatever keyword holds it, is read whole with every dialect's keywords
+  (:mod:`~roomkit.tools._mcp_schema_graph`).
 
 The schema is too costly to check when that count passes :data:`BASE` plus
 :data:`PER` for each subschema read, or when a subschema writing either
@@ -33,18 +34,16 @@ is linear in the subschemas read.
 
 from __future__ import annotations
 
+from collections.abc import Iterator
 from typing import Any
 
-from roomkit.tools._mcp_schema_graph import LEAF, Node, components, read_nodes
+from roomkit.tools._mcp_schema_graph import LEAF, Node, read_nodes
 
 BASE = 100_000
 """What any reading may count."""
 
 PER = 300
 """What each subschema read adds to the bound."""
-
-_UNBOUNDED = 1 << 62
-"""A bound no count reaches, for a measurement."""
 
 
 def too_costly_to_read(specification: Any, resolver: Any, schema: Any) -> str | None:
@@ -58,12 +57,6 @@ def too_costly_to_read(specification: Any, resolver: Any, schema: Any) -> str | 
     if total is None or total > limit:
         return f"it is too costly to check (more than {limit} subschema applications)"
     return None
-
-
-def gathered(specification: Any, resolver: Any, schema: dict[str, Any]) -> int | None:
-    """What reading *schema* counts, unbounded, or ``None`` where a
-    gathering reaches a cycle: for a test or a measurement."""
-    return _gathered(read_nodes(specification, resolver, schema), _UNBOUNDED)
 
 
 def _gathered(nodes: list[Node], limit: int) -> int | None:
@@ -106,3 +99,65 @@ def _count(nodes: list[Node], node: int, counts: list[int | None], limit: int) -
             options.append(count)
         total = min(total + max(options, default=0), limit + 1)
     return total
+
+
+def components(nodes: list[Node]) -> tuple[list[int], list[list[int]]]:
+    """The strongly connected components of what *nodes* reach in place:
+    each node's component, and each component's nodes, a component after
+    every component it reaches (Tarjan's algorithm, without recursion)."""
+    search = _Tarjan(nodes)
+    for start in range(len(nodes)):
+        if search.order[start] == -1:
+            search.visit(start)
+    return search.component, search.members
+
+
+class _Tarjan:
+    """Tarjan's search, each node's frame on a stack of its own."""
+
+    def __init__(self, nodes: list[Node]) -> None:
+        self._nodes = nodes
+        self.order = [-1] * len(nodes)
+        self._low = [0] * len(nodes)
+        self._on_stack = [False] * len(nodes)
+        self._stack: list[int] = []
+        self._entered = 0
+        self.component = [-1] * len(nodes)
+        self.members: list[list[int]] = []
+
+    def visit(self, start: int) -> None:
+        frames = [self._enter(start)]
+        while frames:
+            node, successors = frames[-1]
+            successor = next(successors, None)
+            if successor is None:
+                frames.pop()
+                if frames:
+                    parent = frames[-1][0]
+                    self._low[parent] = min(self._low[parent], self._low[node])
+                self._close(node)
+            elif self.order[successor] == -1:
+                frames.append(self._enter(successor))
+            elif self._on_stack[successor]:
+                self._low[node] = min(self._low[node], self.order[successor])
+
+    def _enter(self, node: int) -> tuple[int, Iterator[int]]:
+        self.order[node] = self._low[node] = self._entered
+        self._entered += 1
+        self._stack.append(node)
+        self._on_stack[node] = True
+        return node, self._nodes[node].in_place()
+
+    def _close(self, node: int) -> None:
+        """Close *node*'s component, if *node* is its root."""
+        if self._low[node] != self.order[node]:
+            return
+        closed: list[int] = []
+        while True:
+            member = self._stack.pop()
+            self._on_stack[member] = False
+            self.component[member] = len(self.members)
+            closed.append(member)
+            if member == node:
+                break
+        self.members.append(closed)
