@@ -1,0 +1,344 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transcoding/a-caption-is-cut-to-the-smaller-of-its-limit-and-max-length",
+  "title": "A media's caption is cut to the smaller of the target's caption_max_length and max_length; every other text keeps max_length",
+  "rules": [
+    "§5.8",
+    "§6.6"
+  ],
+  "requirements": [
+    "RK-5.8-001",
+    "RK-6.6-034",
+    "RK-6.6-042"
+  ],
+  "notes": "short takes texts of 8 code points and captions of 6, wide texts of 8 and captions of 20, bare captions of 3 and texts of any length. Each takes files and edits natively, so the image, the composite and the edit reach them as they are, then are cut. A caption is cut to the smaller limit: 6 on short, 8 on wide, 3 on bare, with no marker below 4. The text, and the composite's text part, keep max_length: cut to 8 on short and wide, whole on bare. The edit's new content, an image, has its caption cut as the image's is. A caption of exactly 6 code points reaches short whole.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text",
+            "media"
+          ],
+          "supports_edit": true
+        }
+      },
+      {
+        "id": "short",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text",
+            "media"
+          ],
+          "max_length": 8,
+          "caption_max_length": 6,
+          "supports_edit": true
+        }
+      },
+      {
+        "id": "wide",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text",
+            "media"
+          ],
+          "max_length": 8,
+          "caption_max_length": 20,
+          "supports_edit": true
+        }
+      },
+      {
+        "id": "bare",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text",
+            "media"
+          ],
+          "caption_max_length": 3,
+          "supports_edit": true
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "short"
+          },
+          {
+            "channel_id": "wide"
+          },
+          {
+            "channel_id": "bare"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "media",
+          "url": "https://example.com/hall.png",
+          "mime_type": "image/png",
+          "caption": "Thank you for calling"
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Thank you for calling"
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "composite",
+          "parts": [
+            {
+              "type": "text",
+              "body": "Thank you for holding"
+            },
+            {
+              "type": "media",
+              "url": "https://example.com/hall2.png",
+              "mime_type": "image/png",
+              "caption": "A new drawing of the hall"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "media",
+            "url": "https://example.com/hall2.png",
+            "mime_type": "image/png",
+            "caption": "A new drawing of the hall"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "media",
+          "url": "https://example.com/hall.png",
+          "mime_type": "image/png",
+          "caption": "Hello!"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "short": [
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Tha..."
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Thank..."
+            }
+          },
+          {
+            "content": {
+              "type": "composite",
+              "parts": [
+                {
+                  "type": "text",
+                  "body": "Thank..."
+                },
+                {
+                  "type": "media",
+                  "url": "https://example.com/hall2.png",
+                  "mime_type": "image/png",
+                  "caption": "A n..."
+                }
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "new_content": {
+                "type": "media",
+                "url": "https://example.com/hall2.png",
+                "mime_type": "image/png",
+                "caption": "A n..."
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Hello!"
+            }
+          }
+        ],
+        "wide": [
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Thank..."
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Thank..."
+            }
+          },
+          {
+            "content": {
+              "type": "composite",
+              "parts": [
+                {
+                  "type": "text",
+                  "body": "Thank..."
+                },
+                {
+                  "type": "media",
+                  "url": "https://example.com/hall2.png",
+                  "mime_type": "image/png",
+                  "caption": "A new..."
+                }
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "new_content": {
+                "type": "media",
+                "url": "https://example.com/hall2.png",
+                "mime_type": "image/png",
+                "caption": "A new..."
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Hello!"
+            }
+          }
+        ],
+        "bare": [
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Tha"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Thank you for calling"
+            }
+          },
+          {
+            "content": {
+              "type": "composite",
+              "parts": [
+                {
+                  "type": "text",
+                  "body": "Thank you for holding"
+                },
+                {
+                  "type": "media",
+                  "url": "https://example.com/hall2.png",
+                  "mime_type": "image/png",
+                  "caption": "A n"
+                }
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "new_content": {
+                "type": "media",
+                "url": "https://example.com/hall2.png",
+                "mime_type": "image/png",
+                "caption": "A n"
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Hel"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
