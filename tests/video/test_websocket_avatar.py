@@ -529,7 +529,7 @@ async def test_a_socket_opened_while_another_thread_closes_one_is_kept(
 
     closing = asyncio.create_task(feed())  # its close of the lost socket waits
     await asyncio.wait_for(lost.closing.wait(), 1)
-    fed = [await feed(), await feed()]  # one finds the socket lost, one opens one
+    fed = [await feed(), await feed()]  # the first opens a socket, the second reuses it
     lost.may_close.set()
     fed.append(await closing)
     await avatar.stop()
