@@ -122,9 +122,7 @@
             },
             "supports_reactions": true,
             "supports_templates": true,
-            "supports_buttons": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_buttons": true
           }
         }
       }
@@ -149,9 +147,7 @@
             "supports_typing": true,
             "supports_reactions": true,
             "supports_audio": true,
-            "supports_video": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_video": true
           }
         }
       }
@@ -172,8 +168,7 @@
               ]
             },
             "supports_buttons": true,
-            "supports_quick_replies": true,
-            "supports_delete": true
+            "supports_quick_replies": true
           }
         }
       }
@@ -193,9 +188,7 @@
             },
             "supports_threading": true,
             "supports_reactions": true,
-            "supports_rich_text": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_rich_text": true
           }
         }
       }
@@ -237,9 +230,7 @@
                 "location"
               ]
             },
-            "supports_buttons": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_buttons": true
           }
         }
       }

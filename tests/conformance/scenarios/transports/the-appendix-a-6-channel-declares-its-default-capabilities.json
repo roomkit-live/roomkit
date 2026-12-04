@@ -1,7 +1,7 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "transports/the-appendix-a-6-channel-declares-its-default-capabilities",
-  "title": "The channel of Appendix A.6 built by its factory declares the type teams, the category transport, the direction bidirectional, the media types text and rich, a length limit, threading, reactions, read receipts, rich text, edits and deletes",
+  "title": "The channel of Appendix A.6 built by its factory declares the type teams, the category transport, the direction bidirectional, the media types text and rich, a length limit, threading, reactions, read receipts and rich text, and neither edits nor deletes",
   "rules": [
     "§5.8",
     "§6.1",
@@ -47,8 +47,8 @@
             "supports_reactions": true,
             "supports_read_receipts": true,
             "supports_rich_text": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_edit": false,
+            "supports_delete": false
           }
         }
       }

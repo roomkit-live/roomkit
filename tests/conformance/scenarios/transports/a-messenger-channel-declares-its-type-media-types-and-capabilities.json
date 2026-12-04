@@ -52,7 +52,7 @@
             "supports_read_receipts": true,
             "supports_media": true,
             "supports_edit": false,
-            "supports_delete": true
+            "supports_delete": false
           }
         }
       }

@@ -1,7 +1,7 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "transports/the-appendix-a-13-channel-declares-its-default-capabilities",
-  "title": "The channel of Appendix A.13 built by its factory declares the type telegram, the category transport, the direction bidirectional, the media types text, rich, media, audio, video and location, a length limit, rich text, buttons, edits, deletes and typing",
+  "title": "The channel of Appendix A.13 built by its factory declares the type telegram, the category transport, the direction bidirectional, the media types text, rich, media, audio, video and location, a length limit, rich text, buttons and typing, and neither edits nor deletes",
   "rules": [
     "§5.8",
     "§6.1",
@@ -49,8 +49,8 @@
             },
             "supports_rich_text": true,
             "supports_buttons": true,
-            "supports_edit": true,
-            "supports_delete": true,
+            "supports_edit": false,
+            "supports_delete": false,
             "supports_typing": true
           }
         }

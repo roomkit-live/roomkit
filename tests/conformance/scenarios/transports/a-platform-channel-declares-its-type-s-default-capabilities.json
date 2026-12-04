@@ -130,8 +130,8 @@
             "supports_quick_replies": true,
             "supports_read_receipts": true,
             "supports_media": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_edit": false,
+            "supports_delete": false
           }
         }
       }
@@ -151,8 +151,8 @@
             "supports_audio": true,
             "supports_video": true,
             "supports_media": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_edit": false,
+            "supports_delete": false
           }
         }
       }
@@ -172,7 +172,7 @@
             "supports_read_receipts": true,
             "supports_media": true,
             "supports_edit": false,
-            "supports_delete": true
+            "supports_delete": false
           }
         }
       }
@@ -190,8 +190,8 @@
             "supports_reactions": true,
             "supports_read_receipts": true,
             "supports_rich_text": true,
-            "supports_edit": true,
-            "supports_delete": true
+            "supports_edit": false,
+            "supports_delete": false
           }
         }
       }
