@@ -326,9 +326,9 @@ class TestDiscordBotProvider:
 
     async def test_a_caption_at_max_length_reaches_discord_with_its_url(self) -> None:
         """Through the kit, as an integrator sends it: a picture whose caption
-        is at the channel's max_length (2000), which the router lets through,
-        reaches Discord with its URL, within the 2000 characters Discord
-        takes."""
+        is at the channel's max_length (2000 code points, here emoji), which
+        the router lets through, reaches Discord with its URL, within the 2000
+        code points Discord takes."""
         channel = _make_channel_mock()
         _refusing_past_2000(channel)
         discord_channel = DiscordChannel(
@@ -343,7 +343,8 @@ class TestDiscordBotProvider:
             "r1", "discord-main", metadata={discord_channel.recipient_key: "999"}
         )
         url = _url_of_length(33)
-        content = MediaContent(url=url, mime_type="image/png", caption="c" * 2000)
+        caption = "\U0001f600" * 2000
+        content = MediaContent(url=url, mime_type="image/png", caption=caption)
         sent = await kit.send_event("r1", "app", content, participant_id="u1")
         stored = await kit.store.get_event(sent.id)
         await kit.close()
@@ -351,7 +352,7 @@ class TestDiscordBotProvider:
         # A delivery set that all succeeded records nothing on the event.
         assert stored.delivery_results == {}
         _, kwargs = channel.send.call_args
-        assert kwargs["content"] == "c" * 1963 + "...\n" + url
+        assert kwargs["content"] == caption[:1963] + "...\n" + url
 
     async def test_reply_sets_reference(self) -> None:
         source = _make_source()
