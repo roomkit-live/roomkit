@@ -1041,6 +1041,7 @@ class _IdKeyedProvider(MockRealtimeProvider):
         self.connecting = asyncio.Event()
         self.disconnect_gate: asyncio.Event | None = None
         self.handshakes = 0
+        self.disconnects = 0
         self.most_at_once = 0
         self.connections: dict[str, str] = {}
         self.opened: list[str] = []
@@ -1081,6 +1082,7 @@ class _IdKeyedProvider(MockRealtimeProvider):
         self.connections[session.id] = name
 
     async def disconnect(self, session: VoiceSession) -> None:
+        self.disconnects += 1
         gate = self._held_disconnects.pop(0) if self._held_disconnects else self.disconnect_gate
         if gate is not None:
             await gate.wait()
@@ -1181,6 +1183,8 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         await asyncio.wait_for(backend.answer(_call()), 1)
         provider.disconnect_gate = asyncio.Event()
 
+        new_call = _call()
+
         async def end_and_call_again() -> VoiceSession:
             # A hang-up's disconnect runs on a task of its own: the new
             # call's connect begins in the step of the hang-up, before it.
@@ -1189,7 +1193,7 @@ class TestRealtimeAVBridgeOneConnectPerSession:
             elif ended_by == "backend":
                 backend.drop(_call())
                 await provider.simulate_audio(_call(), b"\x00\x00")
-            return await bridge.connect(_call())
+            return await bridge.connect(new_call)
 
         ending: list[asyncio.Task[None]] = []
         if ended_by == "application":
@@ -1203,7 +1207,7 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         await asyncio.wait_for(asyncio.gather(second, *ending), 1)
         await backend.simulate_audio_received(_call(), AudioFrame(data=b"\x00\x00"))
         await asyncio.sleep(0)
-        await backend.simulate_client_disconnected(_call())
+        await backend.simulate_client_disconnected(new_call)
         await _loop_turns()
 
         assert provider.audio_to == ["conn2"]
@@ -1244,34 +1248,108 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         assert provider.leaked() == []
         await bridge.close()
 
-    async def test_a_new_call_of_a_session_waits_for_each_disconnect_of_its_ended_call(
-        self,
-    ) -> None:
+    async def test_a_call_found_gone_ends_once_its_late_hang_up_doing_nothing(self) -> None:
         """The backend forgets a connected call, the provider's audio finds
-        its session gone, then the backend reports the hang-up: the provider
-        disconnects the session twice. A new call of the session id
-        connects once both disconnects have ended, not once the first has:
-        the second, run by the id, would close the new call's connection
-        (RMK-2480)."""
+        its session gone, then the backend reports the hang-up: the call
+        ends as its session is found gone, its end reported then, and the
+        provider disconnects its session once; the late hang-up does
+        nothing. A new call of the session id connects once that disconnect
+        has ended. Before, the call stayed registered until its hang-up,
+        which reported its end and disconnected the session again
+        (RMK-2495)."""
+        provider = _IdKeyedProvider()
+        backend = _AnsweringBackend()
+        ended: list[str] = []
+        bridge = RealtimeAVBridge(
+            provider, backend, on_call_ended=lambda sid, *_: ended.append(sid)
+        )
+        call = _call()
+        await asyncio.wait_for(backend.answer(call), 1)
+        backend.drop(call)
+        await provider.simulate_audio(call, b"\x00\x00")
+        ended_when_found_gone = list(ended)
+        await backend.simulate_client_disconnected(call)
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+
+        assert ended_when_found_gone == ended == ["call-1"]
+        assert provider.disconnects == 1
+        assert provider.connections == {"call-1": "conn2"}
+        await bridge.close()
+
+    @pytest.mark.parametrize(
+        "first_reported",
+        ["the-late-one", "the-late-one-with-another-session", "the-new-call-s-own"],
+    )
+    async def test_a_late_hang_up_of_a_call_found_gone_leaves_the_next_call_up(
+        self, first_reported: str
+    ) -> None:
+        """A call ends as the provider's audio finds its backend session
+        gone, and a new call of its session id connects. The first call's
+        late hang-up, reported with a session the new call does not hold,
+        leaves the new call up; the new call's own, reported with its
+        session, ends it, before the late one too. Once the late one came,
+        a hang-up of the id is told by the id alone, as ever. Before, the
+        late hang-up ended the new call (RMK-2495)."""
+        provider = _IdKeyedProvider()
+        backend = _AnsweringBackend()
+        ended: list[str] = []
+        bridge = RealtimeAVBridge(
+            provider, backend, on_call_ended=lambda sid, *_: ended.append(sid)
+        )
+        first, second = _call(), _call()
+        await asyncio.wait_for(backend.answer(first), 1)
+        backend.drop(first)
+        await provider.simulate_audio(first, b"\x00\x00")
+        await asyncio.wait_for(backend.answer(second), 1)
+        hang_ups = {
+            "the-late-one": [first, _call()],
+            "the-late-one-with-another-session": [_call(), second],
+            "the-new-call-s-own": [second, first],
+        }[first_reported]
+
+        await backend.simulate_client_disconnected(hang_ups[0])
+        await _loop_turns()
+        after_the_first = dict(provider.connections), list(ended)
+        await backend.simulate_client_disconnected(hang_ups[1])
+        await _loop_turns()
+
+        up, down = ({"call-1": "conn2"}, ["call-1"]), ({}, ["call-1", "call-1"])
+        assert after_the_first == (down if first_reported == "the-new-call-s-own" else up)
+        assert (provider.connections, ended) == down
+        assert provider.closed == ["conn1", "conn2"]
+        await bridge.close()
+
+    @pytest.mark.parametrize("hung_up", ["the-first-call", "the-call-waiting"])
+    async def test_a_hang_up_as_a_call_waits_for_one_found_gone_is_told_by_its_session(
+        self, hung_up: str
+    ) -> None:
+        """A call ends as the provider's audio finds its backend session
+        gone, and a new call of its session id waits for the provider's
+        disconnect of it; then the backend reports a hang-up of the id. The
+        first call's, reported with its session, leaves the new call to
+        connect once that disconnect has ended; the new call's, reported
+        with its own, ends it unconnected. Forgotten with a late hang-up
+        told by its id alone, the first call's would end the call waiting
+        (RMK-2495)."""
         provider = _IdKeyedProvider()
         backend = _AnsweringBackend()
         bridge = RealtimeAVBridge(provider, backend)
-        await asyncio.wait_for(backend.answer(_call()), 1)
-        disconnects = [provider.hold_disconnect(), provider.hold_disconnect()]
-        backend.drop(_call())
-        await provider.simulate_audio(_call(), b"\x00\x00")
-        await backend.simulate_client_disconnected(_call())
-        second = asyncio.create_task(bridge.connect(_call()))
+        first, second = _call(), _call()
+        await asyncio.wait_for(backend.answer(first), 1)
+        held = provider.hold_disconnect()
+        backend.drop(first)
+        await provider.simulate_audio(first, b"\x00\x00")
+        waiting = asyncio.create_task(bridge.connect(second))
         await _loop_turns()
 
-        disconnects[0].set()
-        await _loop_turns()
-        assert provider.handshakes == 1
-        disconnects[1].set()
-        await asyncio.wait_for(second, 1)
+        await backend.simulate_client_disconnected(
+            first if hung_up == "the-first-call" else second
+        )
+        held.set()
+        await asyncio.wait_for(waiting, 1)
 
-        assert provider.connections == {"call-1": "conn2"}
-        assert provider.leaked() == []
+        connected = {"call-1": "conn2"} if hung_up == "the-first-call" else {}
+        assert provider.connections == connected
         await bridge.close()
 
     async def test_a_hang_up_reported_off_the_loop_s_thread_is_run_on_the_loop(self) -> None:
@@ -1363,34 +1441,48 @@ class TestRealtimeAVBridgeOneConnectPerSession:
 
         assert raised == []
 
-    # Python 3.14 deprecates the policy the bridge looks a loop up by, off
-    # the loop's thread.
-    @pytest.mark.filterwarnings(
-        "ignore:'asyncio.get_event_loop_policy' is deprecated:DeprecationWarning"
-    )
-    async def test_a_session_found_gone_off_the_loop_s_thread_leaves_its_id_usable(
-        self,
+    async def test_a_session_found_gone_off_the_loop_s_thread_ends_its_call_on_the_loop(
+        self, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A provider reports audio from a thread of its own, where the
-        bridge finds the call's backend session gone: no task can be made
-        there for the provider's disconnect, which is lost and its error
-        raised to the provider, and a new call of the session id connects.
-        Counted, that disconnect would hold the id for good (RMK-2480)."""
+        bridge finds the call's backend session gone: the call ends on the
+        loop its calls connect on, once whatever audio follows, its end
+        reported and its provider session disconnected; the backend's late
+        hang-up then does nothing, and a new call of the session id
+        connects. Before, no task could be made on the provider's thread:
+        the disconnect was lost, its error raised to the provider, the end
+        never reported, and the late hang-up, taken for the gone call's,
+        left the session open."""
+        caplog.set_level(logging.ERROR, logger="asyncio")
         provider = _IdKeyedProvider()
         backend = _AnsweringBackend()
-        bridge = RealtimeAVBridge(provider, backend)
-        await asyncio.wait_for(backend.answer(_call()), 1)
-        backend.drop(_call())
+        ended: list[str] = []
+        bridge = RealtimeAVBridge(
+            provider, backend, on_call_ended=lambda sid, *_: ended.append(sid)
+        )
+        call = _call()
+        await asyncio.wait_for(backend.answer(call), 1)
+        backend.drop(call)
 
         def report_audio() -> None:
-            for callback in provider._audio_callbacks:
-                callback(_call(), b"\x00\x00")
+            for _ in range(2):
+                for callback in provider._audio_callbacks:
+                    callback(call, b"\x00\x00")
 
-        with pytest.raises(RuntimeError, match="no current event loop"):
-            await asyncio.to_thread(report_audio)
+        # The loop is busy meanwhile: both reports reach it before it runs
+        # either.
+        reporting = threading.Thread(target=report_audio)
+        reporting.start()
+        reporting.join(1)
+        await _loop_turns()
+        await backend.simulate_client_disconnected(call)
         await asyncio.wait_for(bridge.connect(_call()), 1)
 
+        assert ended == ["call-1"]
+        assert provider.disconnects == 1
+        assert provider.closed == ["conn1"]
         assert provider.connections == {"call-1": "conn2"}
+        assert caplog.records == []
         await bridge.close()
 
     @pytest.mark.parametrize("stalled", [False, True], ids=["ending", "stalled"])
@@ -1568,8 +1660,9 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         assert provider.connections == {"call-1": "conn2"}
         await bridge.close()
 
+    @pytest.mark.parametrize("before", ["nothing", "a-call-found-gone"])
     async def test_a_call_hung_up_as_its_failed_connect_rolls_back_is_not_declined(
-        self,
+        self, before: str
     ) -> None:
         """A caller's handshake fails and, while the bridge rolls the
         connect back (the provider's disconnect of the unconnected session),
@@ -1578,7 +1671,13 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         Its end is not reported, as for any call whose connect rolls back.
         Before, the hang-up found no call of its id, the first call was
         declined, and the new call, hung up by it, connected all the same:
-        handed to ``on_call``, its connection left open."""
+        handed to ``on_call``, its connection left open.
+
+        The same after an earlier call of the id ended as its backend
+        session was found gone, its late hang-up still awaited: the hang-up
+        is the rolling-back call's own, and the late one, when it comes,
+        leaves the new call up. Before, the hang-up was taken for that late
+        one, and the late one then ended the new call (RMK-2495)."""
         provider = _IdKeyedProvider(connect_error=ConnectionError("handshake refused"))
         backend = _CallsById()
         handed: list[str] = []
@@ -1589,24 +1688,36 @@ class TestRealtimeAVBridgeOneConnectPerSession:
             on_call=lambda session: handed.append(session.id),
             on_call_ended=lambda sid, *_: ended.append(sid),
         )
+        gone = _call()
+        earlier = int(before == "a-call-found-gone")
+        if earlier:
+            await asyncio.wait_for(backend.answer(gone), 1)
+            backend.drop(gone)
+            await provider.simulate_audio(gone, b"\x00\x00")
+            await _loop_turns()
+            provider.connecting.clear()
         handshake = provider.hold()
-        first = backend.answer(_call())
+        failing = _call()
+        first = backend.answer(failing)
         await asyncio.wait_for(provider.connecting.wait(), 1)
         rollback = provider.disconnect_gate = asyncio.Event()
         handshake.set()
         await _loop_turns()
-        await backend.caller_hangs_up(_call())
+        await backend.caller_hangs_up(failing)
         second = backend.answer(_call())
         await _loop_turns()
 
         rollback.set()
         await asyncio.wait_for(asyncio.gather(first, second), 1)
+        if earlier:
+            await backend.simulate_client_disconnected(gone)
+            await _loop_turns()
 
         assert backend.hung_up_by_the_bridge == []
-        assert backend.live == {"call-1": 2}
-        assert handed == ["call-1"]
-        assert ended == []
-        assert provider.connections == {"call-1": "conn2"}
+        assert backend.live == {"call-1": 2 + earlier}
+        assert handed == ["call-1"] * (1 + earlier)
+        assert ended == ["call-1"] * earlier
+        assert provider.connections == {"call-1": f"conn{2 + earlier}"}
         await bridge.close()
 
     async def test_a_hang_up_as_a_failed_connect_rolls_back_ends_the_call_waiting(

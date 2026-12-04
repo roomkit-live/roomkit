@@ -261,6 +261,13 @@ class RealtimeAVBridge:
         # The event loop the calls connect on, where a hang-up a backend
         # reports from a thread of its own is run (RMK-2495).
         self._loop: asyncio.AbstractEventLoop | None = None
+        # The session id of each call ended as the provider's audio found
+        # its backend session gone, until the backend reports its late
+        # hang-up: a hang-up of that id is told by its session (RMK-2495).
+        # A backend that never reports one (RTP's, the local one, or one
+        # whose session the application ended itself) leaves its id here
+        # until close(): one id per such call.
+        self._gone: set[str] = set()
         # Held while the avatar starts or closes, so that two calls start
         # it once and close() ends with it stopped.
         self._avatar_lock = asyncio.Lock()
@@ -397,9 +404,8 @@ class RealtimeAVBridge:
     def _in_use(self, session_id: str) -> bool:
         """Whether a call of *session_id* is connected or connecting: one of
         the calls, or waiting for its session id's turn, and not ended. A
-        call that ended does not count while its connect rolls back, the
-        provider disconnects its session, or, its backend session gone, it
-        waits for its hang-up: :meth:`connect` waits for the first two. A
+        call that ended does not count while its connect rolls back or the
+        provider disconnects its session: :meth:`connect` waits for them. A
         call woken from that wait and not yet run still waits: its turn
         stays (:meth:`_forget_turn_if_idle`)."""
         call = self._calls.get(session_id)
@@ -506,11 +512,11 @@ class RealtimeAVBridge:
         own, counted from now (:meth:`_count_disconnect`): a hang-up's, or
         that of a call whose backend session is gone. The count ends with
         the task even when the disconnect never ran, its task cancelled
-        before its first step. Where no task can be made, a provider's audio
-        reported from a thread of its own finding the backend's session gone
-        (a hang-up is run on the loop), the count is undone and the error
-        raised: the disconnect is lost, as it was before the count, but the
-        session id is not held for good."""
+        before its first step. Where no task can be made, no loop running on
+        the caller's thread, the count is undone and the error raised: the
+        disconnect is lost, but the session id is not held for good. A
+        hang-up and a session found gone are run on the loop
+        (:func:`_run_on`), so this guards a caller off it."""
         end = self._count_disconnect(state)
         disconnect = self._disconnect_counted(state, end)
         try:
@@ -718,10 +724,12 @@ class RealtimeAVBridge:
             await self._release(since)
 
     async def _release(self, since: int) -> None:
-        """Forget the calls left, close the encoders and the provider, then
-        stop the avatar and the video pipeline, each whatever the one before
-        raised; *since*, the cancellations of the task when close() began."""
+        """Forget the calls left and the late hang-ups awaited, close the
+        encoders and the provider, then stop the avatar and the video
+        pipeline, each whatever the one before raised; *since*, the
+        cancellations of the task when close() began."""
         self._calls.clear()
+        self._gone.clear()
         if self._encode_pool:
             self._encode_pool.shutdown(wait=False)
         if self._encoder:
@@ -829,14 +837,54 @@ class RealtimeAVBridge:
     def _end_backend_call(self, session: object) -> None:
         """End the call of *session*, whose caller hung up: forget it, have
         the provider disconnect its session, and report its end; or end the
-        call of its id that is not connected (:meth:`_end_unregistered_call`)."""
+        call of its id that is not connected (:meth:`_end_unregistered_call`).
+        Nothing for the late hang-up of a call ended as its backend session
+        was found gone (:meth:`_reports_a_gone_call`)."""
         sid = getattr(session, "id", None)
-        if sid is None:
+        if sid is None or self._reports_a_gone_call(sid, session):
             return
         state = self._calls.pop(sid, None)
         if state is None:
             self._end_unregistered_call(sid)
             return
+        self._end_call(state)
+
+    def _reports_a_gone_call(self, session_id: str, session: object) -> bool:
+        """Whether a hang-up of *session_id* reported with *session* is the
+        late one of the call of that id that ended as its backend session
+        was found gone: a backend may forget a call before it reports its
+        hang-up, by which time a new call may hold the id. Told by the
+        session: the first hang-up of the id with a session no call of the
+        id holds (:meth:`_holds`) is that late one. A hang-up of an id with
+        none awaited is told by its id alone, as ever."""
+        if session_id not in self._gone or self._holds(session_id, session):
+            return False
+        self._gone.discard(session_id)
+        return True
+
+    def _holds(self, session_id: str, session: object) -> bool:
+        """Whether *session* is the backend session of the call of
+        *session_id*, of a call waiting for that id's turn, or of the call
+        holding that turn out of the calls and not ended (its failed connect
+        rolling back, or dropped by disconnect() as it connects): a hang-up
+        of that one is its own, which keeps it from being declined
+        (:meth:`_end_unregistered_call`). One ended holds nothing: found gone
+        as it connected, its late hang-up is still awaited."""
+        call = self._calls.get(session_id)
+        if call is not None and call.backend_session is session:
+            return True
+        turn = self._turns.get(session_id)
+        if turn is None:
+            return False
+        holder = turn.holder
+        if holder is not None and not holder.closed and holder.backend_session is session:
+            return True
+        return any(waiting.backend_session is session for waiting in turn.waiting)
+
+    def _end_call(self, state: _CallState) -> None:
+        """End *state*'s call, forgotten: have the provider disconnect its
+        session, then report its end."""
+        sid = state.backend_session.id
         state.closed = True
         self._forget_video(state)
         logger.info(
@@ -932,9 +980,7 @@ class RealtimeAVBridge:
         # session tracking (base returns None for all IDs).
         backend_tracks = type(self._backend).get_session is not VoiceBackend.get_session
         if backend_tracks and self._backend.get_session(state.backend_session.id) is None:
-            state.closed = True
-            logger.info("Backend session gone, stopping bridge: %s", session.id[:8])
-            self._disconnect_on_a_task(state)
+            _run_on(self._loop, self._end_gone_call, state)
             return
         state.audio_out_count += 1
 
@@ -950,6 +996,22 @@ class RealtimeAVBridge:
         # Feed audio to avatar for lip-sync (if configured)
         if self._avatar is not None and self._avatar.is_started:
             self._avatar.feed_audio(audio)
+
+    def _end_gone_call(self, state: _CallState) -> None:
+        """End *state*'s call, whose backend session the provider's audio
+        found gone, as a hang-up ends it, and mark its id: still registered,
+        its late hang-up would end the next call of its id
+        (:meth:`_reports_a_gone_call`). Run on the loop the calls connect on
+        (:func:`_run_on`): on a provider's thread of its own, no task could
+        be made for the provider's disconnect, which was lost, and the end
+        was not reported (RMK-2495). Nothing when the call ended meanwhile."""
+        sid = state.backend_session.id
+        if self._calls.get(sid) is not state or state.closed:
+            return
+        logger.info("Backend session gone, stopping bridge: %s", sid[:8])
+        del self._calls[sid]
+        self._gone.add(sid)
+        self._end_call(state)
 
     def _on_provider_response_end(self, session: VoiceSession) -> None:
         """Signal end of response to avatar so it doesn't freeze."""
