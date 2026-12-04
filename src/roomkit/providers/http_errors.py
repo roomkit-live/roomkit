@@ -11,6 +11,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from roomkit.models.delivery import ProviderResult
+from roomkit.providers.utils import exception_text
 
 # ---------------------------------------------------------------------------
 # Provider-specific 400-level parsers
@@ -146,7 +147,9 @@ def handle_http_error(
     - ``HTTPStatusError 400`` → provider-specific via *parse_400* callback,
       falling back to ``"invalid_request"``
     - Other ``HTTPStatusError`` → ``"http_{status_code}"``
-    - Other ``HTTPError`` → ``str(exc)``
+    - Other ``HTTPError`` → its words, or its class's name where it has
+      none (:func:`~roomkit.providers.utils.exception_text`): httpx's
+      ``ReadError`` of a reset says nothing
 
     A refusal with a status declares whether a retry may succeed
     (:func:`refused_with_status`); a failure without one declares nothing.
@@ -170,10 +173,7 @@ def handle_http_error(
         error, metadata = _status_detail(exc, status, parse_400)
         return refused_with_status(status, error, metadata, result_cls=result_cls)
 
-    if isinstance(exc, httpx_module.HTTPError):
-        return result_cls(success=False, error=str(exc))
-
-    return result_cls(success=False, error=str(exc))
+    return result_cls(success=False, error=exception_text(exc))
 
 
 def _status_detail(

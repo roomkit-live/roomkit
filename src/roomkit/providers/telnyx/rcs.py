@@ -20,7 +20,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, exception_text, http_timeout
 
 _TEXT_LIMIT = 3072
 """The most characters Telnyx takes of an RCS message's text."""
@@ -188,7 +188,7 @@ class TelnyxRCSProvider(RCSProvider):
                     )
             return refused_with_status(status, f"http_{status}", result_cls=RCSDeliveryResult)
         except httpx2.HTTPError as exc:
-            return RCSDeliveryResult(success=False, error=str(exc))
+            return RCSDeliveryResult(success=False, error=exception_text(exc))
 
         return self._parse_response(data)
 

@@ -40,7 +40,7 @@ from roomkit.providers.http_errors import (
 )
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.config import MessengerConfig
-from roomkit.providers.utils import http_timeout, parse_data_uri
+from roomkit.providers.utils import exception_text, http_timeout, parse_data_uri
 from roomkit.telemetry.noop import NoopTelemetryProvider
 
 # The attachment types a MIME type's top-level type names; any other is a file.
@@ -120,7 +120,7 @@ class FacebookMessengerProvider(MessengerProvider):
         except httpx2.HTTPStatusError as exc:
             return self._parse_error(exc)
         except httpx2.HTTPError as exc:
-            return ProviderResult(success=False, error=str(exc))
+            return ProviderResult(success=False, error=exception_text(exc))
         except ValueError:
             # A 2xx carrying something other than JSON: an intercepting
             # proxy's page passes raise_for_status intact.

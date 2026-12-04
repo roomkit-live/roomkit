@@ -29,6 +29,9 @@ _REFUSED = "[Errno 111] Connection refused"
 _FAILURES: dict[str, Callable[[httpx2.Request], Exception]] = {
     "read-timeout": lambda request: httpx2.ReadTimeout("timed out", request=request),
     "connect-error": lambda request: httpx2.ConnectError(_REFUSED, request=request),
+    # What httpx raises of a connection reset, before or within the answer:
+    # no words (RMK-2469).
+    "reset": lambda request: httpx2.ReadError("", request=request),
 }
 
 _RECIPIENTS = {
@@ -47,9 +50,14 @@ def _send(case: str) -> Call:
 
 
 # A send reports a timeout as such, and a failed connection in the failure's
-# own words; Telegram by its type alone, as its text holds the bot token.
-_SENT = {"read-timeout": "timeout", "connect-error": _REFUSED}
-_SENT_TO_TELEGRAM = {"read-timeout": "timeout", "connect-error": "ConnectError"}
+# own words, or by its type where it has none; Telegram by its type alone, as
+# its text holds the bot token.
+_SENT = {"read-timeout": "timeout", "connect-error": _REFUSED, "reset": "ReadError"}
+_SENT_TO_TELEGRAM = {
+    "read-timeout": "timeout",
+    "connect-error": "ConnectError",
+    "reset": "ReadError",
+}
 
 # Each call: the provider it is made on, the call, and what it answers on
 # each failure (a send's error, another call's return value).

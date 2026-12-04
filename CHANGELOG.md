@@ -60,6 +60,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A delivery provider names a connection failure that says nothing by its class** (RMK-2469): Twilio, Telnyx, Sinch, VoiceMeUp, SendGrid, Elastic Email, Messenger and the HTTP webhook wrote `str()` of what httpx raises for a request that got no answer, which is empty for a connection reset (`ReadError`) or a TLS handshake its peer reset or closed (`ConnectError`): the result's `error` was `""`. It is now the exception's class name, as Telegram, Discord and Buzz write one.
+
 - **A transport provider is handed its recipient as text, an integer one included** (RMK-2345): a binding holding its recipient as an integer handed its provider that integer, though `send(event, to: str)` takes text: the webhook channel with `recipient_id` 42 handed `to=42`, and `WebhookHTTPProvider` posted `"recipient_id": 42`. The provider is now handed `"42"`, and the webhook's envelope posts `"recipient_id": "42"`, as roomkit-rs does. A channel that writes its recipient at attach, Telegram's chat id among them, already handed a string.
 
 - **A proxy whose password http.client reads as a port is refused without it, whatever the password holds** (RMK-2497): a proxy written with no host (`HTTPS_PROXY=http://user:s3cret`) has its password read as the port, which http.client repeats between bare quotes (`nonnumeric port: 's3cret'`), not as `repr()` writes it. A quote in the password (`nonnumeric port: 's3c'ret'`) left its tail after the masked piece, and a closing backslash (`'s3cret\'`) left it whole. The port is now written `'***'` whatever it holds, in the `ModelDownloadError` of `download_local_model()` and in a `BuzzRelaySource`'s error.
