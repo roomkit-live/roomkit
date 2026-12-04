@@ -356,7 +356,9 @@ def _captioned(parts: list[EventContent]) -> list[EventContent]:
 def _refusal_of(parts: list[EventContent]) -> ProviderResult | None:
     """Why *parts* cannot be sent, found before any message goes out, so
     that a composite never stops halfway on it: nothing to send, or a media
-    neonize cannot be handed (a reference). A retry would meet the same."""
+    neonize cannot be handed (a reference, or a ``data:`` URI that does not
+    decode, ``invalid_media`` as every transport names it). A retry would
+    meet the same."""
     if not parts:
         return final_refusal("empty_message", result_cls=ProviderResult)
     for part in parts:
@@ -364,7 +366,8 @@ def _refusal_of(parts: list[EventContent]) -> ProviderResult | None:
             try:
                 _neonize_source(part.url)
             except ValueError as exc:
-                return final_refusal(str(exc), result_cls=ProviderResult)
+                error = "invalid_media" if is_data_uri(part.url) else str(exc)
+                return final_refusal(error, result_cls=ProviderResult)
     return None
 
 

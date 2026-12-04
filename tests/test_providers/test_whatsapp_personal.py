@@ -11,6 +11,7 @@ import pytest
 
 from roomkit import RoomKit
 from roomkit.channels import WebSocketChannel, WhatsAppPersonalChannel
+from roomkit.models.channel import RetryPolicy
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
     AudioContent,
@@ -32,6 +33,9 @@ from roomkit.sources.base import SourceStatus
 # =============================================================================
 # Helpers
 # =============================================================================
+
+# Five base64 characters: no padding completes them.
+_UNDECODABLE = "QUJDM"
 
 
 def _make_resp() -> MagicMock:
@@ -209,6 +213,71 @@ class TestWhatsAppPersonalProvider:
         assert result.success is True
         sent = source.client.send_image.call_args.args[1]
         assert isinstance(sent, bytes) and sent.startswith(b"\x89PNG")
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            MediaContent(url=f"data:image/png;base64,{_UNDECODABLE}", mime_type="image/png"),
+            MediaContent(
+                url=f"data:application/pdf;base64,{_UNDECODABLE}",
+                mime_type="application/pdf",
+                filename="a.pdf",
+            ),
+            AudioContent(url=f"data:audio/ogg;base64,{_UNDECODABLE}", mime_type="audio/ogg"),
+            VideoContent(url=f"data:video/mp4;base64,{_UNDECODABLE}", mime_type="video/mp4"),
+            CompositeContent(
+                parts=[
+                    TextContent(body="Two photos"),
+                    MediaContent(url="data:image/png;base64,iVBORw0K", mime_type="image/png"),
+                    MediaContent(
+                        url=f"data:image/png;base64,{_UNDECODABLE}", mime_type="image/png"
+                    ),
+                ]
+            ),
+        ],
+        ids=["picture", "document", "audio", "video", "composite"],
+    )
+    async def test_a_data_uri_that_does_not_decode_is_refused_final_before_any_message(
+        self, _mock_jid: MagicMock, content: EventContent, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Through the kit, under a retry policy: a media whose ``data:`` URI
+        does not decode is refused with invalid_media, final, before neonize
+        sends anything, a composite's picture before it included, as Discord
+        and Messenger refuse it (RMK-2402). Its ValueError's words were its
+        error code (RMK-2419)."""
+        source = _make_source()
+        provider = WhatsAppPersonalProvider(source)
+        sends: list[RoomEvent] = []
+        send = provider.send
+
+        async def counted(event: RoomEvent, to: str) -> object:
+            sends.append(event)
+            return await send(event, to)
+
+        monkeypatch.setattr(provider, "send", counted)
+        channel = WhatsAppPersonalChannel("wa", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1",
+            "wa",
+            metadata={channel.recipient_key: "+15145559999"},
+            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+        )
+
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert len(sends) == 1
+        assert stored is not None
+        failed = stored.delivery_results["wa"]
+        assert (failed["error"]["code"], failed["error"]["retryable"]) == ("invalid_media", False)
+        for method in ("send_message", "send_image", "send_document", "send_audio", "send_video"):
+            getattr(source.client, method).assert_not_called()
 
     @pytest.mark.parametrize("caption", [None, "Invoice 42"], ids=["no-caption", "caption"])
     async def test_send_media_content_document(
