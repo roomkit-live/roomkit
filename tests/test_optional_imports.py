@@ -109,11 +109,13 @@ os.environ.pop('GOOGLE_GENAI_HTTP_CLIENT', None)
 
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS
 from tests.messaging_providers import MESSAGING_PROVIDERS
+from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
 
 
 async def build_and_close_all():
     providers = [build() for build in MESSAGING_PROVIDERS.values()]
     providers += [await build() for build in AI_IMAGE_PROVIDERS.values()]
+    providers += [await build() for build in VOICE_VIDEO_SOURCE_PROVIDERS.values()]
     for provider in providers:
         await provider.close()
     return len(providers)
@@ -124,8 +126,9 @@ print(asyncio.run(build_and_close_all()))
 
 
 def test_the_providers_on_httpx2_build_without_httpx() -> None:
-    """The messaging, AI and image providers whose client RoomKit builds on
-    httpx2, a base dependency, are built in a host without httpx."""
+    """The messaging, AI, image and voice providers, the SSE source and the
+    WebSocket avatar, whose client RoomKit builds on httpx2, a base
+    dependency, are built in a host without httpx."""
     proc = subprocess.run(
         [sys.executable, "-c", _PROVIDERS_ON_HTTPX2],
         capture_output=True,
@@ -135,4 +138,4 @@ def test_the_providers_on_httpx2_build_without_httpx() -> None:
         cwd=Path(__file__).parents[1],
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
-    assert proc.stdout.strip() == "23"
+    assert proc.stdout.strip() == "33"

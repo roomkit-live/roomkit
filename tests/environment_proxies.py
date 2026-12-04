@@ -48,12 +48,15 @@ def _content_length(head: str) -> int:
 
 
 @asynccontextmanager
-async def loopback_server(host: str, body: bytes) -> AsyncIterator[LoopbackServer]:
-    """A server on *host* that answers every request ``200`` with the JSON
-    *body*, then closes the connection."""
+async def loopback_server(
+    host: str, body: bytes, content_type: str = "application/json"
+) -> AsyncIterator[LoopbackServer]:
+    """A server on *host* that answers every request ``200`` with *body*, of
+    *content_type*, then closes the connection."""
     response = (
-        b"HTTP/1.1 200 OK\r\nContent-Type: application/json\r\n"
-        b"Content-Length: %d\r\nConnection: close\r\n\r\n%s" % (len(body), body)
+        b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
+        b"Content-Length: %d\r\nConnection: close\r\n\r\n%s"
+        % (content_type.encode(), len(body), body)
     )
     requests: list[str] = []
 
@@ -83,12 +86,14 @@ async def loopback_server(host: str, body: bytes) -> AsyncIterator[LoopbackServe
 
 
 @asynccontextmanager
-async def vendor_and_proxy(body: bytes) -> AsyncIterator[tuple[LoopbackServer, LoopbackServer]]:
+async def vendor_and_proxy(
+    body: bytes, content_type: str = "application/json"
+) -> AsyncIterator[tuple[LoopbackServer, LoopbackServer]]:
     """A fake vendor on 127.0.0.2 and a fake proxy on 127.0.0.1, both
-    answering *body*."""
+    answering *body*, of *content_type*."""
     async with (
-        loopback_server(VENDOR_HOST, body) as vendor,
-        loopback_server(PROXY_HOST, body) as proxy,
+        loopback_server(VENDOR_HOST, body, content_type) as vendor,
+        loopback_server(PROXY_HOST, body, content_type) as proxy,
     ):
         yield vendor, proxy
 

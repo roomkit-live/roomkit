@@ -13,7 +13,8 @@ fake vendor and the fake proxy of :mod:`tests.environment_proxies`.
 httpx 0.28 refuses an IPv6 range outright: a client built on it under
 ``NO_PROXY=fd00::/8`` raises ``InvalidURL: Invalid port: ':'``, a proxy set or
 not. Each provider whose client RoomKit builds on httpx2 is built under one,
-and the client it builds on first use opened.
+and the client it builds on first use opened: the voice providers, the SSE
+source and the WebSocket avatar with them.
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ from typing import Any
 
 import pytest
 
+from roomkit.models.delivery import InboundMessage, InboundResult
 from roomkit.providers.ai.base import AIContext, AIMessage
 from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
 from roomkit.providers.llamacpp import LlamaCppAIProvider, LlamaCppConfig
@@ -35,6 +37,8 @@ from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
 from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
+from roomkit.sources.sse import SSESource
+from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL
 from tests.conftest import make_event
 from tests.environment_proxies import (
@@ -44,6 +48,7 @@ from tests.environment_proxies import (
     vendor_and_proxy,
 )
 from tests.messaging_providers import MESSAGING_PROVIDERS, NUMBER
+from tests.voice_video_source_providers import VOICE_VIDEO_SOURCE_PROVIDERS
 
 # A range holding the vendor's address, alone and beside an IPv6 range, as a
 # host's list holds both. httpx 0.28 reads the first as the one address
@@ -75,6 +80,10 @@ _IMAGE = json.dumps(
 ).encode()
 
 _MODELS = json.dumps({"models": [{"name": "models/gemini-x", "displayName": "X"}]}).encode()
+
+_EVENT = b'data: {"sender_id": "u1", "text": "hi"}\n\n'
+
+_PCM = b"\x00\x01" * 8
 
 
 async def _openai_generates(vendor: str) -> None:
@@ -121,6 +130,27 @@ async def _gemini_lists_models(vendor: str) -> None:
     assert [model.id for model in models] == ["gemini-x"]
 
 
+async def _sse_receives(vendor: str) -> None:
+    received: list[InboundMessage] = []
+
+    async def emit(message: InboundMessage) -> InboundResult:
+        received.append(message)
+        return InboundResult()
+
+    # The server closes the stream after its one event: start() returns.
+    await SSESource(f"{vendor}/events", channel_id="sse").start(emit)
+    assert [message.content.body for message in received] == ["hi"]
+
+
+async def _grok_synthesizes(vendor: str) -> None:
+    provider = GrokTTSProvider(GrokTTSConfig(api_key="k", base_url=vendor))
+    try:
+        content = await provider.synthesize("hi")
+    finally:
+        await provider.close()
+    assert content.url == f"data:audio/pcm;base64,{base64.b64encode(_PCM).decode()}"
+
+
 # A provider driven through its public API, the request line the vendor must
 # see, and the body the vendor (and the proxy) answers.
 _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str, bytes]] = {
@@ -128,7 +158,12 @@ _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str, bytes]] = {
     "twilio-sms": (_twilio_sends, "POST /2010-04-01/Accounts/AC1/Messages.json", _COMPLETION),
     "openrouter-image": (_openrouter_draws, "POST /images", _IMAGE),
     "gemini": (_gemini_lists_models, "GET /v1beta/models", _MODELS),
+    "sse": (_sse_receives, "GET /events", _EVENT),
+    "grok-tts": (_grok_synthesizes, "POST /tts", _PCM),
 }
+
+# The content type of a body other than JSON.
+_CONTENT_TYPES = {"sse": "text/event-stream", "grok-tts": "audio/pcm"}
 
 
 @pytest.mark.parametrize("no_proxy", list(_NO_PROXY.values()), ids=list(_NO_PROXY))
@@ -137,7 +172,8 @@ async def test_an_address_in_a_no_proxy_range_is_reached_directly(
     case: str, no_proxy: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     drive, request_line, body = _REQUESTS[case]
-    async with vendor_and_proxy(body) as (vendor, proxy):
+    content_type = _CONTENT_TYPES.get(case, "application/json")
+    async with vendor_and_proxy(body, content_type) as (vendor, proxy):
         set_proxy_environment(monkeypatch, all_proxy=proxy.url, no_proxy=no_proxy)
         await drive(vendor.url)
 
@@ -185,10 +221,14 @@ async def _built_and_opened(case: str) -> Any:
     it when it is built."""
     if case in MESSAGING_PROVIDERS:
         return MESSAGING_PROVIDERS[case]()
-    return await AI_IMAGE_PROVIDERS[case]()
+    if case in AI_IMAGE_PROVIDERS:
+        return await AI_IMAGE_PROVIDERS[case]()
+    return await VOICE_VIDEO_SOURCE_PROVIDERS[case]()
 
 
-@pytest.mark.parametrize("case", [*MESSAGING_PROVIDERS, *AI_IMAGE_PROVIDERS])
+@pytest.mark.parametrize(
+    "case", [*MESSAGING_PROVIDERS, *AI_IMAGE_PROVIDERS, *VOICE_VIDEO_SOURCE_PROVIDERS]
+)
 async def test_a_provider_builds_under_an_ipv6_range_in_no_proxy(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
