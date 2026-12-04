@@ -2,19 +2,40 @@
 
 from __future__ import annotations
 
+import base64
 import json
+from email.message import EmailMessage
+from email.parser import BytesParser
+from email.policy import default as email_policy
 from typing import Any
 
 import httpx2
 import pytest
 
-from roomkit.models.event import TextContent
+from roomkit import RoomKit
+from roomkit.channels import MessengerChannel, WebSocketChannel
+from roomkit.models.enums import ChannelType
+from roomkit.models.event import (
+    CompositeContent,
+    EventContent,
+    EventSource,
+    MediaContent,
+    RoomEvent,
+    TextContent,
+)
 from roomkit.providers.messenger import (
     FacebookMessengerProvider,
     MessengerConfig,
     parse_messenger_webhook,
 )
 from tests.conftest import make_event
+
+PICTURE = "https://cdn.example.com/p/0.jpg"
+# A one-pixel PNG, as RoomKit carries an image it holds the bytes of.
+PNG = (
+    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+    "+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
 
 
 def _config(**overrides: Any) -> MessengerConfig:
@@ -40,8 +61,58 @@ class _MockTransport(httpx2.AsyncBaseTransport):
         self.requests: list[httpx2.Request] = []
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        await request.aread()
         self.requests.append(request)
         return httpx2.Response(self._status, json=self._data, request=request)
+
+
+class _Graph(httpx2.AsyncBaseTransport):
+    """A fake Send API answering each request with the next of *answers*
+    (status, body), its last answer repeated."""
+
+    def __init__(self, *answers: tuple[int, dict[str, Any]]) -> None:
+        self._answers = list(answers)
+        self.requests: list[httpx2.Request] = []
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        status, body = self._answers[min(len(self.requests), len(self._answers)) - 1]
+        return httpx2.Response(status, json=body, request=request)
+
+
+def _provider(transport: httpx2.AsyncBaseTransport) -> FacebookMessengerProvider:
+    provider = FacebookMessengerProvider(_config())
+    provider._client = httpx2.AsyncClient(transport=transport)
+    return provider
+
+
+def _event(content: EventContent) -> RoomEvent:
+    return RoomEvent(
+        room_id="r1",
+        source=EventSource(channel_id="fb", channel_type=ChannelType.MESSENGER),
+        content=content,
+    )
+
+
+def _messages(transport: _MockTransport | _Graph) -> list[dict[str, Any]]:
+    """The ``message`` of each JSON request the Send API was sent."""
+    return [json.loads(request.content)["message"] for request in transport.requests]
+
+
+def _form(request: httpx2.Request) -> dict[str, EmailMessage]:
+    """The parts of a ``multipart/form-data`` request, by name."""
+    head = f"Content-Type: {request.headers['content-type']}\r\n\r\n".encode()
+    parsed = BytesParser(policy=email_policy).parsebytes(head + request.content)
+    assert isinstance(parsed, EmailMessage)
+    return {
+        str(part.get_param("name", header="content-disposition")): part
+        for part in parsed.iter_parts()
+        if isinstance(part, EmailMessage)
+    }
+
+
+def _attachment(kind: str, url: str) -> dict[str, Any]:
+    return {"attachment": {"type": kind, "payload": {"url": url}}}
 
 
 class TestMessengerConfig:
@@ -109,6 +180,109 @@ class TestFacebookMessengerProvider:
         assert result.success is False
         assert result.error == "graph_190"
         assert result.metadata["message"] == "Invalid token"
+
+    @pytest.mark.parametrize(
+        ("mime_type", "kind"),
+        [
+            ("image/jpeg", "image"),
+            ("video/mp4", "video"),
+            ("audio/mpeg", "audio"),
+            ("application/pdf", "file"),
+        ],
+    )
+    async def test_a_media_is_sent_as_an_attachment_of_its_kind(
+        self, mime_type: str, kind: str
+    ) -> None:
+        """A media goes out as the Send API's attachment, of the type its
+        MIME type names, where nothing was sent (``empty_message``)."""
+        transport = _MockTransport(_success_response("mid.7"))
+        url = "https://cdn.example.com/f/0"
+        content = MediaContent(url=url, mime_type=mime_type)
+        result = await _provider(transport).send(_event(content), to="user-1")
+        assert result.success
+        assert result.provider_message_id == "mid.7"
+        assert _messages(transport) == [_attachment(kind, url)]
+
+    async def test_a_composite_sends_its_parts_in_order_a_caption_after_its_media(
+        self,
+    ) -> None:
+        """A message carries a text or an attachment, never both: each part
+        of a composite is a message, in order, and a media's caption the
+        text after its attachment. The result names the first message."""
+        transport = _Graph((200, _success_response("mid.1")), (200, _success_response("mid.2")))
+        media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
+        content = CompositeContent(parts=[TextContent(body="Here it is"), media])
+        result = await _provider(transport).send(_event(content), to="user-1")
+        assert result.success
+        assert result.provider_message_id == "mid.1"
+        assert _messages(transport) == [
+            {"text": "Here it is"},
+            _attachment("image", PICTURE),
+            {"text": "Look"},
+        ]
+
+    async def test_a_message_refused_ends_the_send_with_its_failure(self) -> None:
+        """A message the Send API refuses ends the send: its failure is the
+        result, and no message after it is sent."""
+        transport = _Graph((200, _success_response()), (400, _error_response(100, "Bad")))
+        media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
+        content = CompositeContent(parts=[media, TextContent(body="And more")])
+        result = await _provider(transport).send(_event(content), to="user-1")
+        assert result.success is False
+        assert result.error == "graph_100"
+        assert _messages(transport) == [_attachment("image", PICTURE), {"text": "Look"}]
+
+    async def test_a_data_uri_is_uploaded_as_the_attachment_s_file(self) -> None:
+        """A ``data:`` URI is no URL the Send API fetches: its bytes are
+        uploaded with the message, as the form's ``filedata``."""
+        transport = _MockTransport(_success_response("mid.9"))
+        content = MediaContent(url=f"data:image/png;base64,{PNG}", mime_type="image/png")
+        result = await _provider(transport).send(_event(content), to="user-1")
+        assert result.success
+        assert result.provider_message_id == "mid.9"
+        [request] = transport.requests
+        assert request.headers["Authorization"] == "Bearer token-123"
+        form = _form(request)
+        assert list(form) == ["recipient", "messaging_type", "message", "filedata"]
+        assert json.loads(form["recipient"].get_content()) == {"id": "user-1"}
+        assert form["messaging_type"].get_content() == "RESPONSE"
+        message = json.loads(form["message"].get_content())
+        assert message == {"attachment": {"type": "image", "payload": {}}}
+        upload = form["filedata"]
+        assert upload.get_filename() == "attachment.png"
+        assert upload.get_content_type() == "image/png"
+        assert upload.get_content() == base64.b64decode(PNG)
+
+    async def test_an_undecodable_data_uri_is_refused_before_any_request(self) -> None:
+        transport = _MockTransport(_success_response())
+        media = MediaContent(url="data:image/png;base64,@@", mime_type="image/png")
+        content = CompositeContent(parts=[TextContent(body="Here it is"), media])
+        result = await _provider(transport).send(_event(content), to="user-1")
+        assert result.success is False
+        assert result.error == "invalid_media"
+        assert transport.requests == []
+
+    async def test_a_captioned_picture_reaches_messenger_through_the_kit(self) -> None:
+        """Through the kit, as an integrator sends it: a picture with its
+        caption reaches Messenger as an attachment and a text, and the
+        delivery succeeds, where it failed with ``empty_message``."""
+        transport = _Graph((200, _success_response("mid.1")), (200, _success_response("mid.2")))
+        channel = MessengerChannel("fb", provider=_provider(transport))
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel("r1", "fb", metadata={channel.recipient_key: "user-1"})
+        content = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+        assert stored is not None
+        # A delivery set that all succeeded records nothing on the event.
+        assert stored.delivery_results == {}
+        assert _messages(transport) == [_attachment("image", PICTURE), {"text": "Look"}]
+        assert json.loads(transport.requests[0].content)["recipient"] == {"id": "user-1"}
 
 
 class TestParseMessengerWebhook:

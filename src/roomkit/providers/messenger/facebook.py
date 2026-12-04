@@ -1,21 +1,42 @@
-"""Facebook Messenger provider — sends messages via the Messenger Platform Send API."""
+"""Facebook Messenger provider — sends messages via the Messenger Platform Send API.
+
+A Send API message carries a text or an attachment, never both. An event is
+sent as one message or several, in order: a text; a ``MediaContent`` as an
+attachment of the type its MIME type names, its caption the text after it;
+a ``CompositeContent`` part by part. A media linked by URL is fetched by
+Meta; a ``data:`` URI's bytes are uploaded with the message (``filedata``).
+"""
 
 from __future__ import annotations
 
 import hashlib
 import hmac
+import json
 import time
+from dataclasses import dataclass
 from typing import Any
 
 import httpx2
 
 from roomkit.models.delivery import ProviderResult
-from roomkit.models.event import RoomEvent
+from roomkit.models.event import CompositeContent, EventContent, MediaContent, RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.config import MessengerConfig
-from roomkit.providers.utils import extract_event_text as _extract_event_text
-from roomkit.providers.utils import http_timeout
+from roomkit.providers.utils import http_timeout, parse_data_uri
+from roomkit.telemetry.noop import NoopTelemetryProvider
+
+# The attachment types a MIME type's top-level type names; any other is a file.
+_ATTACHMENT_TYPES = frozenset({"image", "video", "audio"})
+
+
+@dataclass(frozen=True)
+class _Message:
+    """One Send API message: its ``message`` object, and for an upload the
+    file sent as ``filedata`` (its name, bytes and MIME type)."""
+
+    message: dict[str, Any]
+    upload: tuple[str, bytes, str] | None = None
 
 
 class FacebookMessengerProvider(MessengerProvider):
@@ -28,30 +49,52 @@ class FacebookMessengerProvider(MessengerProvider):
         )
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
-        text = self._extract_text(event)
-        if not text:
+        try:
+            messages = _messages_of(event.content)
+        except ValueError:
+            return ProviderResult(success=False, error="invalid_media")
+        if not messages:
             return ProviderResult(success=False, error="empty_message")
+        anchor: str | None = None
+        for message in messages:
+            result = await self._send_message(message, to)
+            if not result.success:
+                return result
+            anchor = anchor or result.provider_message_id
+        return ProviderResult(success=True, provider_message_id=anchor)
 
-        payload: dict[str, Any] = {
-            "recipient": {"id": to},
-            "messaging_type": "RESPONSE",
-            "message": {"text": text},
-        }
-
+    async def _send_message(self, message: _Message, to: str) -> ProviderResult:
+        """Send one message to *to*: JSON, or a form with its upload."""
+        request: dict[str, Any]
+        if message.upload is None:
+            request = {
+                "json": {
+                    "recipient": {"id": to},
+                    "messaging_type": "RESPONSE",
+                    "message": message.message,
+                }
+            }
+        else:
+            request = {
+                "data": {
+                    "recipient": json.dumps({"id": to}),
+                    "messaging_type": "RESPONSE",
+                    "message": json.dumps(message.message),
+                },
+                "files": {"filedata": message.upload},
+            }
         try:
             t0 = time.monotonic()
             resp = await self._client.post(
                 self._config.base_url,
-                json=payload,
                 headers={
                     "Authorization": f"Bearer {self._config.page_access_token.get_secret_value()}",
                 },
+                **request,
             )
             resp.raise_for_status()
             send_ms = (time.monotonic() - t0) * 1000
             data = resp.json()
-
-            from roomkit.telemetry.noop import NoopTelemetryProvider
 
             _tel = getattr(self, "_telemetry", None) or NoopTelemetryProvider()
             _tel.record_metric(
@@ -130,9 +173,37 @@ class FacebookMessengerProvider(MessengerProvider):
 
         return hmac.compare_digest(expected, signature[len(prefix) :])
 
-    @staticmethod
-    def _extract_text(event: RoomEvent) -> str:
-        return _extract_event_text(event)
-
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _messages_of(content: EventContent) -> list[_Message]:
+    """The messages *content* is sent as, in order; none for a content
+    with nothing to send.
+
+    Raises:
+        ValueError: A media's ``data:`` URI does not decode.
+    """
+    if isinstance(content, CompositeContent):
+        return [message for part in content.parts for message in _messages_of(part)]
+    if isinstance(content, MediaContent):
+        messages = [_attachment_of(content)]
+        if content.caption:
+            messages.append(_Message({"text": content.caption}))
+        return messages
+    # The body a text, a rich text, a system message or a template carries,
+    # as extract_event_text reads an event's: any other content has none.
+    body = getattr(content, "body", None)
+    return [_Message({"text": body})] if isinstance(body, str) and body else []
+
+
+def _attachment_of(media: MediaContent) -> _Message:
+    """*media* as an attachment: linked by its URL, or its ``data:`` URI's
+    bytes uploaded, under the name it has or ``attachment.<subtype>``."""
+    top = media.mime_type.split("/", 1)[0].strip().lower()
+    kind = top if top in _ATTACHMENT_TYPES else "file"
+    if not media.url.startswith("data:"):
+        return _Message({"attachment": {"type": kind, "payload": {"url": media.url}}})
+    mime_type, data = parse_data_uri(media.url, fallback_mime=media.mime_type)
+    name = media.filename or f"attachment.{mime_type.partition('/')[2] or 'bin'}"
+    return _Message({"attachment": {"type": kind, "payload": {}}}, (name, data, mime_type))

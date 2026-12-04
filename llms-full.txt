@@ -6871,6 +6871,8 @@ messenger = MessengerChannel("messenger", provider=FacebookMessengerProvider(Mes
 )))
 ```
 
+- Capabilities: text + rich + media + template, `max_length=2000`, buttons (3), quick replies. A Send API message carries a text or an attachment, never both: a `MediaContent` goes out as an attachment of the type its MIME type names (`image`, `video`, `audio`, else `file`), linked by its http(s) URL or, for a `data:` URI, its bytes uploaded as `filedata`, and its caption is the text message after it; a `CompositeContent` is sent part by part, in order. The result names the first message; a `data:` URI that does not decode is `invalid_media`.
+
 Webhook parser: `parse_messenger_webhook(request_data, channel_id="messenger")` — returns `list[InboundMessage]`.
 
 ## Telegram
