@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import sys
 from collections.abc import AsyncIterator
 from types import SimpleNamespace
@@ -27,16 +26,52 @@ def _build_mock_anam() -> MagicMock:
     return mock_anam
 
 
+class _Connection:
+    """One connection of the fake SDK: entering it opens a session, exiting
+    it closes the session once, however many times it is exited."""
+
+    def __init__(self, sessions: _AnamSessions) -> None:
+        self._sessions = sessions
+        self._open = False
+
+    async def __aenter__(self) -> SimpleNamespace:
+        sessions = self._sessions
+        await sessions._wait_if_held("open")
+        sessions.opened += 1
+        self._open = True
+        stream: asyncio.Queue[Any] = asyncio.Queue()
+        sessions._streams.append(stream)
+        return SimpleNamespace(
+            create_agent_audio_input_stream=lambda _: SimpleNamespace(),
+            video_frames=lambda: sessions._read(stream),
+        )
+
+    async def __aexit__(self, *exc: object) -> None:
+        sessions = self._sessions
+        sessions.exits += 1
+        await sessions._wait_if_held("close")
+        if sessions.fail_close:
+            sessions.fail_close = False
+            raise RuntimeError("teardown failed for test-key")
+        if self._open:
+            self._open = False
+            sessions.closed += 1
+
+
 class _AnamSessions:
-    """A fake anam SDK: it counts the sessions opened and closed and the video
-    streams still read; a frame shown reaches the last session's stream. It
-    keeps the persona each client was given. ``hold("open")`` holds the next
-    connection, ``hold("end")`` the next end of a video stream, until
-    ``release()``; ``held`` is set once one is held."""
+    """A fake anam SDK: it counts the sessions opened and closed, the exits
+    of its connections and the video streams still read; a frame shown
+    reaches the last session's stream. It keeps the persona each client was
+    given. ``hold("open")`` holds the next connection, ``hold("end")`` the
+    next end of a video stream, ``hold("close")`` the next exit of a
+    connection, until ``release()``; ``held`` is set once one is held.
+    ``fail_close`` makes the next exit raise, its session left open."""
 
     def __init__(self) -> None:
         self.opened = 0
         self.closed = 0
+        self.exits = 0
+        self.fail_close = False
         self.reading = 0
         self.personas: list[dict[str, Any]] = []
         self.held = asyncio.Event()
@@ -68,26 +103,11 @@ class _AnamSessions:
         self.personas.append(persona_config)
         return SimpleNamespace(connect=self._kept_connection)
 
-    def _kept_connection(self) -> Any:
-        """A connection held here, so that only the provider's exit, never
-        the garbage collector, closes its session."""
-        context = self._connect()
+    def _kept_connection(self) -> _Connection:
+        """A connection held here, as the SDK's client holds it."""
+        context = _Connection(self)
         self._contexts.append(context)
         return context
-
-    @contextlib.asynccontextmanager
-    async def _connect(self) -> AsyncIterator[SimpleNamespace]:
-        await self._wait_if_held("open")
-        self.opened += 1
-        stream: asyncio.Queue[Any] = asyncio.Queue()
-        self._streams.append(stream)
-        try:
-            yield SimpleNamespace(
-                create_agent_audio_input_stream=lambda _: SimpleNamespace(),
-                video_frames=lambda: self._read(stream),
-            )
-        finally:
-            self.closed += 1
 
     async def _read(self, stream: asyncio.Queue[Any]) -> AsyncIterator[Any]:
         self.reading += 1
@@ -148,8 +168,10 @@ class TestAnamAvatarProvider:
             # Nothing a second start is given would change the session.
             (["start", "start"], 1),
             (["start", "stop", "start"], 2),
+            # A stop after a stop closes nothing again.
+            (["start", "stop"], 1),
         ],
-        ids=["never-started", "started", "started-twice", "restarted"],
+        ids=["never-started", "started", "started-twice", "restarted", "stopped"],
     )
     async def test_stop_ends_every_session_however_it_was_started(
         self, calls: list[str], opened: int, monkeypatch: pytest.MonkeyPatch
@@ -164,7 +186,7 @@ class TestAnamAvatarProvider:
                 await provider.start(b"")
             else:
                 await provider.stop()
-        if calls:
+        if calls[-1:] == ["start"]:
             # The session started last shows its video.
             sessions.show_frame()
             await asyncio.wait_for(shown.wait(), 1)
@@ -172,8 +194,55 @@ class TestAnamAvatarProvider:
         await provider.stop()
 
         assert provider.is_started is False
-        assert sessions.opened == sessions.closed == opened
+        assert sessions.opened == sessions.closed == sessions.exits == opened
         assert sessions.reading == 0
+
+    @pytest.mark.parametrize("step", ["end", "close"], ids=["in-video-wait", "in-close"])
+    async def test_a_stop_cancelled_midway_leaves_no_session_open(
+        self, step: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A stop cancelled while it waits for the video to end, or while the
+        SDK closes the session, leaves the session to the next start() or
+        stop() to close (RMK-2390): it was dropped, open and paid for."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+        sessions.hold(step)
+        stopping = asyncio.create_task(provider.stop())
+        await asyncio.wait_for(sessions.held.wait(), 1)
+        stopping.cancel()
+        # The stop waits for the video's end before its cancellation lands.
+        sessions.release()
+        with pytest.raises(asyncio.CancelledError):
+            await asyncio.wait_for(stopping, 1)
+
+        await provider.start(b"")
+        await provider.stop()
+
+        assert sessions.opened == sessions.closed == 2
+        assert sessions.reading == 0
+
+    async def test_a_failed_close_is_logged_without_the_key(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A session the SDK fails to close is logged, without the key the
+        SDK's error may carry, and is not closed again (RMK-2390)."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+        sessions.fail_close = True
+
+        with caplog.at_level("WARNING", logger="roomkit.providers.anam"):
+            await provider.stop()
+            await provider.stop()
+
+        failed = [r for r in caplog.records if r.levelname == "WARNING"]
+        assert len(failed) == 1
+        assert "RuntimeError" in failed[0].getMessage()
+        assert "test-key" not in caplog.text
+        assert sessions.exits == 1
 
     @pytest.mark.parametrize(
         ("story", "opened", "started"),

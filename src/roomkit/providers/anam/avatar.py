@@ -25,7 +25,6 @@ Requirements:
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import logging
 from collections.abc import Callable
 from typing import Any
@@ -157,6 +156,8 @@ class AnamAvatarProvider(AvatarProvider):
         if self._started:
             return
         _ensure_deps()
+        # A session a cancelled stop() left open is closed before another opens.
+        await self._close_session()
         self._closed = False
 
         self._client = _anam_mod.AnamClient(
@@ -236,13 +237,26 @@ class AnamAvatarProvider(AvatarProvider):
         self._closed = True
         self._started = False
         await cancel_and_wait(self._video_task)
-        if self._ctx is not None:
-            with contextlib.suppress(Exception):
-                await self._ctx.__aexit__(None, None, None)
+        await self._close_session()
         self._session = None
         self._audio_stream = None
         self._client = None
         logger.info("Anam avatar stopped")
+
+    async def _close_session(self) -> None:
+        """Close the SDK's connection, once: kept until its close has run, so
+        that a close cancelled midway is done by the next start() or stop()
+        rather than leaving the session open. A close that fails is logged,
+        by its class alone (the SDK's words may carry the key), and the
+        connection is dropped."""
+        ctx = self._ctx
+        if ctx is None:
+            return
+        try:
+            await ctx.__aexit__(None, None, None)
+        except Exception as exc:
+            logger.warning("Anam avatar: closing the session failed (%s)", type(exc).__name__)
+        self._ctx = None
 
     # -- Async scheduling ------------------------------------------------------
 
