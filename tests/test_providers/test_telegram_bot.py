@@ -108,6 +108,14 @@ def _unreadable(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(200, content=b"<html>captive portal</html>", request=request)
 
 
+def _unavailable(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(500, json=_error_response(500, "Server Error"), request=request)
+
+
+def _gateway_page(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(504, content=b"<html>Gateway Timeout</html>", request=request)
+
+
 class TestTelegramConfig:
     def test_base_url(self) -> None:
         cfg = _config(bot_token="111:AAA")
@@ -529,11 +537,16 @@ class TestTelegramRichMessages:
         ("answer", "methods", "failed"),
         [
             (_refused, ["sendRichMessage", "sendMessage"], False),
+            (_unavailable, ["sendRichMessage", "sendMessage"], False),
+            (_gateway_page, ["sendRichMessage", "sendMessage"], False),
             (_timed_out, ["sendRichMessage"], True),
             (_connection_lost, ["sendRichMessage"], True),
             (_unreadable, ["sendRichMessage"], True),
         ],
-        ids=["refused", "timeout", "connection-lost", "unreadable"],
+        ids=[
+            *["refused", "server-error", "gateway-page"],
+            *["timeout", "connection-lost", "unreadable"],
+        ],
     )
     async def test_a_first_rich_message_falls_back_only_once_refused(
         self,
@@ -542,9 +555,11 @@ class TestTelegramRichMessages:
         failed: bool,
     ) -> None:
         """The entity path sends the text again, so it follows a first rich
-        message Telegram refused, never one that may have gone out: a timeout,
-        a lost connection or an answer the provider cannot read ends the send
-        (RMK-2414); each fell back and could reach the chat twice."""
+        message answered with a refusal, any HTTP error status: Telegram's
+        own, a 5xx included, or a gateway's page, which RMK-2404 treats as a
+        message not sent. A timeout, a lost connection or an answer the
+        provider cannot read ends the send (RMK-2414); each fell back and
+        could reach the chat twice."""
         sent: list[str] = []
 
         def handle(request: httpx2.Request) -> httpx2.Response:
