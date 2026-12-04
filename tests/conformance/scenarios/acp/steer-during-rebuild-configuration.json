@@ -14,7 +14,8 @@
     "RK-6.4-475",
     "RK-6.4-477",
     "RK-6.4-481",
-    "RK-6.4-482"
+    "RK-6.4-482",
+    "RK-6.4-547"
   ],
   "notes": "Python: tests/test_channels/test_acp_backend.py steering tests. Public kit steering reaches a turn, preserving the remote outcome; idle sessions are not cancelled. Exact ordered RPC trace. Direct turn-id addressing has a native test; the context_contributor boundary, standalone turns and publications remain separate.",
   "setup": {
