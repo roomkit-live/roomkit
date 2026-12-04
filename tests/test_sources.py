@@ -954,6 +954,110 @@ class TestSourceFrameworkEvents:
 
         assert events == ["attached", "detached", "closed"]
 
+    async def test_a_source_attached_again_is_announced_after_the_end_before_it(self) -> None:
+        # A source is detached while a slow source_connected handler still
+        # hears its connection, and another is attached to its channel at
+        # once: the attach returns without waiting, and the channel reads
+        # the first source's end before the second's attachment (RMK-2195).
+        kit = RoomKit()
+        first, second = _GatedSource(), _GatedSource()
+        first.gate.set()
+        second.gate.set()
+        entered, release = asyncio.Event(), asyncio.Event()
+        events: list[str] = []
+
+        @kit.on("source_connected")
+        async def slow(event) -> None:
+            if not release.is_set():
+                entered.set()
+                await release.wait()
+
+        for name in ("attached", "connected", "disconnected", "detached"):
+
+            @kit.on(f"source_{name}")
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        try:
+            await kit.attach_source("ch1", first)
+            await asyncio.wait_for(entered.wait(), 1)
+            await asyncio.wait_for(kit.detach_source("ch1"), 1)
+            await asyncio.wait_for(kit.attach_source("ch1", second), 1)
+            for _ in range(20):
+                await asyncio.sleep(0)
+            assert events == ["attached"]
+            release.set()
+            await until(lambda: events.count("connected") == 2)
+        finally:
+            await kit.close()
+
+        first_source = ["attached", "connected", "disconnected", "detached"]
+        assert events == first_source * 2
+
+    async def test_a_source_attached_from_the_news_of_the_one_before_is_announced_at_once(
+        self,
+    ) -> None:
+        # A source_connected handler of the source on a channel detaches it
+        # and attaches another there: the first source's end waits for that
+        # handler, and the second's attachment, which would follow that
+        # end, is told at once, as a close() from there goes on (RMK-2195).
+        kit = RoomKit()
+        first, second = _GatedSource(), _GatedSource(connects=False)
+        first.gate.set()
+        second.gate.set()
+        events: list[str] = []
+
+        @kit.on("source_connected")
+        async def replace(event) -> None:
+            await kit.detach_source("ch1")
+            await asyncio.wait_for(kit.attach_source("ch1", second), 1)
+            events.append("replaced")
+
+        for name in ("attached", "detached"):
+
+            @kit.on(f"source_{name}")
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        try:
+            await kit.attach_source("ch1", first)
+            await until(lambda: "detached" in events)
+        finally:
+            await kit.close()
+
+        assert events == ["attached", "attached", "replaced", "detached", "detached"]
+
+    async def test_a_close_from_the_end_an_attachment_follows_waits_for_neither(self) -> None:
+        # The first source's source_detached handler closes the kit while
+        # a source attached to its channel since waits to be announced
+        # after that end: the attachment is told during the close, which
+        # does not wait out its grace (RMK-2195).
+        kit = RoomKit(close_grace=5.0)
+        first, second = _GatedSource(connects=False), _GatedSource(connects=False)
+        reattached = asyncio.Event()
+        events: list[str] = []
+
+        for name in ("attached", "detached"):
+
+            @kit.on(f"source_{name}")
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        @kit.on("source_detached")
+        async def close_it(event) -> None:
+            if events.count("detached") == 1:
+                await reattached.wait()
+                await kit.close()
+                events.append("closed")
+
+        await kit.attach_source("ch1", first)
+        await kit.detach_source("ch1")
+        await asyncio.wait_for(kit.attach_source("ch1", second), 1)
+        reattached.set()
+        await until(lambda: "closed" in events, timeout=1)
+
+        assert events == ["attached", "detached", "attached", "detached", "closed"]
+
     @pytest.mark.parametrize("held", ["nothing", "the-app-s-lock"])
     async def test_a_detach_tells_its_end_after_the_connection_being_told(self, held: str) -> None:
         # A detach while a slow source_connected handler runs returns once
