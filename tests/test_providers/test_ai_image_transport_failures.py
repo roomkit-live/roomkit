@@ -1,11 +1,13 @@
 """An AI or image provider's request that gets no answer is the provider's own error.
 
-``OpenRouterImageProvider`` turns a request that timed out, or a connection
-that failed, into a ``ProviderError``, retryable only when the request never
-left (RFC §25.2). llama.cpp's start reads a health poll with no answer as a
-server not listening yet, and polls again until the server answers or exits.
-Each catches the errors of the package its client runs on, httpx2: an
-``except`` left on httpx lets the failure out of the call (RMK-2376).
+``OpenRouterImageProvider`` turns a request that failed in transport into a
+``ProviderError``, retryable only when the request never left (RFC §25.2).
+llama.cpp's start reads a health poll with no answer as a server not
+listening yet, and polls again until the server answers or exits. Each
+catches the errors of the package its client runs on, httpx2 (RMK-2376).
+With an ``except`` left on httpx, OpenRouter's catch-all would still raise a
+``ProviderError``, but one never retryable, a request that never left
+included; llama.cpp's start would end at the first poll without an answer.
 
 The Gemini classes catch no error of their HTTP client themselves.
 """
@@ -26,19 +28,22 @@ from roomkit.providers.llamacpp import server as llama_server
 from roomkit.providers.openrouter import OpenRouterImageConfig, OpenRouterImageProvider
 from tests.ai_image_providers import LLAMA_MODEL
 
-_FAILURES: dict[str, Callable[[httpx2.Request], Exception]] = {
-    "read-timeout": lambda request: httpx2.ReadTimeout("timed out", request=request),
-    "connect-error": lambda request: httpx2.ConnectError("refused", request=request),
+# Each failure, and whether the request never left: a connection that failed,
+# or none free in the pool, never carried it, so the vendor ran nothing.
+_FAILURES: dict[str, tuple[Callable[[httpx2.Request], Exception], bool]] = {
+    "connect-error": (lambda request: httpx2.ConnectError("refused", request=request), True),
+    "pool-timeout": (lambda request: httpx2.PoolTimeout("none free", request=request), True),
+    "read-timeout": (lambda request: httpx2.ReadTimeout("slow", request=request), False),
+    "dropped": (lambda request: httpx2.RemoteProtocolError("dropped", request=request), False),
 }
-
-# A connection that failed never carried the request: the vendor ran nothing.
-_NEVER_SENT = {"read-timeout": False, "connect-error": True}
 
 
 def _failing(failure: str, requests: list[str]) -> httpx2.MockTransport:
+    error_for = _FAILURES[failure][0]
+
     def fail(request: httpx2.Request) -> httpx2.Response:
         requests.append(request.url.path)
-        raise _FAILURES[failure](request)
+        raise error_for(request)
 
     return httpx2.MockTransport(fail)
 
@@ -56,7 +61,8 @@ async def test_an_image_request_without_an_answer_is_a_provider_error(failure: s
         await provider.close()
 
     assert requests == ["/api/v1/images"]
-    assert caught.value.retryable is _NEVER_SENT[failure]
+    assert caught.value.retryable is _FAILURES[failure][1]
+    assert caught.value.provider == "openrouter"
 
 
 # A llama-server that answers nothing, then exits.
@@ -68,7 +74,7 @@ _STARTS: dict[str, tuple[Callable[[LlamaCppConfig], Any], type[Exception]]] = {
 }
 
 
-@pytest.mark.parametrize("failure", list(_FAILURES))
+@pytest.mark.parametrize("failure", ["read-timeout", "connect-error"])
 @pytest.mark.parametrize("case", list(_STARTS))
 async def test_a_health_poll_without_an_answer_is_polled_again(
     case: str, failure: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch

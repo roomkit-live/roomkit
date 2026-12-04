@@ -3,7 +3,9 @@
 Offline: the HTTP client is a stub, so request building — the pixels-through
 ``size``, the ``input_references`` blocks, the per-request fan-out for ``n`` —
 response mapping and error translation are exercised without a key or a
-network. ``httpx2`` itself is imported for its exception types only.
+network. ``httpx2`` itself is imported for its exception types only. A
+transport failure goes through a real client, in
+``test_ai_image_transport_failures.py``.
 """
 
 from __future__ import annotations
@@ -13,7 +15,6 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
-import httpx
 import httpx2
 import pytest
 
@@ -274,27 +275,6 @@ async def test_status_errors_map_to_retryability(status: int, retryable: bool) -
     assert exc_info.value.provider == "openrouter"
 
 
-@pytest.mark.parametrize(
-    ("failure", "retryable"),
-    [
-        (httpx2.ConnectError("refused"), True),
-        (httpx2.PoolTimeout("no connection free"), True),
-        (httpx2.ReadTimeout("slow"), False),
-        (httpx2.RemoteProtocolError("dropped"), False),
-    ],
-    ids=["connect-error", "pool-timeout", "read-timeout", "dropped"],
-)
-async def test_a_transport_failure_is_retryable_only_unsent(
-    failure: Exception, retryable: bool
-) -> None:
-    provider = _provider()
-    provider._http.post = AsyncMock(side_effect=failure)
-
-    with pytest.raises(ProviderError) as exc_info:
-        await provider.generate("a fox")
-    assert exc_info.value.retryable is retryable
-
-
 async def test_an_unexpected_error_is_wrapped_not_retryable() -> None:
     provider = _provider()
     provider._http.post = AsyncMock(side_effect=RuntimeError("weird"))
@@ -328,6 +308,7 @@ async def test_a_non_object_payload_is_an_error() -> None:
 def test_an_httpx_transport_is_refused_naming_the_provider() -> None:
     """The client is an httpx2 one: an httpx transport would let the request
     out, then fail on the answer with a bare ``AssertionError``."""
+    httpx = pytest.importorskip("httpx")
     never = httpx.MockTransport(lambda _: pytest.fail("a refused transport sends nothing"))
     config = OpenRouterImageConfig(api_key="k", model="openai/gpt-image-2")
 
