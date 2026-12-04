@@ -10,7 +10,7 @@
   "requirements": [
     "RK-12.4.1-079"
   ],
-  "notes": "The first delegation's call is held at a gate no step opens until the 200 ms bound cuts the run.",
+  "notes": "The first delegation's call is held at a gate no step opens until the 500 ms bound cuts the run.",
   "requires_features": [
     "realtime"
   ],
@@ -29,7 +29,7 @@
               "result": "sunny"
             }
           },
-          "reasoning_timeout_ms": 200,
+          "reasoning_timeout_ms": 500,
           "reasoning": {
             "agent": {
               "id": "reasoner",

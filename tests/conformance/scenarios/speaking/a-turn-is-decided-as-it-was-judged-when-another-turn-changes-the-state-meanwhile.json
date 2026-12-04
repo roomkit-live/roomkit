@@ -9,7 +9,7 @@
   "requirements": [
     "RK-6.4-168"
   ],
-  "notes": "Bob's turn to Alice is decided silent; the channel waits for no thought (`think_wait_ms: 0`), so the thought, back with something to say, is decided late: the policy is asked again on Bob's turn, as in an open room, and that classifier call is held at a gate. Meanwhile Alice asks the agent to only listen, which starts the state. The held call's answers then come back: Bob's turn was asked as in an open room, so it is decided open (`has something to add`, no `listening` judgment), and Alice's request stands for the next turn. Python: speaking/classifier.py _judged_listening.",
+  "notes": "Bob's turn to Alice is decided silent; the channel waits for no thought (`think_wait_ms: 0`), so the thought, back with something to say, is decided late: the policy is asked again on Bob's turn, as in an open room, and that classifier call is held at a gate. Meanwhile Alice asks the agent to only listen, which starts the state. The held call's answers then come back: Bob's turn was asked as in an open room, so it is decided open (`has something to add`, no `listening` judgment), and Alice's request stands for the next turn. Python: speaking/classifier.py _judged_listening. The idle does not wait for the late decision (§6.4): it is waited for at a gate of the ON_SPEAK_DECISION hook, the third decision, before Alice's next turn.",
   "setup": {
     "channels": [
       {
@@ -112,7 +112,22 @@
       {
         "name": "decisions",
         "trigger": "on_speak_decision",
-        "execution": "async"
+        "execution": "async",
+        "reactions": [
+          {
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "gate": "late-observed"
+          }
+        ]
       }
     ]
   },
@@ -161,6 +176,12 @@
     },
     {
       "open": "judging"
+    },
+    {
+      "wait_for": "late-observed"
+    },
+    {
+      "open": "late-observed"
     },
     {
       "idle": true

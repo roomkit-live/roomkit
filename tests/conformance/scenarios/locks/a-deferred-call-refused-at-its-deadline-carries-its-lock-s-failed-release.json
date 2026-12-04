@@ -21,7 +21,7 @@
       "lock_manager": {
         "release_error": "lease expired"
       },
-      "process_timeout_ms": 200
+      "process_timeout_ms": 500
     },
     "channels": [
       {

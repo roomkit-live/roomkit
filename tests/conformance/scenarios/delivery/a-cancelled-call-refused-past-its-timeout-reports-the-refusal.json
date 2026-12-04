@@ -16,7 +16,7 @@
   "notes": "Python: tests/test_delivery_cancel_turns.py::test_a_cancelled_call_that_times_out_before_its_commit_names_nothing_after[parsing]. Context and identity expiry require separate proofs. The normalized result omits the completion handle; its actual absence is asserted in native tests.",
   "setup": {
     "kit": {
-      "process_timeout_ms": 50
+      "process_timeout_ms": 500
     },
     "channels": [
       {

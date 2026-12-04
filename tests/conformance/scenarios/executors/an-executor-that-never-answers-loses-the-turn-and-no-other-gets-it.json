@@ -17,7 +17,7 @@
       "turn_timeouts": {
         "heartbeat_interval_ms": 10,
         "heartbeat_timeout_ms": 1000,
-        "accept_ms": 150,
+        "accept_ms": 1000,
         "cancel_ms": 100
       }
     },

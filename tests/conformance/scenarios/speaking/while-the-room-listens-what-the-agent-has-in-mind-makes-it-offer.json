@@ -9,7 +9,7 @@
   "requirements": [
     "RK-6.4-164"
   ],
-  "notes": "In each room, Alice's request to only listen is a final silence; the thinker thinks meanwhile and comes back with something to say, so the policy is asked again on that turn, late, with the thought, as the room listens. In room-1 a question of Bob's to Alice waits for her first try, and the agent stays silent; on Bob's next turn, which the thought answers and no one else is waited for, the agent offers, asking for the floor, and the turn after it is still asked as the room listens. In r2 to r6 the late decision weighs the thought against a speaker not finished, postponing, asking for quiet, a judgment below the proactivity (0.5 by default), and a correction. Python: speaking/classifier.py _wants_the_floor.",
+  "notes": "In each room, Alice's request to only listen is a final silence; the thinker thinks meanwhile and comes back with something to say, so the policy is asked again on that turn, late, with the thought, as the room listens. In room-1 a question of Bob's to Alice waits for her first try, and the agent stays silent; on Bob's next turn, which the thought answers and no one else is waited for, the agent offers, asking for the floor, and the turn after it is still asked as the room listens. In r2 to r6 the late decision weighs the thought against a speaker not finished, postponing, asking for quiet, a judgment below the proactivity (0.5 by default), and a correction. Python: speaking/classifier.py _wants_the_floor. A final silence does not wait for its thought (§6.4), nor does the idle wait: each room's late decision, its second, is waited for at a gate of the ON_SPEAK_DECISION hook before the next step, and room-1's last thought, which brings no late decision, at a gate of its thinker entry, so that the decisions, and the classifier and thinker calls whose scripts the rooms share, come in the order of the steps.",
   "setup": {
     "channels": [
       {
@@ -123,7 +123,8 @@
                 "text": "They discuss the budget.",
                 "want_to_say": [],
                 "urgent": false
-              }
+              },
+              "gate": "room-1-second-thought"
             },
             {
               "thought": {
@@ -360,7 +361,93 @@
       {
         "name": "decisions",
         "trigger": "on_speak_decision",
-        "execution": "async"
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "room_id": "room-1"
+            },
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "when": {
+              "room_id": "room-1"
+            },
+            "gate": "room-1-late"
+          },
+          {
+            "when": {
+              "room_id": "r2"
+            },
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "when": {
+              "room_id": "r2"
+            },
+            "gate": "r2-late"
+          },
+          {
+            "when": {
+              "room_id": "r3"
+            },
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "when": {
+              "room_id": "r3"
+            },
+            "gate": "r3-late"
+          },
+          {
+            "when": {
+              "room_id": "r4"
+            },
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "when": {
+              "room_id": "r4"
+            },
+            "gate": "r4-late"
+          },
+          {
+            "when": {
+              "room_id": "r5"
+            },
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "when": {
+              "room_id": "r5"
+            },
+            "gate": "r5-late"
+          },
+          {
+            "when": {
+              "room_id": "r6"
+            },
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "when": {
+              "room_id": "r6"
+            },
+            "gate": "r6-late"
+          }
+        ]
       }
     ]
   },
@@ -382,6 +469,12 @@
           "error": null
         }
       }
+    },
+    {
+      "wait_for": "room-1-late"
+    },
+    {
+      "open": "room-1-late"
     },
     {
       "idle": true
@@ -426,6 +519,12 @@
       }
     },
     {
+      "wait_for": "room-1-second-thought"
+    },
+    {
+      "open": "room-1-second-thought"
+    },
+    {
       "idle": true
     },
     {
@@ -445,6 +544,12 @@
           "error": null
         }
       }
+    },
+    {
+      "wait_for": "r2-late"
+    },
+    {
+      "open": "r2-late"
     },
     {
       "idle": true
@@ -468,6 +573,12 @@
       }
     },
     {
+      "wait_for": "r3-late"
+    },
+    {
+      "open": "r3-late"
+    },
+    {
       "idle": true
     },
     {
@@ -487,6 +598,12 @@
           "error": null
         }
       }
+    },
+    {
+      "wait_for": "r4-late"
+    },
+    {
+      "open": "r4-late"
     },
     {
       "idle": true
@@ -510,6 +627,12 @@
       }
     },
     {
+      "wait_for": "r5-late"
+    },
+    {
+      "open": "r5-late"
+    },
+    {
       "idle": true
     },
     {
@@ -529,6 +652,12 @@
           "error": null
         }
       }
+    },
+    {
+      "wait_for": "r6-late"
+    },
+    {
+      "open": "r6-late"
     },
     {
       "idle": true

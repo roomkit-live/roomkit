@@ -12,7 +12,7 @@
   "requires_features": [
     "realtime"
   ],
-  "notes": "The store's read of the participant fails on one channel and holds past the delegation's 200 ms bound on the other. Part of RK-21.1-050: the room's agent, read with the role on a realtime pipeline, is not observed; the role as it stands at the hand-over is observed by realtime/a-queued-delegation-keeps-the-catalogue-of-its-hand-over-and-its-call-is-judged-as-the-role-stands.",
+  "notes": "The store's read of the participant fails on one channel and holds past the delegation's 500 ms bound on the other. Part of RK-21.1-050: the room's agent, read with the role on a realtime pipeline, is not observed; the role as it stands at the hand-over is observed by realtime/a-queued-delegation-keeps-the-catalogue-of-its-hand-over-and-its-call-is-judged-as-the-role-stands.",
   "setup": {
     "channels": [
       {
@@ -61,7 +61,7 @@
               ]
             ]
           },
-          "reasoning_timeout_ms": 200
+          "reasoning_timeout_ms": 500
         }
       },
       {

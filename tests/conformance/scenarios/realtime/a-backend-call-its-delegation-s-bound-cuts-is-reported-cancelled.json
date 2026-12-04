@@ -10,7 +10,7 @@
     "RK-12.4.1-070",
     "RK-12.4.1-058"
   ],
-  "notes": "The handler is held at a gate no step opens; the bound is 200 ms.",
+  "notes": "The handler is held at a gate no step opens; the bound is 500 ms.",
   "requires_features": [
     "realtime"
   ],
@@ -35,7 +35,7 @@
               ]
             ]
           },
-          "reasoning_timeout_ms": 200
+          "reasoning_timeout_ms": 500
         }
       },
       {

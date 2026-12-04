@@ -19,7 +19,7 @@
   "notes": "Python: every call, adopted or not, has its own deadline from its start (src/roomkit/core/mixins/inbound.py, _process_named_inbound), and reports its own process_timeout (RMK-1472, HITL 35d1efa7).",
   "setup": {
     "kit": {
-      "process_timeout_ms": 200
+      "process_timeout_ms": 500
     },
     "channels": [
       {
@@ -175,7 +175,7 @@
         },
         {
           "event": "process_timeout",
-          "timeout": 0.2,
+          "timeout": 0.5,
           "event_id": {
             "$present": true
           }

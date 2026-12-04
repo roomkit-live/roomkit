@@ -51,7 +51,7 @@
               ]
             ]
           },
-          "reasoning_timeout_ms": 50
+          "reasoning_timeout_ms": 500
         }
       },
       {

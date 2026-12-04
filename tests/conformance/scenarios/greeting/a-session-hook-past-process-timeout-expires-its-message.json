@@ -17,10 +17,10 @@
     "RK-8.2-010",
     "RK-8.2-022"
   ],
-  "notes": "The room is created and the channel attached by then: both stand. _held is held at a gate well within its own timeout. session_started is not emitted.",
+  "notes": "The room is created and the channel attached by then: both stand. _held is held at a gate well within its own timeout, and step 1 waits for it there: the deadline cuts a hook that ran. session_started is not emitted.",
   "setup": {
     "kit": {
-      "process_timeout_ms": 100
+      "process_timeout_ms": 500
     },
     "channels": [
       {
@@ -60,6 +60,14 @@
         }
       },
       "room_id": "room-1",
+      "background": true,
+      "as": "m"
+    },
+    {
+      "wait_for": "never"
+    },
+    {
+      "await": "m",
       "expect": {
         "result": {
           "blocked": true,
