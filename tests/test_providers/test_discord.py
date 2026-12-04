@@ -346,12 +346,14 @@ class TestDiscordBotProvider:
     ) -> None:
         """A URL that alone passes the 2000 characters of a content cannot
         be sent: a failed result, before any request, where Discord answered
-        400 (50035); a composite's part alike, before any part is sent."""
+        400 (50035); a composite's part alike, after a media that can be,
+        before any part is sent."""
         source = _make_source()
         provider = DiscordBotProvider(source)
         media = MediaContent(url=_url_of_length(2001), mime_type="image/png", caption=caption)
+        sendable = MediaContent(url=_url_of_length(33), mime_type="image/png")
         content: EventContent = (
-            CompositeContent(parts=[TextContent(body="Here it is"), media])
+            CompositeContent(parts=[TextContent(body="Here it is"), sendable, media])
             if in_composite
             else media
         )
@@ -595,14 +597,15 @@ class TestDiscordBotProvider:
     ) -> None:
         """A ``data:`` URI whose payload does not decode is refused before
         Discord is asked, where its text was sent as the message; a
-        composite's part alike, in a composite of its own included, before
-        any part is sent."""
+        composite's part alike, after a media that decodes, in a composite of
+        its own included, before any part is sent."""
         source = _make_source()
         provider = DiscordBotProvider(source)
         media = MediaContent(url="data:image/png;base64,abc", mime_type="image/png")
         nested = CompositeContent(parts=[media])
+        decodes = MediaContent(url=PNG_URI, mime_type="image/png")
         content: EventContent = (
-            CompositeContent(parts=[TextContent(body="Here it is"), nested])
+            CompositeContent(parts=[TextContent(body="Here it is"), decodes, nested])
             if in_composite
             else media
         )
