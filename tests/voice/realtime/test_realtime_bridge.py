@@ -7,13 +7,16 @@ from typing import Any
 from unittest.mock import MagicMock
 
 import numpy as np
+import pytest
 
+from roomkit.video.avatar import MockAvatarProvider
 from roomkit.video.events import VideoDetectionEvent
 from roomkit.video.pipeline.config import VideoPipelineConfig
 from roomkit.video.pipeline.filter.mock_face_touch import MockFaceTouchFilter
 from roomkit.video.video_frame import VideoFrame
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
-from roomkit.voice.base import VoiceSession
+from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.bridge import RealtimeAVBridge
 from roomkit.voice.realtime.mock import MockRealtimeAudioVideoProvider, MockRealtimeProvider
 
@@ -82,6 +85,395 @@ class TestRealtimeAVBridge:
         await bridge.close()
         # Provider should be closed
         assert any(c.method == "close" for c in provider.calls)
+
+
+class _GatedAvatar(MockAvatarProvider):
+    """A mock avatar whose start() waits for its gate, when it has one, and
+    counts its starts; with *failing*, its first start fails. With
+    *failing_once_open* it fails after opening its session, and with
+    *opening_first* it opens it before waiting for its gate: the session
+    stays open until stop(), as Anam's does."""
+
+    def __init__(
+        self,
+        *,
+        failing: bool = False,
+        failing_once_open: bool = False,
+        opening_first: bool = False,
+    ) -> None:
+        super().__init__()
+        self.starting = asyncio.Event()
+        self.gate: asyncio.Event | None = None
+        self.starts = 0
+        self.session_open = False
+        self._failing = failing
+        self._failing_once_open = failing_once_open
+        self._opening_first = opening_first
+
+    async def start(self, reference_image: bytes, *, width: int = 512, height: int = 512) -> None:
+        self.starts += 1
+        self.session_open = self._opening_first
+        self.starting.set()
+        if self.gate is not None:
+            await self.gate.wait()
+        if self._failing and self.starts == 1:
+            raise ConnectionError("the avatar service refused the session")
+        self.session_open = True
+        if self._failing_once_open:
+            raise ConnectionError("the avatar's audio input was refused")
+        await super().start(reference_image, width=width, height=height)
+
+    async def stop(self) -> None:
+        self.session_open = False
+        await super().stop()
+
+
+class _GatedProvider(MockRealtimeProvider):
+    """A mock realtime provider whose connect() waits for its gate, then
+    fails on a session disconnected meanwhile, as the mock does, or ends its
+    handshake anyway (*lenient*). A session is open from the end of its
+    handshake, as an Anam session is, to its disconnect, which waits for
+    ``disconnect_gate`` when set, or to its close(), which raises
+    *close_error* once every session is closed, as ElevenLabs' raises a
+    disconnect's failure."""
+
+    def __init__(self, *, lenient: bool = False, close_error: Exception | None = None) -> None:
+        super().__init__()
+        self.connecting = asyncio.Event()
+        self.gate = asyncio.Event()
+        self.gate.set()
+        self.disconnecting = asyncio.Event()
+        self.disconnect_gate: asyncio.Event | None = None
+        self.open_sessions: set[str] = set()
+        self._lenient = lenient
+        self._close_error = close_error
+
+    async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
+        self.connecting.set()
+        await self.gate.wait()
+        if not (self._lenient and session.state == VoiceSessionState.ENDED):
+            await super().connect(session, **kwargs)
+        self.open_sessions.add(session.id)
+
+    async def disconnect(self, session: VoiceSession) -> None:
+        self.disconnecting.set()
+        if self.disconnect_gate is not None:
+            await self.disconnect_gate.wait()
+        self.open_sessions.discard(session.id)
+        await super().disconnect(session)
+
+    async def close(self) -> None:
+        self.open_sessions.clear()
+        await super().close()
+        if self._close_error is not None:
+            raise self._close_error
+
+
+def _call(name: str = "call-1") -> VoiceSession:
+    return VoiceSession(id=name, room_id="r", participant_id="p", channel_id="voice")
+
+
+class TestRealtimeAVBridgeClose:
+    """A closed bridge connects no call and leaves its avatar stopped, in
+    whatever order connect() and close() run (RMK-2412): a connect() during
+    or after close() started the avatar again, a paid session nobody
+    stops."""
+
+    async def test_a_connect_after_close_is_refused(self) -> None:
+        provider = _GatedProvider()
+        avatar = _GatedAvatar()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        await bridge.close()
+
+        with pytest.raises(RuntimeError, match="RealtimeAVBridge is closed"):
+            await bridge.connect(_call())
+
+        assert (avatar.starts, avatar.is_started) == (0, False)
+        assert not provider.connecting.is_set()
+
+    async def test_a_close_during_the_avatar_s_start_leaves_it_stopped(self) -> None:
+        """The call is refused before the provider is asked to connect it,
+        and the provider is closed before close() waits for the start."""
+        provider = _GatedProvider()
+        avatar = _GatedAvatar()
+        avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        connecting = asyncio.create_task(bridge.connect(_call()))
+        await avatar.starting.wait()
+
+        closing = asyncio.create_task(bridge.close())
+        await asyncio.sleep(0)
+        assert any(c.method == "close" for c in provider.calls)
+        avatar.gate.set()
+        await asyncio.wait_for(closing, 1)
+
+        with pytest.raises(RuntimeError, match="closed"):
+            await asyncio.wait_for(connecting, 1)
+        assert not avatar.is_started
+        assert not provider.connecting.is_set()
+
+    @pytest.mark.parametrize(
+        ("failing", "first_error"),
+        [(False, RuntimeError), (True, ConnectionError)],
+        ids=["start-succeeds", "start-fails"],
+    )
+    async def test_connects_racing_a_close_leave_the_avatar_stopped(
+        self, failing: bool, first_error: type[Exception]
+    ) -> None:
+        """Two calls connect, the second while the first starts the avatar,
+        and the bridge closes before the start ends: both calls are refused,
+        the first with its start's failure where it fails, and the avatar,
+        started once, is stopped; the second never starts it once the bridge
+        is closing."""
+        provider = _GatedProvider()
+        avatar = _GatedAvatar(failing=failing)
+        avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        first = asyncio.create_task(bridge.connect(_call("call-1")))
+        await avatar.starting.wait()
+        second = asyncio.create_task(bridge.connect(_call("call-2")))
+        await asyncio.sleep(0)
+
+        closing = asyncio.create_task(bridge.close())
+        await asyncio.sleep(0)
+        avatar.gate.set()
+        await asyncio.wait_for(closing, 1)
+
+        results = await asyncio.wait_for(asyncio.gather(first, second, return_exceptions=True), 1)
+        assert [type(r) for r in results] == [first_error, RuntimeError]
+        assert (avatar.starts, avatar.is_started) == (1, False)
+        assert not provider.connecting.is_set()
+
+    async def test_a_close_given_up_during_the_avatar_s_start_still_stops_it(self) -> None:
+        """As the SIP Anam examples close the bridge, under a timeout
+        (``wait_for(bridge.close(), 5.0)``) an avatar's start can outlast:
+        close() gives up behind the start, which then stops the avatar
+        itself; the provider is closed before close() waits for it."""
+        provider = _GatedProvider()
+        avatar = _GatedAvatar()
+        avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        connecting = asyncio.create_task(bridge.connect(_call()))
+        await avatar.starting.wait()
+
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(bridge.close(), 0.05)
+        avatar.gate.set()
+
+        with pytest.raises(RuntimeError, match="closed"):
+            await asyncio.wait_for(connecting, 1)
+        assert (avatar.starts, avatar.is_started) == (1, False)
+        assert any(c.method == "close" for c in provider.calls)
+        assert not provider.connecting.is_set()
+
+    async def test_a_connect_while_close_disconnects_a_call_is_refused(self) -> None:
+        """The bridge is closed before close() disconnects its calls: a
+        connect() while a disconnect is under way never reaches the
+        provider."""
+        provider = _GatedProvider()
+        provider.disconnect_gate = asyncio.Event()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=_GatedAvatar())
+        await bridge.connect(_call("call-1"))
+        closing = asyncio.create_task(bridge.close())
+        await provider.disconnecting.wait()
+
+        with pytest.raises(RuntimeError, match="RealtimeAVBridge is closed"):
+            await bridge.connect(_call("call-2"))
+        provider.disconnect_gate.set()
+        await asyncio.wait_for(closing, 1)
+
+        connected = [c.args["session_id"] for c in provider.calls if c.method == "connect"]
+        assert connected == ["call-1"]
+        assert provider.open_sessions == set()
+
+    async def test_a_provider_close_that_raises_still_stops_the_avatar(self) -> None:
+        """The error reaches the caller, and the avatar, a paid session, is
+        stopped all the same."""
+        provider = _GatedProvider(close_error=ConnectionError("socket already gone"))
+        avatar = _GatedAvatar()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        await bridge.connect(_call())
+
+        with pytest.raises(ConnectionError, match="socket already gone"):
+            await bridge.close()
+
+        assert (avatar.starts, avatar.is_started) == (1, False)
+
+    @pytest.mark.parametrize(
+        "close_error",
+        [None, ConnectionError("socket already gone")],
+        ids=["provider-closes", "provider-close-raises"],
+    )
+    async def test_a_close_given_up_while_it_disconnects_still_releases_all(
+        self, close_error: Exception | None
+    ) -> None:
+        """A timeout around close() that ends while a disconnect is under way:
+        the provider is closed and the avatar stopped all the same, the
+        calls left are forgotten, and the caller sees the timeout, whatever
+        the provider's close() raises meanwhile."""
+        provider = _GatedProvider(close_error=close_error)
+        provider.disconnect_gate = asyncio.Event()
+        avatar = _GatedAvatar()
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend, avatar=avatar)
+        await bridge.connect(_call("call-1"))
+        await bridge.connect(_call("call-2"))
+
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(bridge.close(), 0.05)
+
+        assert not avatar.is_started
+        assert any(c.method == "close" for c in provider.calls)
+        assert provider.open_sessions == set()
+        # The call close() never reached is no longer bridged: its audio
+        # stays out of the closed provider.
+        await backend.simulate_audio_received(_call("call-2"), AudioFrame(data=b"\x00\x00"))
+        await asyncio.sleep(0)
+        assert not any(c.method == "send_audio" for c in provider.calls)
+
+    async def test_a_close_given_up_while_it_disconnects_never_waits_for_a_start(
+        self,
+    ) -> None:
+        """Its timeout ends close() while an avatar start is still under way:
+        the start, once it ends, stops the avatar itself."""
+        provider = _GatedProvider()
+        provider.disconnect_gate = asyncio.Event()
+        avatar = _GatedAvatar()
+        avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        connecting = asyncio.create_task(bridge.connect(_call()))
+        await avatar.starting.wait()
+
+        closing = asyncio.create_task(asyncio.wait_for(bridge.close(), 0.05))
+        done, _ = await asyncio.wait({closing}, timeout=1)
+        avatar.gate.set()
+
+        assert closing in done
+        with pytest.raises(TimeoutError):
+            closing.result()
+        with pytest.raises(RuntimeError, match="closed"):
+            await asyncio.wait_for(connecting, 1)
+        assert (avatar.starts, avatar.is_started) == (1, False)
+
+    @pytest.mark.parametrize("cut", ["while-disconnecting", "while-waiting"])
+    async def test_a_start_that_fails_once_the_bridge_closed_ends_its_session(
+        self, cut: str
+    ) -> None:
+        """A close() its timeout ends while the avatar starts, the start then
+        failing once its session is open: the start closes that session."""
+        provider = _GatedProvider()
+        if cut == "while-disconnecting":
+            provider.disconnect_gate = asyncio.Event()
+        avatar = _GatedAvatar(failing_once_open=True)
+        avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        connecting = asyncio.create_task(bridge.connect(_call()))
+        await avatar.starting.wait()
+
+        closing = asyncio.create_task(asyncio.wait_for(bridge.close(), 0.05))
+        done, _ = await asyncio.wait({closing}, timeout=1)
+        avatar.gate.set()
+
+        assert closing in done
+        with pytest.raises(TimeoutError):
+            closing.result()
+        with pytest.raises(ConnectionError, match="audio input"):
+            await asyncio.wait_for(connecting, 1)
+        assert not avatar.session_open
+
+    async def test_a_start_cancelled_once_the_bridge_closed_ends_its_session(self) -> None:
+        """A close() its timeout ends while the avatar starts, then the start
+        cancelled with its session open, as a shutdown cancels the tasks
+        left: the start closes that session."""
+        avatar = _GatedAvatar(opening_first=True)
+        avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(_GatedProvider(), MockVoiceBackend(), avatar=avatar)
+        connecting = asyncio.create_task(bridge.connect(_call()))
+        await avatar.starting.wait()
+
+        with pytest.raises(TimeoutError):
+            await asyncio.wait_for(bridge.close(), 0.05)
+        connecting.cancel()
+
+        with pytest.raises(asyncio.CancelledError):
+            await connecting
+        assert not avatar.session_open
+
+    async def test_a_close_run_by_a_cancelled_task_raises_and_waits(self) -> None:
+        """A shutdown's cleanup: close() awaited by a task already cancelled
+        is not itself cancelled. It waits for the avatar's start under way,
+        and the provider's error reaches it, where it returned at once with
+        the error logged."""
+        provider = _GatedProvider(close_error=ConnectionError("socket already gone"))
+        avatar = _GatedAvatar()
+        gate = avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        connecting = asyncio.create_task(bridge.connect(_call()))
+        await avatar.starting.wait()
+        raised: list[BaseException] = []
+        waited: list[bool] = []
+
+        async def serve() -> None:
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                try:
+                    await bridge.close()
+                except ConnectionError as exc:
+                    raised.append(exc)
+                waited.append(gate.is_set())
+                raise
+
+        serving = asyncio.create_task(serve())
+        await asyncio.sleep(0)
+        serving.cancel()
+        await asyncio.sleep(0)
+        gate.set()
+        await asyncio.gather(serving, return_exceptions=True)
+
+        assert [str(exc) for exc in raised] == ["socket already gone"]
+        assert waited == [True]
+        assert serving.cancelled()
+        with pytest.raises(RuntimeError, match="closed"):
+            await asyncio.wait_for(connecting, 1)
+        assert (avatar.starts, avatar.is_started) == (1, False)
+
+    @pytest.mark.parametrize("lenient", [False, True], ids=["provider-fails", "provider-connects"])
+    async def test_a_close_while_the_provider_connects_refuses_the_call(
+        self, lenient: bool
+    ) -> None:
+        """Whether the provider's handshake fails on the call close()
+        disconnected or ends anyway, the call is refused, and a session its
+        handshake opened is disconnected: the provider holds none."""
+        provider = _GatedProvider(lenient=lenient)
+        provider.gate.clear()
+        avatar = _GatedAvatar()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        connecting = asyncio.create_task(bridge.connect(_call()))
+        await provider.connecting.wait()
+
+        await asyncio.wait_for(bridge.close(), 1)
+        provider.gate.set()
+
+        with pytest.raises(RuntimeError, match="closed"):
+            await asyncio.wait_for(connecting, 1)
+        assert not avatar.is_started
+        assert provider.open_sessions == set()
+
+    async def test_calls_connecting_at_once_start_the_avatar_once(self) -> None:
+        avatar = _GatedAvatar()
+        avatar.gate = asyncio.Event()
+        bridge = RealtimeAVBridge(MockRealtimeProvider(), MockVoiceBackend(), avatar=avatar)
+        first = asyncio.create_task(bridge.connect(_call("call-1")))
+        await avatar.starting.wait()
+        second = asyncio.create_task(bridge.connect(_call("call-2")))
+        await asyncio.sleep(0)
+        avatar.gate.set()
+
+        await asyncio.wait_for(asyncio.gather(first, second), 1)
+        await bridge.close()
+
+        assert (avatar.starts, avatar.is_started) == (1, False)
 
 
 def _frame() -> VideoFrame:

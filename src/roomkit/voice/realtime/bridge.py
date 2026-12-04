@@ -207,6 +207,11 @@ class RealtimeAVBridge:
         self._voice = voice
         self._video_fps = video_fps
         self._calls: dict[str, _CallState] = {}
+        # Set at the start of close(): a closed bridge connects no call.
+        self._closed = False
+        # Held while the avatar starts or closes, so that two calls start
+        # it once and close() ends with it stopped.
+        self._avatar_lock = asyncio.Lock()
         self._video_taps: list[Callable[..., Any]] = []
         self._on_call = on_call
         self._on_call_ended = on_call_ended
@@ -283,7 +288,14 @@ class RealtimeAVBridge:
 
         Returns:
             The provider-side VoiceSession.
+
+        Raises:
+            RuntimeError: The bridge is closed, or closed before the call
+                connected; the call is dropped and the avatar left as
+                ``close()`` leaves it, stopped.
         """
+        if self._closed:
+            raise RuntimeError("RealtimeAVBridge is closed")
         caller = participant_id or backend_session.participant_id or "unknown"
         provider_session = VoiceSession(
             id=backend_session.id,
@@ -292,13 +304,15 @@ class RealtimeAVBridge:
             channel_id="realtime-av-bridge",
             state=VoiceSessionState.CONNECTING,
         )
-        self._calls[backend_session.id] = _CallState(
+        state = _CallState(
             backend_session=backend_session,
             provider_session=provider_session,
         )
-        # Start avatar if not yet started (first call triggers it)
-        if self._avatar is not None and not self._avatar.is_started:
-            await self._avatar.start(b"")
+        self._calls[backend_session.id] = state
+        await self._start_avatar()
+        if self._closed:
+            self._calls.pop(backend_session.id, None)
+            raise RuntimeError("RealtimeAVBridge closed while the call connected")
 
         # Pre-warm the SIP audio pacer so the first audio chunk isn't delayed
         ensure_pacer = getattr(self._backend, "_ensure_pacer", None)
@@ -306,25 +320,8 @@ class RealtimeAVBridge:
             with contextlib.suppress(Exception):
                 ensure_pacer(backend_session)
 
-        # Send placeholder frame while provider negotiates (3-5s)
-        placeholder_task: asyncio.Task[None] | None = None
-        if self._connecting_frame is not None and self._encoder is not None:
-            state = self._calls[backend_session.id]
-            placeholder_task = asyncio.create_task(
-                self._send_connecting_loop(state),
-                name=f"connecting_placeholder:{backend_session.id}",
-            )
-
         t0 = time.monotonic()
-        try:
-            await self._provider.connect(
-                provider_session,
-                system_prompt=self._system_prompt,
-                voice=self._voice,
-                output_sample_rate=self._provider_rate,
-            )
-        finally:
-            await cancel_and_wait(placeholder_task)
+        await self._connect_provider(state)
 
         # If the backend session died during the provider negotiation
         # (e.g. SIP BYE during the 3-4s WebRTC handshake), disconnect
@@ -334,6 +331,8 @@ class RealtimeAVBridge:
                 "Backend session ended during provider negotiation, disconnecting",
             )
             await self._provider.disconnect(provider_session)
+            if self._closed:
+                raise RuntimeError("RealtimeAVBridge closed while the call connected")
             return provider_session
 
         logger.info(
@@ -343,6 +342,48 @@ class RealtimeAVBridge:
             (time.monotonic() - t0) * 1000,
         )
         return provider_session
+
+    async def _start_avatar(self) -> None:
+        """Start the avatar for a call, once: a call that connects while
+        another starts it waits for that start. Nothing once the bridge
+        closed; close() waits for a start under way, then stops the avatar.
+        A start the bridge closed during stops the avatar itself, whether it
+        succeeds, fails or is cancelled, as close() may have given up waiting
+        for it (a timeout around close()), and a failed start may leave its
+        session open."""
+        if self._avatar is None:
+            return
+        async with self._avatar_lock:
+            if not self._closed and not self._avatar.is_started:
+                try:
+                    await self._avatar.start(b"")
+                finally:
+                    if self._closed:
+                        await self._avatar.close()
+
+    async def _connect_provider(self, state: _CallState) -> None:
+        """Connect *state*'s call to the provider, sending the placeholder
+        frame while it negotiates (3-5s). A failure once the bridge closed,
+        which disconnected the call under way, is the closed refusal."""
+        placeholder_task: asyncio.Task[None] | None = None
+        if self._connecting_frame is not None and self._encoder is not None:
+            placeholder_task = asyncio.create_task(
+                self._send_connecting_loop(state),
+                name=f"connecting_placeholder:{state.backend_session.id}",
+            )
+        try:
+            await self._provider.connect(
+                state.provider_session,
+                system_prompt=self._system_prompt,
+                voice=self._voice,
+                output_sample_rate=self._provider_rate,
+            )
+        except Exception as exc:
+            if self._closed:
+                raise RuntimeError("RealtimeAVBridge closed while the call connected") from exc
+            raise
+        finally:
+            await cancel_and_wait(placeholder_task)
 
     async def disconnect(self, session_id: str) -> None:
         """Disconnect a bridged session."""
@@ -359,20 +400,57 @@ class RealtimeAVBridge:
         )
 
     async def close(self) -> None:
-        """Disconnect all active calls and clean up."""
+        """Disconnect all active calls and clean up.
+
+        A closed bridge connects no call: a ``connect()`` after this, or one
+        under way, raises, and the avatar ends stopped, after a start under
+        way. The provider is closed and the avatar stopped whatever a
+        disconnect or the provider's close raises, and when close() is
+        cancelled (a timeout around it). The caller gets the last error
+        raised, the one before it as its ``__context__``: the provider's
+        error, or the avatar's when its stop fails too.
+        """
+        self._closed = True
+        # A task already cancelled may await close() as its cleanup (a
+        # shutdown's): only a cancellation of close() itself counts.
+        since = _cancel_requests()
         try:
             for sid in list(self._calls):
                 await self.disconnect(sid)
-            if self._encode_pool:
-                self._encode_pool.shutdown(wait=False)
-            if self._encoder:
-                self._encoder.close()
-            if self._avatar is not None:
-                await self._avatar.close()
-            await self._provider.close()
         finally:
-            if self._video_pipeline is not None:
-                await self._video_pipeline.aclose()
+            await self._release(since)
+
+    async def _release(self, since: int) -> None:
+        """Forget the calls left, close the encoders and the provider, then
+        stop the avatar and the video pipeline, each whatever the one before
+        raised; *since*, the cancellations of the task when close() began."""
+        self._calls.clear()
+        if self._encode_pool:
+            self._encode_pool.shutdown(wait=False)
+        if self._encoder:
+            self._encoder.close()
+        try:
+            # The provider first, so that its sessions end without waiting
+            # for an avatar's start under way below.
+            await _closing(self._provider.close(), "the realtime provider's close", since)
+        finally:
+            try:
+                await _closing(self._stop_avatar(since), "the avatar's stop", since)
+            finally:
+                if self._video_pipeline is not None:
+                    pipeline = self._video_pipeline.aclose()
+                    await _closing(pipeline, "the video pipeline's close", since)
+
+    async def _stop_avatar(self, since: int) -> None:
+        """Stop the avatar under its lock, after a start under way; while
+        close() is being cancelled, not after one: that start stops the
+        avatar itself once it finds the bridge closed."""
+        if self._avatar is None:
+            return
+        if _cancel_requests() > since and self._avatar_lock.locked():
+            return
+        async with self._avatar_lock:
+            await self._avatar.close()
 
     # -- Backend → Provider (user audio in) ------------------------------------
 
@@ -617,6 +695,27 @@ class RealtimeAVBridge:
     ) -> None:
         if self._on_transcription is not None and is_final:
             self._on_transcription(role, text, is_final)
+
+
+def _cancel_requests() -> int:
+    """The cancellations of the running task it has not absorbed: one more
+    than when close() began, and close() is being cancelled (a timeout
+    around it, for one)."""
+    task = asyncio.current_task()
+    return task.cancelling() if task is not None else 0
+
+
+async def _closing(step: Awaitable[None], what: str, since: int) -> None:
+    """Await *step*, one of close()'s releases, *since* the cancellations of
+    the task when close() began. Its error propagates, save while close()
+    is being cancelled: it is logged then, so that it does not take the
+    cancellation's place."""
+    try:
+        await step
+    except Exception:
+        if _cancel_requests() <= since:
+            raise
+        logger.warning("RealtimeAVBridge: %s failed as close() was cancelled", what, exc_info=True)
 
 
 async def _awaited(awaitable: Awaitable[Any]) -> None:
