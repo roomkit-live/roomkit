@@ -1,0 +1,210 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "acp/close-session-returns-while-a-refused-setup-s-close-is-held",
+  "title": "Closing the Room's ACP session returns at once while the agent holds a refused setup's session/close",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-547",
+    "RK-6.4-548",
+    "RK-6.4-549",
+    "RK-6.4-550"
+  ],
+  "notes": "Python: ACPChannel.close_session takes the Room's turn and opening locks, which the release of a refused session does not hold: the release runs in a task of its own that the refused turn and the Room's next opening wait for (_releases). The agent refuses the session's setup and holds its session/close, which the turn waits for (RK-6.4-550); a cancel ends that wait (RK-6.4-548), and close_session returns false, the Room having no session, before the close is answered (RK-6.4-549); the next turn opens the next session once it is. Actual public calls and wire ordering; no runner mutation of channel state. That the channel's close ends a held release has no wire of its own: roomkit-rs tests it (RMK-2472).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "coder",
+        "type": "ai",
+        "acp": {
+          "cwd": "/srv/project",
+          "agent": {
+            "set_config_options": [
+              {
+                "error": {
+                  "code": -32602,
+                  "message": "mode refused"
+                }
+              }
+            ],
+            "close_sessions": [
+              {
+                "gate": "closing"
+              }
+            ]
+          },
+          "session_config": {
+            "mode": "default"
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "coder",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "response",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "background": true,
+      "as": "turn"
+    },
+    {
+      "wait_for": "closing"
+    },
+    {
+      "call": "acp.cancel",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "await": "turn",
+      "expect": {
+        "result": {
+          "error": null,
+          "response_metadata": {
+            "acp": {
+              "protocol_version": 1,
+              "interrupted": true,
+              "prompt_returned": {
+                "$absent": true
+              },
+              "stop_reason": {
+                "$absent": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel_call",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "verb": "close_session",
+      "arguments": {},
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "open": "closing"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "After cancellation"
+        }
+      },
+      "expect": {
+        "result": {
+          "error": null,
+          "response_metadata": {
+            "acp": {
+              "protocol_version": 1,
+              "interrupted": {
+                "$absent": true
+              },
+              "prompt_returned": true,
+              "stop_reason": {
+                "$absent": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "acp_wire": {
+      "coder": [
+        {
+          "method": "initialize"
+        },
+        {
+          "method": "session/new"
+        },
+        {
+          "method": "session/set_config_option",
+          "params": {
+            "sessionId": "session-1"
+          }
+        },
+        {
+          "method": "session/close",
+          "params": {
+            "sessionId": "session-1"
+          }
+        },
+        {
+          "method": "session/new"
+        },
+        {
+          "method": "session/set_config_option",
+          "params": {
+            "sessionId": "session-2"
+          }
+        },
+        {
+          "method": "session/prompt",
+          "params": {
+            "sessionId": "session-2"
+          }
+        }
+      ]
+    },
+    "hooks": {
+      "response": [
+        {
+          "response": {
+            "loop_end_reason": "completed"
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,345 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "acp/cancel-during-a-detach-s-close-leaves-the-close-alone",
+  "title": "A cancel while the agent holds a detached session's close finds no turn and leaves the close alone",
+  "rules": [
+    "§6.4",
+    "§10.6.3"
+  ],
+  "requirements": [
+    "RK-6.4-498",
+    "RK-6.4-499"
+  ],
+  "notes": "Python: ACPChannel.on_room_detached closes the session in a task of the channel's (_close_detached, _closings), which ACPChannel.cancel does not reach: the room has no turn and no session once its session is forgotten. The agent holds the detached session's session/close; a cancel for the room returns false and sends nothing, and the close is answered once the agent does. Actual public calls and ordered ACP RPCs; no runner mutation of channel state (RMK-2481).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "coder",
+        "type": "ai",
+        "acp": {
+          "cwd": "/srv/project",
+          "agent": {
+            "new_sessions": [
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "large",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "large",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "set_config_options": [
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "small",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "default",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "close_sessions": [
+              {
+                "gate": "closing"
+              }
+            ]
+          },
+          "session_config": {
+            "model": "default"
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "coder",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel_call",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "verb": "set_config_option",
+      "arguments": {
+        "config_id": "model",
+        "value": "small"
+      },
+      "expect": {
+        "result": {
+          "model": "small"
+        }
+      }
+    },
+    {
+      "call": "get_room",
+      "room_id": "room-1",
+      "expect": {
+        "result": {
+          "metadata": {
+            "roomkit:channel_state:coder": {
+              "config": {
+                "model": "small"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "detach_channel",
+      "channel_id": "coder",
+      "room_id": "room-1"
+    },
+    {
+      "wait_for": "closing"
+    },
+    {
+      "call": "acp.cancel",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "expect": {
+        "result": false
+      }
+    },
+    {
+      "call": "get_room",
+      "room_id": "room-1",
+      "expect": {
+        "result": {
+          "metadata": {
+            "roomkit:channel_state:coder": {
+              "$absent": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "attach_channel",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "category": "intelligence"
+    },
+    {
+      "open": "closing"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "error": null,
+          "response_metadata": {
+            "acp": {
+              "protocol_version": 1,
+              "interrupted": {
+                "$absent": true
+              },
+              "prompt_returned": true,
+              "stop_reason": {
+                "$absent": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "channel_call",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "verb": "session_config",
+      "expect": {
+        "result": {
+          "model": "default"
+        }
+      }
+    },
+    {
+      "call": "get_room",
+      "room_id": "room-1",
+      "expect": {
+        "result": {
+          "metadata": {
+            "roomkit:channel_state:coder": {
+              "$absent": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "acp_wire": {
+      "coder": [
+        {
+          "method": "initialize"
+        },
+        {
+          "method": "session/new",
+          "params": {
+            "cwd": "/srv/project",
+            "_meta": {
+              "roomkit.live/roomId": "room-1",
+              "roomkit.live/sessionScope": "room"
+            }
+          }
+        },
+        {
+          "method": "session/set_config_option",
+          "params": {
+            "configId": "model",
+            "value": "small",
+            "sessionId": "session-1"
+          }
+        },
+        {
+          "method": "session/close",
+          "params": {
+            "sessionId": "session-1"
+          }
+        },
+        {
+          "method": "session/new",
+          "params": {
+            "cwd": "/srv/project",
+            "_meta": {
+              "roomkit.live/roomId": "room-1",
+              "roomkit.live/sessionScope": "room"
+            }
+          }
+        },
+        {
+          "method": "session/set_config_option",
+          "params": {
+            "configId": "model",
+            "value": "default",
+            "sessionId": "session-2"
+          }
+        },
+        {
+          "method": "session/prompt",
+          "params": {
+            "sessionId": "session-2"
+          }
+        }
+      ]
+    }
+  }
+}

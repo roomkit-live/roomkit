@@ -1,0 +1,289 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "acp/standalone-second-cancel-during-the-cut-session-s-close",
+  "title": "A second cancel while the agent holds a cut standalone session's close ends the turn, the close already sent",
+  "rules": [
+    "§6.4",
+    "§10.1.1 step 7"
+  ],
+  "requirements": [
+    "RK-10.1.1-034",
+    "RK-10.1.1-037",
+    "RK-6.4-474"
+  ],
+  "notes": "Python: channels/_acp_turn.py::_prepared runs the standalone turn's setup in a runner a cancel stops; the cut setup closes its session in that runner (_open_turn_session, _close_turn_session), which a second cancel stops in turn. The agent holds the cut standalone session's session/close: a second cancel ends the turn, interrupted, the close already on the wire; once the agent answers, the room's next turn prompts its session. Actual public calls and ordered ACP RPCs; no runner mutation of channel state (RMK-2481).",
+  "setup": {
+    "kit": {
+      "persistence_policy": {
+        "persist_types": [
+          "message"
+        ]
+      }
+    },
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "coder",
+        "type": "ai",
+        "acp": {
+          "cwd": "/srv/project",
+          "agent": {
+            "new_sessions": [
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "small",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        },
+                        {
+                          "value": "auto",
+                          "name": "Auto"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "large",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        },
+                        {
+                          "value": "auto",
+                          "name": "Auto"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "set_config_options": [
+              {
+                "gate": "setting",
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "small",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        },
+                        {
+                          "value": "auto",
+                          "name": "Auto"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "close_sessions": [
+              {
+                "gate": "closing"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "coder",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "first"
+      },
+      "addressed_to": [
+        "coder"
+      ]
+    },
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "Summarize."
+      },
+      "addressed_to": [
+        "coder"
+      ],
+      "event_type": "instruction",
+      "standalone": true,
+      "background": true,
+      "as": "turn"
+    },
+    {
+      "wait_for": "setting"
+    },
+    {
+      "call": "acp.cancel",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "wait_for": "closing"
+    },
+    {
+      "call": "acp.cancel",
+      "channel_id": "coder",
+      "room_id": "room-1",
+      "expect": {
+        "result": true
+      }
+    },
+    {
+      "await": "turn"
+    },
+    {
+      "open": "closing"
+    },
+    {
+      "open": "setting"
+    },
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "next"
+      },
+      "addressed_to": [
+        "coder"
+      ]
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "acp_wire": {
+      "coder": [
+        {
+          "method": "initialize"
+        },
+        {
+          "method": "session/new",
+          "params": {
+            "_meta": {
+              "roomkit.live/roomId": "room-1",
+              "roomkit.live/sessionScope": "room"
+            }
+          }
+        },
+        {
+          "method": "session/prompt",
+          "params": {
+            "sessionId": "session-1"
+          }
+        },
+        {
+          "method": "session/new",
+          "params": {
+            "_meta": {
+              "roomkit.live/roomId": "room-1",
+              "roomkit.live/sessionScope": "turn"
+            }
+          }
+        },
+        {
+          "method": "session/set_config_option",
+          "params": {
+            "sessionId": "session-2",
+            "configId": "model",
+            "value": "small"
+          }
+        },
+        {
+          "method": "session/close",
+          "params": {
+            "sessionId": "session-2"
+          }
+        },
+        {
+          "method": "session/prompt",
+          "params": {
+            "sessionId": "session-1",
+            "prompt": [
+              {
+                "type": "text",
+                "text": "next"
+              }
+            ]
+          }
+        }
+      ]
+    }
+  }
+}
