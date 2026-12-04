@@ -800,6 +800,39 @@ class TestConstraints:
         assert canonical_data_uri("DATA:image/JPG;BASE64,AA==") == "data:image/jpeg;base64,AA=="
         assert canonical_data_uri("data:image/png;base64,AA==") == "data:image/png;base64,AA=="
 
+    @pytest.mark.parametrize(
+        ("unit", "octets"),
+        [
+            ("%89", 1),  # an escape
+            ("%e9", 1),  # an escape in lower case
+            ("%z", 2),  # a "%" that starts no escape stays
+            ("%4z", 3),  # as does a "%" before one hex digit
+            ("\u00e9", 2),  # a character, as its UTF-8 bytes
+        ],
+        ids=["escape", "lower-case-escape", "lone-percent", "one-hex-digit", "non-ascii"],
+    )
+    async def test_a_percent_encoded_image_is_sized_by_its_bytes(
+        self, unit: str, octets: int
+    ) -> None:
+        """A ``data:`` URI without ``;base64`` carries percent-encoded octets
+        (RFC 2397), and the 5 MiB bound reads them: it was read off the
+        payload's length as base64, which sized an image written in escapes
+        past its bytes and one written plain short of them (RMK-2419). Each
+        case writes 512 Ki units, then plain characters up to 5 MiB, then
+        to one byte past it; the payloads are built here, not at
+        collection."""
+        units = unit * (512 * 1024)
+        filled = 5 * 1024 * 1024 - 512 * 1024 * octets
+        at_bound, past = (f"data:image/png,{units}{'A' * (filled + more)}" for more in (0, 1))
+
+        sent = await _turn(_channel(), _event(_photo(at_bound)))
+        refused = await _turn(_channel(), _event(_photo(past)))
+
+        assert (len(_images(sent)), _text(refused)) == (
+            1,
+            "[Image unavailable: \u201clamp.png\u201d]",
+        )
+
     async def test_an_empty_data_uri_reads_as_unavailable(self) -> None:
         # A transport whose download failed hands an empty payload.
         context = await _turn(_channel(), _event(_photo("data:image/jpeg;base64,")))

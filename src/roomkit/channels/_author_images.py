@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import re
 from collections import OrderedDict
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
@@ -48,7 +49,7 @@ from roomkit.models.event import (
     TextContent,
 )
 from roomkit.providers.ai.base import AIImagePart, AITextPart
-from roomkit.providers.utils import to_data_uri
+from roomkit.providers.utils import _percent_decoded, is_base64_data_uri, to_data_uri
 
 logger = logging.getLogger("roomkit.channels.ai")
 
@@ -70,6 +71,10 @@ broadcasts keeping the events as stored."""
 
 DEFAULT_MAX_AUTHOR_IMAGES = 4
 """The newest author images a turn sends, history and input together."""
+
+# A lone surrogate, which no UTF-8 writes: sized as the three bytes UTF-8
+# gives any other character of its range.
+_LONE_SURROGATE = re.compile("[\ud800-\udfff]")
 
 MAX_AUTHOR_IMAGE_BYTES = 5 * 1024 * 1024
 """The size of an image every vision provider takes: Anthropic's documented
@@ -224,8 +229,18 @@ def _inline(media: MediaContent) -> AIImagePart | str:
 
 
 def _data_uri_bytes(url: str) -> int:
-    """The decoded size of a base64 ``data:`` URI, read off its length."""
-    return len(url.split(",", 1)[-1]) * 3 // 4
+    """The decoded size of a ``data:`` URI: three quarters of its payload's
+    length when base64, else the octets its payload percent-encodes (RFC
+    2397), as :func:`parse_data_uri` decodes them, which costs less than
+    counting them. A lone surrogate is sized as three bytes, never raised
+    on."""
+    payload = url.split(",", 1)[-1]
+    if is_base64_data_uri(url):
+        return len(payload) * 3 // 4
+    try:
+        return len(_percent_decoded(payload))
+    except UnicodeEncodeError:
+        return len(_percent_decoded(_LONE_SURROGATE.sub("\ufffd", payload)))
 
 
 async def _resolved(

@@ -67,6 +67,14 @@ def to_data_uri(data: bytes, mime_type: str) -> str:
     return f"data:{mime_type};base64,{base64.b64encode(data).decode('ascii')}"
 
 
+def is_base64_data_uri(url: str) -> bool:
+    """Whether the payload of the ``data:`` URI *url* is base64: its
+    header's last parameter is ``base64``, in any case, white space around it
+    aside (RFC 2397). Any other payload is percent-encoded octets."""
+    _, *parameters = url.partition(",")[0].split(";")
+    return bool(parameters) and parameters[-1].strip().lower() == "base64"
+
+
 def parse_data_uri(url: str, *, fallback_mime: str | None = None) -> tuple[str, bytes]:
     """Split a ``data:`` URI into its media type and its decoded bytes.
 
@@ -99,9 +107,9 @@ def parse_data_uri(url: str, *, fallback_mime: str | None = None) -> tuple[str, 
     if not url.startswith("data:"):
         raise ValueError(f"expected a data: URI, got a {url.split(':', 1)[0]} URL")
     header, _, payload = url.partition(",")
-    kind, *parameters = header[len("data:") :].split(";")
+    kind = header[len("data:") :].split(";", 1)[0]
     mime_type = kind or fallback_mime or "image/png"
-    if parameters and parameters[-1].strip().lower() == "base64":
+    if is_base64_data_uri(url):
         return mime_type, _base64_payload(payload)
     if not payload:
         raise ValueError("data URI carries no payload")
