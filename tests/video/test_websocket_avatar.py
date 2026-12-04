@@ -350,3 +350,74 @@ async def test_stop_closes_the_audio_socket_off_the_loop(
     await asyncio.wait_for(stopping, 1)
 
     assert socket.ended_when_let is True
+
+
+class _AudioSocket:
+    """A sync audio socket whose recv() answers the end of a turn; with
+    ``slow_close``, close() waits until ``may_close`` is set."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop, *, slow_close: bool) -> None:
+        self._loop = loop
+        self._slow_close = slow_close
+        self.closing = asyncio.Event()
+        self.may_close = threading.Event()
+        self.closed = threading.Event()
+
+    def send(self, data: bytes) -> None:
+        pass
+
+    def recv(self, timeout: float | None = None) -> bytes:
+        return b""
+
+    def close(self) -> None:
+        self._loop.call_soon_threadsafe(self.closing.set)
+        if self._slow_close:
+            self.may_close.wait(timeout=1)
+        self.closed.set()
+
+
+@pytest.mark.parametrize("story", ["fed-during-close", "connecting"])
+async def test_a_feed_from_a_thread_during_stop_leaves_no_socket_open(
+    story: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A feed from a worker thread, as an AudioVideoChannel's close leaves
+    its avatar worker feeding, leaves no audio socket open once stop() ends
+    (RMK-2390): one that began during stop()'s threaded close, and one
+    connecting when stop() ran, each opened a socket nothing closed."""
+    paths = _serve(monkeypatch, _answered, on="/start")
+    loop = asyncio.get_running_loop()
+    sockets: list[_AudioSocket] = []
+    connecting = asyncio.Event()
+    may_connect = threading.Event()
+
+    def connect(url: str, **_: Any) -> _AudioSocket:
+        first = not sockets
+        socket = _AudioSocket(loop, slow_close=story == "fed-during-close")
+        sockets.append(socket)
+        if first:
+            loop.call_soon_threadsafe(connecting.set)
+        if story == "connecting" and first:
+            may_connect.wait(timeout=1)
+        return socket
+
+    monkeypatch.setattr(websockets.sync.client, "connect", connect)
+    avatar = WebSocketAvatarProvider("http://avatar.test")
+    await avatar.start(b"png")
+
+    if story == "fed-during-close":
+        assert avatar.feed_audio(b"\x00\x00") == []
+        stopping = asyncio.create_task(avatar.stop())
+        await asyncio.wait_for(sockets[0].closing.wait(), 1)
+        fed = await asyncio.wait_for(asyncio.to_thread(avatar.feed_audio, b"\x00\x00"), 1)
+        sockets[0].may_close.set()
+        await asyncio.wait_for(stopping, 1)
+    else:
+        feeding = asyncio.create_task(asyncio.to_thread(avatar.feed_audio, b"\x00\x00"))
+        await asyncio.wait_for(connecting.wait(), 1)
+        await asyncio.wait_for(avatar.stop(), 1)
+        may_connect.set()
+        fed = await asyncio.wait_for(feeding, 1)
+
+    assert fed == []
+    assert [socket.closed.is_set() for socket in sockets] == [True]
+    assert paths == ["/start", "/stop"]

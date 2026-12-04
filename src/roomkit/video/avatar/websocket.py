@@ -29,6 +29,7 @@ import base64
 import contextlib
 import logging
 import struct
+import threading
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
 
@@ -92,6 +93,9 @@ class WebSocketAvatarProvider(AvatarProvider):
         self._http: httpx2.Client | None = None
         self._ws: ClientConnection | None = None
         self._started = False
+        # Guards the audio socket's handoff between a feeding thread and
+        # stop(): a socket opened once stop() began is closed, never kept.
+        self._ws_guard = threading.Lock()
         # start() and stop() one at a time: each awaits the service between
         # its checks and its changes.
         self._lifecycle = asyncio.Lock()
@@ -172,12 +176,29 @@ class WebSocketAvatarProvider(AvatarProvider):
     # -- WebSocket connection management ---------------------------------------
 
     def _ensure_ws(self) -> ClientConnection:
-        """Return the persistent WS connection, opening one if needed."""
-        if self._ws is None:
-            from websockets.sync.client import connect
+        """Return the persistent WS connection, opening one if needed.
 
-            self._ws = masking_url_refusal(lambda: connect(self._ws_url, close_timeout=2))
-        return self._ws
+        Raises:
+            ConnectionError: The avatar is stopped or stopping: a feed from a
+                worker thread during stop() would open a socket nothing
+                closes.
+        """
+        ws = self._ws
+        if ws is not None:
+            return ws
+        if not self._started:
+            raise ConnectionError("the avatar is stopped")
+        from websockets.sync.client import connect
+
+        ws = masking_url_refusal(lambda: connect(self._ws_url, close_timeout=2))
+        with self._ws_guard:
+            kept = self._started
+            if kept:
+                self._ws = ws
+        if not kept:
+            ws.close()
+            raise ConnectionError("the avatar stopped while its socket opened")
+        return ws
 
     def _close_ws(self) -> None:
         """Close the WS connection (idempotent)."""
@@ -268,8 +289,8 @@ class WebSocketAvatarProvider(AvatarProvider):
     # -- Server recovery -------------------------------------------------------
 
     def _try_restart(self) -> None:
-        """Re-POST /start if the server was restarted."""
-        if self._http is None or self._reference_image is None:
+        """Re-POST /start if the server was restarted; never once stopping."""
+        if not self._started or self._http is None or self._reference_image is None:
             return
         try:
             resp = self._http.post(
@@ -324,7 +345,10 @@ class WebSocketAvatarProvider(AvatarProvider):
             await self._stop()
 
     async def _stop(self) -> None:
-        ws, self._ws = self._ws, None
+        # Stopping from here: a feed in a worker thread opens no socket again.
+        with self._ws_guard:
+            self._started = False
+            ws, self._ws = self._ws, None
         if ws is not None:
             # A sync close waits up to its close_timeout for the server's
             # answer: off the loop.
@@ -336,7 +360,6 @@ class WebSocketAvatarProvider(AvatarProvider):
                     await client.post(f"{self._base_url}/stop")
             self._http.close()
             self._http = None
-        self._started = False
         self._idle_frame_cache = None
         self._reference_image = None
         logger.info("WebSocket avatar stopped")
