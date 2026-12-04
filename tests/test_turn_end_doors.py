@@ -50,23 +50,20 @@ from roomkit.voice.realtime.reasoning import (
     ReasoningRequest,
 )
 from tests.test_framework import SimpleChannel
+from tests.turn_readers import RendersStreams, first_text_read
 
 LOOKUP = AITool(name="lookup", description="Look up", parameters={"type": "object"})
 
 
 class _Slow(MockAIProvider):
-    """Streams the start of an answer, says so, then waits for the rest."""
+    """Streams the start of an answer, then waits for the rest."""
 
-    def __init__(self, started: asyncio.Event) -> None:
+    def __init__(self) -> None:
         super().__init__(streaming=True)
-        self.started = started
 
     async def generate_structured_stream(self, context: AIContext) -> AsyncIterator[StreamEvent]:
         for word in ("The ", "partial "):
             yield StreamTextDelta(text=word)
-        # The reader reads what came before the test hears it (RFC §10.6.4).
-        await asyncio.sleep(0.05)
-        self.started.set()
         await asyncio.sleep(5)
         yield StreamTextDelta(text="rest.")
 
@@ -86,19 +83,26 @@ class _ToolRound(MockAIProvider):
         return AIResponse(content="The answer.")
 
 
-async def _kit(phase: str = "text") -> tuple[RoomKit, asyncio.Event]:
-    """A room whose worker is cut while it streams text, or while a tool runs."""
-    started = asyncio.Event()
+async def _kit(phase: str, monkeypatch: pytest.MonkeyPatch) -> tuple[RoomKit, asyncio.Event]:
+    """A room whose worker is cut while it streams text, or while a tool runs;
+    the event says the cut may come. Mid-text, that is once the turn's reader
+    read its first text, where the turn began (RFC §12.2 step 13s): a
+    delegated turn's reader hands it to no channel, so the reader is watched
+    on every door. Mid-tool, the tool runs once the reader read the call's
+    start (RFC §10.6.4)."""
+    running = asyncio.Event()
 
     async def slow_tool(name: str, arguments: dict[str, Any]) -> str:
-        started.set()
+        running.set()
         await asyncio.sleep(5)
         return "found"
 
     if phase == "text":
-        worker = Agent("worker", provider=_Slow(started))
+        worker = Agent("worker", provider=_Slow())
+        started = first_text_read(monkeypatch)
     else:
         worker = Agent("worker", provider=_ToolRound(), tools=[LOOKUP], tool_handler=slow_tool)
+        started = running
     kit = RoomKit()
     kit.register_channel(SimpleChannel("tx"))
     kit.register_channel(worker)
@@ -158,11 +162,13 @@ async def _task_cancelled(kit: RoomKit, started: asyncio.Event) -> tuple[str, An
     [_room_cancelled, _delegate_cancelled, _task_cancelled],
     ids=["room", "delegate", "task-runner"],
 )
-async def test_a_turn_cancelled_from_outside_records_cancelled(door: Any, phase: str) -> None:
+async def test_a_turn_cancelled_from_outside_records_cancelled(
+    door: Any, phase: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
     """Its kept text says the turn ended ``cancelled``, whether the cancel
     came while text streamed or while a tool ran after the text was written
     at the call's boundary."""
-    kit, started = await _kit(phase)
+    kit, started = await _kit(phase, monkeypatch)
 
     room_id, turns = await door(kit, started)
     rows = await _worker_rows(kit, room_id)
@@ -482,9 +488,10 @@ async def test_a_cancelled_read_keeps_the_turns_of_the_streams_read_before() -> 
     returned (RFC §10.1 step 14): the read is cancelled during the second's
     stream, once the first's answer is stored. The caller's ``turns`` hold
     both, the first completed, the second cancelled."""
-    started, fast_returned = asyncio.Event(), asyncio.Event()
+    fast_returned = asyncio.Event()
     kit = RoomKit()
-    kit.register_channel(SimpleChannel("tx"))
+    transport = RendersStreams("tx")
+    kit.register_channel(transport)
     kit.register_channel(
         _First(
             "fast",
@@ -492,17 +499,17 @@ async def test_a_cancelled_read_keeps_the_turns_of_the_streams_read_before() -> 
             returned=fast_returned,
         )
     )
-    kit.register_channel(_Late("slow", provider=_Slow(started), after=fast_returned))
+    kit.register_channel(_Late("slow", provider=_Slow(), after=fast_returned))
     await kit.create_room(room_id="r")
     await kit.attach_channel("r", "tx")
     for agent_id in ("fast", "slow"):
         await kit.attach_channel("r", agent_id, category=ChannelCategory.INTELLIGENCE)
     message = InboundMessage(channel_id="tx", sender_id="u", content=TextContent(body="Go."))
     result = await kit.process_inbound(message, defer_delivery=True)
-    await started.wait()
-    async with asyncio.timeout(5):
-        while not [e for e in await kit.store.list_events("r") if e.source.channel_id == "fast"]:
-            await asyncio.sleep(0.01)
+    # The second's turn began once the transport rendering it was handed its
+    # first text (RFC §12.2 step 13s): the first's stream, read before it,
+    # was read to its end and its answer stored.
+    await transport.reading("slow").wait()
     assert result.delivery is not None
     final = await result.delivery.cancel()
     await kit.close()

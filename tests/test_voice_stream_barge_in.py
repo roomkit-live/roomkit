@@ -144,7 +144,11 @@ class _RoundAI(_HeldAI):
 
 
 class _SentenceTTS(TTSProvider):
-    """One audio chunk per sentence, synthesized as each sentence is read."""
+    """One audio chunk per sentence, synthesized as each sentence is read;
+    ``heard`` is set once one stream handed it every sentence of ``HEARD``."""
+
+    def __init__(self) -> None:
+        self.heard = asyncio.Event()
 
     @property
     def supports_streaming_input(self) -> bool:
@@ -161,7 +165,11 @@ class _SentenceTTS(TTSProvider):
     async def synthesize_stream_input(
         self, text_stream: AsyncIterator[str], *, voice: str | None = None
     ) -> AsyncIterator[AudioChunk]:
+        sentences = 0
         async for _ in text_stream:
+            sentences += 1
+            if sentences == len(HEARD):
+                self.heard.set()
             yield AudioChunk(data=b"\x00\x00", sample_rate=16000)
 
 
@@ -250,9 +258,12 @@ def _interrupted(events: list[RoomEvent]) -> list[RoomEvent]:
 
 class TestBargeInDuringStreamedResponse:
     async def test_produced_text_is_stored_cancelled(self) -> None:
-        kit, voice, _, ai, room_id, (session,) = await _setup()
+        tts = _SentenceTTS()
+        kit, voice, _, _, room_id, (session,) = await _setup(tts=tts)
         turn = _turn(kit, room_id)
-        await asyncio.wait_for(ai.held.wait(), 2)
+        # The channel reading the stream read both sentences once TTS was
+        # handed them; the provider holds before what follows (RMK-2478).
+        await asyncio.wait_for(tts.heard.wait(), 2)
 
         await voice.interrupt(session, reason="barge_in")
         await asyncio.wait_for(turn, 2)
@@ -283,9 +294,10 @@ class TestBargeInDuringStreamedResponse:
         await kit.close()
 
     async def test_interrupted_utterance_carries_the_text_handed_to_tts(self) -> None:
-        kit, voice, _, ai, room_id, (session,) = await _setup()
+        tts = _SentenceTTS()
+        kit, voice, _, _, room_id, (session,) = await _setup(tts=tts)
         turn = _turn(kit, room_id)
-        await asyncio.wait_for(ai.held.wait(), 2)
+        await asyncio.wait_for(tts.heard.wait(), 2)
 
         await voice.interrupt(session, reason="barge_in")
         await asyncio.wait_for(turn, 2)

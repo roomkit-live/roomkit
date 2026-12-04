@@ -76,6 +76,7 @@ from tests.orchestration.test_strategy_discussion import _provider, _say
 from tests.orchestration.test_strategy_discussion import _room as _discussion
 from tests.tasks.test_cancel_task import _Endless
 from tests.test_framework import AILikeChannel, SimpleChannel
+from tests.turn_readers import RendersStreams
 
 
 class _SlowWords(MockAIProvider):
@@ -101,35 +102,6 @@ class _SlowWords(MockAIProvider):
             await asyncio.sleep(0.01)
             yield StreamTextDelta(text=f"w{i} ")
         yield StreamDone(finish_reason="stop", usage={"input_tokens": 5, "output_tokens": 50})
-
-
-class _Renders(SimpleChannel):
-    """A transport that renders an answer as it streams: ``reading`` is set
-    once it was handed the stream's first text, where the turn began (RFC
-    §12.2 step 13s), until the stream ends."""
-
-    def __init__(self, channel_id: str) -> None:
-        super().__init__(channel_id)
-        self.reading = asyncio.Event()
-
-    @property
-    def supports_streaming_delivery(self) -> bool:
-        return True
-
-    async def deliver_stream(
-        self,
-        text_stream: AsyncIterator[Any],
-        event: RoomEvent,
-        binding: ChannelBinding,
-        context: RoomContext,
-    ) -> ChannelOutput:
-        try:
-            async for item in text_stream:
-                if isinstance(item, str) and item:
-                    self.reading.set()
-        finally:
-            self.reading.clear()
-        return ChannelOutput.empty()
 
 
 # Longer than any test here takes, its own deadlines included.
@@ -312,7 +284,7 @@ async def test_a_room_turn_returns_cancelled_to_its_caller(
     door: str, entry: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     kit = RoomKit()
-    transport = _Renders("tx")
+    transport = RendersStreams("tx")
     kit.register_channel(transport)
     provider = _SlowWords(asyncio.Event(), answers_first=entry == "regenerate_response")
     kit.register_channel(Agent("agent", provider=provider))
@@ -339,7 +311,7 @@ async def test_a_room_turn_returns_cancelled_to_its_caller(
     # The turn begins once its reader was handed its first word: cut before
     # that, it never began and names no end (RFC §12.2 step 13s). The
     # provider's own signal says nothing of the reader (RMK-2467).
-    await transport.reading.wait()
+    await transport.reading("agent").wait()
     with caplog.at_level(logging.WARNING, logger="roomkit"):
         await kit.close()
         result = await asyncio.wait_for(call, timeout=5.0)
