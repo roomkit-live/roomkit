@@ -27,7 +27,7 @@ from roomkit.models.event import (
     VideoContent,
 )
 from roomkit.providers.http_errors import final_refusal, fully_sent, partly_sent
-from roomkit.providers.utils import parse_data_uri
+from roomkit.providers.utils import exception_text, parse_data_uri
 from roomkit.providers.whatsapp.base import WhatsAppProvider
 from roomkit.sources.base import SourceStatus
 
@@ -57,10 +57,11 @@ def _build_jid(phone: str) -> Any:
 
 
 class _PartlySentError(Exception):
-    """A composite's part failed once the messages *sent* went out."""
+    """A composite's part failed once the messages *sent* went out: it says
+    what the part's failure says, or names its class where it says nothing."""
 
     def __init__(self, error: Exception, sent: list[ProviderResult]) -> None:
-        super().__init__(str(error))
+        super().__init__(exception_text(error))
         self.sent = sent
 
 
@@ -175,7 +176,7 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
             # as a retry would send it again.
             sent = exc.sent if isinstance(exc, _PartlySentError) else []
             await self._report_sent(event.id, sent)
-            return partly_sent(ProviderResult(success=False, error=str(exc)), sent)
+            return partly_sent(ProviderResult(success=False, error=exception_text(exc)), sent)
 
     async def _report_sent(self, event_id: str, sent: list[ProviderResult]) -> None:
         """Tell :attr:`on_sent` of each message in *sent* that has an id."""

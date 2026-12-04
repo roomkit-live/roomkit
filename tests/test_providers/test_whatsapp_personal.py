@@ -7,6 +7,7 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, call, patch
 
+import httpx
 import pytest
 
 from roomkit import RoomKit
@@ -67,6 +68,14 @@ def _make_source(*, connected: bool = True) -> MagicMock:
 
 _JID = "1234567890@s.whatsapp.net"
 _PNG = "https://cdn.example.com/a.png"
+
+# What a neonize send raises, and the error a send writes of it: a failure in
+# its own words, or by its class where it has none, as neonize raises httpx's
+# ReadError of a media link whose server reset the connection (RMK-2509).
+_FAILURES = {
+    "worded": (lambda: Exception("network error"), "network error"),
+    "reset": (lambda: httpx.ReadError(""), "ReadError"),
+}
 _PICTURE = MediaContent(url=_PNG, mime_type="image/png")
 _REFERENCE = MediaContent(url="app-media://photo-42", mime_type="image/jpeg")
 
@@ -424,26 +433,37 @@ class TestWhatsAppPersonalProvider:
         )
         assert source.client.mock_calls == []
 
-    async def test_send_handles_exception(self, _mock_jid: MagicMock) -> None:
+    @pytest.mark.parametrize(
+        ("content", "method", "failure"),
+        [
+            (TextContent(body="Hello"), "send_message", "worded"),
+            (_PICTURE, "send_image", "reset"),
+        ],
+        ids=["text-worded", "media-reset"],
+    )
+    async def test_send_handles_exception(
+        self, _mock_jid: MagicMock, content: EventContent, method: str, failure: str
+    ) -> None:
+        raised, error = _FAILURES[failure]
         source = _make_source()
-        source.client.send_message = AsyncMock(side_effect=Exception("network error"))
+        setattr(source.client, method, AsyncMock(side_effect=raised()))
         provider = WhatsAppPersonalProvider(source)
-        event = _make_event(TextContent(body="Hello"))
 
-        result = await provider.send(event, "1234567890")
+        result = await provider.send(_make_event(content), "1234567890")
 
-        assert result.success is False
-        assert "network error" in (result.error or "")
+        assert (result.success, result.error) == (False, error)
 
+    @pytest.mark.parametrize("failure", list(_FAILURES))
     async def test_a_media_failing_after_another_went_out_is_final(
-        self, _mock_jid: MagicMock
+        self, _mock_jid: MagicMock, failure: str
     ) -> None:
         """A composite goes out as one message per media; a retry re-sends
         them all, so once one went out the failure is final and names the
         ones sent (RMK-2404)."""
+        raised, error = _FAILURES[failure]
         source = _make_source()
         first = _make_resp()
-        source.client.send_image = AsyncMock(side_effect=[first, Exception("network error")])
+        source.client.send_image = AsyncMock(side_effect=[first, raised()])
         provider = WhatsAppPersonalProvider(source)
         photos = [
             MediaContent(url=f"https://example.com/{name}.jpg", mime_type="image/jpeg")
@@ -453,8 +473,7 @@ class TestWhatsAppPersonalProvider:
 
         result = await provider.send(event, "1234567890")
 
-        assert result.success is False
-        assert "network error" in (result.error or "")
+        assert (result.success, result.error) == (False, error)
         assert result.provider_message_id == "msg-001"
         assert result.metadata == {"retryable": False, "sent_message_ids": ["msg-001"]}
 
