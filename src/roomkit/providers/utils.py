@@ -4,9 +4,9 @@ from __future__ import annotations
 
 import base64
 import binascii
+import string
 import sys
 from typing import TYPE_CHECKING, Any, Protocol
-from urllib.parse import unquote_to_bytes
 
 import httpx2
 from pydantic import ConfigDict
@@ -105,7 +105,40 @@ def parse_data_uri(url: str, *, fallback_mime: str | None = None) -> tuple[str, 
         return mime_type, _base64_payload(payload)
     if not payload:
         raise ValueError("data URI carries no payload")
-    return mime_type, unquote_to_bytes(payload)
+    return mime_type, _percent_decoded(payload)
+
+
+# Translation tables flagging a byte with 1: a hex digit, a ``%``.
+_HEX_DIGITS = bytes(byte in string.hexdigits.encode() for byte in range(256))
+_PERCENT_SIGNS = bytes(byte == ord("%") for byte in range(256))
+# XOR-ed into an escape's ``%``, it writes 0xFF, a byte UTF-8 never writes.
+_TO_MARKER = ord("%") ^ 0xFF
+
+
+def _percent_decoded(payload: str) -> bytes:
+    """The octets a percent-encoded *payload* writes: its UTF-8 bytes, each
+    ``%`` and two hex digits read as the byte they name, any other ``%`` kept
+    as written, as :func:`urllib.parse.unquote_to_bytes` reads them.
+
+    It runs inside a send, on the event loop, so it works in passes over the
+    whole buffer rather than a Python step per ``%``: ``unquote_to_bytes``
+    took 1.4 s on ten megabytes of ``%`` (RMK-2425).
+    """
+    data = payload.encode("utf-8")
+    if b"%" not in data:
+        return data
+    # unicode_escape, which decodes the escapes below, reads "\\" as "\".
+    data = data.replace(b"\\", b"\\\\")
+    # The buffer as one integer: a flag shifted left by 8 stands on the byte
+    # before its own, so an escape's "%" is one with a hex digit 1 and 2
+    # bytes after it.
+    hex_digits = int.from_bytes(data.translate(_HEX_DIGITS))
+    percent_signs = int.from_bytes(data.translate(_PERCENT_SIGNS))
+    escapes = percent_signs & (hex_digits << 8) & (hex_digits << 16)
+    marked = (int.from_bytes(data) ^ escapes * _TO_MARKER).to_bytes(len(data))
+    # "\xHH" decodes to the character U+00HH, which latin-1 writes as byte HH;
+    # every other byte comes back as it was.
+    return marked.replace(b"\xff", b"\\x").decode("unicode_escape").encode("latin-1")
 
 
 def _base64_payload(payload: str) -> bytes:

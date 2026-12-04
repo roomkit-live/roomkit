@@ -8,6 +8,7 @@ are classmethods and the mock needs no SDK.
 from __future__ import annotations
 
 import base64
+import time
 from datetime import date
 
 import pytest
@@ -374,6 +375,11 @@ def test_parse_data_uri_repairs_missing_padding() -> None:
         ("data:image/png,%89PNG%0D%0A%1A%0A", b"\x89PNG\r\n\x1a\n"),
         ("data:text/plain,not*base64", b"not*base64"),
         ("data:text/plain,100%", b"100%"),  # an escape that is none stays
+        ("data:text/plain,%zz%4%G1%", b"%zz%4%G1%"),
+        ("data:text/plain,%%41", b"%A"),
+        ("data:text/plain,caf%C3%a9%", "café%".encode()),  # either case
+        ("data:text/plain,é%41", "éA".encode()),  # a character as its UTF-8 bytes
+        ("data:text/plain,\\x41%5C%41", b"\\x41\\A"),  # a backslash is no escape
         ("data:text/plain;base64;charset=utf-8,QUJD", b"QUJD"),  # the marker comes last
         ("data:image/png;name=a.png;base64,QUJD", b"ABC"),  # a parameter before it
         ("data:image/png;BASE64,QUJD", b"ABC"),
@@ -385,6 +391,34 @@ def test_parse_data_uri_reads_base64_only_where_the_header_says_so(url: str, dat
     """RFC 2397: a payload is base64 under ``;base64``, percent-encoded
     octets otherwise."""
     assert parse_data_uri(url)[1] == data
+
+
+@pytest.mark.parametrize(
+    ("unit", "budget"),
+    [
+        # A "%" that starts no escape: a Python step each took over a second.
+        ("%", 0.5),
+        # The decoder's own worst case, each backslash written twice: a guard
+        # on it, not a case that failed before (a step per "%" took 0.6 to 0.9 s).
+        ("\\%", 1.0),
+    ],
+    ids=["signs", "backslashes"],
+)
+@pytest.mark.wallclock  # a budget per case on ten megabytes
+def test_parse_data_uri_percent_decodes_ten_megabytes_within_a_budget(
+    unit: str, budget: float
+) -> None:
+    """A large percent-encoded payload is decoded in passes over the whole
+    buffer: it runs inside a send, on the event loop (RMK-2425). Neither
+    payload holds an escape, so each decodes to its own bytes."""
+    payload = unit * (10_000_000 // len(unit))
+    url = f"data:text/plain,{payload}"
+    started = time.perf_counter()
+
+    decoded = parse_data_uri(url)[1]
+
+    assert time.perf_counter() - started < budget
+    assert decoded == payload.encode()
 
 
 def test_parse_data_uri_takes_the_media_type_from_the_header_then_the_fallback() -> None:
