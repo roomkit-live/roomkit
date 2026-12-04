@@ -853,7 +853,12 @@ class RealtimeVoiceProvider(ABC):
         earlier connection under that id issued are not the new one's to
         answer, so they are abandoned and reported once (RFC §12.4). Every
         provider that books calls takes this step in its ``connect()``; a
-        first connection has none."""
+        first connection has none.
+
+        A guard: a connect proceeds on a free id only (RMK-2501), and a
+        teardown takes its connection's calls. A disconnect run from a
+        callback of the receive loop cannot stop that loop, though, which
+        still books a call it reads before the socket's end (RMK-2510)."""
         await self._abandon_open_tool_calls(session)
 
     async def _abandon_open_tool_calls(

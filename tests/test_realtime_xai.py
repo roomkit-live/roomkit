@@ -640,3 +640,23 @@ class TestInputTranscriptStreaming:
 
         calls = [c.args for c in cb.await_args_list]
         assert (session, "En attente.", "user", True) in calls
+
+    async def test_a_stale_disconnect_leaves_the_newer_connection_s_pending_final(
+        self, provider: XAIRealtimeProvider, session: VoiceSession
+    ) -> None:
+        """RMK-2510: once a new session object holds the id, the old one's
+        disconnect leaves the new one's pending final, which its own
+        disconnect flushes."""
+        cb = AsyncMock()
+        provider.on_transcription(cb)
+        new = VoiceSession(
+            id=session.id, room_id="room-1", participant_id="user-1", channel_id="voice-1"
+        )
+        _inject_ws(provider, new, _mock_ws())
+        await provider._handle_server_event(new, self._completed("i1", "En attente."))
+
+        await provider.disconnect(session)
+
+        assert [c.args for c in cb.await_args_list] == [(new, "En attente.", "user", False)]
+        await provider.disconnect(new)
+        assert cb.await_args_list[-1].args == (new, "En attente.", "user", True)

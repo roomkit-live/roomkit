@@ -308,6 +308,42 @@ async def test_a_connect_of_a_session_id_in_use_is_refused(held: str) -> None:
         await asyncio.wait([connecting])
 
 
+@pytest.mark.parametrize("new_connection", ["connected", "connecting"])
+async def test_a_stale_disconnect_spares_the_newer_connection(new_connection: str) -> None:
+    """RMK-2510: once a new session object holds the id, the old one's
+    disconnect cancels no connect and closes no connection but its own."""
+    handshakes: list[ServerConnection] = []
+    reached, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(ws: ServerConnection) -> None:
+        handshakes.append(ws)
+        if len(handshakes) == 2:
+            reached.set()
+            await release.wait()
+        await prism_handshake(ws)
+        await ws.wait_closed()
+
+    async with server(handler) as url:
+        rt, old, new = provider(url), session(), session()
+        await asyncio.wait_for(rt.connect(old), 1)
+        await asyncio.wait_for(rt.disconnect(old), 1)
+        if new_connection == "connected":
+            release.set()
+        connecting = asyncio.create_task(rt.connect(new))
+        await asyncio.wait_for(reached.wait(), 1)
+        if new_connection == "connected":
+            await asyncio.wait_for(connecting, 1)
+
+        await asyncio.wait_for(rt.disconnect(old), 1)
+
+        release.set()
+        await asyncio.wait_for(connecting, 1)
+        assert new.state == VoiceSessionState.ACTIVE
+        with pytest.raises(RuntimeError, match="session id 's1' is in use"):
+            await rt.connect(session())
+        await asyncio.wait_for(rt.close(), 1)
+
+
 async def test_concurrent_close_waits_for_pending_tool_cleanup() -> None:
     called, closing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
 

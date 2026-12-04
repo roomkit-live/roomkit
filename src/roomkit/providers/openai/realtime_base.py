@@ -604,6 +604,11 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         changes on the wire."""
 
     async def disconnect(self, session: VoiceSession) -> None:
+        if self._sessions.get(session.id) is not session:
+            # A disconnect acts on the connection of the session it is
+            # handed only: the id may be a newer session's now (RMK-2510).
+            session.state = VoiceSessionState.ENDED
+            return
         # Every record under the id goes before the first await, the calls
         # the connection leaves among them: they are reported to the
         # application's callbacks, which may await while the session connects

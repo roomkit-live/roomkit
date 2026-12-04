@@ -896,10 +896,12 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
 
     async def disconnect(self, session: VoiceSession) -> None:
         state = self._states.get(session.id)
-        if state is not None:
-            await self._finalize_session(session.id, state)
-        else:
+        if state is None or state.session is not session:
+            # A disconnect acts on the connection of the session it is
+            # handed only: the id may be a newer session's now (RMK-2510).
             session.state = VoiceSessionState.ENDED
+            return
+        await self._finalize_session(session.id, state)
 
     async def close(self) -> None:
         for session_id in list(self._states.keys()):

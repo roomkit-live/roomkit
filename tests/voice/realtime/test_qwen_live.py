@@ -408,6 +408,50 @@ async def test_a_connect_of_a_session_id_in_use_is_refused(
         await provider.disconnect(session)
 
 
+@pytest.mark.parametrize("new_connection", ["connected", "connecting"])
+async def test_a_stale_disconnect_spares_the_newer_connection(
+    monkeypatch: pytest.MonkeyPatch, new_connection: str
+) -> None:
+    """RMK-2510: once a new session object holds the id, the old one's
+    disconnect cancels no connect and closes no connection but its own."""
+    sockets = [Socket(), Socket()]
+    opened: list[Socket] = []
+    gate, second = asyncio.Event(), asyncio.Event()
+    gate.set()
+
+    async def handshake(*args: Any, **kwargs: Any) -> Socket:
+        opened.append(sockets[len(opened)])
+        if len(opened) == 2:
+            second.set()
+        await gate.wait()
+        return opened[-1]
+
+    monkeypatch.setattr("websockets.asyncio.client.connect", handshake)
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    old, new, third = (
+        VoiceSession(id="voice", room_id="room", channel_id="qwen", participant_id="user")
+        for _ in range(3)
+    )
+    await provider.connect(old)
+    await provider.disconnect(old)
+    if new_connection == "connecting":
+        gate.clear()
+    connecting = asyncio.create_task(provider.connect(new))
+    await asyncio.wait_for(second.wait(), 1)
+    if new_connection == "connected":
+        await connecting
+
+    await provider.disconnect(old)
+
+    gate.set()
+    await asyncio.wait_for(connecting, 1)
+    assert new.state == VoiceSessionState.ACTIVE and not sockets[1].closed
+    with pytest.raises(RuntimeError, match="session id 'voice' is in use"):
+        await provider.connect(third)
+    await provider.disconnect(new)
+    assert sockets[1].closed
+
+
 async def test_shutdown_waits_only_for_the_handshake(
     socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

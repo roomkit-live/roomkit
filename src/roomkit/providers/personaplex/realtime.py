@@ -279,11 +279,18 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
             await state.ws.send(bytes([_MSG_PING]))
 
     async def disconnect(self, session: VoiceSession) -> None:
-        state = self._states.pop(session.id, None)
-        if state is None:
+        state = self._states.get(session.id)
+        if state is None or state.session is not session:
+            # A disconnect acts on the connection of the session it is
+            # handed only: the id may be a newer session's now (RMK-2510).
+            session.state = VoiceSessionState.ENDED
             return
+        del self._states[session.id]
         await self._retire(state)
-        session.state = VoiceSessionState.ENDED
+        # The id went before the connection closed: a session connected
+        # again meanwhile holds it through its new connection.
+        if not self._connected_again(session):
+            session.state = VoiceSessionState.ENDED
         logger.info("PersonaPlex session disconnected: %s", session.id)
 
     async def _retire(self, state: _SessionState) -> None:
@@ -322,11 +329,16 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         logger.warning("WebSocket closed unexpectedly (session %s)", session.id)
         del self._states[session.id]
         await self._retire(state)
-        current = self._states.get(session.id)
-        if current is not None and current.session is session:
+        if self._connected_again(session):
             return
         session.state = VoiceSessionState.ENDED
         await self._fire(self._error_callbacks, session, code, message, label="error")
+
+    def _connected_again(self, session: VoiceSession) -> bool:
+        """Whether *session* holds its id again, through a new connection,
+        once its old connection's records went."""
+        current = self._states.get(session.id)
+        return current is not None and current.session is session
 
     async def close(self) -> None:
         for sid in list(self._states):

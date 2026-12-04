@@ -493,7 +493,9 @@ class OpenAILiveProvider(
 
     async def disconnect(self, session: VoiceSession) -> None:
         state = self._states.get(session.id)
-        if state is None:
+        if state is None or state.session is not session:
+            # A disconnect acts on the connection of the session it is
+            # handed only: the id may be a newer session's now (RMK-2510).
             session.state = VoiceSessionState.ENDED
             return
         state.closing = True
@@ -535,7 +537,11 @@ class OpenAILiveProvider(
             await self._close_socket(state)
         state.user_turn.cancel()
         state.assistant_turn.cancel()
-        session.state = VoiceSessionState.ENDED
+        # The id went before the socket closed: a session connected again
+        # meanwhile holds it through its new connection.
+        current = self._states.get(session.id)
+        if current is None or current.session is not session:
+            session.state = VoiceSessionState.ENDED
 
     async def close(self) -> None:
         for state in list(self._states.values()):

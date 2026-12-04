@@ -53,7 +53,8 @@ class QwenLiveProvider(RealtimeVoiceProvider):
         super().__init__()
         self._config = config
         self._sessions: dict[str, QwenSession] = {}
-        self._connecting: dict[str, asyncio.Task[QwenSession]] = {}
+        # Each connect under way, by session id: its session, its task.
+        self._connecting: dict[str, tuple[VoiceSession, asyncio.Task[QwenSession]]] = {}
 
     @property
     def name(self) -> str:
@@ -143,7 +144,7 @@ class QwenLiveProvider(RealtimeVoiceProvider):
         task = asyncio.create_task(
             self._open(session, settings), name=f"qwen_connect:{session.id}"
         )
-        self._connecting[session.id] = task
+        self._connecting[session.id] = (session, task)
         try:
             state = await task
         except asyncio.CancelledError:
@@ -153,7 +154,7 @@ class QwenLiveProvider(RealtimeVoiceProvider):
                 await task.result().ws.close()
             raise
         finally:
-            if self._connecting.get(session.id) is task:
+            if self._connecting.get(session.id, (None, None))[1] is task:
                 self._connecting.pop(session.id)
         self._sessions[session.id] = state
         session.state = VoiceSessionState.ACTIVE
@@ -237,18 +238,20 @@ class QwenLiveProvider(RealtimeVoiceProvider):
         await state.ws.send(json.dumps({"event_id": uuid4().hex, **event}))
 
     async def disconnect(self, session: VoiceSession) -> None:
-        connecting = self._connecting.get(session.id)
-        if connecting is not None and connecting is not asyncio.current_task():
-            connecting.cancel()
-            await asyncio.gather(connecting, return_exceptions=True)
+        # A disconnect acts on the connection of the session it is handed
+        # only: the id may be a newer session's now (RMK-2510).
+        connecting, task = self._connecting.get(session.id, (None, None))
+        if connecting is session and task is not None and task is not asyncio.current_task():
+            task.cancel()
+            await asyncio.gather(task, return_exceptions=True)
         state = self._sessions.get(session.id)
-        if state is not None:
+        if state is not None and state.session is session:
             await state.close()
             self._release(state)
         session.state = VoiceSessionState.ENDED
 
     async def close(self) -> None:
-        tasks = list(self._connecting.values())
+        tasks = [task for _, task in self._connecting.values()]
         for task in tasks:
             task.cancel()
         await asyncio.gather(*tasks, return_exceptions=True)

@@ -250,10 +250,13 @@ class GeminiLiveProvider(
         logger.info("Gemini Live session connected: %s", session.id)
 
     async def disconnect(self, session: VoiceSession) -> None:
-        state = self._sessions.pop(session.id, None)
-        if state is None:
+        state = self._sessions.get(session.id)
+        if state is None or state.session is not session:
+            # A disconnect acts on the connection of the session it is
+            # handed only: the id may be a newer session's now (RMK-2510).
             session.state = VoiceSessionState.ENDED
             return
+        del self._sessions[session.id]
 
         # What is under the id goes before the first await, and the receive
         # loop stops before the calls are reported: the application's

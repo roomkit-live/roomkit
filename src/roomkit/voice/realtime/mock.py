@@ -192,7 +192,10 @@ class MockRealtimeProvider(RealtimeVoiceProvider):
 
     async def disconnect(self, session: VoiceSession) -> None:
         session.state = VoiceSessionState.ENDED
-        self._sessions.pop(session.id, None)
+        # A disconnect acts on the connection of the session it is handed
+        # only: the id may be a newer session's now (RMK-2510).
+        if self._sessions.get(session.id) is session:
+            del self._sessions[session.id]
         self.calls.append(MockCall(method="disconnect", args={"session_id": session.id}))
 
     async def close(self) -> None:

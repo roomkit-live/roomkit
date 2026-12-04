@@ -1,5 +1,5 @@
 """The teardown of a connection, lost or disconnected, shared by OpenAI and
-xAI (RMK-2494, RMK-2499).
+xAI (RMK-2494, RMK-2499, RMK-2510).
 
 A connection going away reports the calls it leaves to the application,
 whose callback may await while the session connects again under the same id;
@@ -136,4 +136,41 @@ async def test_a_teardown_spares_a_newer_connection_of_its_id(
         assert len(errors) == 1 and errors[0] is old
     else:
         assert errors == []
+    await provider.disconnect(new)
+
+
+@pytest.mark.parametrize(("make", "config"), _PROVIDERS)
+async def test_a_call_booked_after_its_connection_s_teardown_is_abandoned_by_the_next(
+    make: Any, config: dict[str, Any]
+) -> None:
+    """The application hangs up from a call's callback, which runs in the
+    receive loop: the disconnect cannot stop that loop, which reads a call
+    already on the wire before the socket's end, and books it. The next
+    connection under the id abandons and reports that call: it is not the
+    new connection's to answer (RFC §12.4)."""
+    provider = make()
+    first, second = _FakeWS(), _FakeWS()
+    websockets = SimpleNamespace(connect=AsyncMock(side_effect=[first, second]))
+    provider._import_websockets = lambda: websockets
+    cancelled: list[tuple[VoiceSession, list[str]]] = []
+    provider.on_tool_call_cancelled(lambda session, ids: cancelled.append((session, list(ids))))
+
+    async def hang_up(session: VoiceSession, call_id: str, name: str, arguments: Any) -> None:
+        if call_id == "c1":
+            first.push(_call("c2"))
+            await provider.disconnect(session)
+
+    provider.on_tool_call(hang_up)
+    rates = {"input_sample_rate": 8000, "output_sample_rate": 8000}
+    old = _session()
+    await provider.connect(old, provider_config=config, **rates)
+    first.push(_call("c1"))
+    await until(lambda: provider._holds_tool_call(old, "c2"))
+    assert cancelled == [(old, ["c1"])]
+
+    new = _session()
+    await provider.connect(new, provider_config=config, **rates)
+
+    assert cancelled == [(old, ["c1"]), (new, ["c2"])]
+    assert not provider._holds_tool_call(new, "c2")
     await provider.disconnect(new)

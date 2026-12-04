@@ -74,7 +74,8 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
         super().__init__()
         self._config = config
         self._sessions: dict[str, PrismSession] = {}
-        self._connecting: dict[str, asyncio.Task[Any]] = {}
+        # Each connect under way, by session id: its session, its task.
+        self._connecting: dict[str, tuple[VoiceSession, asyncio.Task[Any]]] = {}
 
     @property
     def name(self) -> str:
@@ -117,7 +118,7 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
         settings = self._settings(system_prompt, voice, tools, temperature, provider_config)
         current = asyncio.current_task()
         assert current is not None
-        self._connecting[session.id] = current
+        self._connecting[session.id] = (session, current)
         try:
             await self._open(session, settings)
         except BaseException:
@@ -271,15 +272,17 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
         return state is not None and bool(state.response_id or state.response_requested)
 
     async def disconnect(self, session: VoiceSession) -> None:
-        connecting = self._connecting.get(session.id)
-        if connecting is not None and connecting is not asyncio.current_task():
-            await cancel_and_wait(connecting)
+        # A disconnect acts on the connection of the session it is handed
+        # only: the id may be a newer session's now (RMK-2510).
+        connecting, task = self._connecting.get(session.id, (None, None))
+        if connecting is session and task is not asyncio.current_task():
+            await cancel_and_wait(task)
         state = self._sessions.get(session.id)
-        if state is not None:
+        if state is not None and state.session is session:
             await state.close()
 
     async def close(self) -> None:
-        for task in tuple(self._connecting.values()):
+        for _, task in tuple(self._connecting.values()):
             if task is not asyncio.current_task():
                 await cancel_and_wait(task)
         await asyncio.gather(*(state.close() for state in tuple(self._sessions.values())))

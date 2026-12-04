@@ -185,8 +185,9 @@ class XAIRealtimeProvider(OpenAIRealtimeBase):
         await super()._on_response_created(session, event)
 
     async def disconnect(self, session: VoiceSession) -> None:
-        with contextlib.suppress(Exception):
-            await self._finalize_input_transcript(session)
+        if self._sessions.get(session.id) is session:
+            with contextlib.suppress(Exception):
+                await self._finalize_input_transcript(session)
         await super().disconnect(session)
 
     def _build_session_config(

@@ -425,6 +425,11 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         )
 
     async def disconnect(self, session: VoiceSession) -> None:
+        if self._sessions.get(session.id) is not session:
+            # A disconnect acts on the connection of the session it is
+            # handed only: the id may be a newer session's now (RMK-2510).
+            session.state = VoiceSessionState.ENDED
+            return
         # Every record under the id goes before the first await: the
         # callbacks told below may await while the session connects again
         # under its id, whose records are then the new connection's
