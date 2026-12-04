@@ -518,12 +518,14 @@ async def test_a_tool_closing_the_kit_gets_its_end_row_before_the_close_returns(
 
 class _TurnClosingTheKit(AILikeChannel):
     """An intelligence channel whose turn closes the kit, awaiting the close
-    itself or a task of its own it starts for it, then answers."""
+    itself or a task of its own it starts for it, then answers; ``ended`` is
+    set once its call ends, however it ends."""
 
     def __init__(self, kit: RoomKit, how: str) -> None:
         super().__init__("ai")
         self.kit, self.how = kit, how
         self.steps: list[str] = []
+        self.ended = asyncio.Event()
 
     async def on_event(
         self, event: RoomEvent, binding: Any, context: RoomContext
@@ -532,10 +534,12 @@ class _TurnClosingTheKit(AILikeChannel):
         try:
             await (closing if self.how == "itself" else asyncio.create_task(closing))
             self.steps.append("closed")
+            return await super().on_event(event, binding, context)
         except BaseException as error:
             self.steps.append(type(error).__name__)
             raise
-        return await super().on_event(event, binding, context)
+        finally:
+            self.ended.set()
 
 
 @pytest.mark.in_process(
@@ -562,6 +566,10 @@ async def test_a_turn_awaiting_a_close_on_a_task_of_its_own_is_cut_with_it(
     with caplog.at_level(logging.WARNING, logger="roomkit"):
         result = await asyncio.wait_for(kit.process_inbound(message, room_id="r"), 5)
         await asyncio.wait_for(kit.close(), 5)
+        # The call awaiting close() itself runs on after the shutdown, and
+        # may resume after this close(), which returns without yielding once
+        # the shutdown has ended: its steps are read once it ended (RMK-2235).
+        await asyncio.wait_for(turn.ended.wait(), 1)
 
     assert turn.steps == (["CancelledError"] if how == "from-a-task" else ["closed"])
     assert result.cancellation_reason == "kit_closed"
