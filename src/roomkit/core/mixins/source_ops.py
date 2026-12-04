@@ -317,10 +317,11 @@ class SourceOpsMixin(HelpersMixin):
                 logger.debug("Source %s cancelled", source.name)
                 raise
             except Exception as e:
-                if self._closed:
+                if self._run_is_over(channel_id, source):
                     # A closing kit refuses what the source sends, and
-                    # restarts nothing (RFC §12.10.4).
-                    logger.debug("Source %s ended as the kit closes: %s", source.name, e)
+                    # restarts nothing (RFC §12.10.4); a detach took the
+                    # source back, its stop the likely cause (RMK-2507).
+                    logger.debug("Source %s ended as it left the kit: %s", source.name, e)
                     return
                 _list_failed_run(source, e, reports)
                 await announcer.run_ended()
@@ -346,12 +347,17 @@ class SourceOpsMixin(HelpersMixin):
                     f"/{restarts.max_attempts}" if restarts.max_attempts else "",
                 )
                 await asyncio.sleep(delay)
-                if self._closed:
+                if self._run_is_over(channel_id, source):
                     return
             else:
                 logger.info("Source %s stopped cleanly", source.name)
                 self._let_ended_source_go(channel_id, source)
                 return
+
+    def _run_is_over(self, channel_id: str, source: SourceProvider) -> bool:
+        """Whether *source* runs no more: the kit closes, or a detach,
+        from its run's own code too, took it back from *channel_id*."""
+        return self._closed or self._sources.get(channel_id) is not source
 
     async def _give_source_up(
         self,

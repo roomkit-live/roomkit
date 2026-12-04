@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import threading
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING
 
 import pytest
@@ -314,6 +316,30 @@ class _BareReturns(SourceProvider):
         self._stopped.set()
 
 
+class _FailsOnceStopped(BaseSourceProvider):
+    """Connects, calls ``detach`` on its first run when given, then raises
+    once stopped, as a run whose connection a stop closed under it would.
+    ``starts`` counts its starts."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.detach: Callable[[], Awaitable[None]] | None = None
+        self.starts = 0
+
+    @property
+    def name(self) -> str:
+        return "fails-once-stopped"
+
+    async def start(self, emit: EmitCallback) -> None:
+        self.starts += 1
+        self._reset_stop()
+        self._set_status(SourceStatus.CONNECTED)
+        if self.detach is not None and self.starts == 1:
+            await self.detach()
+        await self._stop_event.wait()
+        raise RuntimeError("the connection closed under the run")
+
+
 class _Burst(BaseSourceProvider):
     """Emits *count* messages at once, then waits to be stopped."""
 
@@ -531,6 +557,48 @@ class TestDetachSource:
 
         # Task should be cancelled
         assert task.done()
+
+    @pytest.mark.parametrize("detacher", ["another-task", "its-own-run"])
+    async def test_a_run_that_fails_as_its_detach_stops_it_is_no_failure(
+        self, detacher: str, clock: _Clock, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # RMK-2507: a source's start() raises once its detach stopped it,
+        # the detach called from another task or from the run itself (a
+        # "/stop" command its emit runs). The source is detached, not
+        # failed: no source_error, no ERROR logged or listed, no restart,
+        # and its run over by the time the kit's close returned.
+        kit = RoomKit()
+        source = _FailsOnceStopped()
+        events: list[str] = []
+
+        async def detach_once_connected() -> None:
+            await until(lambda: "connected" in events)
+            await kit.detach_source("ch1")
+
+        if detacher == "its-own-run":
+            source.detach = detach_once_connected
+        for name in ("attached", "connected", "disconnected", "detached", "error"):
+
+            @kit.on(f"source_{name}")
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        try:
+            await kit.attach_source("ch1", source, restart_delay=0.01)
+            run = kit._source_tasks["ch1"]
+            await until(lambda: "connected" in events)
+            if detacher == "another-task":
+                await kit.detach_source("ch1")
+            await until(lambda: "detached" in events)
+            for _ in range(20):
+                await asyncio.sleep(0)
+        finally:
+            await kit.close()
+
+        assert events == ["attached", "connected", "disconnected", "detached"]
+        assert (source.starts, source.status, clock.delays) == (1, SourceStatus.STOPPED, [])
+        assert run.done()
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
 
 
 class TestKitSourceHealth:
