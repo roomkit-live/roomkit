@@ -865,18 +865,38 @@ class TestBotFrameworkSend:
         )
         assert (body["text"], body["conversation"]["id"]) == ("hello", "19:general@thread.tacv2")
 
-    async def test_a_message_with_no_text_is_refused_final_before_any_request(
-        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    @pytest.mark.parametrize(
+        ("body", "to", "error", "metadata"),
+        [
+            ("", "19:general@thread.tacv2", "empty_message", {}),
+            (
+                "hello",
+                "19:unknown@thread.tacv2",
+                "no_conversation_reference",
+                {"conversation_id": "19:unknown@thread.tacv2"},
+            ),
+        ],
+        ids=["no-text", "no-reference"],
+    )
+    async def test_a_send_no_retry_can_mend_is_refused_final_before_any_request(
+        self,
+        provider: BotFrameworkTeamsProvider,
+        wire: _Wire,
+        body: str,
+        to: str,
+        error: str,
+        metadata: dict[str, Any],
     ) -> None:
-        """A retry would hold the same nothing (RMK-2402)."""
+        """A retry would hold the same nothing, or meet the same unknown
+        conversation (RMK-2402)."""
         await provider.save_conversation_reference(_channel_activity())
 
-        result = await provider.send(make_event(body=""), to="19:general@thread.tacv2")
+        result = await provider.send(make_event(body=body), to=to)
 
         assert (result.success, result.error, result.metadata) == (
             False,
-            "empty_message",
-            {"retryable": False},
+            error,
+            {**metadata, "retryable": False},
         )
         assert wire.connector() == []
 

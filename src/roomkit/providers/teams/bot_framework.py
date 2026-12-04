@@ -194,10 +194,11 @@ class BotFrameworkTeamsProvider(TeamsProvider):
 
         ref = await self.conversation_store.get(to)
         if ref is None:
-            return ProviderResult(
-                success=False,
-                error="no_conversation_reference",
-                metadata={"conversation_id": to},
+            # A retry would meet the same unknown conversation.
+            return final_refusal(
+                "no_conversation_reference",
+                {"conversation_id": to},
+                result_cls=ProviderResult,
             )
 
         try:
