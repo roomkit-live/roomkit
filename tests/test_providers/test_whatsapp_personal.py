@@ -5,6 +5,10 @@ from __future__ import annotations
 import re
 from unittest.mock import AsyncMock, MagicMock, patch
 
+import pytest
+
+from roomkit import RoomKit
+from roomkit.channels import WebSocketChannel, WhatsAppPersonalChannel
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
     AudioContent,
@@ -319,6 +323,52 @@ class TestWhatsAppPersonalProvider:
         assert "network error" in (result.error or "")
         assert result.provider_message_id == "msg-001"
         assert result.metadata == {"retryable": False, "sent_message_ids": ["msg-001"]}
+
+    @pytest.mark.parametrize(
+        ("fail_at", "reported"),
+        [(None, ["wa-1", "wa-2", "wa-3"]), (3, ["wa-1", "wa-2"]), (1, [])],
+        ids=["all-sent", "third-fails", "first-fails"],
+    )
+    async def test_on_sent_hears_of_every_message_a_send_put_out(
+        self, _mock_jid: MagicMock, fail_at: int | None, reported: list[str]
+    ) -> None:
+        """A composite goes out as one message per media: on_sent hears of
+        each one that went out, the send whole or failed part way (RMK-2414).
+        It heard of the last one only, and of none once a media failed."""
+        source = _make_source()
+        images: list[str] = []
+
+        async def send_image(jid: str, image: str, caption: str = "") -> MagicMock:
+            images.append(image)
+            if len(images) == fail_at:
+                raise RuntimeError("network error")
+            return MagicMock(ID=f"wa-{len(images)}")
+
+        source.client.send_image = send_image
+        provider = WhatsAppPersonalProvider(source)
+        heard: list[tuple[str, str]] = []
+        provider.on_sent = lambda event_id, message_id: heard.append((event_id, message_id))
+        channel = WhatsAppPersonalChannel("wa", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel("r1", "wa", metadata={channel.recipient_key: "+15145559999"})
+        photos = [
+            MediaContent(url=f"https://example.com/{n}.jpg", mime_type="image/jpeg")
+            for n in range(3)
+        ]
+
+        event = await kit.send_event(
+            "r1",
+            "app",
+            CompositeContent(parts=[TextContent(body="Photos"), *photos]),
+            participant_id="u1",
+        )
+        await kit.close()
+
+        assert heard == [(event.id, message_id) for message_id in reported]
 
     async def test_close_is_noop(self, _mock_jid: MagicMock) -> None:
         source = _make_source()
