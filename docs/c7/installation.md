@@ -83,7 +83,7 @@ pip install roomkit[telegram]          # Telegram Bot API
 pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
 pip install roomkit[websocket]         # WebSocket source
-pip install roomkit[sse]               # Server-Sent Events source
+# Server-Sent Events source (SSESource): no extra (httpx2, in the core)
 ```
 
 ### Storage & Infrastructure

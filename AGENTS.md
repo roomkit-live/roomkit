@@ -602,7 +602,7 @@ import asyncio
 from typing import TYPE_CHECKING, Any
 
 # Third party (if needed)
-import httpx
+import httpx2
 
 # Local imports — absolute from roomkit
 from roomkit.models import Room, RoomStatus

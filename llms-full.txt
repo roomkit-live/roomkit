@@ -139,7 +139,7 @@ pip install roomkit[telegram]          # Telegram Bot API
 pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
 pip install roomkit[websocket]         # WebSocket source
-pip install roomkit[sse]               # Server-Sent Events source
+# Server-Sent Events source (SSESource): no extra (httpx2, in the core)
 ```
 
 ### Storage & Infrastructure
@@ -7476,7 +7476,7 @@ await kit.attach_channel("room-1", "sms-out",
 
 ## Connect vs Read Timeout
 
-Every httpx-backed provider config in `roomkit.providers` carries `timeout` (the read/write/pool budget, sized for the slowest response) and `connect_timeout` (default 5 s, the TCP connect alone, TLS handshake included). Each adapter hands its client or SDK a `Timeout(timeout, connect=connect_timeout)` (that of the package its client runs on: httpx2's, httpx's for a client still on httpx, or the SDK's own where the SDK runs on httpx2: the `openai` SDK and Anthropic's) rather than a bare float, so a host that no longer accepts connections is given up on in seconds rather than after the read budget: with one float for both, the kernel exhausts its SYN retries first, about two minutes per attempt, whatever the value.
+Every httpx-backed provider config in `roomkit.providers` carries `timeout` (the read/write/pool budget, sized for the slowest response) and `connect_timeout` (default 5 s, the TCP connect alone, TLS handshake included). Each adapter hands its client or SDK a `Timeout(timeout, connect=connect_timeout)` (that of the package its client runs on: httpx2's, httpx's for the two SDKs still on httpx (ollama, polargrid-sdk), or the SDK's own where the SDK runs on httpx2: the `openai` SDK and Anthropic's) rather than a bare float, so a host that no longer accepts connections is given up on in seconds rather than after the read budget: with one float for both, the kernel exhausts its SYN retries first, about two minutes per attempt, whatever the value.
 
 ```python
 from roomkit.providers.polargrid import PolarGridConfig
