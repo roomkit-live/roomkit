@@ -182,7 +182,9 @@ class RealtimeAVBridge:
         provider_sample_rate: Sample rate of provider audio output (Hz).
             Anam outputs 48000, OpenAI outputs 24000.  Default: 24000.
         video_fps: Frames per second for RTP timestamp calculation.
-        on_call: Callback when a new call is connected.
+        on_call: Callback when a new call is connected. A call the backend
+            answers and the bridge refuses (closed, or its connect failed)
+            is hung up and never handed to it.
         on_call_ended: Callback ``(session_id, video_frames, audio_chunks)``.
         on_transcription: Callback ``(role, text, is_final)``.
         on_video_detection: Callback ``(event)`` for each detection a filter
@@ -267,7 +269,7 @@ class RealtimeAVBridge:
         backend.on_audio_received(self._on_backend_audio)
         backend.on_client_disconnected(self._on_backend_disconnect)
 
-        # Auto-register on_call if backend supports it (SIP, RTP)
+        # Auto-register on_call if backend supports it (SIP's)
         on_call_method = getattr(backend, "on_call", None)
         if on_call_method is not None:
             on_call_method(self._on_backend_call)
@@ -299,7 +301,7 @@ class RealtimeAVBridge:
         """Manually connect a backend session to the provider.
 
         Use this for backends that don't fire ``on_call`` (e.g. local mic).
-        For SIP/RTP backends, connections are automatic via ``on_call``.
+        For SIP's backend, connections are automatic via ``on_call``.
         A call that fails to connect, or whose connect is cancelled, is
         forgotten: its caller's audio no longer reaches the provider, nor the
         avatar's video the caller, and its hang-up calls no ``on_call_ended``.
@@ -568,16 +570,38 @@ class RealtimeAVBridge:
             task.add_done_callback(log_task_exception)
 
     async def _on_backend_call(self, sip_session: VoiceSession) -> None:
-        """Handle incoming call from SIP/RTP backend."""
+        """Handle incoming call from SIP's backend: connect it, then hand
+        it to ``on_call``. The backend answered the call before this runs:
+        one the bridge refuses, closed or its connect failed, is declined
+        (RMK-2412)."""
         caller = sip_session.metadata.get("caller", "unknown")
         logger.info("Incoming call from %s", caller)
 
-        await self.connect(sip_session, participant_id=caller)
+        try:
+            await self.connect(sip_session, participant_id=caller)
+        except Exception as exc:
+            await self._decline(sip_session, caller, exc)
+            return
 
         if self._on_call is not None:
             result = self._on_call(sip_session)
             if hasattr(result, "__await__"):
                 await result
+
+    async def _decline(self, session: VoiceSession, caller: str, refusal: Exception) -> None:
+        """Hang up a call the backend answered and the bridge refused, as an
+        application rejects one right after accepting it: left up, its
+        caller would hear silence. The refusal is the bridge's answer to
+        the call, logged as such, not an error of the backend's handler."""
+        logger.info("RealtimeAVBridge declined the call from %s, hanging up: %s", caller, refusal)
+        try:
+            await self._backend.disconnect(session)
+        except Exception:
+            logger.warning(
+                "RealtimeAVBridge: hanging up the declined call from %s failed",
+                caller,
+                exc_info=True,
+            )
 
     def _on_backend_disconnect(self, session: object) -> None:
         sid = getattr(session, "id", None)

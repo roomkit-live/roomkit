@@ -17,6 +17,7 @@ from roomkit.video.pipeline.config import VideoPipelineConfig
 from roomkit.video.pipeline.filter.mock_face_touch import MockFaceTouchFilter
 from roomkit.video.video_frame import VideoFrame
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.backends._sip_types import log_fire_and_forget_exception
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime import bridge as bridge_module
@@ -1093,6 +1094,132 @@ async def _bridge_with_a_call(
     for _ in range(frames):
         await provider.simulate_video(session, _frame())
     return bridge, provider, session
+
+
+class _AnsweringBackend(MockVoiceBackend):
+    """A backend that answers a call, then hands it to its ``on_call``
+    callback as SIP's backend does: on a task of its own, whose error the
+    backend logs as SIP's logs it. With *hang_up_error*, disconnect()
+    raises it once it has recorded the call."""
+
+    def __init__(self, *, hang_up_error: Exception | None = None) -> None:
+        super().__init__()
+        self._on_call: Callable[[VoiceSession], Any] | None = None
+        self._hang_up_error = hang_up_error
+
+    def on_call(self, callback: Callable[[VoiceSession], Any]) -> None:
+        self._on_call = callback
+
+    def answer(self, session: VoiceSession) -> asyncio.Task[Any]:
+        assert self._on_call is not None
+        self._sessions[session.id] = session
+        task = asyncio.get_running_loop().create_task(self._on_call(session))
+        task.add_done_callback(log_fire_and_forget_exception)
+        return task
+
+    async def disconnect(self, session: VoiceSession) -> None:
+        await super().disconnect(session)
+        if self._hang_up_error is not None:
+            raise self._hang_up_error
+
+
+class TestRealtimeAVBridgeIncomingCall:
+    """A call the backend answered, handed to the bridge's handler."""
+
+    @pytest.mark.parametrize(
+        ("refusal", "hang_up_fails"),
+        [("closed", False), ("connect-fails", False), ("closed", True)],
+        ids=["closed", "connect-fails", "closed-hang-up-fails"],
+    )
+    async def test_a_call_the_bridge_refuses_is_hung_up(
+        self, refusal: str, hang_up_fails: bool, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A call answered after close(), or whose connect fails, is
+        declined: hung up, logged at INFO, never handed to ``on_call``.
+        Left up, its caller heard silence, and the backend logged an
+        ERROR. A failed hang-up is logged as a warning."""
+        caplog.set_level(logging.INFO)
+        provider = _GatedProvider(
+            connect_error=ConnectionError("handshake refused")
+            if refusal == "connect-fails"
+            else None
+        )
+        backend = _AnsweringBackend(
+            hang_up_error=ConnectionError("no dialog") if hang_up_fails else None
+        )
+        handed: list[str] = []
+        bridge = RealtimeAVBridge(provider, backend, on_call=lambda s: handed.append(s.id))
+        if refusal == "closed":
+            await bridge.close()
+
+        await asyncio.wait_for(backend.answer(_call()), 1)
+        await bridge.close()
+
+        assert [c.args["session_id"] for c in backend.calls if c.method == "disconnect"] == [
+            "call-1"
+        ]
+        assert handed == []
+        declined = [r for r in caplog.records if "declined the call" in r.getMessage()]
+        assert [r.levelno for r in declined] == [logging.INFO]
+        assert not [r for r in caplog.records if r.levelno >= logging.ERROR]
+        failed_hang_up = "hanging up the declined call" in caplog.text
+        assert failed_hang_up is hang_up_fails
+
+    async def test_a_call_the_bridge_connects_is_handed_to_on_call(self) -> None:
+        """A call the bridge connects is handed to ``on_call`` and stays up."""
+        backend = _AnsweringBackend()
+        handed: list[str] = []
+        bridge = RealtimeAVBridge(_GatedProvider(), backend, on_call=lambda s: handed.append(s.id))
+
+        await asyncio.wait_for(backend.answer(_call()), 1)
+
+        assert handed == ["call-1"]
+        assert not [c for c in backend.calls if c.method == "disconnect"]
+        await bridge.close()
+
+    async def test_a_handler_cancelled_while_the_call_connects_hangs_nothing_up(self) -> None:
+        """A cancellation of the handler is no refusal: it propagates,
+        nothing is hung up, and the provider's session, open from the start
+        of its connect, is closed."""
+        provider = _GatedProvider(opening_first=True)
+        provider.gate.clear()
+        backend = _AnsweringBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        handler = backend.answer(_call())
+        await asyncio.wait_for(provider.connecting.wait(), 1)
+
+        handler.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await handler
+
+        assert not [c for c in backend.calls if c.method == "disconnect"]
+        assert provider.open_sessions == set()
+        await bridge.close()
+
+    async def test_an_on_call_that_raises_leaves_the_call_up(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """An error of ``on_call`` is the application's, no refusal: the
+        backend logs it as an ERROR, nothing is hung up, and the call stays
+        connected to the provider."""
+        caplog.set_level(logging.INFO)
+        provider = _GatedProvider()
+        backend = _AnsweringBackend()
+
+        def on_call(session: VoiceSession) -> None:
+            raise KeyError("no route for the call")
+
+        bridge = RealtimeAVBridge(provider, backend, on_call=on_call)
+
+        with pytest.raises(KeyError):
+            await asyncio.wait_for(backend.answer(_call()), 1)
+
+        assert not [c for c in backend.calls if c.method == "disconnect"]
+        assert provider.open_sessions == {"call-1"}
+        logged = [r.levelno for r in caplog.records if "no route for the call" in r.getMessage()]
+        assert logged == [logging.ERROR]
+        assert "declined the call" not in caplog.text
+        await bridge.close()
 
 
 class TestRealtimeAVBridgeVideoPipeline:
