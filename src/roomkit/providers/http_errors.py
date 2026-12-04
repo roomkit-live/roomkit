@@ -176,10 +176,16 @@ def _read_400(
     exc: Any,
     parse_400: Callable[[dict[str, Any]], ErrorDetail] | None,
 ) -> ErrorDetail:
-    """Extract a structured error from a 400 response."""
+    """Extract a structured error from a 400 response: ``invalid_request``
+    where the body does not read, or reads as no error a result holds (a
+    SendGrid message that is a number)."""
     if parse_400 is not None:
         try:
-            return parse_400(exc.response.json())
+            error, metadata = parse_400(exc.response.json())
+            # Built as the result will be: what it cannot hold falls back.
+            ProviderResult(success=False, error=error, metadata=metadata)
         except Exception:  # nosec B110  # best-effort body parsing
             pass
+        else:
+            return error, metadata
     return "invalid_request", {}

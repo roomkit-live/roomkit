@@ -42,7 +42,7 @@ class _MockTransport(httpx2.AsyncBaseTransport):
 class _ErrorTransport(httpx2.AsyncBaseTransport):
     """Returns a JSON error response."""
 
-    def __init__(self, status_code: int = 400, error_message: str = "Bad request") -> None:
+    def __init__(self, status_code: int = 400, error_message: object = "Bad request") -> None:
         self._status_code = status_code
         self._error_message = error_message
 
@@ -144,18 +144,27 @@ class TestSendGridProvider:
         body = json.loads(transport.requests[0].content.decode())
         assert body["content"] == [{"type": "text/html", "value": "<h1>Hello</h1>"}]
 
-    @pytest.mark.asyncio
-    async def test_send_api_error(self) -> None:
+    @pytest.mark.parametrize(
+        ("message", "error"),
+        [
+            ("Invalid email address", "Invalid email address"),
+            # A message that is no text is no error a result holds: the
+            # refusal reads as unread, never raised (RMK-2404).
+            (42, "invalid_request"),
+        ],
+    )
+    async def test_send_api_error(self, message: object, error: str) -> None:
         provider = SendGridProvider(_config())
         provider._client = httpx2.AsyncClient(
-            transport=_ErrorTransport(400, "Invalid email address"),
+            transport=_ErrorTransport(400, message),
         )
 
         event = make_event(body="test")
         result = await provider.send(event, to="user@example.com")
 
         assert result.success is False
-        assert result.error == "Invalid email address"
+        assert result.error == error
+        assert result.metadata == {"retryable": False}
 
     @pytest.mark.asyncio
     async def test_send_rate_limited(self) -> None:
