@@ -38,6 +38,7 @@ class BrokenChannel(SimpleChannel):
         super().__init__(channel_id)
         self._error = error
         self._on_event = on_event
+        self.sends = 0
 
     async def on_event(
         self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
@@ -49,6 +50,7 @@ class BrokenChannel(SimpleChannel):
     async def deliver(
         self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
     ) -> ChannelOutput:
+        self.sends += 1
         raise self._error
 
 
@@ -70,7 +72,7 @@ class ResultProvider:
         return result
 
 
-async def _room(*channels: Channel) -> RoomKit:
+async def _room(*channels: Channel, retry_policy: RetryPolicy | None = None) -> RoomKit:
     kit = RoomKit()
     for channel in channels:
         kit.register_channel(channel)
@@ -81,7 +83,9 @@ async def _room(*channels: Channel) -> RoomKit:
         metadata = (
             {"phone_number": "+15550000009"} if isinstance(channel, TransportChannel) else {}
         )
-        await kit.attach_channel("r1", channel.channel_id, metadata=metadata)
+        await kit.attach_channel(
+            "r1", channel.channel_id, metadata=metadata, retry_policy=retry_policy
+        )
     return kit
 
 
@@ -98,16 +102,35 @@ class TestTheCallerIsToldWhatHappened:
         assert result.delivery_results["out"].status == "sent"
         assert result.delivery_results["out"].error is None
 
-    async def test_a_failure_says_why_and_whether_to_retry(self) -> None:
-        kit = await _room(SimpleChannel("in"), BrokenChannel("out", _RejectedError("recipient")))
+    @pytest.mark.parametrize(
+        ("declared", "believed"),
+        [(False, False), (True, True), (0, True), (None, True), ("", True), ("false", True)],
+        ids=["false", "true", "zero", "none", "empty", "a-word"],
+    )
+    async def test_a_failure_says_why_and_whether_to_retry(
+        self, declared: object, believed: bool
+    ) -> None:
+        """Only a boolean ``retryable`` says whether to retry, as the retry
+        loop reads it: any other value says nothing, so the result says
+        retryable, and the loop retried it (RMK-2489)."""
+        error = _RejectedError("recipient")
+        error.retryable = declared  # type: ignore[assignment]
+        broken = BrokenChannel("out", error)
+        kit = await _room(
+            SimpleChannel("in"),
+            broken,
+            retry_policy=RetryPolicy(max_retries=1, base_delay_seconds=0.001),
+        )
 
         result = await kit.process_inbound(_msg("in"))
+        await kit.close()
 
         failed = result.delivery_results["out"]
         assert failed.status == "failed"
         assert failed.error is not None
         assert failed.error.code == "550"
-        assert failed.error.retryable is False
+        assert failed.error.retryable is believed
+        assert broken.sends == (2 if believed else 1)
         assert "recipient" in failed.error.message
 
     async def test_a_negative_provider_result_is_not_reported_as_sent(self) -> None:

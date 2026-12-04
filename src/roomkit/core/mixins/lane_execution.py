@@ -124,15 +124,20 @@ def _delivery_results(result: BroadcastResult) -> dict[str, DeliveryResult]:
 def _delivery_error(message: str, exc: BaseException | None) -> DeliveryError:
     """A failed target's error: its exception's code and retryability, or
     for an agent the event solicits that is not registered, which ran no
-    turn, ``channel_not_registered``, not retryable (RFC §10.2 step 3)."""
+    turn, ``channel_not_registered``, not retryable (RFC §10.2 step 3).
+
+    Only a boolean ``retryable`` says whether to retry, as the retry loop
+    and the breaker read it (RFC §13.2): any other value says nothing, and
+    the error reads retryable, as the loop retried it (RMK-2489)."""
     if exc is None and message == CHANNEL_NOT_REGISTERED:
         return DeliveryError(code=CHANNEL_NOT_REGISTERED, message=message, retryable=False)
+    declared = getattr(exc, "retryable", None)
     return DeliveryError(
         code=str(getattr(exc, "code", None) or error_type_name(exc))
         if exc is not None
         else "DeliveryFailed",
         message=message,
-        retryable=bool(getattr(exc, "retryable", True)),
+        retryable=declared if isinstance(declared, bool) else True,
     )
 
 
