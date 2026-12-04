@@ -30,9 +30,10 @@ from tests.conftest import make_event
 from tests.environment_proxies import set_proxy_environment, vendor_and_proxy
 from tests.messaging_providers import MESSAGING_PROVIDERS, NUMBER
 
-# An IPv4 range for the vendor, and an IPv6 one beside it, as a host's list
-# holds both: httpx 0.28 refuses the second outright.
-_NO_PROXY = "127.0.0.0/8,fd00::/8"
+# A range holding the vendor's address, alone and beside an IPv6 range, as a
+# host's list holds both. httpx 0.28 reads the first as the one address
+# 127.0.0.0, so the request went to the proxy, and refuses the second outright.
+_NO_PROXY = {"ipv4-range": "127.0.0.0/8", "beside-an-ipv6-range": "127.0.0.0/8,fd00::/8"}
 
 _COMPLETION = json.dumps(
     {
@@ -79,13 +80,14 @@ _REQUESTS: dict[str, tuple[Callable[[str], Awaitable[None]], str]] = {
 }
 
 
+@pytest.mark.parametrize("no_proxy", list(_NO_PROXY.values()), ids=list(_NO_PROXY))
 @pytest.mark.parametrize("case", list(_REQUESTS))
 async def test_an_address_in_a_no_proxy_range_is_reached_directly(
-    case: str, monkeypatch: pytest.MonkeyPatch
+    case: str, no_proxy: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     drive, request_line = _REQUESTS[case]
     async with vendor_and_proxy(_COMPLETION) as (vendor, proxy):
-        set_proxy_environment(monkeypatch, all_proxy=proxy.url, no_proxy=_NO_PROXY)
+        set_proxy_environment(monkeypatch, all_proxy=proxy.url, no_proxy=no_proxy)
         await drive(vendor.url)
 
     assert proxy.requests == []

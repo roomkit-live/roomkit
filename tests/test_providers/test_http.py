@@ -79,7 +79,11 @@ class TestWebhookHTTPProvider:
         never = httpx.MockTransport(lambda _: pytest.fail("a refused transport sends nothing"))
         config = HTTPProviderConfig(webhook_url="https://example.com/hook")
 
-        with pytest.raises(TypeError, match="WebhookHTTPProvider runs on httpx2"):
+        with pytest.raises(
+            TypeError,
+            match=r"httpx transport \(MockTransport\), and WebhookHTTPProvider runs on httpx2: "
+            r"build it on httpx2\.AsyncBaseTransport instead",
+        ):
             WebhookHTTPProvider(config, transport=never)
 
     @pytest.mark.parametrize(

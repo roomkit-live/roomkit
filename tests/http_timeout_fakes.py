@@ -10,6 +10,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import httpx2
 
 
 class FakeResponse:
@@ -45,7 +46,11 @@ class RecordingAsyncClient:
         return FakeResponse()
 
 
-async def read_and_close(client: httpx.AsyncClient) -> httpx.Timeout:
+async def read_and_close(
+    client: httpx.AsyncClient | httpx2.AsyncClient,
+) -> httpx.Timeout | httpx2.Timeout:
+    """The timeout *client* was built with, read before it is closed: an
+    httpx2 client's, or an httpx one's for a client still on httpx."""
     try:
         return client.timeout
     finally:
