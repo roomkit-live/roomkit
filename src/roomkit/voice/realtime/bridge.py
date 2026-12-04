@@ -27,9 +27,10 @@ import concurrent.futures
 import contextlib
 import inspect
 import logging
+import math
 import threading
 import time
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -98,6 +99,19 @@ def resample_pcm(pcm: bytes, from_rate: int, to_rate: int) -> bytes:
 
 # The key the shared avatar's frames go through the video pipeline under.
 _AVATAR = "avatar"
+# What the logs call the avatar's stop.
+_AVATAR_STOP = "the avatar's stop"
+
+# How long a cancelled task still waits for a release under way, the avatar's
+# stop or the provider's disconnect of a call that did not connect: cut
+# midway, a release leaves a paid session open. One that stalls past it is
+# cut, so that no close hangs behind it. 5 s is the longest single wait a
+# built-in provider gives its close (Anam realtime's CLOSE_TIMEOUT_S,
+# ElevenLabs realtime's wait for its session's end); the Anam avatar's stop
+# has no bound of its own. A close that chains several waits, as OpenAI
+# Live's does (5 s for session.closed, then up to 4 s for its socket), can be
+# cut in its last one (RMK-2438).
+_RELEASE_GRACE_S = 5.0
 
 
 @dataclass
@@ -285,6 +299,13 @@ class RealtimeAVBridge:
 
         Use this for backends that don't fire ``on_call`` (e.g. local mic).
         For SIP/RTP backends, connections are automatic via ``on_call``.
+        A call that fails to connect, or whose connect is cancelled, is
+        forgotten: its caller's audio no longer reaches the provider, nor the
+        avatar's video the caller, and its hang-up calls no ``on_call_ended``.
+        After the provider's connect failed or was cancelled, the call is
+        forgotten, then the provider's session disconnected; a cancellation
+        waits for that disconnect 5 s at most, which a provider whose close
+        chains several waits (OpenAI Live's) can outlast.
 
         Returns:
             The provider-side VoiceSession.
@@ -313,9 +334,19 @@ class RealtimeAVBridge:
             provider_session=provider_session,
         )
         self._calls[backend_session.id] = state
+        try:
+            await self._connect_call(state, caller)
+        except BaseException:
+            self._drop_call(state)
+            raise
+        return provider_session
+
+    async def _connect_call(self, state: _CallState, caller: str) -> None:
+        """Start the avatar, then connect *state*'s call to the provider."""
+        backend_session = state.backend_session
+        since = _cancel_requests()
         await self._start_avatar()
         if self._closed:
-            self._calls.pop(backend_session.id, None)
             raise RuntimeError("RealtimeAVBridge closed while the call connected")
 
         # Pre-warm the SIP audio pacer so the first audio chunk isn't delayed
@@ -325,7 +356,11 @@ class RealtimeAVBridge:
                 ensure_pacer(backend_session)
 
         t0 = time.monotonic()
-        await self._connect_provider(state)
+        try:
+            await self._connect_provider(state)
+        except BaseException:
+            await self._disconnect_unconnected(state, since)
+            raise
 
         # If the backend session died during the provider negotiation
         # (e.g. SIP BYE during the 3-4s WebRTC handshake), disconnect
@@ -334,10 +369,10 @@ class RealtimeAVBridge:
             logger.info(
                 "Backend session ended during provider negotiation, disconnecting",
             )
-            await self._provider.disconnect(provider_session)
+            await self._provider.disconnect(state.provider_session)
             if self._closed:
                 raise RuntimeError("RealtimeAVBridge closed while the call connected")
-            return provider_session
+            return
 
         logger.info(
             "Bridge connected: %s (%s) in %.0fms",
@@ -345,7 +380,42 @@ class RealtimeAVBridge:
             caller,
             (time.monotonic() - t0) * 1000,
         )
-        return provider_session
+
+    async def _disconnect_unconnected(self, state: _CallState, since: int) -> None:
+        """Forget *state*'s call, whose provider connect failed or was
+        cancelled, then release what that connect may hold of its session,
+        as a realtime channel rolls back a failed start. The call is
+        forgotten first: meanwhile its caller's audio reaches nothing, and a
+        hang-up or close() neither disconnects the session again nor reports
+        the call's end. Nothing when one of them took the call first: it
+        disconnected the session. The disconnect runs to its end, a task
+        cancelled since *since* waiting for it a grace at most
+        (:func:`_finish_release`); its error is logged: the connect's error,
+        or the cancellation, is what the caller is told."""
+        if not self._drop_call(state):
+            return
+        disconnect = self._provider.disconnect(state.provider_session)
+        try:
+            await _finish_release(disconnect, since, "the provider's disconnect")
+        except Exception:
+            logger.warning(
+                "RealtimeAVBridge: the provider's disconnect failed after its connect failed "
+                "or was cancelled",
+                exc_info=True,
+            )
+
+    def _drop_call(self, state: _CallState) -> bool:
+        """Forget *state*'s call, which did not connect: still registered, its
+        caller's audio would reach the provider, the avatar's video its
+        caller, and its hang-up would call ``on_call_ended``. Whether it was
+        still this call's to forget: not when a hang-up or close() forgot it
+        first, nor when a new call of the same session took its place."""
+        session_id = state.backend_session.id
+        if self._calls.get(session_id) is not state:
+            return False
+        del self._calls[session_id]
+        self._forget_video(state)
+        return True
 
     async def _start_avatar(self) -> None:
         """Start the avatar for a call, once: a call that connects while
@@ -357,9 +427,12 @@ class RealtimeAVBridge:
         session open. After a start that failed or was cancelled, a stop
         that fails is logged, so that it does not take the place of the
         start's error or of the cancellation; after one that returned, its
-        error reaches the caller, as a release's reaches close()'s."""
+        error reaches the caller, as a release's reaches close()'s. The stop
+        runs to its end, a cancellation of the task waiting for it a grace
+        at most (:func:`_finish_release`)."""
         if self._avatar is None:
             return
+        since = _cancel_requests()
         async with self._avatar_lock:
             if self._closed or self._avatar.is_started:
                 return
@@ -367,10 +440,10 @@ class RealtimeAVBridge:
                 await self._avatar.start(b"")
             except BaseException:
                 if self._closed:
-                    await _stop_after_start(self._avatar)
+                    await _stop_after_start(self._avatar, since)
                 raise
             if self._closed:
-                await self._avatar.close()
+                await _finish_release(self._avatar.close(), since, _AVATAR_STOP)
 
     async def _connect_provider(self, state: _CallState) -> None:
         """Connect *state*'s call to the provider, sending the placeholder
@@ -419,7 +492,10 @@ class RealtimeAVBridge:
         disconnect or the provider's close raises, and when close() is
         cancelled (a timeout around it). The caller gets the last error
         raised, the one before it as its ``__context__``: the provider's
-        error, or the avatar's when its stop fails too.
+        error, or the avatar's when its stop fails too. A close() cancelled
+        while the avatar stops waits for that stop, 5 s at most, so that the
+        avatar's session ends, then raises the cancellation; a stop that
+        stalls longer is cut.
         """
         self._closed = True
         # A task already cancelled may await close() as its cleanup (a
@@ -461,7 +537,7 @@ class RealtimeAVBridge:
         if _cancel_requests() > since and self._avatar_lock.locked():
             return
         async with self._avatar_lock:
-            await self._avatar.close()
+            await _finish_release(self._avatar.close(), since, _AVATAR_STOP)
 
     # -- Backend → Provider (user audio in) ------------------------------------
 
@@ -729,16 +805,68 @@ async def _closing(step: Awaitable[None], what: str, since: int) -> None:
         logger.warning("RealtimeAVBridge: %s failed as close() was cancelled", what, exc_info=True)
 
 
-async def _stop_after_start(avatar: AvatarProvider) -> None:
+async def _stop_after_start(avatar: AvatarProvider, since: int) -> None:
     """Stop *avatar* after a start that failed or was cancelled once the
     bridge closed. Its error is logged rather than raised: the start's
-    error, or the cancellation, is what the caller is told."""
+    error, or the cancellation, is what the caller is told. *since* is as
+    for :func:`_finish_release`."""
     try:
-        await avatar.close()
+        await _finish_release(avatar.close(), since, _AVATAR_STOP)
     except Exception:
         logger.warning(
             "RealtimeAVBridge: the avatar's stop failed after its start failed or was cancelled",
             exc_info=True,
+        )
+
+
+async def _finish_release(release: Coroutine[Any, Any, None], since: int, what: str) -> None:
+    """Await *release*, *what* names (the avatar's stop, the provider's
+    disconnect), to its end even when the task is cancelled meanwhile: cut
+    midway, a release leaves a paid session open.
+
+    Its error is raised, as awaiting it raises it. A task cancelled since
+    *since*, before the release or during it, waits for it
+    ``_RELEASE_GRACE_S`` at most: a release still running then is cut and
+    logged, so that no close hangs behind it. A cancellation caught during
+    the release, a second one included, is raised once it ends, its error
+    logged rather than raised.
+    """
+    loop = asyncio.get_running_loop()
+    task = loop.create_task(release, name="realtime_av_bridge_release")
+    deadline = loop.time() + _RELEASE_GRACE_S if _cancel_requests() > since else math.inf
+    cancelled: asyncio.CancelledError | None = None
+    while not task.done() and (left := deadline - loop.time()) > 0:
+        try:
+            await asyncio.wait({task}, timeout=None if left == math.inf else left)
+        except asyncio.CancelledError as exc:
+            cancelled = cancelled or exc
+            deadline = min(deadline, loop.time() + _RELEASE_GRACE_S)
+    if task.done() and cancelled is None:
+        task.result()
+        return
+    _log_release_of_cancelled(task, what)
+    if cancelled is not None:
+        raise cancelled
+
+
+def _log_release_of_cancelled(task: asyncio.Task[None], what: str) -> None:
+    """Log how *task*, the release *what* names a cancelled task waited
+    for, ended: still running past its grace, it is cut; failed, its
+    error."""
+    if not task.done():
+        task.cancel()
+        task.add_done_callback(log_task_exception)
+        logger.warning(
+            "RealtimeAVBridge: %s outlasted its %g s grace once close() or connect() was "
+            "cancelled, and was cut",
+            what,
+            _RELEASE_GRACE_S,
+        )
+    elif not task.cancelled() and (error := task.exception()) is not None:
+        logger.warning(
+            "RealtimeAVBridge: %s failed as close() or connect() was cancelled",
+            what,
+            exc_info=error,
         )
 
 
