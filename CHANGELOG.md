@@ -174,6 +174,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`TelnyxRCSProvider` no longer sends `auto_detect: false`** (RMK-2406): `send(fallback=False)` added `auto_detect: false` to its `/v2/messages` request to hold the message to RCS, but Telnyx documents that field as the check of a long SMS (error 40328), not as an RCS-only switch. The request is now the same whatever `fallback` says, and `fallback=False` is not applied: `/v2/messages` takes no setting that holds a message to RCS. The result's `channel_used` and `fallback` still tell which channel carried the message.
 
+- **An ACP room session whose setup a cancel cut is closed before the room opens another, whatever cancels land meanwhile** (RFC §6.4, RMK-2435): the channel asked the agent to close that session before the room's next `session/new`, but a second cancel of the turn while the agent had not answered that `session/close` ended the wait, and the room's next turn opened its session before the close was answered. The close now runs in a task of its own, which no cancel of the turn reaches: a further cancel still ends the turn at once, and the room's next opening waits until the agent answers the close, refuses it, or its connection ends.
+
 ## [0.118.0] — 2026-12-02
 
 ### Added

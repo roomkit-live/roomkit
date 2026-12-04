@@ -11,14 +11,24 @@ acting, so a session left off it is ungated, not degraded.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import logging
+import socket
+from collections.abc import AsyncIterator
 from typing import Any
 from unittest.mock import patch
 
 import acp
 import pytest
 from acp.schema import (
+    AgentCapabilities,
+    CloseSessionResponse,
+    InitializeResponse,
     McpServerStdio,
+    NewSessionResponse,
+    PromptResponse,
+    SessionCapabilities,
+    SessionCloseCapabilities,
     SessionConfigOptionSelect,
     SessionConfigSelectOption,
     SetSessionConfigOptionResponse,
@@ -37,7 +47,9 @@ from tests.test_channels.test_acp import (
     _FakeACPConnection,
     _FakeTransport,
     _prompt,
+    _SocketPairTransport,
 )
+from tests.test_channels.test_acp_backend import _room, _say
 
 ROOM = "room-1"
 OTHER_ROOM = "room-2"
@@ -625,6 +637,149 @@ class TestACancelReachesATurnWhileItsSessionOpens:
         assert channel._turn_sessions == {}
         await channel.close()
 
+    @pytest.mark.parametrize(
+        ("rebuilt", "cut", "log"),
+        [
+            (
+                False,
+                "session-1",
+                ["new session-1", "close session-1", "closed session-1"]
+                + ["new session-2", "prompt session-2"],
+            ),
+            (
+                True,
+                "session-2",
+                ["new session-1", "close session-1", "closed session-1"]
+                + ["new session-2", "close session-2", "closed session-2"]
+                + ["new session-3", "prompt session-3"],
+            ),
+        ],
+        ids=["first", "rebuild"],
+    )
+    async def test_a_second_cancel_never_opens_the_next_session_before_the_cut_one_is_closed(
+        self, tmp_path: Any, rebuilt: bool, cut: str, log: list[str]
+    ) -> None:
+        # The cut session's close is waited for whatever cancel lands
+        # meanwhile (item 7); the cancelled turn still ends without it.
+        agent = _CutSetupAgent(cut)
+        async with _served(agent, invalidates_first_prompt=rebuilt) as transport:
+            channel = ACPChannel(
+                "acp-agent", transport=transport, cwd=tmp_path, session_config={"mode": "plan"}
+            )
+            kit = await _room(channel)
+            try:
+                first = asyncio.create_task(_say(kit, "hello"))
+                await asyncio.wait_for(agent.configuring.wait(), 1)
+                assert await channel.cancel(ROOM) is True
+                await asyncio.wait_for(agent.closing.wait(), 1)
+                await channel.cancel(ROOM)  # again, while the agent holds the close
+                await asyncio.wait_for(first, 1)
+
+                second = asyncio.create_task(_say(kit, "again"))
+                # Nothing can be awaited for a request that must not come: bounded.
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(agent.reopened.wait(), 0.05)
+                agent.answer_close.set()
+                await asyncio.wait_for(second, 1)
+                assert agent.log == log
+            finally:
+                agent.answer_close.set()
+                await kit.close()
+
 
 async def _drain(stream: Any) -> None:
     [chunk async for chunk in stream]
+
+
+class _CutSetupAgent(acp.Agent):
+    """A real ACP agent that holds the setup of the session *cut*, then its close.
+
+    It logs, in order, the sessions it opens, the closes it takes and answers,
+    and the prompts: what the channel asked of it while the close was held.
+    """
+
+    def __init__(self, cut: str) -> None:
+        self.cut = cut
+        self.log: list[str] = []
+        self.configuring = asyncio.Event()
+        self.closing = asyncio.Event()
+        self.answer_close = asyncio.Event()
+        self.reopened = asyncio.Event()  # a session/new came while the close was held
+
+    async def initialize(self, protocol_version: int, **kwargs: Any) -> InitializeResponse:
+        closes = SessionCapabilities(close=SessionCloseCapabilities())
+        return InitializeResponse(
+            protocol_version=protocol_version,
+            agent_capabilities=AgentCapabilities(session_capabilities=closes),
+        )
+
+    async def new_session(self, cwd: str, **kwargs: Any) -> NewSessionResponse:
+        session_id = f"session-{sum(entry.startswith('new ') for entry in self.log) + 1}"
+        self.log.append(f"new {session_id}")
+        if self.closing.is_set() and not self.answer_close.is_set():
+            self.reopened.set()
+        return NewSessionResponse(session_id=session_id)
+
+    async def set_config_option(
+        self, config_id: str, session_id: str, value: str | bool, **kwargs: Any
+    ) -> SetSessionConfigOptionResponse:
+        if session_id == self.cut:
+            self.configuring.set()
+            await asyncio.Event().wait()  # a cancel cuts this setup
+        return SetSessionConfigOptionResponse(config_options=[])
+
+    async def close_session(self, session_id: str, **kwargs: Any) -> CloseSessionResponse:
+        self.log.append(f"close {session_id}")
+        if session_id == self.cut:
+            self.closing.set()
+            await self.answer_close.wait()
+        self.log.append(f"closed {session_id}")
+        return CloseSessionResponse()
+
+    async def prompt(self, session_id: str, prompt: list[Any], **kwargs: Any) -> PromptResponse:
+        self.log.append(f"prompt {session_id}")
+        return PromptResponse(stop_reason="end_turn")
+
+
+class _InvalidatesFirstPrompt:
+    """A relay's connection that reports its first prompt's session no
+    longer usable, a retry authorized: the channel rebuilds the session."""
+
+    def __init__(self, connection: Any) -> None:
+        self._connection = connection
+        self._refused = False
+
+    def __getattr__(self, name: str) -> Any:
+        return getattr(self._connection, name)
+
+    async def prompt(self, *args: Any, **kwargs: Any) -> Any:
+        if not self._refused:
+            self._refused = True
+            raise ACPSessionInvalidatedError("relay lost the session", recovery_authorized=True)
+        return await self._connection.prompt(*args, **kwargs)
+
+
+class _Relay(_SocketPairTransport):
+    async def open(self, client: Any, *, queue: Any) -> Any:
+        return _InvalidatesFirstPrompt(await super().open(client, queue=queue))
+
+
+@contextlib.asynccontextmanager
+async def _served(
+    agent: acp.Agent, *, invalidates_first_prompt: bool
+) -> AsyncIterator[_SocketPairTransport]:
+    """A transport to *agent* over a socket pair, served until exit."""
+    agent_sock, client_sock = socket.socketpair()
+    agent_reader, agent_writer = await asyncio.open_connection(sock=agent_sock)
+    client_reader, client_writer = await asyncio.open_connection(sock=client_sock)
+    serving = asyncio.create_task(
+        # session/close is unstable in the SDK's agent side.
+        acp.run_agent(agent, agent_writer, agent_reader, use_unstable_protocol=True)
+    )
+    kind = _Relay if invalidates_first_prompt else _SocketPairTransport
+    try:
+        yield kind(client_reader, client_writer)
+    finally:
+        serving.cancel()
+        await asyncio.gather(serving, return_exceptions=True)
+        agent_writer.close()

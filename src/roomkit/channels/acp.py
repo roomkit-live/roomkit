@@ -292,6 +292,9 @@ class ACPChannel(ACPConnectionMixin, ACPSessionsMixin, ACPTurnMixin, ACPEventsMi
         self._room_locks: dict[str, asyncio.Lock] = {}
         # Room -> the lock its session is opened under, one opening at a time.
         self._opening_locks: dict[str, asyncio.Lock] = {}
+        # Room -> the release of its last session left unset, until it ends:
+        # the room's next opening waits for it (RFC §6.4).
+        self._releases: dict[str, asyncio.Task[None]] = {}
         self._sessions: dict[str, str] = {}
         # Room -> the session a standalone turn is running in (RFC §10.1.1
         # step 7): opened for that turn, never prompted after it, never the room's.
@@ -746,8 +749,9 @@ class ACPChannel(ACPConnectionMixin, ACPSessionsMixin, ACPTurnMixin, ACPEventsMi
             with contextlib.suppress(Exception):
                 await self._external_tool_handler.stop()
 
-        for closing in list(self._closings):
+        for closing in [*self._closings, *self._releases.values()]:
             closing.cancel()
+        self._releases.clear()
         self._detached.clear()
         self._turns.clear()
         self._sessions.clear()

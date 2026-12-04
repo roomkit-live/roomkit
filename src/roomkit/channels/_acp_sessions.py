@@ -12,7 +12,8 @@ room's, and close it. They are serialized on the room's turn lock, and told
 apart here by :meth:`ACPSessionsMixin._is_room_session`. A room's session is
 opened by one caller at a time, under the room's opening lock: a first prompt,
 a rebuild and a host call that may not wait for the turn lock all find the
-session the first of them opened.
+session the first of them opened. A session whose setup failed or was cut is
+closed in a task of its own, which the room's next opening waits for.
 
 Both are set up the same way before they are prompted (RFC §6.4, ACP agent
 channel, *Session setup*): the room's MCP servers in ``session/new``, then the
@@ -101,6 +102,7 @@ class ACPSessionsMixin:
     _room_config: dict[str, dict[str, str | bool]]
     _room_locks: dict[str, asyncio.Lock]
     _opening_locks: dict[str, asyncio.Lock]
+    _releases: dict[str, asyncio.Task[None]]
     _sessions: dict[str, str]
     _turn_sessions: dict[str, str]
     _session_rooms: dict[str, str]
@@ -210,7 +212,14 @@ class ACPSessionsMixin:
     async def _open_room_session(
         self, room_id: str, connection: Any, overlay: Mapping[str, str | bool] | None
     ) -> str:
-        """Open the room's session, set it up, and record it as the room's."""
+        """Open the room's session, set it up, and record it as the room's.
+
+        Not before the room's last session whose setup failed or was cut is
+        closed (RFC §6.4, ACP agent channel, item 7).
+        """
+        release = self._releases.get(room_id)
+        if release is not None:
+            await asyncio.wait({release})
         response = await self._new_session(room_id, connection, "room")
         session_id = response.session_id
         try:
@@ -218,12 +227,31 @@ class ACPSessionsMixin:
                 connection, session_id, room_id, _reported_options(response), overlay
             )
         except BaseException:
-            await self._release_unset_session(connection, session_id)
+            await self._release_room_session(room_id, connection, session_id)
             raise
         self._sessions[room_id] = session_id
         self._session_rooms[session_id] = room_id
         self._session_options[session_id] = options
         return session_id
+
+    async def _release_room_session(self, room_id: str, connection: Any, session_id: str) -> None:
+        """Release the room's session whose setup failed or was cut, and wait for it.
+
+        The release runs in a task of its own, the room's until it ends: a
+        cancellation ends this wait, never the close, and the room's next
+        opening waits for that close in its place.
+        """
+        release = asyncio.get_running_loop().create_task(
+            self._release_unset_session(connection, session_id),
+            name=f"roomkit-acp-release-{session_id}",
+        )
+        self._releases[room_id] = release
+        release.add_done_callback(lambda _: self._forget_release(room_id, release))
+        await asyncio.wait({release})
+
+    def _forget_release(self, room_id: str, release: asyncio.Task[None]) -> None:
+        if self._releases.get(room_id) is release:
+            del self._releases[room_id]
 
     async def _discard_room_session(self, room_id: str, connection: Any) -> bool:
         """Forget a room session while its caller holds the turn lock.
