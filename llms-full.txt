@@ -64,7 +64,7 @@ pip install roomkit
 uv add roomkit
 ```
 
-The core library has two dependencies: `pydantic>=2.9`, and `pyyaml>=6`, which reads skill frontmatter.
+The core library has three dependencies: `pydantic>=2.9`; `pyyaml>=6`, which reads skill frontmatter; and `httpx2>=2.17,<3`, the HTTP client, whose 2.14 and later read a `NO_PROXY` range (`10.0.0.0/8`, `fd00::/8`).
 
 ## Optional Extras
 

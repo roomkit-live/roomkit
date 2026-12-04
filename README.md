@@ -107,7 +107,7 @@ More examples in [`examples/`](examples/).
 
 ## Installation
 
-RoomKit's core has two dependencies (`pydantic`, and `pyyaml` for skill frontmatter). Everything else is optional:
+RoomKit's core has three dependencies (`pydantic`, `pyyaml` for skill frontmatter, and `httpx2`, the HTTP client). Everything else is optional:
 
 ```bash
 pip install roomkit                    # core only
