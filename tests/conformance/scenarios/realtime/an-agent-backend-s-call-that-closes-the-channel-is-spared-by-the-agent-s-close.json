@@ -11,7 +11,7 @@
     "RK-12.4-026",
     "RK-12.4-025"
   ],
-  "notes": "The hang-up's handler closes the realtime channel from a task it starts and awaits; the channel's close closes the backend's agent, whose close cuts the turn holding the call.",
+  "notes": "The hang-up's handler closes the realtime channel from a task it starts and awaits; the channel's close closes the backend's agent, whose close cuts the turn holding the call. The hang-up waits at its gate until the lookup is held: the calls of one round run concurrently, and its close could otherwise come before the lookup's handler started. The handlers are matched in any order: the RFC sets no order between the lookup's interruption and the hang-up's return.",
   "requires_features": [
     "realtime"
   ],
@@ -27,6 +27,7 @@
               "result": "late"
             },
             "hangup": {
+              "gate": "hangup-held",
               "action": "close",
               "in_task": "awaited",
               "result": "bye"
@@ -106,6 +107,12 @@
       "target": "integrator"
     },
     {
+      "wait_for": "lookup-held"
+    },
+    {
+      "open": "hangup-held"
+    },
+    {
       "idle": true
     },
     {
@@ -113,16 +120,18 @@
       "channel_id": "rt",
       "expect": {
         "result": {
-          "handlers": [
-            {
-              "name": "lookup",
-              "outcome": "interrupted"
-            },
-            {
-              "name": "hangup",
-              "outcome": "returned"
-            }
-          ]
+          "handlers": {
+            "$unordered": [
+              {
+                "name": "lookup",
+                "outcome": "interrupted"
+              },
+              {
+                "name": "hangup",
+                "outcome": "returned"
+              }
+            ]
+          }
         }
       }
     }
