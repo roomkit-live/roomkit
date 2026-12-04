@@ -32,7 +32,8 @@ class VirtualClock:
     """A monotonic clock that moves only when advanced.
 
     It starts at the real clock's reading, so that a reading of 0.0, which the
-    timed paths take for "never", does not come up. It counts in whole
+    timed paths take for "never", does not come up, or at *start_ns*, for a
+    test that needs a given start. It counts in whole
     nanoseconds, so that advances that add up to a wait's delay reach its due
     time exactly (999 ms then 1 ms end a 1 s wait), whatever the start. Each
     wait on it is a timer with its due time. Advancing ends, in the order they
@@ -42,8 +43,8 @@ class VirtualClock:
     it too.
     """
 
-    def __init__(self) -> None:
-        self._now_ns = time.monotonic_ns()
+    def __init__(self, *, start_ns: int | None = None) -> None:
+        self._now_ns = time.monotonic_ns() if start_ns is None else start_ns
         self._timers: list[tuple[float, int, asyncio.Future[None]]] = []
         self._order = itertools.count()
         # The task behind each pending timer: what ``voice.settle`` counts as

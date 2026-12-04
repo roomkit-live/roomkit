@@ -319,6 +319,9 @@ class TrackWriter:
             # the calls it waits for.
             await _clock.wait_for(self._quiesce(), timeout)
         except TimeoutError:
+            if not self.unsettled:
+                # The last call returned as the budget ran out.
+                return True
             logger.error(
                 "%d call(s) to the recorder for track %s have not returned %.1fs after "
                 "the recording was closed. The recorder is not being released: a "

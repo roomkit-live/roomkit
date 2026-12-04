@@ -20,7 +20,6 @@ import contextlib
 import logging
 import struct
 import threading
-import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -1162,9 +1161,7 @@ class TestTheReleaseWaitRunsOnTheMediaClock:
         # budget: the wait starts at 1020.015838226 s, and 1020.015838226 + 5
         # rounds one ulp above 1025.015838226, the clock's reading once the
         # budget is spent (RMK-2236).
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(time, "monotonic_ns", lambda: 1_015_015_838_226)
-            clock = VirtualClock()
+        clock = VirtualClock(start_ns=1_015_015_838_226)
         try:
             with _clock.installed(clock):
                 writer.start()
@@ -1183,3 +1180,30 @@ class TestTheReleaseWaitRunsOnTheMediaClock:
                 assert await asyncio.wait_for(settling, timeout=1.0) is False
         finally:
             stopping.set()
+
+    async def test_a_call_that_returns_as_the_budget_runs_out_lets_the_recorder_go(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The calls are read again once the budget is spent: one that returned
+        in the loop pass the budget ran out in is no call running, so the
+        recorder may be released, and no error is logged."""
+        writer = TrackWriter(
+            recorder=None,  # never reached: the call is the test's own
+            config=MediaRecordingConfig(storage="", format="wav"),
+            track=RecordingTrack(id="tr-1", kind="audio", channel_id="conf"),
+            room_id=ROOM,
+            max_queued_frames=4,
+        )
+        call: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+        writer._enter_recorder(call)
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            settling = asyncio.ensure_future(writer.settle(timeout=5.0))
+            await _until(lambda: clock.pending() == 1)
+            (budget,) = [timer for _, _, timer in clock._timers if not timer.done()]
+            budget.add_done_callback(lambda _: call.set_result(None))
+            await clock.advance(5000)
+
+            assert await asyncio.wait_for(settling, timeout=1.0) is True
+        assert not writer.unsettled
+        assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
