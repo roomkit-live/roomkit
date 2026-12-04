@@ -132,7 +132,7 @@ class OpenAIVisionProvider(VisionProvider):
         policy that judges the address dialled when users name ``base_url``.
         It goes into the client built on first use, and closes with it. One
         built on ``httpx`` raises ``TypeError`` here."""
-        refuse_httpx_transport(transport)
+        refuse_httpx_transport(transport, "the openai SDK")
         self._config = config or OpenAIVisionConfig()
         self._transport = transport
         self._client: Any = None

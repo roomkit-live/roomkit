@@ -247,29 +247,30 @@ def openai_http_client(
     """
     if transport is None:
         return None
-    refuse_httpx_transport(transport)
+    refuse_httpx_transport(transport, "the openai SDK")
     client: httpx2.AsyncClient = openai_module.DefaultAsyncHttpxClient(transport=transport)
     return client
 
 
-def refuse_httpx_transport(transport: object) -> None:
-    """Raise ``TypeError`` for a transport built on ``httpx`` alone, where the
-    client it is for runs on httpx2.
+def refuse_httpx_transport(transport: object, client: str) -> None:
+    """Raise ``TypeError`` for a transport built on ``httpx`` alone, where
+    *client*, which the message names (``"the openai SDK"``, a provider's
+    class name), runs on httpx2.
 
     An httpx2 client takes any object as its transport. Handed an httpx one,
     it lets the request out through it, then fails on the response with a
     bare ``AssertionError`` (measured with ``httpx.MockTransport`` on openai
     3.57.0): the caller is told nothing, after the vendor may have run the
-    request. Either package is read only if already imported: a transport of
-    its cannot exist otherwise.
+    request. httpx is read only if already imported: a transport of its
+    cannot exist otherwise.
     """
-    legacy, current = sys.modules.get("httpx"), sys.modules.get("httpx2")
+    legacy = sys.modules.get("httpx")
     if legacy is None or not isinstance(transport, legacy.AsyncBaseTransport):
         return
-    if current is not None and isinstance(transport, current.AsyncBaseTransport):
+    if isinstance(transport, httpx2.AsyncBaseTransport):
         return
     raise TypeError(
-        f"transport is an httpx transport ({type(transport).__name__}), and the openai SDK "
+        f"transport is an httpx transport ({type(transport).__name__}), and {client} "
         "runs on httpx2: build it on httpx2.AsyncBaseTransport instead"
     )
 
