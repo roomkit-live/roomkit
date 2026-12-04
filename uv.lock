@@ -6049,7 +6049,6 @@ livekit = [
     { name = "livekit-api" },
 ]
 llamacpp = [
-    { name = "httpx" },
     { name = "openai" },
 ]
 local-audio = [
@@ -6317,7 +6316,6 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'fish-audio'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'fluxions'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'httpx'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'llamacpp'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'meta-stt'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'mistral-voice'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'providers'", specifier = ">=0.27" },

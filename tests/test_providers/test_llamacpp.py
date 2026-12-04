@@ -13,6 +13,7 @@ import textwrap
 import zipfile
 from pathlib import Path
 
+import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -23,7 +24,6 @@ from roomkit.providers.llamacpp import binary as binary_mod
 from roomkit.providers.llamacpp import server as server_mod
 
 pytest.importorskip("openai")
-httpx = pytest.importorskip("httpx")
 
 # ---------------------------------------------------------------------------
 # A stand-in llama-server: /health, then one chat completion that calls a tool
@@ -236,7 +236,7 @@ def _serve(monkeypatch: pytest.MonkeyPatch, payloads: dict[str, bytes], urls: li
         urls.append(url)
         return _FakeStream(payloads[url.rsplit("/", 1)[1]])
 
-    monkeypatch.setattr(httpx, "stream", stream)
+    monkeypatch.setattr(httpx2, "stream", stream)
 
 
 class TestResolveBinary:

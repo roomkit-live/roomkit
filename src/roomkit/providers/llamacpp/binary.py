@@ -22,6 +22,8 @@ import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 
+import httpx2
+
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp._builds import ASSETS, BUILD
 
@@ -137,17 +139,10 @@ def _download_build(target: Path, variant: str) -> None:
 
 
 def _download(url: str, dest: Path, sha256: str) -> None:
-    try:
-        import httpx
-    except ImportError as exc:
-        raise ImportError(
-            "httpx is required to download llama.cpp. "
-            "Install it with: pip install roomkit[llamacpp]"
-        ) from exc
     logger.info("Downloading %s", url)
     digest = hashlib.sha256()
     with (
-        httpx.stream("GET", url, follow_redirects=True, timeout=60) as response,
+        httpx2.stream("GET", url, follow_redirects=True, timeout=60) as response,
         dest.open("wb") as out,
     ):
         response.raise_for_status()

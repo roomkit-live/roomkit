@@ -6,9 +6,9 @@ free local port, and asks its System One API (:class:`SystemOneClassifier`);
 :meth:`LlamaCppClassifier.close` stops it. It is what
 :class:`~roomkit.providers.llamacpp.LlamaCppAIProvider` does for a chat model.
 
-Requires the ``typesafe`` and ``llamacpp`` extras::
+Requires the ``typesafe`` extra::
 
-    pip install roomkit[typesafe,llamacpp]
+    pip install roomkit[typesafe]
 """
 
 from __future__ import annotations
@@ -20,18 +20,6 @@ from roomkit.classifiers.system_one import SystemOneClassifier
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp.config import LlamaCppConfig
 from roomkit.providers.llamacpp.server import LlamaServer
-
-
-def _require_httpx() -> None:
-    """llama-server's health check needs httpx, which the typesafe extra lacks:
-    say so before anything is downloaded or started."""
-    try:
-        import httpx  # noqa: F401
-    except ImportError as exc:
-        raise ImportError(
-            "httpx is required for LlamaCppClassifier. "
-            "Install it with: pip install roomkit[typesafe,llamacpp]"
-        ) from exc
 
 
 class LlamaCppClassifier(Classifier):
@@ -58,7 +46,6 @@ class LlamaCppClassifier(Classifier):
     """
 
     def __init__(self, config: LlamaCppConfig, *, timeout: float = 30.0) -> None:
-        _require_httpx()
         self._server = LlamaServer(config)
         self._classifier = SystemOneClassifier(
             self._server.base_url.removesuffix("/v1"), model=config.model, timeout=timeout

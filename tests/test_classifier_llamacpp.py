@@ -17,7 +17,6 @@ from roomkit.providers.llamacpp import LlamaCppConfig
 from roomkit.providers.llamacpp import server as server_mod
 
 pytest.importorskip("typesafe_sdk")
-pytest.importorskip("httpx")
 
 _FAKE_SERVER = textwrap.dedent(
     """\
@@ -130,11 +129,3 @@ async def test_a_server_that_does_not_start_is_a_classifier_error(
             await classifier.classify("x", QUESTIONS)
     finally:
         await classifier.close()
-
-
-def test_without_httpx_it_names_both_extras(monkeypatch: pytest.MonkeyPatch) -> None:
-    """The server's health check needs httpx, which the typesafe extra lacks:
-    say so before anything is downloaded or started."""
-    monkeypatch.setitem(sys.modules, "httpx", None)
-    with pytest.raises(ImportError, match=r"roomkit\[typesafe,llamacpp\]"):
-        LlamaCppClassifier(LlamaCppConfig(model="x/y-GGUF:Q8_0"))

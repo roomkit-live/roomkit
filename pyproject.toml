@@ -45,14 +45,13 @@ anthropic = ["anthropic>=1.8,<2"]
 # a major of this SDK is a port with its tests, not a bump. The floor is the
 # oldest release the provider tests ran against (3.0.0).
 # An extra whose code calls `httpx` itself declares it, now that the SDK brings
-# none: `llamacpp` (the download, the server's health check) and `xai` (Grok
-# TTS over REST).
+# none: `xai` (Grok TTS over REST).
 openai = ["openai>=3,<4"]
 azure = ["openai>=3,<4"]
 vllm = ["openai>=3,<4"]
 # A local GGUF model RoomKit runs itself: the provider downloads a pinned
 # llama.cpp build (SHA-256 checked) and talks to it over the OpenAI API.
-llamacpp = ["openai>=3,<4", "httpx>=0.27"]
+llamacpp = ["openai>=3,<4"]
 openrouter = ["openai>=3,<4"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.

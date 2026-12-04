@@ -13,6 +13,8 @@ import time
 import weakref
 from pathlib import Path
 
+import httpx2
+
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp.binary import LlamaBinary, resolve_binary
 from roomkit.providers.llamacpp.config import LlamaCppConfig
@@ -108,16 +110,8 @@ class LlamaServer:
         return args + list(config.extra_args)
 
     async def _wait_ready(self, process: asyncio.subprocess.Process) -> None:
-        try:
-            import httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for LlamaCppAIProvider. "
-                "Install it with: pip install roomkit[llamacpp]"
-            ) from exc
-
         deadline = time.monotonic() + self._config.startup_timeout
-        async with httpx.AsyncClient(timeout=5) as client:
+        async with httpx2.AsyncClient(timeout=5) as client:
             while time.monotonic() < deadline:
                 if process.returncode is not None:
                     await self._drain_output()
@@ -126,7 +120,7 @@ class LlamaServer:
                     response = await client.get(f"http://{_HOST}:{self._port}/health")
                     if response.status_code == 200:
                         return
-                except httpx.TransportError:
+                except httpx2.TransportError:
                     pass  # not listening yet (downloading or loading the model)
                 await asyncio.sleep(_HEALTH_POLL_S)
         raise self._failure(
