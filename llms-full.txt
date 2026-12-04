@@ -6791,6 +6791,19 @@ sms = SMSChannel("sms-vmu", provider=VoiceMeUpSMSProvider(VoiceMeUpConfig(
 )))
 ```
 
+### Text length
+
+`SMSChannel` cuts a text to 1600 characters, a GSM-7 text's limit (RFC §6.6). A vendor counts an SMS in the encoding of the text it sends: GSM-7 septets, a character of the extension table (`€`, `[`, `]`, `{`, `}`, `|`, `~`, `^`, `\`, form feed) taking two, or UTF-16 code units once the text holds one character outside GSM-7 (an emoji, `ê`), an emoji taking two. Twilio and Telnyx take less than 1600 of some texts, so their provider cuts the text again, with the same `...`, to what its vendor takes:
+
+| Provider | GSM-7 text | Other text |
+|----------|------------|------------|
+| `TwilioSMSProvider` | 1600 septets | 1600 UTF-16 units |
+| `TelnyxSMSProvider` | 1530 septets | 670 UTF-16 units |
+
+A cut to the units' limit that keeps only GSM-7 characters goes out in septets, so the text is cut to the septets' limit instead, before its first character outside GSM-7: `"a" * 1000 + "ê"` reaches Telnyx as `"a" * 1000 + "..."`. Twilio's API refuses a body past 1600 characters (`21617`), and `TwilioSMSProvider` cuts an SMS in UCS-2 to 1600 units, as the API takes it; a carrier may still refuse a long UCS-2 SMS, which Twilio reports later (`30019`), once the send has succeeded. Telnyx refuses an SMS past the segments its destination takes (ten by default, up to 25 with some aggregators) unless its messaging profile turns on `auto_chunk_long_messages`, which splits it into several messages; `TelnyxSMSProvider` sees neither, and cuts to ten segments all the same. An MMS (a message with media) is no SMS: `TwilioSMSProvider` cuts its text to the 1600 characters Twilio takes, unsegmented, and `TelnyxSMSProvider` sends it as the channel cut it, Telnyx documenting no limit for it.
+
+Sinch and VoiceMeUp send the text as the channel cut it.
+
 ### Webhook Parsing
 
 Each SMS provider has a webhook parser:
@@ -6819,6 +6832,8 @@ rcs = RCSChannel("rcs-main", provider=TwilioRCSProvider(TwilioRCSConfig(
 ```
 
 Also available via Telnyx: `TelnyxRCSProvider`, `TelnyxRCSConfig`.
+
+`RCSChannel` cuts a text to 8000 characters. Twilio takes 1600 characters of a body and Telnyx 3072 of a text: `TwilioRCSProvider` and `TelnyxRCSProvider` cut a longer text to their vendor's limit, with RFC §6.6's `...`.
 
 ## Email
 
@@ -6866,6 +6881,8 @@ whatsapp = WhatsAppChannel("wa-business", provider=WhatsAppProvider(
     phone_number_id="...",
 ))
 ```
+
+`WhatsAppChannel` cuts a text to 4096 characters. `TwilioWhatsAppProvider` (`roomkit.providers.twilio`) sends through Twilio's Messages API, which takes 1600 characters of a body: it cuts a longer text to 1600, with RFC §6.6's `...`.
 
 ### Personal (neonize)
 
