@@ -8343,7 +8343,7 @@
     "warmup": ["async def"]
   },
   "roomkit.voice.tts.ElevenLabsConfig": {
-    "__init__": ["def", "api_key", "voice_id='21m00Tcm4TlvDq8ikWAM'", "model_id='eleven_multilingual_v2'", "stability=0.5", "similarity_boost=0.75", "style=0.0", "use_speaker_boost=True", "output_format='mp3_44100_128'", "optimize_streaming_latency=None", "expressive=False", "use_context=True", "stream_input=False"]
+    "__init__": ["def", "api_key", "voice_id='21m00Tcm4TlvDq8ikWAM'", "model_id='eleven_v4_turbo'", "stability=0.5", "similarity_boost=0.75", "style=0.0", "use_speaker_boost=True", "output_format='mp3_44100_128'", "optimize_streaming_latency=None", "expressive=False", "use_context=True", "stream_input=False"]
   },
   "roomkit.voice.tts.ElevenLabsTTSProvider": {
     "__init__": ["def", "config"],

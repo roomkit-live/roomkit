@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Standalone ElevenLabs TTS now defaults to Eleven v4 Turbo for low-latency speech. Set `ElevenLabsConfig(api_key=key, model_id="eleven_multilingual_v2")` to keep using the previous model.
+
 - **RoomKit depends on httpx2 2.17 or later** (RMK-2376): `httpx2>=2.17,<3` joins `pydantic` and `pyyaml` in the base dependencies, so a base install also brings httpx2, httpcore2, anyio, h11, idna and truststore. httpx2 is the HTTP client the openai, anthropic, google-genai, mistralai, mcp and typesafe-sdk SDKs run on; the floor holds for theirs too, where their own (2.0 to 2.13) let an install keep 2.13 (see Fixed). The clients RoomKit builds on httpx keep it for now, and `roomkit[httpx]` still installs it.
 
 - **`roomkit[buzz]` requires buzzkit 0.3.2** (RMK-2360): `buzzkit>=0.3.0` becomes `buzzkit>=0.3.2`. With 0.3.1 and before, a publish pending when the relay's socket closed waited out its 20 s timeout and failed with a wordless `TimeoutError`, and closing the client after its reader failed on a frame raised that error and left the socket open. buzzkit 0.3.2 fails the publish at once (`connection closed before the relay answered (code …)`) and closes the socket.

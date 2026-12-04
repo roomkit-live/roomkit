@@ -36,7 +36,7 @@ class TestElevenLabsConfig:
     def test_defaults(self):
         cfg = ElevenLabsConfig(api_key="test-key")
         assert cfg.voice_id == "21m00Tcm4TlvDq8ikWAM"
-        assert cfg.model_id == MODEL_MULTILINGUAL_V2
+        assert cfg.model_id == MODEL_V4_TURBO
         assert cfg.stability == 0.5
         assert cfg.similarity_boost == 0.75
         assert cfg.style == 0.0
@@ -65,7 +65,7 @@ class TestProviderBasics:
         assert provider.supports_streaming_input is False
 
     def test_supports_streaming_input_when_asked(self):
-        """The default model streams input over the Text to Speech socket."""
+        """The default model supports incremental text when explicitly enabled."""
         provider = ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k", stream_input=True))
         assert provider.supports_streaming_input is True
 
@@ -215,7 +215,7 @@ class TestSynthesize:
             result = await provider.synthesize("Hello world")
 
         call_kwargs = mock_client.text_to_speech.convert.call_args.kwargs
-        assert call_kwargs["model_id"] == MODEL_MULTILINGUAL_V2
+        assert call_kwargs["model_id"] == MODEL_V4_TURBO
         assert call_kwargs["text"] == "Hello world"
         assert call_kwargs["voice_settings"] == "mock-settings"
         assert result.transcript == "Hello world"

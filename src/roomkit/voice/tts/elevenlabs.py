@@ -75,6 +75,9 @@ EXPRESSIVE_TAGS = frozenset({"[laughs]", "[whispers]", "[sighs]", "[slow]", "[ex
 class ElevenLabsConfig:
     """Configuration for ElevenLabs TTS provider.
 
+    The default model is Eleven v4 Turbo. To use the previous default, pass
+    ``model_id="eleven_multilingual_v2"``.
+
     Set ``expressive=True`` to enable expressive mode: synthesis uses Eleven
     v4 Turbo (``eleven_v4_turbo``), which renders inline audio tags at
     conversational latency. A ``model_id`` that already renders them
@@ -84,7 +87,7 @@ class ElevenLabsConfig:
 
     api_key: str = field(repr=False)
     voice_id: str = "21m00Tcm4TlvDq8ikWAM"  # Rachel (default)
-    model_id: str = MODEL_MULTILINGUAL_V2
+    model_id: str = MODEL_V4_TURBO
     stability: float = 0.5
     similarity_boost: float = 0.75
     style: float = 0.0
