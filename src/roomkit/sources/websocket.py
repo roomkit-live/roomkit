@@ -178,6 +178,7 @@ class WebSocketSource(BaseSourceProvider):
         self._max_size = max_size
         self._origin = origin
         self._ws: ClientConnection | None = None
+        self._opening: asyncio.Timeout | None = None
         self._rate_limit = rate_limit
         if rate_limit is not None:
             from roomkit.core.rate_limiter import TokenBucketRateLimiter
@@ -197,8 +198,9 @@ class WebSocketSource(BaseSourceProvider):
         after a wait that doubles from a second, or from
         ``max_reconnect_backoff`` when it is less, up to
         ``max_reconnect_backoff``, and starts over once a connection is
-        accepted. Returns once :meth:`stop` was called, during a connection
-        or a wait, with the status ``STOPPED``: a stop is no error and is
+        accepted. Returns once :meth:`stop` was called, while the connection
+        opens, while it is open or during a wait, with the status
+        ``STOPPED``: a stop is no error, ends an opening at once, and is
         never followed by another attempt. Without ``reconnect``, raises the
         error that ended the connection, a close by the server included, for
         the kit's ``auto_restart`` to connect again.
@@ -218,8 +220,10 @@ class WebSocketSource(BaseSourceProvider):
         backoff = first_backoff = min(1.0, self._max_reconnect_backoff)
         while not self._should_stop():
             try:
-                opening = websockets.connect(**connect_kwargs)
-                async with masking_url_refusal_on_entry(opening) as ws:
+                async with contextlib.AsyncExitStack() as connection:
+                    ws = await self._open(connection, connect_kwargs)
+                    if self._should_stop():
+                        break  # stop() came as the connection opened
                     self._ws = ws
                     self._set_status(SourceStatus.CONNECTED)
                     logger.info("Connected to %s", safe_url(self._url))
@@ -234,7 +238,8 @@ class WebSocketSource(BaseSourceProvider):
                 raise
             except Exception as e:
                 if self._should_stop():
-                    # stop() closed the connection under the read.
+                    # A failure once stopping is no error: stop() closed the
+                    # connection, or cut its opening.
                     break
                 self._set_status(SourceStatus.ERROR, str(e))
                 if not self._reconnect:
@@ -243,6 +248,22 @@ class WebSocketSource(BaseSourceProvider):
 
         # A stop may have raced the connection's own CONNECTED.
         self._set_status(SourceStatus.STOPPED)
+
+    async def _open(
+        self, connection: contextlib.AsyncExitStack, connect_kwargs: dict[str, Any]
+    ) -> ClientConnection:
+        """Open a connection, its close left to *connection*. :meth:`stop`
+        cuts the opening at once through its timeout, where websockets' own
+        waits up to 10 s; the opening then raises ``TimeoutError``. It runs
+        in start()'s own task: an open connection is CONNECTED before it is
+        read, its news before its failure's."""
+        try:
+            async with asyncio.timeout(None) as self._opening:
+                return await connection.enter_async_context(
+                    masking_url_refusal_on_entry(websockets.connect(**connect_kwargs))
+                )
+        finally:
+            self._opening = None
 
     def _connect_kwargs(self) -> dict[str, Any]:
         """The arguments of ``websockets.connect``: an optional one only when
@@ -315,6 +336,10 @@ class WebSocketSource(BaseSourceProvider):
         """Stop receiving and close the connection."""
         await super().stop()
 
+        opening = self._opening
+        if opening is not None and opening.when() is None:
+            # Cut it now, once: websockets closes the socket it opened.
+            opening.reschedule(asyncio.get_running_loop().time())
         if self._ws is not None:
             with contextlib.suppress(Exception):
                 await self._ws.close()

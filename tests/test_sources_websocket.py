@@ -700,6 +700,76 @@ class TestWebSocketSourceOnTheWire:
 
         assert source.status is SourceStatus.ERROR
 
+    @pytest.mark.parametrize("stops", [1, 2], ids=["one-stop", "a-second-stop"])
+    async def test_a_stop_while_the_connection_opens_ends_it_at_once(self, stops: int) -> None:
+        """A stop while the opening handshake waits on a server that never
+        answers ends start() at once, not at websockets' opening timeout
+        (10 s), with the status STOPPED and the socket closed. A second stop
+        while the first one cuts the opening, as a kit's detach after the
+        integrator's own stop, is no error (RMK-2408)."""
+        accepted = asyncio.Event()
+        closed = asyncio.Event()
+
+        async def never_answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            accepted.set()
+            try:
+                with contextlib.suppress(ConnectionError):
+                    await reader.read()  # until the client closes its socket
+            finally:
+                closed.set()
+                writer.close()
+
+        server = await asyncio.start_server(never_answer, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        source = WebSocketSource(f"ws://127.0.0.1:{port}/", "ws")
+        starting = asyncio.create_task(source.start(_emit_nothing))
+        try:
+            await asyncio.wait_for(accepted.wait(), 1)
+            await source.stop()
+            if stops == 2:
+                await asyncio.sleep(0)  # the first stop's cut under way
+                await source.stop()
+            await asyncio.wait_for(asyncio.shield(starting), 0.5)
+            await asyncio.wait_for(closed.wait(), 0.5)
+        finally:
+            starting.cancel()
+            await asyncio.gather(starting, return_exceptions=True)
+            server.close()
+            await server.wait_closed()
+
+        assert source.status is SourceStatus.STOPPED
+
+    async def test_the_kit_tells_a_connection_before_its_failure(self) -> None:
+        """A connection the server closes as soon as it is open is told
+        source_connected, then source_error: the source says CONNECTED as
+        its opening returns, before it reads (RMK-2408)."""
+        kit = RoomKit()
+        told: list[str] = []
+        failed = asyncio.Event()
+
+        @kit.on("source_connected")
+        async def on_connected(event) -> None:
+            told.append("source_connected")
+
+        @kit.on("source_error")
+        async def on_error(event) -> None:
+            told.append("source_error")
+            failed.set()
+
+        async def close(connection: ServerConnection) -> None:
+            await connection.close(1011, "boom")
+
+        async with serve(close, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            source = WebSocketSource(f"ws://127.0.0.1:{port}/", "ws")
+            try:
+                await kit.attach_source("ws", source, restart_delay=0.01)
+                await asyncio.wait_for(failed.wait(), 1)
+            finally:
+                await kit.close()
+
+        assert told[:2] == ["source_connected", "source_error"]
+
     async def test_the_kit_restarts_a_source_whose_server_went_away(self) -> None:
         """Without reconnect, a server that goes away (1001, as it does when
         it restarts) is a source_error: the kit restarts the source, which
