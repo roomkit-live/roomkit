@@ -789,7 +789,7 @@ CALLS |= SOURCE_ARGUMENTS | CAPTURE_ARGUMENTS
 CALLS |= TRACE_ARGUMENTS | AUDIT_ARGUMENTS
 CALLS |= DELIVERY_ARGUMENTS | TOOL_CONTEXT_ARGUMENTS
 CALLS |= WEBSOCKET_ARGUMENTS
-CALLS["stt.stream_to_batch"] = {"chunks", "reply", "language"}
+CALLS["stt.transcribe_stream"] = {"reply", "language"}
 STEPS = {
     "await": {"await", "expect"},
     "concurrent": {"concurrent"},
