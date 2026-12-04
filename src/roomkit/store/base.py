@@ -22,6 +22,7 @@ from roomkit.core.exceptions import (
     ParticipantNotFoundError,
     RoomAlreadyExistsError,
 )
+from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventType, RoomStatus
 from roomkit.models.event import DeleteContent, EditContent, RoomEvent, ThreadSummary
@@ -181,6 +182,16 @@ def index_taken(event: RoomEvent) -> EventIndexTakenError:
     return EventIndexTakenError(
         f"Index {event.index} of room {event.room_id} is held by another event"
     )
+
+
+def refuse_mistyped(*events: RoomEvent | None) -> None:
+    """Refuse a write of an event one of whose members holds a type it does
+    not take, which only an assignment after its construction can put there
+    (RFC §5.4, §14.3): the ``ValueError`` names the member, what it takes
+    and the JSON type it got, never the value; nothing is written."""
+    for event in events:
+        if event is not None and (refusal := mistyped_member(event)) is not None:
+            raise ValueError(refusal)
 
 
 def committed_state(room: Room, activity: bool) -> dict[str, Any]:

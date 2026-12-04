@@ -1,0 +1,254 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/a-member-holding-a-type-it-does-not-take-is-never-written",
+  "title": "A store refuses each write of an event whose channel data member holds a type the member does not take, writing nothing and taking no index",
+  "rules": [
+    "§5.4",
+    "§14.3"
+  ],
+  "requirements": [
+    "RK-5.4-005"
+  ],
+  "notes": "Python: tests/test_store_binding_contract.py::test_a_member_holding_a_type_it_does_not_take_is_never_written; roomkit-rs testing::check_conversation_store (a channel data member its model refuses is never written). Each value is set past the model's check, as an assignment after construction sets it (`unchecked`): a template cannot carry it, since the model refuses it when built. The six writes are an add, an add at the next index, a commit, an update, a change's target written alone and a commit's target; after them the room holds the first event alone, unchanged, and its next index is 1.",
+  "steps": [
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "kept"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "as": "kept",
+      "expect": {
+        "result": {
+          "index": 0
+        }
+      }
+    },
+    {
+      "call": "store.add_event",
+      "event": {
+        "room_id": "room-1",
+        "index": 7,
+        "content": {
+          "type": "text",
+          "body": "added"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "unchecked": {
+        "event": {
+          "channel_data": {
+            "thread_id": 5
+          }
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.add_event_auto_index",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "added at the next index"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "unchecked": {
+        "event": {
+          "channel_data": {
+            "extra": "x"
+          }
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "committed"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "unchecked": {
+        "event": {
+          "channel_data": {
+            "provider": {
+              "token": "s3cr3t"
+            }
+          }
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.update_event",
+      "event": {
+        "id": "$kept",
+        "room_id": "room-1",
+        "index": 0,
+        "content": {
+          "type": "text",
+          "body": "updated"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "unchecked": {
+        "event": {
+          "channel_data": {
+            "external_id": true
+          }
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.write_change_target",
+      "room_id": "room-1",
+      "target": {
+        "id": "$kept",
+        "index": 0,
+        "content": {
+          "type": "text",
+          "body": "written alone"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "unchecked": {
+        "target": {
+          "channel_data": {
+            "thread_id": 5
+          }
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "type": "edit",
+        "content": {
+          "type": "edit",
+          "target_event_id": "$kept",
+          "new_content": {
+            "type": "text",
+            "body": "edited"
+          }
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "target": {
+        "id": "$kept",
+        "index": 0,
+        "content": {
+          "type": "text",
+          "body": "edited"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "unchecked": {
+        "target": {
+          "channel_data": {
+            "thread_id": [
+              5
+            ]
+          }
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.add_event_auto_index",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "next"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "expect": {
+        "result": {
+          "index": 1
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "kept"
+          },
+          "channel_data": {
+            "provider": null,
+            "external_id": null,
+            "thread_id": null,
+            "extra": {}
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "next"
+          }
+        }
+      ]
+    }
+  }
+}

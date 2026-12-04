@@ -1279,6 +1279,98 @@ async def test_an_event_at_a_held_index_is_refused(contract_store: ConversationS
         await contract_store.delete_room(room.id)
 
 
+# A member an assignment after construction set to a type it does not
+# take: where it sits, its name, the value, and the store's refusal.
+_MISTYPED: dict[str, tuple[str, str, object, str]] = {
+    "thread_id": (
+        "channel_data",
+        "thread_id",
+        5,
+        "channel data's key \"thread_id\" is its member's, which takes a text or null,"
+        " not a number",
+    ),
+    "provider": (
+        "channel_data",
+        "provider",
+        {"token": "s3cr3t"},
+        "channel data's key \"provider\" is its member's, which takes a text or null,"
+        " not an object",
+    ),
+    "extra": (
+        "channel_data",
+        "extra",
+        "x",
+        "channel data's key \"extra\" is its member's, which takes an object, not a text",
+    ),
+    "metadata": ("event", "metadata", "x", "an event's metadata takes an object, not a text"),
+    "participant_id": (
+        "source",
+        "participant_id",
+        5,
+        "an event source's participant_id takes a text or null, not a number",
+    ),
+}
+
+
+def _mistyped(event: RoomEvent, mistype: str) -> RoomEvent:
+    """*event* with the member *mistype* names set past its model's check."""
+    where, name, value, _ = _MISTYPED[mistype]
+    owner = {"event": event, "source": event.source, "channel_data": event.channel_data}[where]
+    setattr(owner, name, value)
+    return event
+
+
+@pytest.mark.parametrize("mistype", list(_MISTYPED))
+async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
+    contract_store: ConversationStore, mistype: str
+) -> None:
+    """RFC §5.4, §14.3: a value an assignment after construction put in a
+    member that does not take it (no stored model checks an assignment) is
+    refused by each write of an event: an add, an add at the next index, a
+    commit, a commit's target, an update and a change's target written
+    alone. Each raises ``ValueError`` naming the member, what it takes and
+    the JSON type it got, never the value; nothing is written and no index
+    taken. The words are roomkit-rs's."""
+    refusal = _MISTYPED[mistype][3]
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        kept = await contract_store.commit_event(room.id, make_event(room_id=room.id))
+        edit, _ = _edit_of(kept, "changed")
+
+        def fresh(**fields: Any) -> RoomEvent:
+            return _mistyped(make_event(room_id=room.id, **fields), mistype)
+
+        def changed() -> RoomEvent:
+            return _mistyped(kept.model_copy(deep=True), mistype)
+
+        writes = {
+            "add_event": lambda: contract_store.add_event(fresh(index=7)),
+            "add_event_auto_index": lambda: contract_store.add_event_auto_index(room.id, fresh()),
+            "commit_event": lambda: contract_store.commit_event(room.id, fresh()),
+            "commit_event's target": lambda: contract_store.commit_event(
+                room.id, edit, target=changed()
+            ),
+            "update_event": lambda: contract_store.update_event(changed()),
+            "write_change_target": lambda: contract_store.write_change_target(room.id, changed()),
+        }
+        outcomes: dict[str, str] = {}
+        for door, write in writes.items():
+            try:
+                await write()
+                outcomes[door] = "written"
+            except Exception as error:
+                outcomes[door] = f"{type(error).__name__}: {error}"
+        assert outcomes == dict.fromkeys(writes, f"ValueError: {refusal}")
+
+        stored = await contract_store.list_events(room.id)
+        assert [event.id for event in stored] == [kept.id]
+        assert stored[0].model_dump() == kept.model_dump()
+        after = await contract_store.add_event_auto_index(room.id, make_event(room_id=room.id))
+        assert after.index == 1
+    finally:
+        await contract_store.delete_room(room.id)
+
+
 @pytest.mark.parametrize("blank", ["", "   "], ids=["empty", "spaces"])
 async def test_a_blank_key_is_no_key(contract_store: ConversationStore, blank: str) -> None:
     """RFC §13.4: a blank idempotency key is no key. Two messages carrying it

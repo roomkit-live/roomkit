@@ -62,6 +62,7 @@ from roomkit.store.base import (
     participant_exists,
     participant_missing,
     participant_names,
+    refuse_mistyped,
     room_holds,
     room_taken,
     sender_names,
@@ -1534,6 +1535,7 @@ class SQLiteStore(ConversationStore):
     # -- Event operations --------------------------------------------------
 
     async def add_event(self, event: RoomEvent) -> RoomEvent:
+        refuse_mistyped(event)
         return await self._run(self._x_add_event, event)
 
     def _x_add_event(self, event: RoomEvent) -> RoomEvent:
@@ -1550,6 +1552,7 @@ class SQLiteStore(ConversationStore):
         return _load_event(row[0]) if row is not None else None
 
     async def update_event(self, event: RoomEvent) -> RoomEvent:
+        refuse_mistyped(event)
         return await self._run(self._x_update_event, event)
 
     def _x_update_event(self, event: RoomEvent) -> RoomEvent:
@@ -1561,6 +1564,7 @@ class SQLiteStore(ConversationStore):
         return event
 
     async def write_change_target(self, room_id: str, target: RoomEvent) -> None:
+        refuse_mistyped(target)
         await self._run(self._x_write_change_target, room_id, target)
 
     def _x_write_change_target(self, room_id: str, target: RoomEvent) -> None:
@@ -1864,6 +1868,7 @@ class SQLiteStore(ConversationStore):
         return self._db().execute(query, params).fetchone()[0]
 
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
+        refuse_mistyped(event)
         return await self._run(self._x_add_event_auto_index, room_id, event)
 
     def _x_add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
@@ -1882,6 +1887,7 @@ class SQLiteStore(ConversationStore):
         target: RoomEvent | None = None,
         activity: bool = True,
     ) -> RoomEvent:
+        refuse_mistyped(event, target)
         return await self._run(self._x_commit_event, room_id, event, target, activity)
 
     def _x_commit_event(

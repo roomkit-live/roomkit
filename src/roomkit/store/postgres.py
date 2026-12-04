@@ -44,6 +44,7 @@ from roomkit.store.base import (
     participant_exists,
     participant_missing,
     participant_names,
+    refuse_mistyped,
     room_holds,
     room_taken,
     sender_names,
@@ -1372,6 +1373,7 @@ class PostgresStore(ConversationStore):
     # ── Event operations ─────────────────────────────────────────
 
     async def add_event(self, event: RoomEvent) -> RoomEvent:
+        refuse_mistyped(event)
         with self._query_span("add_event", "events"):
             async with (
                 self._a_held_id_as_such(event.id),
@@ -1391,6 +1393,7 @@ class PostgresStore(ConversationStore):
         return _row_to_event(row)
 
     async def update_event(self, event: RoomEvent) -> RoomEvent:
+        refuse_mistyped(event)
         with self._query_span("update_event", "events"):
             async with self._acquire() as conn:
                 if not await _update_event_row(conn, event):
@@ -1400,6 +1403,7 @@ class PostgresStore(ConversationStore):
     async def write_change_target(self, room_id: str, target: RoomEvent) -> None:
         # The target's row, and its edits' marks when it is now deleted, in
         # one transaction; no row of the change (RFC §10.3).
+        refuse_mistyped(target)
         with self._query_span("write_change_target", "events"):
             async with self._acquire() as conn, conn.transaction():
                 if not await _hold_room_first(conn, room_id):
@@ -1684,6 +1688,7 @@ class PostgresStore(ConversationStore):
         A per-room high-water mark serialises concurrent assignments and is
         never decremented when events are deleted.
         """
+        refuse_mistyped(event)
         with self._query_span("add_event_auto_index", "events"):
             async with (
                 self._a_held_id_as_such(event.id),
@@ -1715,6 +1720,7 @@ class PostgresStore(ConversationStore):
         when the room no longer holds it. Only an *activity* commit moves
         ``last_activity_at`` and resumes a PAUSED room (RFC §5.1).
         """
+        refuse_mistyped(event, target)
         with self._query_span("commit_event", "events"):
             async with (
                 self._a_held_id_as_such(event.id),

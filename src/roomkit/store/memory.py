@@ -40,6 +40,7 @@ from roomkit.store.base import (
     participant_missing,
     participant_names,
     reached_as,
+    refuse_mistyped,
     room_holds,
     room_taken,
     sender_names,
@@ -460,6 +461,7 @@ class InMemoryStore(ConversationStore):
         # object it passed must not reach the log. One deep copy per write
         # is what lets every read share the stored object instead of paying
         # a deep copy per event per read.
+        refuse_mistyped(event)
         self._refuse_taken_key(event.room_id, event)
         self._refuse_held_index(event)
         event = event.model_copy(deep=True)
@@ -502,6 +504,7 @@ class InMemoryStore(ConversationStore):
         return self._events.get(event_id)
 
     async def update_event(self, event: RoomEvent) -> RoomEvent:
+        refuse_mistyped(event)
         if event.id not in self._events:
             raise target_gone(event)
         event = self._rewritten(event)
@@ -524,6 +527,7 @@ class InMemoryStore(ConversationStore):
         return event.model_copy(update={"delivery_results": stored.delivery_results})
 
     async def write_change_target(self, room_id: str, target: RoomEvent) -> None:
+        refuse_mistyped(target)
         async with self._lock_for(room_id):
             stored = self._events.get(target.id)
             if stored is None or stored.room_id != room_id:
@@ -732,6 +736,7 @@ class InMemoryStore(ConversationStore):
 
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         """Atomically reserve the room's next monotonic index and append."""
+        refuse_mistyped(event)
         async with self._lock_for(room_id):
             self._refuse_taken_key(room_id, event)
             events = self._room_events.setdefault(room_id, [])
@@ -760,6 +765,7 @@ class InMemoryStore(ConversationStore):
         is written in it, or the whole commit fails when the room no longer
         holds it. Only an *activity* commit moves ``last_activity_at`` and
         resumes a PAUSED room (RFC §5.1)."""
+        refuse_mistyped(event, target)
         async with self._lock_for(room_id):
             self._refuse_taken_key(room_id, event)
             if target is not None:

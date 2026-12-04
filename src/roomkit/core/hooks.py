@@ -30,6 +30,7 @@ from roomkit.core.task_utils import (
     wait_for_unspared,
 )
 from roomkit.core.visibility import answer_scope, narrower_scope
+from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
 from roomkit.models.enums import (
@@ -403,6 +404,18 @@ def _holds_too_deep(hook_result: HookResult) -> bool:
     if isinstance(payload, RoomEvent) and holds_too_deep(payload.content):
         return True
     return any(holds_too_deep(injected.event.content) for injected in hook_result.injected_events)
+
+
+def _mistyped_result(hook_result: HookResult) -> str | None:
+    """The refusal of a member holding a type it does not take in
+    *hook_result*'s replacement or in an event it injects, as a store's
+    write refuses it (RFC §5.4); None when there is none."""
+    events = [injected.event for injected in hook_result.injected_events]
+    if isinstance(hook_result.event, RoomEvent):
+        events.insert(0, hook_result.event)
+    return next(
+        (refusal for event in events if (refusal := mistyped_member(event)) is not None), None
+    )
 
 
 def _committed_injections(
@@ -1211,6 +1224,29 @@ class HookEngine:
             result, hook, trigger, "hook_invalid_result", f"hook {hook.name} returned {error}"
         )
 
+    def _refuse_mistyped(
+        self,
+        result: SyncPipelineResult,
+        hook: HookRegistration,
+        trigger: HookTrigger,
+        room_id: str,
+        span_id: str | None,
+        refusal: str,
+    ) -> bool:
+        """Take *hook*'s result holding a member of a type it does not take
+        as the hook's failure (RFC §5.4, §9.3): the model would have refused
+        it when built, raising ``ValueError`` in the hook, so nothing of the
+        result is applied or collected and a ``hook_error`` reports
+        *refusal*, which names the member, never its value. Returns whether
+        the pipeline was closed."""
+        logger.error("Sync hook %s failed: %s", hook.name, refusal, extra={"room_id": room_id})
+        result.hook_errors.append({"hook": hook.name, "error": refusal})
+        if span_id is not None and self._telemetry is not None:
+            self._telemetry.end_span(span_id, status="error", error_message=refusal)
+        return self._close(
+            result, hook, trigger, "hook_error", f"hook {hook.name} failed: {refusal}"
+        )
+
     def _fails_closed(self, hook: HookRegistration, trigger: HookTrigger) -> bool:
         """Whether an unusable outcome of *hook* blocks (RFC §9.3)."""
         return hook.fail_closed or trigger in self.FAIL_CLOSED_TRIGGERS
@@ -1411,6 +1447,10 @@ class HookEngine:
 
             if _holds_too_deep(hook_result):
                 if self._refuse_too_deep(result, hook, trigger, room_id, span_id):
+                    return result
+                continue
+            if (refusal := _mistyped_result(hook_result)) is not None:
+                if self._refuse_mistyped(result, hook, trigger, room_id, span_id, refusal):
                     return result
                 continue
 

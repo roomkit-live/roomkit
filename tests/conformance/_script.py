@@ -228,6 +228,17 @@ def complete_event(
     return RoomEvent.model_validate(data)
 
 
+def set_unchecked(records: Mapping[str, Any], unchecked: Mapping[str, Any] | None) -> None:
+    """Set each of a step's ``unchecked`` values on the built record it
+    names, past its model's check, as an integrator's assignment after
+    construction sets them (README, "Calls on the store"): only channel
+    data members."""
+    for name, members in (unchecked or {}).items():
+        channel_data = records[name].channel_data
+        for member, value in members["channel_data"].items():
+            setattr(channel_data, member, value)
+
+
 def complete_participant(template: Mapping[str, Any], room_id: str) -> Participant:
     return Participant.model_validate({"room_id": room_id, "joined_at": _now(), **template})
 
@@ -758,7 +769,9 @@ def _scripted_hook_result(
 ) -> HookResult | None:
     """Build a valid fixture before deliberately removing its result or payload."""
     if "invalid_result" not in reaction:
-        return hook_result(reaction.get("result"), payload, room_id)
+        result = hook_result(reaction.get("result"), payload, room_id)
+        set_unchecked({"event": result.event}, reaction.get("unchecked"))
+        return result
     invalid = reaction["invalid_result"]
     for member in ("tasks", "observations", "injected_events"):
         if member in invalid and not isinstance(invalid[member], list):

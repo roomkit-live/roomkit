@@ -560,6 +560,7 @@ REACTION = {
     "hold_gate",
     "writes_record",
     "parsed",
+    "unchecked",
     "refuse",
     "raises",
     "after_turn",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from uuid import uuid4
 
 import pytest
 
@@ -12,6 +13,7 @@ from roomkit.models.context import RoomContext
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import EventStatus, HookExecution, HookTrigger
 from roomkit.models.event import RoomEvent, TextContent
+from roomkit.models.framework_event import FrameworkEvent
 from roomkit.models.hook import HookResult, InjectedEvent
 from roomkit.models.room import Room
 from roomkit.models.store_filter import EventFilter
@@ -41,6 +43,23 @@ async def _modify_with_string(event: RoomEvent, ctx: RoomContext) -> HookResult:
     return HookResult.modify("redacted")  # type: ignore[arg-type]
 
 
+# What a store refuses for a thread id an assignment set to a number (RFC §5.4).
+_MISTYPED_THREAD = (
+    "channel data's key \"thread_id\" is its member's, which takes a text or null, not a number"
+)
+
+
+def _with_a_numbered_thread(event: RoomEvent) -> RoomEvent:
+    """A copy of *event* whose thread id an assignment set past its model's check."""
+    changed = event.model_copy(deep=True, update={"id": uuid4().hex})
+    changed.channel_data.thread_id = 5  # type: ignore[assignment]
+    return changed
+
+
+async def _modify_with_mistyped_member(event: RoomEvent, ctx: RoomContext) -> HookResult:
+    return HookResult.modify(_with_a_numbered_thread(event))
+
+
 def _engine(fn: object, *, fail_closed: bool) -> HookEngine:
     engine = HookEngine()
     engine.register(
@@ -64,6 +83,7 @@ class TestEngine:
             (_raises, "hook_error:pii"),
             (_not_a_result, "hook_invalid_result:pii"),
             (_modify_with_string, "hook_invalid_result:pii"),
+            (_modify_with_mistyped_member, "hook_error:pii"),
         ],
     )
     async def test_fail_closed_hook_blocks_with_named_reason(
@@ -77,7 +97,7 @@ class TestEngine:
         assert result.reason == reason
         assert result.blocked_by == "pii"
 
-    @pytest.mark.parametrize("fn", [_slow, _raises, _not_a_result])
+    @pytest.mark.parametrize("fn", [_slow, _raises, _not_a_result, _modify_with_mistyped_member])
     async def test_default_hook_stays_fail_open(self, fn: object) -> None:
         engine = _engine(fn, fail_closed=False)
         result = await engine.run_sync_hooks(
@@ -157,6 +177,50 @@ class TestInbound:
             assert len(messages) == 1
             assert messages[0].content == TextContent(body="hi")
             assert messages[0].blocked_by == ("wrong" if fail_closed else None)
+        finally:
+            await kit.close()
+
+    @pytest.mark.parametrize("held", ["modify", "injection"])
+    async def test_a_result_holding_a_mistyped_member_is_the_hook_s_failure(
+        self, held: str
+    ) -> None:
+        """RFC §5.4, §9.3: a member an assignment set to a type it does not
+        take, in a hook's replacement or in an event it injects, fails the
+        hook as its model would have failed it when built: a ``hook_error``
+        naming the member, never the value, nothing of the result applied,
+        and the event goes out and is stored as it was (fail-open)."""
+        kit = RoomKit()
+        sender, peer = SimpleChannel("sms1"), SimpleChannel("ws1")
+        for channel in (sender, peer):
+            kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        for channel in (sender, peer):
+            await kit.attach_channel("r1", channel.channel_id)
+        errors: list[FrameworkEvent] = []
+
+        @kit.on("hook_error")
+        async def failed(event: FrameworkEvent) -> None:
+            errors.append(event)
+
+        async def tag(event: RoomEvent, ctx: RoomContext) -> HookResult:
+            changed = _with_a_numbered_thread(event)
+            if held == "modify":
+                return HookResult.modify(changed)
+            return HookResult.allow([InjectedEvent(event=changed, target_channel_ids=["ws1"])])
+
+        kit.hook(HookTrigger.BEFORE_BROADCAST, name="tag")(tag)
+        try:
+            result = await kit.process_inbound(
+                InboundMessage(channel_id="sms1", sender_id="u1", content=TextContent(body="hi")),
+                room_id="r1",
+            )
+
+            assert result.blocked is False
+            assert [error.data for error in errors] == [{"hook": "tag", "error": _MISTYPED_THREAD}]
+            assert [event.channel_data.thread_id for event in peer.delivered] == [None]
+            events = await kit.store.list_events("r1")
+            messages = [event for event in events if isinstance(event.content, TextContent)]
+            assert [event.channel_data.thread_id for event in messages] == [None]
         finally:
             await kit.close()
 

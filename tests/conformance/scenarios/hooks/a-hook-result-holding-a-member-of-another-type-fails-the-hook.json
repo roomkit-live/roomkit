@@ -1,0 +1,129 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "hooks/a-hook-result-holding-a-member-of-another-type-fails-the-hook",
+  "title": "A SYNC hook whose modify sets a channel data member to a type the member does not take fails as the hook's error: fail-open, the event goes out and is stored unchanged",
+  "rules": [
+    "§5.4",
+    "§9.3"
+  ],
+  "requirements": [
+    "RK-5.4-006"
+  ],
+  "notes": "Python: tests/test_hook_fail_closed.py::TestInbound::test_a_result_holding_a_mistyped_member_is_the_hook_s_failure; roomkit-rs hooks::refused_content. The modify's thread id is set past the model's check (`unchecked`), as an assignment after construction sets it: the model would have refused it when built, raising in the hook. The hook_error names the member, what it takes and the JSON type it got, never the value.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "tag",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "result": {
+              "action": "modify",
+              "event": {}
+            },
+            "unchecked": {
+              "event": {
+                "channel_data": {
+                  "thread_id": 5
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "status": "delivered",
+          "channel_data": {
+            "thread_id": null
+          }
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "sms": [],
+        "ws": [
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello"
+            },
+            "channel_data": {
+              "thread_id": null
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "hook_error",
+          "hook": "tag",
+          "error": "channel data's key \"thread_id\" is its member's, which takes a text or null, not a number",
+          "event_id": "room-1#0"
+        },
+        {
+          "$unordered": [
+            {
+              "event": "delivery_succeeded",
+              "channel_id": "ws"
+            },
+            {
+              "event": "event_processed"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

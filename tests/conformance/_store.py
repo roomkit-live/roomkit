@@ -27,6 +27,7 @@ from tests.conformance._script import (
     complete_observation,
     complete_participant,
     complete_task,
+    set_unchecked,
 )
 from tests.conformance._voice_reservations import VOICE_DELIVERY_ARGUMENTS, voice_delivery_call
 
@@ -130,15 +131,15 @@ STORE_ARGUMENTS: dict[str, set[str]] = {
     "store.resolve_identity": {"channel_type", "address", "organization_id"},
     "store.link_address": {"identity_id", "channel_type", "address", "organization_id"},
     "store.unlink_address": {"identity_id", "channel_type", "address", "organization_id"},
-    "store.commit_event": {"room_id", "event", "target", "activity"},
+    "store.commit_event": {"room_id", "event", "target", "activity", "unchecked"},
     "store.room_exists": {"room_id"},
     "store.binding_exists": {"room_id", "channel_id"},
     "store.find_latest_room": {"participant_id", "channel_type", "status"},
     "store.find_room_id_by_channel": {"channel_id", "status"},
     "store.get_timeline": {"room_id", "event_filter", "limit", "after_index", "newest_first"},
     "store.get_thread_summaries": {"room_id", "root_event_ids"},
-    "store.add_event": {"event"},
-    "store.add_event_auto_index": {"room_id", "event"},
+    "store.add_event": {"event", "unchecked"},
+    "store.add_event_auto_index": {"room_id", "event", "unchecked"},
     "store.delete_event": {"room_id", "event_id", "cascade_replies"},
     "store.mark_read": {"room_id", "channel_id", "event_id"},
     "store.mark_all_read": {"room_id", "channel_id"},
@@ -147,9 +148,9 @@ STORE_ARGUMENTS: dict[str, set[str]] = {
     "store.get_event": {"event_id"},
     "store.check_idempotency": {"room_id", "key", "channel_id"},
     "store.get_event_by_idempotency_key": {"room_id", "key", "channel_id"},
-    "store.update_event": {"event"},
+    "store.update_event": {"event", "unchecked"},
     "store.record_delivery_results": {"room_id", "event_id", "results"},
-    "store.write_change_target": {"room_id", "target"},
+    "store.write_change_target": {"room_id", "target", "unchecked"},
     "store.update_room_if": {"room", "status", "paused_at", "last_activity_at"},
     "store.get_room": {"room_id"},
     "store.patch_room_metadata": {"room_id", "patch", "unset"},
@@ -237,8 +238,11 @@ async def _store_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -
     if spec["call"] in _WHOLE_ROOM_WRITES:
         spec = await _kept_created_at(store, spec)
     arguments = {
-        name: _argument(name, spec) for name in STORE_ARGUMENTS[spec["call"]] if name in spec
+        name: _argument(name, spec)
+        for name in STORE_ARGUMENTS[spec["call"]] - {"unchecked"}
+        if name in spec
     }
+    set_unchecked(arguments, spec.get("unchecked"))
     result = await getattr(store, operation)(**arguments)
     # load_room_context's (room, bindings, participants), read as a list.
     return list(result) if isinstance(result, tuple) else result
