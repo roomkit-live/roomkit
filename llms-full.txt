@@ -1306,7 +1306,11 @@ shutdown, whoever calls it and however often:
    code `kit_closed`, retryable. A deferred call's `result.delivery.wait()`
    returns it once its delivery set ended or was cut. A call under way when
    the close starts reads `kit_closed` too, even when its sends end within
-   the grace.
+   the grace. A delivery set the close cuts past the grace leaves a hole
+   in the room's delivery cursor: that room's next delivery, in another
+   process over the same store, waits `delivery_gap_timeout` (30 s by
+   default), logs the index as declared lost and emits
+   `delivery_skipped`.
 
 To have a delivery go out, wait for `result.delivery.wait()` before
 `close()`; to have a turn's answer, let the turn end first.
