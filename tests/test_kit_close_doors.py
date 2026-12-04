@@ -103,6 +103,35 @@ class _SlowWords(MockAIProvider):
         yield StreamDone(finish_reason="stop", usage={"input_tokens": 5, "output_tokens": 50})
 
 
+class _Renders(SimpleChannel):
+    """A transport that renders an answer as it streams: ``reading`` is set
+    once it was handed the stream's first text, where the turn began (RFC
+    §12.2 step 13s), until the stream ends."""
+
+    def __init__(self, channel_id: str) -> None:
+        super().__init__(channel_id)
+        self.reading = asyncio.Event()
+
+    @property
+    def supports_streaming_delivery(self) -> bool:
+        return True
+
+    async def deliver_stream(
+        self,
+        text_stream: AsyncIterator[Any],
+        event: RoomEvent,
+        binding: ChannelBinding,
+        context: RoomContext,
+    ) -> ChannelOutput:
+        try:
+            async for item in text_stream:
+                if isinstance(item, str) and item:
+                    self.reading.set()
+        finally:
+            self.reading.clear()
+        return ChannelOutput.empty()
+
+
 # Longer than any test here takes, its own deadlines included.
 _LOOP_DEADLINE_S = 10.0
 
@@ -282,10 +311,10 @@ async def test_a_close_from_an_inline_workers_tool_does_not_wait_for_it() -> Non
 async def test_a_room_turn_returns_cancelled_to_its_caller(
     door: str, entry: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    started = asyncio.Event()
     kit = RoomKit()
-    kit.register_channel(SimpleChannel("tx"))
-    provider = _SlowWords(started, answers_first=entry == "regenerate_response")
+    transport = _Renders("tx")
+    kit.register_channel(transport)
+    provider = _SlowWords(asyncio.Event(), answers_first=entry == "regenerate_response")
     kit.register_channel(Agent("agent", provider=provider))
     await kit.create_room(room_id="r")
     await kit.attach_channel("r", "tx")
@@ -307,7 +336,10 @@ async def test_a_room_turn_returns_cancelled_to_its_caller(
         call = asyncio.ensure_future(
             kit.process_inbound(message, defer_delivery=door == "deferred")
         )
-    await started.wait()
+    # The turn begins once its reader was handed its first word: cut before
+    # that, it never began and names no end (RFC §12.2 step 13s). The
+    # provider's own signal says nothing of the reader (RMK-2467).
+    await transport.reading.wait()
     with caplog.at_level(logging.WARNING, logger="roomkit"):
         await kit.close()
         result = await asyncio.wait_for(call, timeout=5.0)
