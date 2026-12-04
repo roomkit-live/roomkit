@@ -241,14 +241,17 @@ class ACPTurnMixin:
         self, room_id: str, session_id: str, connection: Any
     ) -> None:
         """Close a standalone turn's session its setup left behind, cut or
-        failed, and wait for the close until the turn is cancelled again.
+        failed, and wait for the close when the setup failed or the public
+        cancel cut it, until the turn is cancelled again.
 
         The close runs in a task of its own: a further cancel ends this wait,
         never the close. A public cancel is read from the turn, and any other
         from the cancel requests of the task that waits: two cancels the
         setup's runner took as one ``CancelledError``, a public one and its
         reader's included, or a second public one once the runner had
-        finished, still end it (RFC §6.4 item 7).
+        finished, still end it (RFC §6.4 item 7). A setup cut by any other
+        cancel alone, its reader's or a timeout's, does not wait, nor does
+        one the channel's close cuts, whose teardown ends the close.
         """
         closing = asyncio.get_running_loop().create_task(
             self._close_turn_session(room_id, session_id, connection),
@@ -257,12 +260,18 @@ class ACPTurnMixin:
         self._closings.add(closing)
         closing.add_done_callback(self._closings.discard)
         closing.add_done_callback(log_task_exception)
-        waiter = asyncio.current_task()
-        if waiter is not None and waiter.cancelling() > 1:
-            # A cancel beyond the one that cut the setup, which the runner
-            # took with it: its reader's, a timeout's, that no turn counts.
+        if self._closed:
+            # The channel's close ends this close with its transport, within
+            # its own bound: nothing waits for it here.
             return
         turn = self._turns.get(_opening_key(room_id))
+        public = turn is not None and turn.cancel_requested
+        waiter = asyncio.current_task()
+        cancels = 0 if waiter is None else waiter.cancelling()
+        if cancels > 1 or (cancels == 1 and not public):
+            # A cancel no turn counts, its reader's or a timeout's, alone or
+            # beyond the public one the runner took with it: raised at once.
+            return
         if turn is None:
             await asyncio.wait({closing})
             return

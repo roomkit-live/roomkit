@@ -735,14 +735,25 @@ class TestACancelReachesATurnWhileItsSessionOpens:
             answered.set()
             await channel.close()
 
-    @pytest.mark.parametrize("stopped", ["timeout", "cancel", "cancel-with-it"])
+    @pytest.mark.parametrize(
+        ("stopped", "public"),
+        [
+            ("timeout", True),
+            ("cancel", True),
+            ("cancel-with-it", True),
+            ("timeout", False),
+            ("cancel", False),
+        ],
+        ids=["timeout", "cancel", "cancel-with-it", "timeout-alone", "cancel-alone"],
+    )
     async def test_a_cancelled_turns_consumer_stopped_meanwhile_is_still_stopped(
-        self, tmp_path: Any, stopped: str
+        self, tmp_path: Any, stopped: str, public: bool
     ) -> None:
         # The turn ends interrupted on the public cancel's CancelledError, not
         # on one cancelling the task that reads it: that one goes on at once,
         # though it landed with the public cancel, before the setup's runner
-        # woke, which took both as one CancelledError (RMK-2512).
+        # woke, which took both as one CancelledError, or came alone, cutting
+        # the setup itself (RMK-2512). The cut close is sent all the same.
         channel, connection, _, _ = _setup(tmp_path, session_config={"mode": "default"})
         reached, closing, answered = (asyncio.Event() for _ in range(3))
         close = connection.close_session
@@ -759,22 +770,60 @@ class TestACancelReachesATurnWhileItsSessionOpens:
         drain = asyncio.create_task(_drain(output.response_stream))
         try:
             await reached.wait()
-            assert await channel.cancel(ROOM) is True
-            if stopped == "cancel-with-it":
-                drain.cancel()
-            await asyncio.wait_for(closing.wait(), 1)  # the cut close is sent
-            if stopped == "timeout":
-                with pytest.raises(TimeoutError):
-                    await asyncio.wait_for(drain, 0.01)
-            else:
-                if stopped == "cancel":
+            if public:
+                assert await channel.cancel(ROOM) is True
+                if stopped == "cancel-with-it":
                     drain.cancel()
-                # Bounded: a lost cancel leaves the reader on the held close.
-                done, _ = await asyncio.wait({drain}, timeout=1)
-                assert drain in done and drain.cancelled()
+                await asyncio.wait_for(closing.wait(), 1)  # the cut close is sent
+            reader = drain
+            if stopped == "timeout":
+                reader = asyncio.create_task(asyncio.wait_for(drain, 0.01))
+            elif stopped == "cancel":
+                drain.cancel()
+            # Bounded: a lost cancel leaves the reader on the held close.
+            done, _ = await asyncio.wait({reader}, timeout=1)
+            assert reader in done and drain.cancelled()
+            if stopped == "timeout":
+                assert isinstance(reader.exception(), TimeoutError)
+            await asyncio.wait_for(closing.wait(), 1)  # the cut close is sent
             assert channel._turns == {} and channel.active_turns == 0
         finally:
             answered.set()
+            await channel.close()
+
+    @pytest.mark.parametrize("cancelled", [False, True], ids=["setup-held", "turn-cancelled"])
+    async def test_the_channels_close_ends_the_wait_for_the_cut_standalone_sessions_close(
+        self, tmp_path: Any, cancelled: bool
+    ) -> None:
+        # The channel's close cuts a standalone turn's held setup, or the
+        # wait of a turn the public cancel cut, for the close the agent
+        # holds: its teardown ends that close, so it returns at once, not
+        # after its shutdown bound (RMK-2512).
+        channel, connection, _, _ = _setup(tmp_path, session_config={"mode": "default"})
+        reached, closing, answered = (asyncio.Event() for _ in range(3))
+
+        async def holds(session_id: str) -> None:
+            closing.set()
+            await answered.wait()
+
+        connection.close_session = holds  # type: ignore[method-assign]
+        self._hang(connection, "set_config_option", reached)
+        output = await channel.on_event(_request(standalone=True), _binding(), _context())
+        assert output.response_stream is not None
+        drain = asyncio.create_task(_drain(output.response_stream))
+        try:
+            await reached.wait()
+            if cancelled:
+                assert await channel.cancel(ROOM) is True
+                await asyncio.wait_for(closing.wait(), 1)
+            closed = asyncio.create_task(channel.close())
+            # Bounded: waiting for the held close takes the 5 s shutdown bound.
+            done, _ = await asyncio.wait({closed, drain}, timeout=1)
+            assert done == {closed, drain}
+            assert channel._turns == {} and channel.active_turns == 0
+        finally:
+            answered.set()
+            drain.cancel()
             await channel.close()
 
     @pytest.mark.parametrize(
