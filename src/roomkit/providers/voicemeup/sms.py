@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import textwrap
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -28,7 +27,11 @@ from roomkit.providers.voicemeup.config import VoiceMeUpConfig
 
 logger = logging.getLogger(__name__)
 
+# The most characters (code points) sent in one queue_sms message.
 _MAX_SEGMENT_LENGTH = 1000
+# What a part may end with where no line break is cut at: ASCII whitespace,
+# as textwrap read it.
+_WORD_BREAKS = " \t\n\r\x0b\x0c"
 
 
 # ---------------------------------------------------------------------------
@@ -95,6 +98,18 @@ def _build_inbound_message(payload: dict[str, Any], channel_id: str) -> InboundM
         # fields RoomKit models; everything else survives only here.
         raw_payload=dict(payload),
     )
+
+
+def _cut_in(window: str) -> int:
+    """How many characters of *window*, the most a part takes, the part
+    keeps: up to its last line break, where that is at least half of them;
+    else up to its last whitespace; else all. The break or the whitespace
+    ends the part."""
+    line = window.rfind("\n") + 1
+    if line >= len(window) // 2:
+        return line
+    word = max(window.rfind(space) for space in _WORD_BREAKS) + 1
+    return word or len(window)
 
 
 def _strip_plus(number: str) -> str:
@@ -315,15 +330,17 @@ class VoiceMeUpSMSProvider(SMSProvider):
 
     @staticmethod
     def _split_message(text: str) -> list[str]:
-        if len(text) <= _MAX_SEGMENT_LENGTH:
-            return [text]
-
-        return textwrap.wrap(
-            text,
-            width=_MAX_SEGMENT_LENGTH,
-            break_long_words=True,
-            break_on_hyphens=False,
-        )
+        """*text* in parts of at most ``_MAX_SEGMENT_LENGTH`` characters
+        that join back to it, byte for byte, each cut by :func:`_cut_in`."""
+        parts: list[str] = []
+        start = 0
+        while len(text) - start > _MAX_SEGMENT_LENGTH:
+            window = text[start : start + _MAX_SEGMENT_LENGTH]
+            cut = _cut_in(window)
+            parts.append(window[:cut])
+            start += cut
+        parts.append(text[start:])
+        return parts
 
     async def close(self) -> None:
         await self._client.aclose()

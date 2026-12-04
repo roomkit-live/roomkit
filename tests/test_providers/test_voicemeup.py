@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import itertools
 from typing import Any
+from urllib.parse import parse_qs
 
 import httpx2
 import pytest
 
+from roomkit.channels import SMSChannel, WebSocketChannel
+from roomkit.core.framework import RoomKit
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import MediaContent, TextContent
 from roomkit.providers.voicemeup import VoiceMeUpConfig, VoiceMeUpSMSProvider
@@ -71,6 +75,11 @@ class _MockTransport(httpx2.AsyncBaseTransport):
 # ---------------------------------------------------------------------------
 
 
+def _message_of(request: httpx2.Request) -> str:
+    """The ``message`` field of a ``queue_sms`` request's form."""
+    return parse_qs(request.content.decode(), keep_blank_values=True)["message"][0]
+
+
 def _make_provider() -> VoiceMeUpSMSProvider:
     return VoiceMeUpSMSProvider(_config())
 
@@ -128,19 +137,86 @@ class TestVoiceMeUpSMSProvider:
         # No '+' in form data (stripped by _strip_plus)
         assert "%2B" not in body_str
 
-    @pytest.mark.asyncio
-    async def test_send_sms_long_message_split(self) -> None:
+    @pytest.mark.parametrize(
+        ("body", "cuts"),
+        [
+            # 1000 characters are one part.
+            ("w " * 500, []),
+            # No break: cut at 1000 characters.
+            ("A" * 2500, [1000, 2000]),
+            ("ê" * 1500, [1000]),
+            # After the last line break, its whitespace kept.
+            ("a" * 990 + "\n\n" + "b" * 400, [992]),
+            ("x" * 600 + "\n" + "y " * 300, [601]),
+            ("\n".join(f"Line {n:02d}: your order ships soon." for n in range(1, 40)), [992]),
+            ("a" * 499 + "\n" + "b " * 400, [500]),
+            # A line break that leaves less than half: after the last whitespace.
+            ("Hi,\n" + "word " * 300, [999]),
+            ("word " * 199 + "edge  " + "x" * 300 + "  tail", [1000]),
+            ("a" * 998 + "\t" + "b" * 400, [999]),
+            (" " * 1200, [1000]),
+        ],
+        ids=[
+            "at-the-limit",
+            "no-break",
+            "no-break-wide",
+            "paragraph",
+            "line",
+            "lines",
+            "line-at-half",
+            "early-line",
+            "spaces",
+            "tab",
+            "blank",
+        ],
+    )
+    async def test_a_long_text_is_sent_in_parts_that_join_back_to_it(
+        self, body: str, cuts: list[int]
+    ) -> None:
+        """A text past 1000 characters is sent in parts of at most 1000 that
+        join back to it, byte for byte: each cut after the last line break
+        that leaves the part half of them, else after the last whitespace,
+        else at 1000. textwrap turned line breaks into spaces and dropped the
+        whitespace at the cuts, and a text of spaces alone raised."""
         transport = _MockTransport(_success_response())
-        cfg = _config()
-        provider = VoiceMeUpSMSProvider(cfg)
+        provider = VoiceMeUpSMSProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
 
-        long_body = "A" * 2500
-        event = make_event(body=long_body)
-        result = await provider.send(event, to="+15145559999")
+        result = await provider.send(make_event(body=body), to="+15145559999")
 
         assert result.success is True
-        assert len(transport.requests) == 3  # 1000 + 1000 + 500
+        sent = [_message_of(request) for request in transport.requests]
+        bounds = [0, *cuts, len(body)]
+        assert sent == [body[start:end] for start, end in itertools.pairwise(bounds)]
+
+    async def test_a_text_of_lines_reaches_voicemeup_whole_through_the_kit(self) -> None:
+        """Through the kit, as an integrator sends it: a text of lines past
+        1000 characters reaches VoiceMeUp in two parts that join back to it,
+        its line breaks kept, and the delivery succeeds."""
+        transport = _MockTransport(_success_response())
+        provider = VoiceMeUpSMSProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        sms = SMSChannel("sms", provider=provider, from_number="+15145551234")
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(sms)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel("r1", "sms", metadata={sms.recipient_key: "+15145559999"})
+        body = "\n".join(
+            f"Line {n:02d}: your order ships soon, details follow." for n in range(1, 25)
+        )
+
+        sent = await kit.send_event("r1", "app", TextContent(body=body), participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert stored is not None
+        # A delivery set that all succeeded records nothing on the event.
+        assert stored.delivery_results == {}
+        parts = [_message_of(request) for request in transport.requests]
+        assert len(parts) == 2
+        assert "".join(parts) == body
 
     @pytest.mark.asyncio
     async def test_send_sms_error_duplicate(self) -> None:
