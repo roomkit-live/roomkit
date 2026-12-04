@@ -375,6 +375,30 @@ class TestGeminiThroughTheSDK:
         ]
 
 
+@pytest.mark.parametrize("backend", ["httpx2", "httpx", None], ids=["httpx2", "httpx", "unset"])
+async def test_the_sdk_s_sync_client_takes_the_split_on_its_own_package(
+    backend: str | None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """google-genai builds its sync client itself, from the ``client_args``
+    RoomKit hands it, on the package ``GOOGLE_GENAI_HTTP_CLIENT`` names, or
+    on the injected async client's (httpx) when it names none. httpx2 refuses
+    httpx's ``Timeout``: the provider did not build under ``httpx2``."""
+    pytest.importorskip("google.genai")
+    if backend is None:
+        monkeypatch.delenv("GOOGLE_GENAI_HTTP_CLIENT", raising=False)
+    else:
+        monkeypatch.setenv("GOOGLE_GENAI_HTTP_CLIENT", backend)
+    package = httpx2 if backend == "httpx2" else httpx
+
+    provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
+    try:
+        sync = provider._client._api_client._httpx_client
+        assert isinstance(sync, package.Client)
+        assert sync.timeout == package.Timeout(TIMEOUT, connect=CONNECT)
+    finally:
+        await provider.close()
+
+
 class TestRestoreClientTimeout:
     """The request hook, on the three shapes a request reaches it in."""
 

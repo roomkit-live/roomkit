@@ -212,7 +212,12 @@ def _build_client(
             http_options=genai.types.HttpOptions(
                 api_version=api_version,
                 # The sync client is built by the SDK regardless; same budget.
-                client_args={"timeout": timeout},
+                # It is built on httpx2 when GOOGLE_GENAI_HTTP_CLIENT says so,
+                # and httpx2 refuses httpx's Timeout: as a tuple, each package
+                # reads the budget into its own.
+                client_args={
+                    "timeout": (timeout.connect, timeout.read, timeout.write, timeout.pool)
+                },
                 httpx_async_client=http,
                 # One attempt, so no retry, on the classic and the Interactions
                 # paths alike; an impossible HTTP status keeps any status from
