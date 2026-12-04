@@ -4,7 +4,8 @@ The Bot API calls themselves live in
 :class:`~roomkit.providers.telegram.api.TelegramBotAPI`, which this extends.
 What is here is the translation: Markdown into Telegram entities, a
 ``RichContent``'s buttons into an inline keyboard, a ``MediaContent`` into the
-send method its MIME type calls for.
+send method its MIME type calls for, a ``CompositeContent`` into its parts'
+messages, in order.
 """
 
 from __future__ import annotations
@@ -16,6 +17,8 @@ from typing import Any
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import (
     AudioContent,
+    CompositeContent,
+    EventContent,
     LocationContent,
     MediaContent,
     RichContent,
@@ -25,7 +28,6 @@ from roomkit.models.event import (
 from roomkit.providers.http_errors import final_refusal, partly_sent
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.base import TelegramProvider
-from roomkit.providers.utils import extract_event_text as _extract_event_text
 
 # Code blocks with fewer lines than this stay inline as a monospace block;
 # larger dumps are extracted to a file attachment by telegramify. Keeping the
@@ -38,24 +40,41 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
     """Send messages via the Telegram Bot API."""
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
-        content = event.content
-        if isinstance(content, LocationContent):
-            return await self._send_location(to, content)
-        if isinstance(content, VideoContent):
-            return await self._send_video(to, content)
-        if isinstance(content, AudioContent):
-            return await self._send_audio(to, content)
-        if isinstance(content, MediaContent):
-            return await self._send_media(to, content)
-        if isinstance(content, RichContent):
-            return await self._send_rich(to, content)
-        return await self._send_text(to, event)
+        """Send *event* as one message or several, in order: a composite part
+        by part, each as that part alone is sent; a long text split.
 
-    async def _send_text(self, to: str, event: RoomEvent) -> ProviderResult:
-        text = self._extract_text(event)
-        if not text:
+        Once one message went out, a failure is final and names the messages
+        sent (``partly_sent``), as a retry would send them again. The result
+        names the first message.
+        """
+        parts = [part for part in _parts_of(event.content) if _has_content(part)]
+        if not parts:
             return final_refusal("empty_message", result_cls=ProviderResult)
-        return await self._send_markdown(to, text)
+        sent: list[ProviderResult] = []
+        for part in parts:
+            failure = await self._send_part(to, part, sent)
+            if failure is not None:
+                return partly_sent(failure, sent)
+        return ProviderResult(success=True, provider_message_id=_first_id(sent))
+
+    async def _send_part(
+        self, to: str, content: EventContent, sent: list[ProviderResult]
+    ) -> ProviderResult | None:
+        """Send *content*, one part of an event, each message that goes out
+        appended to *sent*: the failure, or None."""
+        if isinstance(content, LocationContent):
+            result = await self._send_location(to, content)
+        elif isinstance(content, VideoContent):
+            result = await self._send_video(to, content)
+        elif isinstance(content, AudioContent):
+            result = await self._send_audio(to, content)
+        elif isinstance(content, MediaContent):
+            result = await self._send_media(to, content)
+        elif isinstance(content, RichContent):
+            result = await self._send_rich(to, content)
+        else:
+            return await self._send_markdown(to, _body_of(content), sent)
+        return _kept(result, sent)
 
     async def _send_rich(self, to: str, content: RichContent) -> ProviderResult:
         """Send rich text with an optional inline keyboard.
@@ -65,10 +84,7 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         Telegram's ``inline_keyboard``. Buttons missing both an action are
         dropped. Plain text falls back to ``body`` when ``plain_text`` is unset.
         """
-        text = content.plain_text or content.body
-        if not text:
-            return final_refusal("empty_message", result_cls=ProviderResult)
-        rendered, entities = self._render(text)
+        rendered, entities = self._render(content.plain_text or content.body)
         payload: dict[str, Any] = {"chat_id": to, "text": rendered}
         if entities:
             payload["entities"] = entities
@@ -77,8 +93,12 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             payload["reply_markup"] = {"inline_keyboard": keyboard}
         return await self._api_call("sendMessage", payload)
 
-    async def _send_markdown(self, to: str, text: str) -> ProviderResult:
-        """Render Markdown to Telegram formatting, then send (splitting if long).
+    async def _send_markdown(
+        self, to: str, text: str, sent: list[ProviderResult]
+    ) -> ProviderResult | None:
+        """Render Markdown to Telegram formatting, then send (splitting if
+        long), each message that goes out appended to *sent*: the failure, or
+        None.
 
         The model emits CommonMark — headings, tables, ``---`` — none of which
         Telegram renders natively. ``telegramify`` translates them into message
@@ -93,32 +113,34 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         first one, the send falls through to the entity path below.
         """
         if self._config.rich_messages:
-            rich = await self._send_rich_message(to, text)
+            rich = await self._send_rich_message(to, text, sent)
             if rich is not None:
-                return rich
+                return None if rich.success else rich
         boxes = await self._telegramify(text)
         if not boxes:
-            return await self._api_call("sendMessage", {"chat_id": to, "text": text})
-        sent: list[ProviderResult] = []
+            return _kept(await self._api_call("sendMessage", {"chat_id": to, "text": text}), sent)
         for box in boxes:
-            result = await self._send_box(to, box)
-            if not result.success:
-                return partly_sent(result, sent)
-            sent.append(result)
-        return ProviderResult(success=True, provider_message_id=_first_id(sent))
+            failure = _kept(await self._send_box(to, box), sent)
+            if failure is not None:
+                return failure
+        return None
 
-    async def _send_rich_message(self, to: str, text: str) -> ProviderResult | None:
-        """Send via Bot API 10.1 ``sendRichMessage`` (native tables/headings).
+    async def _send_rich_message(
+        self, to: str, text: str, sent: list[ProviderResult]
+    ) -> ProviderResult | None:
+        """Send via Bot API 10.1 ``sendRichMessage`` (native tables/headings),
+        each message that goes out appended to *sent*.
 
         Returns ``None`` to signal the caller should fall back to entity
         formatting — when the converter is unavailable, conversion fails, or
         the very first send was answered with a refusal, any HTTP error
         status (a 5xx included, which RoomKit retries as a message not sent,
-        RFC §6.7). Any other failure of the first send ends the send as it
+        RFC §6.7). Any other failure of the first send is returned as it
         stands: a timeout or a lost connection, retryable, so a binding's
         retry policy may send the text again; an answer the provider cannot
-        read, final. A later chunk's failure is final, the chunks before it
-        named.
+        read, final. A later chunk's failure is returned too, so that neither
+        the fallback nor a retry sends again what reached the chat; once
+        every chunk went out, a success.
         """
         try:
             from telegramify_markdown import telegramify_rich
@@ -130,17 +152,16 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             return None
         if not messages:
             return None
-        sent: list[ProviderResult] = []
-        for message in messages:
+        for index, message in enumerate(messages):
             result = await self._api_call(
                 "sendRichMessage", {"chat_id": to, "rich_message": message.to_dict()}
             )
             if not result.success:
-                if sent:
-                    return partly_sent(result, sent)
-                return None if self._was_refused(result) else result
+                if index or not self._was_refused(result):
+                    return result
+                return None
             sent.append(result)
-        return ProviderResult(success=True, provider_message_id=_first_id(sent))
+        return ProviderResult(success=True)
 
     @staticmethod
     async def _telegramify(text: str) -> list[Any] | None:
@@ -292,9 +313,37 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             self._webhook_secret,
         )
 
-    @staticmethod
-    def _extract_text(event: RoomEvent) -> str:
-        return _extract_event_text(event)
+
+def _parts_of(content: EventContent) -> list[EventContent]:
+    """The contents *content* is sent as, in order: itself, or a composite's
+    parts, its own composites' included."""
+    if isinstance(content, CompositeContent):
+        return [inner for part in content.parts for inner in _parts_of(part)]
+    return [content]
+
+
+def _body_of(content: EventContent) -> str:
+    """The body a text, a system message or a template carries, as
+    ``extract_event_text`` reads an event's: any other content has none."""
+    body = getattr(content, "body", None)
+    return body if isinstance(body, str) else ""
+
+
+def _has_content(content: EventContent) -> bool:
+    """Whether *content* sends a message: a media, a place, or a text."""
+    if isinstance(content, LocationContent | VideoContent | AudioContent | MediaContent):
+        return True
+    if isinstance(content, RichContent):
+        return bool(content.plain_text or content.body)
+    return bool(_body_of(content))
+
+
+def _kept(result: ProviderResult, sent: list[ProviderResult]) -> ProviderResult | None:
+    """*result*'s failure, or None once it is appended to *sent*."""
+    if not result.success:
+        return result
+    sent.append(result)
+    return None
 
 
 def _first_id(sent: list[ProviderResult]) -> str | None:

@@ -12,9 +12,16 @@ import pytest
 from roomkit import RoomKit
 from roomkit.channels import TelegramChannel, WebSocketChannel
 from roomkit.models.channel import RetryPolicy
+from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
     AudioContent,
+    CompositeContent,
+    EventContent,
+    EventSource,
     LocationContent,
+    MediaContent,
+    RichContent,
+    RoomEvent,
     TextContent,
     VideoContent,
 )
@@ -114,6 +121,32 @@ def _unavailable(request: httpx2.Request) -> httpx2.Response:
 
 def _gateway_page(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(504, content=b"<html>Gateway Timeout</html>", request=request)
+
+
+def _event(content: EventContent) -> RoomEvent:
+    return RoomEvent(
+        room_id="r1",
+        source=EventSource(channel_id="telegram", channel_type=ChannelType.TELEGRAM),
+        content=content,
+    )
+
+
+async def _kit_sending_to(provider: TelegramBotProvider) -> RoomKit:
+    """A kit whose room ``r1`` delivers what ``app`` sends to chat 9 through
+    *provider*, retrying twice."""
+    telegram = TelegramChannel("telegram", provider=provider)
+    kit = RoomKit()
+    kit.register_channel(WebSocketChannel("app"))
+    kit.register_channel(telegram)
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "app")
+    await kit.attach_channel(
+        "r1",
+        "telegram",
+        metadata={telegram.recipient_key: "9"},
+        retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+    )
+    return kit
 
 
 class TestTelegramConfig:
@@ -548,18 +581,22 @@ class TestTelegramRichMessages:
             *["timeout", "connection-lost", "unreadable"],
         ],
     )
+    @pytest.mark.parametrize("after_a_picture", [False, True], ids=["text", "composite"])
     async def test_a_first_rich_message_falls_back_only_once_refused(
         self,
         answer: Callable[[httpx2.Request], httpx2.Response],
         methods: list[str],
         failed: bool,
+        after_a_picture: bool,
     ) -> None:
         """The entity path sends the text again, so it follows a first rich
         message answered with a refusal, any HTTP error status: Telegram's
         own, a 5xx included, or a gateway's page, which RMK-2404 treats as a
         message not sent. A timeout, a lost connection or an answer the
         provider cannot read ends the send (RMK-2414); each fell back and
-        could reach the chat twice."""
+        could reach the chat twice. The same holds for a text after a
+        composite's picture (RMK-2415), the text's first rich message the
+        one that counts."""
         sent: list[str] = []
 
         def handle(request: httpx2.Request) -> httpx2.Response:
@@ -579,13 +616,15 @@ class TestTelegramRichMessages:
         await kit.attach_channel("r1", "app")
         await kit.attach_channel("r1", "telegram", metadata={telegram.recipient_key: "9"})
 
-        event = await kit.send_event(
-            "r1", "app", TextContent(body=self.TABLE_MD), participant_id="u1"
-        )
+        content: EventContent = TextContent(body=self.TABLE_MD)
+        if after_a_picture:
+            picture = MediaContent(url="https://cdn.example.com/a.png", mime_type="image/png")
+            content = CompositeContent(parts=[picture, content])
+        event = await kit.send_event("r1", "app", content, participant_id="u1")
         stored = await kit.store.get_event(event.id)
         await kit.close()
 
-        assert sent == methods
+        assert sent == ["sendPhoto"] * after_a_picture + methods
         assert stored is not None
         assert ("telegram" in stored.delivery_results) is failed
 
@@ -615,6 +654,8 @@ class TestTelegramRichMessages:
 _LONG = "\n\n".join(f"Paragraphe {i} " + "mot " * 40 for i in range(120))
 _CODE = "Code:\n```python\n" + "\n".join(f"line_{i} = {i}" for i in range(80)) + "\n```\nFin."
 _RICH_LONG = "\n\n".join(f"Paragraphe {i}" for i in range(600))
+_PNG = "https://cdn.example.com/a.png"
+_PICTURE = MediaContent(url=_PNG, mime_type="image/png")
 
 
 class TestTelegramSplitSends:
@@ -622,24 +663,48 @@ class TestTelegramSplitSends:
     re-sends every part, so once one went out the failure is final (RMK-2404)."""
 
     @pytest.mark.parametrize(
-        ("body", "rich", "failing", "passes", "sent"),
+        ("content", "rich", "failing", "passes", "sent"),
         [
-            (_LONG, False, "sendMessage", 0, []),
-            (_LONG, False, "sendMessage", 1, ["70"]),
-            (_LONG, False, "sendMessage", 3, ["70", "71", "72"]),
-            (_CODE, False, "sendDocument", 0, ["70"]),
-            (_RICH_LONG, True, "sendRichMessage", 1, ["70"]),
+            (TextContent(body=_LONG), False, "sendMessage", 0, []),
+            (TextContent(body=_LONG), False, "sendMessage", 1, ["70"]),
+            (TextContent(body=_LONG), False, "sendMessage", 3, ["70", "71", "72"]),
+            (TextContent(body=_CODE), False, "sendDocument", 0, ["70"]),
+            (TextContent(body=_RICH_LONG), True, "sendRichMessage", 1, ["70"]),
+            # A composite's parts, one after the other (RMK-2415): every
+            # message of a text split in three, then of a picture.
+            (
+                CompositeContent(parts=[TextContent(body=_CODE), _PICTURE]),
+                False,
+                "sendPhoto",
+                0,
+                ["70", "71", "72"],
+            ),
+            (
+                CompositeContent(parts=[_PICTURE, TextContent(body=_LONG)]),
+                False,
+                "sendMessage",
+                2,
+                ["70", "71"],
+            ),
         ],
-        ids=["first-part", "second-part", "fourth-part", "code-as-document", "rich-messages"],
+        ids=[
+            "first-part",
+            "second-part",
+            "fourth-part",
+            "code-as-document",
+            "rich-messages",
+            "composite-after-a-split-text",
+            "composite-within-a-split-text",
+        ],
     )
     async def test_a_failure_after_a_part_went_out_is_final_and_keeps_the_ids(
-        self, body: str, rich: bool, failing: str, passes: int, sent: list[str]
+        self, content: EventContent, rich: bool, failing: str, passes: int, sent: list[str]
     ) -> None:
         transport = _MethodTransport(errors={failing: 503}, passes=passes)
         provider = TelegramBotProvider(_config(rich_messages=rich))
         provider._client = httpx2.AsyncClient(transport=transport)
 
-        result = await provider.send(make_event(body=body), to="9")
+        result = await provider.send(_event(content), to="9")
         await provider.close()
 
         assert result.success is False
@@ -672,28 +737,31 @@ class TestTelegramSplitSends:
         assert (result.success, result.provider_message_id) == (True, "70")
         assert result.metadata == {}
 
-    async def test_a_retry_policy_never_sends_a_part_twice(self) -> None:
-        transport = _MethodTransport(errors={"sendDocument": 503})
+    @pytest.mark.parametrize(
+        ("content", "failing", "methods"),
+        [
+            (TextContent(body=_CODE), "sendDocument", ["sendMessage", "sendDocument"]),
+            (
+                CompositeContent(parts=[TextContent(body="Here it is"), _PICTURE]),
+                "sendPhoto",
+                ["sendMessage", "sendPhoto"],
+            ),
+        ],
+        ids=["split-text", "composite"],
+    )
+    async def test_a_retry_policy_never_sends_a_part_twice(
+        self, content: EventContent, failing: str, methods: list[str]
+    ) -> None:
+        transport = _MethodTransport(errors={failing: 503})
         provider = TelegramBotProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
-        telegram = TelegramChannel("telegram", provider=provider)
-        kit = RoomKit()
-        kit.register_channel(WebSocketChannel("app"))
-        kit.register_channel(telegram)
-        await kit.create_room(room_id="r1")
-        await kit.attach_channel("r1", "app")
-        await kit.attach_channel(
-            "r1",
-            "telegram",
-            metadata={telegram.recipient_key: "9"},
-            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
-        )
+        kit = await _kit_sending_to(provider)
 
-        sent = await kit.send_event("r1", "app", TextContent(body=_CODE), participant_id="u1")
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
         stored = await kit.store.get_event(sent.id)
         await kit.close()
 
-        assert transport.methods == ["sendMessage", "sendDocument"]
+        assert transport.methods == methods
         assert stored is not None
         failed = stored.delivery_results["telegram"]
         assert failed["status"] == "failed"
@@ -720,18 +788,7 @@ class TestTelegramSplitSends:
 
         provider = TelegramBotProvider(_config())
         provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
-        telegram = TelegramChannel("telegram", provider=provider)
-        kit = RoomKit()
-        kit.register_channel(WebSocketChannel("app"))
-        kit.register_channel(telegram)
-        await kit.create_room(room_id="r1")
-        await kit.attach_channel("r1", "app")
-        await kit.attach_channel(
-            "r1",
-            "telegram",
-            metadata={telegram.recipient_key: "9"},
-            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
-        )
+        kit = await _kit_sending_to(provider)
 
         event = await kit.send_event("r1", "app", TextContent(body="hi"), participant_id="u1")
         stored = await kit.store.get_event(event.id)
@@ -742,6 +799,126 @@ class TestTelegramSplitSends:
         failed = stored.delivery_results["telegram"]
         assert failed["status"] == "failed"
         assert failed["error"]["retryable"] is False
+
+
+def _sent(transport: _MethodTransport) -> list[tuple[str, dict[str, Any]]]:
+    """Each Bot API call *transport* answered: its method and its payload
+    without the chat."""
+    calls = []
+    for method, request in zip(transport.methods, transport.requests, strict=True):
+        payload = json.loads(request.content)
+        assert payload.pop("chat_id") == "9"
+        calls.append((method, payload))
+    return calls
+
+
+class TestTelegramComposites:
+    """A composite goes out part by part, each as that part alone is sent, in
+    order, as Discord and Messenger send it (RMK-2415)."""
+
+    @pytest.mark.parametrize(
+        ("parts", "calls"),
+        [
+            (
+                [TextContent(body="Here it is"), _PICTURE],
+                [("sendMessage", {"text": "Here it is"}), ("sendPhoto", {"photo": _PNG})],
+            ),
+            (
+                [
+                    MediaContent(url=_PNG, mime_type="image/png", caption="Look"),
+                    LocationContent(latitude=45.5, longitude=-73.6),
+                ],
+                [
+                    ("sendPhoto", {"photo": _PNG, "caption": "Look"}),
+                    ("sendLocation", {"latitude": 45.5, "longitude": -73.6}),
+                ],
+            ),
+            (
+                [
+                    RichContent(body="Pick", buttons=[{"text": "Yes", "callback_data": "y"}]),
+                    MediaContent(url="https://cdn.example.com/a.pdf", mime_type="application/pdf"),
+                ],
+                [
+                    (
+                        "sendMessage",
+                        {
+                            "text": "Pick",
+                            "reply_markup": {
+                                "inline_keyboard": [[{"text": "Yes", "callback_data": "y"}]]
+                            },
+                        },
+                    ),
+                    ("sendDocument", {"document": "https://cdn.example.com/a.pdf"}),
+                ],
+            ),
+            (
+                [
+                    CompositeContent(parts=[TextContent(body="Hello"), TextContent(body="")]),
+                    VideoContent(url="https://cdn.example.com/a.mp4"),
+                ],
+                [
+                    ("sendMessage", {"text": "Hello"}),
+                    ("sendVideo", {"video": "https://cdn.example.com/a.mp4"}),
+                ],
+            ),
+        ],
+        ids=["text-and-picture", "captioned-picture-and-place", "buttons-and-document", "nested"],
+    )
+    async def test_a_composite_sends_its_parts_in_order(
+        self, parts: list[EventContent], calls: list[tuple[str, dict[str, Any]]]
+    ) -> None:
+        """A text before a picture is a message of its own, never the
+        picture's caption: a text takes 4096 characters, a caption 1024."""
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+
+        result = await provider.send(_event(CompositeContent(parts=parts)), to="9")
+        await provider.close()
+
+        assert (result.success, result.provider_message_id) == (True, "70")
+        assert result.metadata == {}
+        assert _sent(transport) == calls
+
+    async def test_a_composite_with_nothing_to_send_is_refused_before_any_request(
+        self,
+    ) -> None:
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        content = CompositeContent(parts=[TextContent(body=""), RichContent(body="")])
+
+        result = await provider.send(_event(content), to="9")
+        await provider.close()
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "empty_message",
+            {"retryable": False},
+        )
+        assert transport.requests == []
+
+    async def test_a_composite_with_a_picture_reaches_telegram_through_the_kit(self) -> None:
+        """Through the kit, as an integrator sends it: a text and a picture
+        reach the chat as a message and a photo, and the delivery succeeds,
+        where it failed with ``empty_message`` and sent nothing."""
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        kit = await _kit_sending_to(provider)
+        content = CompositeContent(parts=[TextContent(body="Here it is"), _PICTURE])
+
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert stored is not None
+        # A delivery set that all succeeded records nothing on the event.
+        assert stored.delivery_results == {}
+        assert _sent(transport) == [
+            ("sendMessage", {"text": "Here it is"}),
+            ("sendPhoto", {"photo": _PNG}),
+        ]
 
 
 class TestTelegramSignatureVerification:
