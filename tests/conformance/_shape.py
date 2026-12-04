@@ -399,6 +399,9 @@ TOOL = {
     "returns_parts",
 }
 RAISES = {"kind", "message"}
+# A deliver reaction's ``raises``: also the ``retryable`` it declares (README,
+# Reactions).
+REACTION_RAISES = {*RAISES, "retryable"}
 NATIVE_KINDS = {"TimeoutError"}
 STRATEGY_KINDS = {"wait_for_idle", "queued", "scripted"}
 MCP_SERVER = {
@@ -1561,9 +1564,11 @@ def _reaction(
     _members(reaction.get("output", {}), OUTPUT, f"{path}.output", found)
     _provider_result(reaction.get("output", {}), f"{path}.output", found)
     _members(reaction.get("refuse", {}), REFUSE, f"{path}.refuse", found)
-    _members(reaction.get("raises", {}), RAISES, f"{path}.raises", found)
+    _members(reaction.get("raises", {}), REACTION_RAISES, f"{path}.raises", found)
     if "raises" in reaction and reaction["raises"].get("kind") not in RAISED_KINDS:
         found.append(f"{path}.raises.kind: {reaction['raises'].get('kind')!r}")
+    if not isinstance(reaction.get("raises", {}).get("retryable", False), bool):
+        found.append(f"{path}.raises.retryable: not a boolean")
     if "result" in reaction:
         _members(reaction["result"], RESULT, f"{path}.result", found)
         for index, item in enumerate(reaction["result"].get("injected_events", [])):

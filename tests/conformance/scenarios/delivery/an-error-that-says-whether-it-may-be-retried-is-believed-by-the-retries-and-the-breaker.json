@@ -1,0 +1,488 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery/an-error-that-says-whether-it-may-be-retried-is-believed-by-the-retries-and-the-breaker",
+  "title": "A delivery error of a channel's own class that says it may not be retried is tried once and counts for no breaker, as a provider's final refusal does; one that says it may be retried is retried though the binding's policy names another class, and counts; one that says nothing is tried once, as the policy does not name its class, and counts: the fifth of them in a row opens the breaker",
+  "rules": [
+    "§13.2",
+    "§13.1"
+  ],
+  "requirements": [
+    "RK-13.2-005",
+    "RK-13.2-006",
+    "RK-13.1-013"
+  ],
+  "notes": "The error is a TimeoutError carrying a retryable attribute, as an integrator's or a provider's own error class says whether it may be retried; roomkit-rs raises it as a ClassedError carrying it among its attributes. The binding's policy retries a ConnectionError once (retryable_errors [\"ConnectionError\"]), a class the TimeoutError does not derive from. Five errors that say they may not be retried are each tried once and leave the breaker closed. Four that say they may be retried are believed over the policy's list: each is tried twice, and counts; one that says nothing is read by the list, tried once, and is the fifth failure in a row, which opens the breaker: the delivery after it is not sent. The breaker's threshold is the RFC's default (§13.1), the only one both implementations have.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport",
+        "deliver": [
+          {
+            "when": {
+              "text": "final"
+            },
+            "repeat": true,
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out",
+              "retryable": false
+            }
+          },
+          {
+            "when": {
+              "text": "declared"
+            },
+            "repeat": true,
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out",
+              "retryable": true
+            }
+          },
+          {
+            "when": {
+              "text": "undeclared"
+            },
+            "repeat": true,
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          }
+        ]
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "store.update_binding",
+      "binding": {
+        "room_id": "room-1",
+        "channel_id": "sms",
+        "channel_type": "sms",
+        "category": "transport",
+        "retry_policy": {
+          "max_retries": 1,
+          "base_delay_seconds": 0.001,
+          "max_delay_seconds": 0.001,
+          "retryable_errors": [
+            "ConnectionError"
+          ]
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "final"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "final"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "final"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "final"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "final"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "declared"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "declared"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "declared"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "declared"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "undeclared"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out",
+                "retryable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "skipped"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "sms": {
+              "status": "failed"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "sms": [
+          {
+            "content": {
+              "type": "text",
+              "body": "final"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "final"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "final"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "final"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "final"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "declared"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "undeclared"
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "*": [
+        {
+          "event": "circuit_breaker_opened",
+          "channel_id": "sms",
+          "state": "open"
+        }
+      ]
+    }
+  }
+}

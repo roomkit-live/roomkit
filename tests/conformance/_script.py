@@ -189,7 +189,12 @@ async def _perform(
     if (message := reaction.get("fail")) is not None:
         raise ScriptedFailureError(message)
     if (raised := reaction.get("raises")) is not None:
-        raise RAISED_KINDS[raised["kind"]](raised["message"])
+        error = RAISED_KINDS[raised["kind"]](raised["message"])
+        if "retryable" in raised:
+            # As an integrator's or a provider's own error class says whether
+            # it may be retried (README, Reactions).
+            error.retryable = raised["retryable"]
+        raise error
     if (refusal := reaction.get("refuse")) is not None:
         raise ProviderDeliveryError(
             ProviderResult(
