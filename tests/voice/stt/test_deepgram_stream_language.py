@@ -190,3 +190,25 @@ async def test_word_gap_ends_only_its_pending_final_segment_once() -> None:
         ("hello", True, False),
         ("", False, True),
     ]
+
+
+async def test_stereo_word_gaps_follow_each_channels_own_words() -> None:
+    messages = []
+    for channel, endpoint in [(0, False), (1, False), (1, True)]:
+        event = _results_message("hello", "en")
+        event.channel.alternatives[0].words[0].end = 2.5
+        event.channel_index = [channel, 2]
+        event.speech_final = endpoint
+        messages.append(event)
+    messages.extend(
+        SimpleNamespace(type="UtteranceEnd", channel=[index, 2], last_word_end=2.5)
+        for index in [1, 2, 0, 0]
+    )
+    provider, _ = _provider(messages)
+    results = await asyncio.wait_for(_collect(provider), timeout=5)
+    assert [(r.text, r.is_speech_end) for r in results] == [
+        ("hello", False),
+        ("hello", False),
+        ("hello", True),
+        ("", True),
+    ]

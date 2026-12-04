@@ -113,21 +113,35 @@ class _StreamTranscripts:
     """Match Deepgram's optional word-gap event to an open finalized segment."""
 
     def __init__(self) -> None:
-        self.pending_word_end: float | None = None
+        self.pending_word_end: list[float | None] = [None, None]
+
+    @staticmethod
+    def _channel(message: Any, field: str) -> int | None:
+        # Live PCM is mono or stereo. Deepgram reports [channel index, count].
+        indices = getattr(message, field, [0])
+        if isinstance(indices, (list, tuple)) and indices:
+            index = indices[0]
+            if type(index) is int and 0 <= index < 2:
+                return index
+        return None
 
     def read(self, message: Any, diarize: bool) -> TranscriptionResult | None:
         kind = getattr(message, "type", None)
         if kind == "SpeechStarted":
             return TranscriptionResult(text="", is_final=False, is_speech_start=True)
         if kind == "UtteranceEnd":
+            channel = self._channel(message, "channel")
+            if channel is None:
+                return None
+            word = self.pending_word_end[channel]
             end = getattr(message, "last_word_end", None)
             if (
-                self.pending_word_end is not None
+                word is not None
                 and isinstance(end, (int, float))
                 and end >= 0
-                and abs(end - self.pending_word_end) < 0.001
+                and abs(end - word) < 0.001
             ):
-                self.pending_word_end = None
+                self.pending_word_end[channel] = None
                 return TranscriptionResult(text="", is_final=False, is_speech_end=True)
             return None
         if not hasattr(message, "channel"):
@@ -139,11 +153,13 @@ class _StreamTranscripts:
             return None
         is_final = getattr(message, "is_final", False)
         words = getattr(alt, "words", [])
-        if speech_end:
-            self.pending_word_end = None
-        elif is_final:
-            end = _word_field(words[-1], "end") if words else None
-            self.pending_word_end = end if isinstance(end, (int, float)) else None
+        channel = self._channel(message, "channel_index")
+        if channel is not None:
+            if speech_end:
+                self.pending_word_end[channel] = None
+            elif is_final:
+                end = _word_field(words[-1], "end") if words else None
+                self.pending_word_end[channel] = end if isinstance(end, (int, float)) else None
         return TranscriptionResult(
             text=transcript,
             is_final=is_final,
