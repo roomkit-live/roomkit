@@ -4,12 +4,18 @@ from __future__ import annotations
 
 import asyncio
 import json
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from dataclasses import dataclass, field
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
 from roomkit import InboundMessage, RoomKit, TextContent
+from roomkit.models.delivery import InboundResult
 from roomkit.sources.base import SourceStatus
+from roomkit.sources.sse import SSESource
+from tests.environment_proxies import set_proxy_environment
 
 # =============================================================================
 # Test default_json_parser
@@ -321,37 +327,6 @@ class TestSSESourceReceiveLoop:
         assert len(received) == 1
         assert received[0].sender_id == "user1"
 
-    async def test_receive_loop_tracks_event_id(self) -> None:
-        from roomkit.sources.sse import SSESource
-
-        source = SSESource(
-            url="https://example.com/events",
-            channel_id="test",
-        )
-
-        events = [
-            MockSSEEvent("message", json.dumps({"sender_id": "u1"}), "evt-1"),
-            MockSSEEvent("message", json.dumps({"sender_id": "u2"}), "evt-2"),
-            MockSSEEvent("message", json.dumps({"sender_id": "u3"}), "evt-3"),
-        ]
-
-        async def emit(msg):
-            from roomkit.models.delivery import InboundResult
-
-            return InboundResult()
-
-        mock_event_source = MagicMock()
-
-        async def mock_aiter():
-            for event in events:
-                yield event
-
-        mock_event_source.aiter_sse = mock_aiter
-
-        await source._receive_loop(mock_event_source, emit)
-
-        assert source.last_event_id == "evt-3"
-
     async def test_receive_loop_stops_when_signaled(self) -> None:
         from roomkit.sources.sse import SSESource
 
@@ -386,23 +361,116 @@ class TestSSESourceReceiveLoop:
         assert events_processed == 1
 
 
-class TestSSESourceHeaders:
-    """Test header handling."""
+# =============================================================================
+# Test SSESource against a server on loopback
+# =============================================================================
 
-    def test_builds_last_event_id_header(self) -> None:
-        from roomkit.sources.sse import SSESource
 
-        source = SSESource(
-            url="https://example.com/events",
-            channel_id="test",
-            headers={"Authorization": "Bearer token"},
-            last_event_id="resume-id",
+@dataclass
+class _EventStream:
+    """A server's URL, and the ``Last-Event-ID`` each request to it carried."""
+
+    url: str
+    last_event_ids: list[str | None] = field(default_factory=list)
+
+
+@asynccontextmanager
+async def _event_stream(*bodies: bytes) -> AsyncIterator[_EventStream]:
+    """A server on loopback that answers its n-th request with the n-th of
+    *bodies*, as an event stream it then closes."""
+    stream = _EventStream("")
+    left = list(bodies)
+
+    async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
+            lines = (line.partition(":") for line in head.split("\r\n")[1:] if line)
+            fields = {name.strip().lower(): value.strip() for name, _, value in lines}
+            stream.last_event_ids.append(fields.get("last-event-id"))
+            body = left.pop(0)
+            writer.write(
+                b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n"
+                b"Content-Length: %d\r\nConnection: close\r\n\r\n%s" % (len(body), body)
+            )
+            await writer.drain()
+        finally:
+            writer.close()
+
+    server = await asyncio.start_server(answer, "127.0.0.1", 0)
+    try:
+        stream.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/events"
+        yield stream
+    finally:
+        server.close()
+        await server.wait_closed()
+
+
+def _event(event_id: str, text: str) -> bytes:
+    return b'id: %s\ndata: {"sender_id": "u1", "text": "%s"}\n\n' % (
+        event_id.encode(),
+        text.encode(),
+    )
+
+
+class TestSSESourceOnTheWire:
+    """What an SSE server sends reaches the parser as the stream wrote it."""
+
+    @pytest.fixture(autouse=True)
+    def _no_proxy(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        set_proxy_environment(monkeypatch)
+
+    async def test_a_reconnect_resumes_from_the_last_event_id(self) -> None:
+        received: list[str] = []
+        async with _event_stream(_event("e1", "first"), _event("e2", "second")) as stream:
+            source = SSESource(stream.url, channel_id="sse", reconnect=True, last_event_id="e0")
+
+            async def emit(message: InboundMessage) -> InboundResult:
+                received.append(message.content.body)
+                if len(received) == 2:
+                    await source.stop()
+                return InboundResult()
+
+            # The first stream ends after its event: the source connects again.
+            await asyncio.wait_for(source.start(emit), 1)
+
+        assert received == ["first", "second"]
+        assert stream.last_event_ids == ["e0", "e1"]
+        assert source.last_event_id == "e2"
+
+    async def test_comments_retry_and_multi_line_data(self) -> None:
+        seen: list[tuple[str, str, str | None]] = []
+
+        def parser(event: str, data: str, event_id: str | None) -> InboundMessage | None:
+            seen.append((event, data, event_id))
+            return None
+
+        body = (
+            b": a comment\nretry: 2500\nevent: chat\nid: 7\ndata: line one\ndata: line two\n\n"
+            b"data: no id of its own\n\n"
         )
+        async with _event_stream(body) as stream:
+            await asyncio.wait_for(SSESource(stream.url, "sse", parser=parser).start(_emit), 1)
 
-        # The headers should be merged when start() is called
-        # Test that the initial config is correct
-        assert source._headers == {"Authorization": "Bearer token"}
-        assert source._last_event_id == "resume-id"
+        assert seen == [("chat", "line one\nline two", "7"), ("message", "no id of its own", "7")]
+
+    async def test_an_event_over_one_mebibyte_is_delivered(self) -> None:
+        """httpx2 bounds an event at 1 MiB unless told otherwise; the source
+        sets no bound, as with httpx-sse (RMK-2376)."""
+        text = "x" * 2**20
+        received: list[str] = []
+
+        async def emit(message: InboundMessage) -> InboundResult:
+            received.append(message.content.body)
+            return InboundResult()
+
+        async with _event_stream(_event("big", text)) as stream:
+            await asyncio.wait_for(SSESource(stream.url, "sse").start(emit), 1)
+
+        assert received == [text]
+
+
+async def _emit(message: InboundMessage) -> InboundResult:
+    return InboundResult()
 
 
 class TestSSESourceErrorHandling:
