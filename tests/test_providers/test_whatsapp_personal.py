@@ -325,29 +325,56 @@ class TestWhatsAppPersonalProvider:
         assert result.metadata == {"retryable": False, "sent_message_ids": ["msg-001"]}
 
     @pytest.mark.parametrize(
-        ("fail_at", "reported"),
-        [(None, ["wa-1", "wa-2", "wa-3"]), (3, ["wa-1", "wa-2"]), (1, [])],
-        ids=["all-sent", "third-fails", "first-fails"],
+        ("answers", "listener", "reported"),
+        [
+            (["wa-1", "wa-2", "wa-3"], "plain", ["wa-1", "wa-2", "wa-3"]),
+            (["wa-1", "wa-2", None], "plain", ["wa-1", "wa-2"]),
+            ([None], "plain", []),
+            (["wa-1", "", "wa-3"], "plain", ["wa-1", "wa-3"]),
+            (["wa-1", "wa-2", "wa-3"], "coroutine", ["wa-1", "wa-2", "wa-3"]),
+            (["wa-1", "wa-2", "wa-3"], "raising", ["wa-1", "wa-2", "wa-3"]),
+        ],
+        ids=[
+            *["all-sent", "third-fails", "first-fails", "one-without-id"],
+            *["async-listener", "listener-raises"],
+        ],
     )
     async def test_on_sent_hears_of_every_message_a_send_put_out(
-        self, _mock_jid: MagicMock, fail_at: int | None, reported: list[str]
+        self,
+        _mock_jid: MagicMock,
+        answers: list[str | None],
+        listener: str,
+        reported: list[str],
     ) -> None:
         """A composite goes out as one message per media: on_sent hears of
-        each one that went out, the send whole or failed part way (RMK-2414).
-        It heard of the last one only, and of none once a media failed."""
+        each one that went out, in order, the send whole or failed part way
+        (RMK-2414), and not of one neonize answered without an id. A
+        coroutine it returns is awaited, and its failure on one message
+        leaves it told of the next. It heard of the last one only, and of
+        none once a media failed. *answers* are the ids neonize gives each
+        media, ``None`` for one that fails."""
         source = _make_source()
-        images: list[str] = []
+        answered = iter(answers)
 
         async def send_image(jid: str, image: str, caption: str = "") -> MagicMock:
-            images.append(image)
-            if len(images) == fail_at:
+            message_id = next(answered)
+            if message_id is None:
                 raise RuntimeError("network error")
-            return MagicMock(ID=f"wa-{len(images)}")
+            return MagicMock(ID=message_id)
 
         source.client.send_image = send_image
         provider = WhatsAppPersonalProvider(source)
         heard: list[tuple[str, str]] = []
-        provider.on_sent = lambda event_id, message_id: heard.append((event_id, message_id))
+
+        def hear(event_id: str, message_id: str) -> None:
+            heard.append((event_id, message_id))
+            if listener == "raising" and len(heard) == 1:
+                raise RuntimeError("the host failed")
+
+        async def hear_later(event_id: str, message_id: str) -> None:
+            hear(event_id, message_id)
+
+        provider.on_sent = hear_later if listener == "coroutine" else hear
         channel = WhatsAppPersonalChannel("wa", provider=provider)
         kit = RoomKit()
         kit.register_channel(WebSocketChannel("app"))
@@ -369,6 +396,26 @@ class TestWhatsAppPersonalProvider:
         await kit.close()
 
         assert heard == [(event.id, message_id) for message_id in reported]
+
+    async def test_a_composite_sent_whole_answers_with_its_last_message(
+        self, _mock_jid: MagicMock
+    ) -> None:
+        """A composite sent whole answers with its last message's id, as
+        before on_sent heard of each (RMK-2414)."""
+        source = _make_source()
+        source.client.send_image = AsyncMock(
+            side_effect=[MagicMock(ID=f"wa-{n}") for n in (1, 2, 3)]
+        )
+        provider = WhatsAppPersonalProvider(source)
+        photos = [
+            MediaContent(url=f"https://example.com/{n}.jpg", mime_type="image/jpeg")
+            for n in range(3)
+        ]
+        event = _make_event(CompositeContent(parts=[TextContent(body="Photos"), *photos]))
+
+        result = await provider.send(event, "1234567890")
+
+        assert (result.success, result.provider_message_id) == (True, "wa-3")
 
     async def test_close_is_noop(self, _mock_jid: MagicMock) -> None:
         source = _make_source()

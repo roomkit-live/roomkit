@@ -110,8 +110,13 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
 
     def __init__(self, source: WhatsAppPersonalSourceProvider) -> None:
         self._source = source
-        # Called with (event_id, wa_msg_id) for each message a send puts out.
         self.on_sent: Callable[[str, str], Any] | None = None
+        """Called with ``(event_id, wa_msg_id)`` once for each message a send
+        puts out, in the order they went out, whether the send went out
+        whole or failed part way: a composite of three media makes three
+        calls. A message neonize answered without an id is not reported. A
+        coroutine it returns is awaited; an exception it raises is logged,
+        and the next message is still reported."""
 
     @property
     def name(self) -> str:
