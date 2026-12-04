@@ -26,7 +26,13 @@ classifiers = [
 # PyYAML reads every SKILL.md frontmatter first, local or served (RFC §24.1):
 # a frontmatter that is YAML read any other way may gate less than YAML says.
 # Only one YAML cannot read as a mapping is read line by line.
-dependencies = ["pydantic>=2.9", "pyyaml>=6"]
+# httpx2 2.17: from 2.14 a NO_PROXY range (10.0.0.0/8, fd00::/8) exempts the
+# addresses in it, where 2.13 sent them to the proxy; 2.17 refuses another
+# package's Timeout. A base dependency, so the floor holds for the clients the
+# SDKs build on it too (openai, anthropic, mistralai, mcp), whose own floors
+# (2.0 to 2.13) let 2.13 in. Capped below 3.0 as openai, anthropic and
+# google-genai are (RMK-2376).
+dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 
 [project.optional-dependencies]
 httpx = ["httpx>=0.27"]
