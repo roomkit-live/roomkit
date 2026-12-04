@@ -330,6 +330,10 @@ dialled (pin-on-connect), or a test that wants the POST to land in a
 provider = WebhookHTTPProvider(config, transport=my_transport)
 ```
 
+The transport is an `httpx2.AsyncBaseTransport` (`httpx2.MockTransport` in a
+test): the provider's client runs on httpx2, and a transport built on httpx
+raises `TypeError` when the provider is built.
+
 A subclass shapes what is sent: `send()` posts `build_payload(event, to, text)`
 (RoomKit's envelope by default) serialized, with `build_headers(body)` (the
 configured headers and an `X-RoomKit-Signature` HMAC when a secret is set).
