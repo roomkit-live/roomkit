@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from unittest.mock import AsyncMock, MagicMock
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.providers.ai.response_schema import ResponseSchemaError
@@ -95,7 +95,7 @@ class TestGeminiVisionProvider:
         provider = GeminiVisionProvider(GeminiVisionConfig(api_key="test"))
         client = MagicMock()
         client.aio.aclose = AsyncMock()
-        http = httpx.AsyncClient()
+        http = httpx2.AsyncClient()
         provider._client = client
         provider._http = http
         provider._types = MagicMock()

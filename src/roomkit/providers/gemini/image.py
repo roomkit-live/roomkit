@@ -356,7 +356,7 @@ class GeminiImageProvider(ImageProvider):
         return gemini_image_usage(getattr(interaction, "usage", None))
 
     async def close(self) -> None:
-        """Close the SDK and the httpx client it was given."""
+        """Close the SDK and the httpx2 client it was given."""
         client, self._client = self._client, None
         http, self._http = self._http, None
         await close_genai_client(client, http)

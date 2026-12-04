@@ -73,8 +73,8 @@ ClientFactory = Callable[[], Any]
 def _files_config(seconds: float) -> dict[str, Any]:
     """Per-call options for the Files API, bounded by *seconds*.
 
-    Those calls go through the SDK's classic request path, which hands
-    httpx ``timeout=None`` (no timeout at all) unless ``HttpOptions.timeout``
+    Those calls go through the SDK's classic request path, which hands the
+    client ``timeout=None`` (no timeout at all) unless ``HttpOptions.timeout``
     is set, so a stalled upload of a long recording never returned. That
     option is one value in milliseconds the SDK spreads over the connect
     as well; the client's request hook caps that connect at

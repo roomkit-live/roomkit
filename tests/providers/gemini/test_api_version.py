@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 genai_live = pytest.importorskip("google.genai.live")
@@ -21,18 +21,18 @@ from roomkit.voice.tts import GeminiVoiceLibrary, GeminiVoiceLibraryConfig  # no
 
 
 async def test_a_voice_library_call_goes_to_v1beta(monkeypatch: pytest.MonkeyPatch) -> None:
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
 
-    def not_found(request: httpx.Request) -> httpx.Response:
+    def not_found(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx.Response(404, json={"error": {"code": 404, "message": "not found"}})
+        return httpx2.Response(404, json={"error": {"code": 404, "message": "not found"}})
 
-    real = httpx.AsyncClient
+    # A class, not a function: the SDK reads httpx2.AsyncClient with isinstance.
+    class ThroughFake(httpx2.AsyncClient):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(transport=httpx2.MockTransport(not_found), **kwargs)
 
-    def through_fake(**kwargs: Any) -> httpx.AsyncClient:
-        return real(transport=httpx.MockTransport(not_found), **kwargs)
-
-    monkeypatch.setattr(httpx, "AsyncClient", through_fake)
+    monkeypatch.setattr(httpx2, "AsyncClient", ThroughFake)
     library = GeminiVoiceLibrary(GeminiVoiceLibraryConfig(api_key="k"))
     try:
         assert await library.get_voice("custom-1") is None

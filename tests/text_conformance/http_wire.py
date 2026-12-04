@@ -5,7 +5,7 @@ failure, though, is the SDK's own reading of what the server sent (an error
 event in a 200 stream, a gateway's HTML page), so the failure scenarios need
 the SDK itself in the path. Each :class:`HttpWire` builds one provider whose
 client talks to a mock transport of the HTTP client its SDK runs on (``httpx2``
-for OpenAI, Anthropic and Mistral, ``httpx`` for Gemini and Ollama), no
+for OpenAI, Anthropic, Mistral and Gemini, ``httpx`` for Ollama), no
 network, and answers one way: an error status, an overload written into a 200
 stream, or an HTML page. A handler answers with an ``httpx`` response, which
 an httpx2 transport passes on as its own.
@@ -111,7 +111,7 @@ class HttpWire:
 
 def _httpx2_transport(handler: Callable[[Any], Any]) -> httpx2.MockTransport:
     """An httpx2 transport answering what the handler's httpx response says, for
-    the SDKs that run on httpx2 (OpenAI, Anthropic, Mistral)."""
+    the clients that run on httpx2 (OpenAI, Anthropic, Mistral, Gemini)."""
 
     def answer(request: Any) -> Any:
         response = handler(request)
@@ -197,7 +197,7 @@ _OVERLOADED = {"type": "error", "error": {"type": "overloaded_error", "message":
 
 def _gemini(handler: Callable[[Any], Any]) -> AIProvider:
     provider = GeminiAIProvider(GeminiConfig(api_key="k"))
-    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    http = httpx2.AsyncClient(transport=_httpx2_transport(handler))
     provider._client = genai.Client(
         api_key="k", http_options=genai.types.HttpOptions(httpx_async_client=http)
     )

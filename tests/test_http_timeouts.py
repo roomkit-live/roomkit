@@ -10,8 +10,8 @@ case builds the object with distinctive values and reads back the
 passes the float again.
 
 Gemini is read through the real SDK: google-genai flattens a per-request
-``httpx.Timeout`` to its largest value, so the split only survives on the
-httpx client RoomKit hands the SDK, and that client is what the SDK's
+``Timeout`` to its largest value, so the split only survives on the
+httpx2 client RoomKit hands the SDK, and that client is what the SDK's
 requests are driven through here. The three Gemini providers of
 ``roomkit.providers.gemini`` (chat, image, Vertex) sit here with it rather
 than in the providers' file, since they share that client (RMK-150).
@@ -155,10 +155,10 @@ async def _gemini_httpx_timeout(
     | GeminiImageProvider,
     client: Any,
 ) -> Any:
-    """The timeout on the httpx client *provider* handed the SDK as *client*."""
+    """The timeout on the httpx2 client *provider* handed the SDK as *client*."""
     http = provider._http
     try:
-        # The httpx client RoomKit hands the SDK (``HttpOptions.httpx_async_client``);
+        # The httpx2 client RoomKit hands the SDK (``HttpOptions.httpx_async_client``);
         # every request the SDK sends without its own timeout inherits it.
         return client._api_client._async_httpx_client.timeout
     finally:
@@ -246,12 +246,6 @@ ON_HTTPX = {
     "websocket-avatar-sync",
     "websocket-avatar-stop",
     "sse",
-    "gemini-tts",
-    "gemini-stt",
-    "gemini-vision",
-    "gemini-ai",
-    "gemini-image",
-    "gemini-vertex",
 }
 
 
@@ -307,25 +301,25 @@ def test_constructor_keywords_default_to_five_seconds() -> None:
 
 
 # ---------------------------------------------------------------------------
-# Gemini, driven through the real SDK down to the httpx transport
+# Gemini, driven through the real SDK down to the httpx2 transport
 # ---------------------------------------------------------------------------
 
 
 class _RecordingTransport:
-    """An ``httpx.AsyncClient`` whose transport records what each request
+    """An ``httpx2.AsyncClient`` whose transport records what each request
     carried, for the client RoomKit builds inside ``build_genai_client``."""
 
     seen: list[dict[str, Any]] = []
 
     @classmethod
-    def client_class(cls) -> type[httpx.AsyncClient]:
-        def handler(request: httpx.Request) -> httpx.Response:
+    def client_class(cls) -> type[httpx2.AsyncClient]:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             cls.seen.append(dict(request.extensions["timeout"]))
-            return httpx.Response(200, json={}, headers={"content-type": "application/json"})
+            return httpx2.Response(200, json={}, headers={"content-type": "application/json"})
 
-        class Client(httpx.AsyncClient):
+        class Client(httpx2.AsyncClient):
             def __init__(self, **kwargs: Any) -> None:
-                super().__init__(transport=httpx.MockTransport(handler), **kwargs)
+                super().__init__(transport=httpx2.MockTransport(handler), **kwargs)
 
         return Client
 
@@ -333,14 +327,14 @@ class _RecordingTransport:
 class TestGeminiThroughTheSDK:
     """The SDK flattens a per-request timeout and, with aiohttp importable,
     reuses ``async_client_args`` as aiohttp request kwargs. Handing it the
-    httpx client is what keeps the split on the interactions path and keeps
-    the Files API on httpx at all; both are asserted at the transport."""
+    httpx2 client is what keeps the split on the interactions path and keeps
+    the Files API on httpx2 at all; both are asserted at the transport."""
 
     async def test_interactions_request_carries_the_split(self) -> None:
         pytest.importorskip("google.genai")
         _RecordingTransport.seen.clear()
         provider = GeminiTTSProvider(GeminiTTSConfig(api_key="k", **_TIMEOUTS))
-        with patch("httpx.AsyncClient", _RecordingTransport.client_class()):
+        with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
             # An empty interaction has no audio; the request went out regardless.
             with pytest.raises(RuntimeError):
                 await provider.synthesize("hello")
@@ -352,13 +346,13 @@ class TestGeminiThroughTheSDK:
 
     async def test_streamed_request_carries_the_split(self) -> None:
         """The SDK's classic path builds its request with ``timeout=None``,
-        which httpx reads as no timeout at all; streamed generation is the
+        which httpx2 reads as no timeout at all; streamed generation is the
         chat providers' turn path. The client's request hook is what puts the
         budget back; see ``build_genai_client``."""
         pytest.importorskip("google.genai")
         _RecordingTransport.seen.clear()
         context = AIContext(messages=[AIMessage(role="user", content="hi")])
-        with patch("httpx.AsyncClient", _RecordingTransport.client_class()):
+        with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
             provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
             # An empty body streams no chunk; the request went out regardless.
             response = await provider.generate(context)
@@ -371,11 +365,11 @@ class TestGeminiThroughTheSDK:
 
     async def test_classic_non_streamed_request_carries_the_split(self) -> None:
         """Same path without streaming (``models.list``): the SDK still hands
-        httpx ``timeout=None`` here, so the hook is not a streaming-only
+        the client ``timeout=None`` here, so the hook is not a streaming-only
         affair."""
         pytest.importorskip("google.genai")
         _RecordingTransport.seen.clear()
-        with patch("httpx.AsyncClient", _RecordingTransport.client_class()):
+        with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
             provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
             models = await provider.list_models()
             await provider.close()
@@ -393,7 +387,7 @@ class TestGeminiThroughTheSDK:
         with tempfile.TemporaryDirectory() as tmp:
             wav = Path(tmp) / "meeting.wav"
             wav.write_bytes(b"RIFF" + b"\x00" * 200)
-            with patch("httpx.AsyncClient", _RecordingTransport.client_class()):
+            with patch("httpx2.AsyncClient", _RecordingTransport.client_class()):
                 # The fake upload answer carries no upload URL, so the SDK
                 # rejects it (a KeyError on google-genai 2.18.0; which error is
                 # not the point). The first request of the resumable upload is.
@@ -415,14 +409,15 @@ async def test_the_sdk_s_sync_client_takes_the_split_on_its_own_package(
 ) -> None:
     """google-genai builds its sync client itself, from the ``client_args``
     RoomKit hands it, on the package ``GOOGLE_GENAI_HTTP_CLIENT`` names, or
-    on the injected async client's (httpx) when it names none. httpx2 refuses
-    httpx's ``Timeout``: the provider did not build under ``httpx2``."""
+    on the injected async client's (httpx2) when it names none. httpx cannot
+    read httpx2's ``Timeout``: under ``httpx`` the client built, and failed
+    every request."""
     pytest.importorskip("google.genai")
     if backend is None:
         monkeypatch.delenv("GOOGLE_GENAI_HTTP_CLIENT", raising=False)
     else:
         monkeypatch.setenv("GOOGLE_GENAI_HTTP_CLIENT", backend)
-    package = httpx2 if backend == "httpx2" else httpx
+    package = httpx if backend == "httpx" else httpx2
 
     provider = GeminiAIProvider(GeminiConfig(api_key="k", **_TIMEOUTS))
     try:
@@ -437,12 +432,12 @@ class TestRestoreClientTimeout:
     """The request hook, on the three shapes a request reaches it in."""
 
     @staticmethod
-    def _request(timeout: dict[str, float | None]) -> httpx.Request:
-        return httpx.Request("GET", "https://example.test", extensions={"timeout": timeout})
+    def _request(timeout: dict[str, float | None]) -> httpx2.Request:
+        return httpx2.Request("GET", "https://example.test", extensions={"timeout": timeout})
 
     @staticmethod
     def _hook() -> Any:
-        return _restore_client_timeout(httpx.Timeout(TIMEOUT, connect=CONNECT))
+        return _restore_client_timeout(httpx2.Timeout(TIMEOUT, connect=CONNECT))
 
     async def test_a_request_naming_no_budget_gets_the_clients(self) -> None:
         request = self._request({"connect": None, "read": None, "write": None, "pool": None})
@@ -477,10 +472,10 @@ class TestRestoreClientTimeout:
         assert request.extensions["timeout"] == own
 
 
-async def test_close_genai_client_closes_httpx_even_when_the_sdk_close_fails() -> None:
+async def test_close_genai_client_closes_its_http_client_even_when_the_sdk_close_fails() -> None:
     client = MagicMock()
     client.aio.aclose = AsyncMock(side_effect=RuntimeError("transport already gone"))
-    http = httpx.AsyncClient()
+    http = httpx2.AsyncClient()
 
     await close_genai_client(client, http)
 

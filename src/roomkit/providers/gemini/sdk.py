@@ -5,21 +5,23 @@ in one specific way for the connect/read split to survive the SDK:
 
 * A per-request ``timeout`` is flattened by google-genai to its largest
   value (``BaseSDK._coerce_timeout_ms`` keeps ``max(connect, read, write,
-  pool)`` and hands httpx one float again), so the split has to live on the
-  httpx client itself.
+  pool)`` and hands the client one float again), so the split has to live on
+  the httpx2 client itself.
 * ``HttpOptions.async_client_args`` is not the place for it either: the SDK
   reuses those args as ``aiohttp.ClientSession.request()`` kwargs whenever
   aiohttp is importable (the ``twilio`` and ``gradium`` extras pull it in),
   and its Files API path then fails with "multiple values for keyword
   argument 'timeout'".
-* Handing the SDK its own ``httpx.AsyncClient`` (``httpx_async_client``) is
-  the SDK's own switch for "httpx, not aiohttp": every call, the Files API
+* Handing the SDK its own ``httpx2.AsyncClient`` (``httpx_async_client``) is
+  the SDK's own switch for "httpx2, not aiohttp": every call, the Files API
   included, goes through that client with its timeout as the default, and
-  httpx keeps applying the environment proxies and ``SSL_CERT_FILE`` it
-  applies to any client it builds.
+  httpx2 keeps applying the environment proxies and ``SSL_CERT_FILE`` it
+  applies to any client it builds. The SDK builds its sync client on the
+  package of that one, httpx2, unless ``GOOGLE_GENAI_HTTP_CLIENT`` names
+  another.
 * Even then the SDK's classic request path (streamed generation,
-  ``models.list``, the Files API) hands httpx ``timeout=None`` unless
-  ``HttpOptions.timeout`` is set, and httpx reads an explicit ``None`` as
+  ``models.list``, the Files API) hands the client ``timeout=None`` unless
+  ``HttpOptions.timeout`` is set, and httpx2 reads an explicit ``None`` as
   "no timeout at all" rather than "the client's default"; only the
   Interactions API path leaves the default in place. A request hook on the
   client puts the budget back on any request that names none. One that
@@ -40,12 +42,11 @@ from __future__ import annotations
 import logging
 from collections.abc import Awaitable, Callable, Generator
 from contextlib import contextmanager
-from typing import TYPE_CHECKING, Any, NamedTuple
+from typing import Any, NamedTuple
 
-from roomkit.providers.utils import HTTPTimeouts, httpx_timeout
+import httpx2
 
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import HTTPTimeouts, http_timeout
 
 logger = logging.getLogger("roomkit.providers.gemini.sdk")
 
@@ -54,7 +55,7 @@ DEVELOPER_API_VERSION = "v1beta"
 
 
 class GenaiClient(NamedTuple):
-    """A ``genai.Client``, the httpx client it runs on, and ``google.genai.types``.
+    """A ``genai.Client``, the httpx2 client it runs on, and ``google.genai.types``.
 
     The caller owns the first two and closes them together with
     :func:`close_genai_client`. ``types`` rides along so a provider needs no
@@ -62,11 +63,13 @@ class GenaiClient(NamedTuple):
     """
 
     client: Any
-    http: httpx.AsyncClient
+    http: httpx2.AsyncClient
     types: Any
 
 
-def _restore_client_timeout(timeout: httpx.Timeout) -> Callable[[httpx.Request], Awaitable[None]]:
+def _restore_client_timeout(
+    timeout: httpx2.Timeout,
+) -> Callable[[httpx2.Request], Awaitable[None]]:
     """A request hook keeping the client's budget on what the SDK sends.
 
     A request that names no budget at all (``timeout=None``, the SDK's
@@ -80,7 +83,7 @@ def _restore_client_timeout(timeout: httpx.Timeout) -> Callable[[httpx.Request],
     budget = timeout.as_dict()
     ceiling = budget["connect"]
 
-    async def restore(request: httpx.Request) -> None:
+    async def restore(request: httpx2.Request) -> None:
         current = request.extensions.get("timeout")
         if current is None or all(value is None for value in current.values()):
             request.extensions["timeout"] = dict(budget)
@@ -184,11 +187,10 @@ def _build_client(
 
     *api_version* ``None`` keeps the SDK's default (Vertex AI's ``v1beta1``).
     """
-    # Both optional: google-genai brings httpx along, and the package root
-    # reaches this module (through the video vision providers), so neither
-    # may be imported at module level — a base install has to import.
+    # Optional: the package root reaches this module (through the video
+    # vision providers), so google-genai may not be imported at module
+    # level — a base install has to import.
     try:
-        import httpx
         from google import genai
     except ImportError as exc:
         raise ImportError(
@@ -196,12 +198,12 @@ def _build_client(
             "Install it with: pip install roomkit[gemini]"
         ) from exc
 
-    timeout = httpx_timeout(timeouts)
+    timeout = http_timeout(timeouts)
     # ``follow_redirects`` matches the client the SDK would build itself. Built
     # first because the SDK takes it as an argument; should ``genai.Client``
     # then reject the key, a client that never sent a request holds nothing
     # to release.
-    http = httpx.AsyncClient(
+    http = httpx2.AsyncClient(
         timeout=timeout,
         follow_redirects=True,
         event_hooks={"request": [_restore_client_timeout(timeout)]},
@@ -212,9 +214,9 @@ def _build_client(
             http_options=genai.types.HttpOptions(
                 api_version=api_version,
                 # The sync client is built by the SDK regardless; same budget.
-                # It is built on httpx2 when GOOGLE_GENAI_HTTP_CLIENT says so,
-                # and httpx2 refuses httpx's Timeout: as a tuple, each package
-                # reads the budget into its own.
+                # It is built on httpx when GOOGLE_GENAI_HTTP_CLIENT says so,
+                # and httpx cannot read httpx2's Timeout: as a tuple, each
+                # package reads the budget into its own.
                 client_args={
                     "timeout": (timeout.connect, timeout.read, timeout.write, timeout.pool)
                 },
@@ -232,12 +234,12 @@ def _build_client(
     return GenaiClient(client, http, genai.types)
 
 
-async def close_genai_client(client: Any, http: httpx.AsyncClient | None) -> None:
+async def close_genai_client(client: Any, http: httpx2.AsyncClient | None) -> None:
     """Close a pair from :func:`build_genai_client`; either may be ``None``.
 
     The SDK's own close is best effort (a transport already gone is not worth
-    an exception) and takes two calls, ``aclose`` leaving the sync httpx
-    client the SDK builds regardless to ``close``. The httpx client it was
+    an exception) and takes two calls, ``aclose`` leaving the sync client the
+    SDK builds regardless to ``close``. The httpx2 client it was
     given is closed whatever happens, since the SDK never closes one it did
     not build.
     """

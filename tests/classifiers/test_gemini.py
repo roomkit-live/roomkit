@@ -15,7 +15,7 @@ import sys
 from collections.abc import Callable
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 genai = pytest.importorskip("google.genai")
@@ -63,7 +63,7 @@ USAGE = {
     "total_tokens": 324,
 }
 
-Handler = Callable[[httpx.Request], Any]
+Handler = Callable[[httpx2.Request], Any]
 
 
 def answering(
@@ -71,30 +71,30 @@ def answering(
     *,
     status: int = 200,
     body: Any = None,
-    seen: list[httpx.Request] | None = None,
+    seen: list[httpx2.Request] | None = None,
 ) -> Handler:
     """A Decisions API that records each request and answers *body*, or *answers*."""
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         if seen is not None:
             seen.append(request)
         payload = body if body is not None else {"answers": answers or ANSWERS, "usage": USAGE}
-        return httpx.Response(status, json=payload)
+        return httpx2.Response(status, json=payload)
 
     return handler
 
 
 @pytest.fixture
 def wire(monkeypatch: pytest.MonkeyPatch) -> Callable[[Handler], None]:
-    """Route the httpx client RoomKit builds for the SDK to a handler."""
+    """Route the httpx2 client RoomKit builds for the SDK to a handler."""
 
     def install(handler: Handler) -> None:
-        real = httpx.AsyncClient
+        # A class, not a function: the SDK reads httpx2.AsyncClient with isinstance.
+        class ThroughFake(httpx2.AsyncClient):
+            def __init__(self, **kwargs: Any) -> None:
+                super().__init__(transport=httpx2.MockTransport(handler), **kwargs)
 
-        def through_fake(**kwargs: Any) -> httpx.AsyncClient:
-            return real(transport=httpx.MockTransport(handler), **kwargs)
-
-        monkeypatch.setattr(httpx, "AsyncClient", through_fake)
+        monkeypatch.setattr(httpx2, "AsyncClient", ThroughFake)
 
     return install
 
@@ -108,7 +108,7 @@ async def classify(state: Any, questions: Any = QUESTIONS, **kwargs: Any) -> Any
 
 
 async def test_questions_go_out_as_the_decisions_api_takes_them(wire: Any) -> None:
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
     wire(answering(seen=seen))
     await classify({"last": "Nova?"})
 
@@ -140,7 +140,7 @@ async def test_questions_go_out_as_the_decisions_api_takes_them(wire: Any) -> No
 
 
 async def test_a_text_state_goes_as_it_is(wire: Any) -> None:
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
     wire(answering(seen=seen))
     await classify("Nova, are you there?")
     assert json.loads(seen[0].content)["input"] == "Nova, are you there?"
@@ -157,9 +157,9 @@ async def test_answers_come_back_with_their_probabilities(wire: Any) -> None:
 
 
 async def test_a_lent_client_is_asked_on_v1beta_and_left_open(wire: Any) -> None:
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
     wire(answering(seen=seen))
-    http = httpx.AsyncClient()
+    http = httpx2.AsyncClient()
     # Built for the SDK's default version, v1, where the API answers 404.
     client = genai.Client(api_key="k", http_options={"httpx_async_client": http})
     classifier = GeminiClassifier(client=client)
@@ -233,7 +233,7 @@ async def test_a_server_error_fails_at_once_with_its_status(
     wire: Any, status: int, error: str
 ) -> None:
     # Retried in the wait, it read "no answer within 1.0 s" and hid the status.
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
     body = {"error": {"code": status, "message": "The model is overloaded"}}
     wire(answering(status=status, body=body, seen=seen))
     with pytest.raises(ClassifierError, match=error):
@@ -242,8 +242,8 @@ async def test_a_server_error_fails_at_once_with_its_status(
 
 
 async def test_a_connection_failure_is_a_classifier_error(wire: Any) -> None:
-    def refuse(request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError("connection refused", request=request)
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError("connection refused", request=request)
 
     wire(refuse)
     with pytest.raises(ClassifierError, match="connection"):
@@ -251,7 +251,7 @@ async def test_a_connection_failure_is_a_classifier_error(wire: Any) -> None:
 
 
 async def test_the_wait_is_bounded(wire: Any) -> None:
-    async def never(request: httpx.Request) -> httpx.Response:
+    async def never(request: httpx2.Request) -> httpx2.Response:
         await asyncio.Event().wait()
         raise AssertionError("unreachable")
 

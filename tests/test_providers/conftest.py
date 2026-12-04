@@ -12,9 +12,9 @@ from roomkit.providers.gemini import sdk as gemini_sdk
 
 @pytest.fixture(autouse=True)
 async def _close_genai_http_clients(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[None]:
-    """Close the httpx client of every Gemini provider a test builds.
+    """Close the httpx2 client of every Gemini provider a test builds.
 
-    The chat, image and Vertex providers hand the SDK a real ``httpx.AsyncClient``
+    The chat, image and Vertex providers hand the SDK a real ``httpx2.AsyncClient``
     in ``__init__``, mocked ``google.genai`` or not, and most tests here never
     call ``close()``: that client opens no socket, but it is still a resource
     left to the garbage collector. Recorded at the one place they are built.

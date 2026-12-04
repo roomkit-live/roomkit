@@ -1975,11 +1975,6 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/72/23/28319604be07dfce63a2ed84453fb6528011fe20ed1fc2b14514c88ce285/google_genai-3.2.0-py3-none-any.whl", hash = "sha256:4d7289b050ae2fec5cf1e2b4775f59de1730a9bacd714b4b33a11075f929f0da", size = 1363836, upload-time = "2026-11-11T17:49:07.352Z" },
 ]
 
-[package.optional-dependencies]
-httpx = [
-    { name = "httpx" },
-]
-
 [[package]]
 name = "gradio"
 version = "6.17.3"
@@ -5894,7 +5889,7 @@ all = [
     { name = "discord-py" },
     { name = "elevenlabs" },
     { name = "fastapi" },
-    { name = "google-genai", extra = ["httpx"], marker = "extra == 'extra-7-roomkit-all' or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-asr') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-neutts' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-qwen-tts') or (extra == 'extra-7-roomkit-qwen-asr' and extra == 'extra-7-roomkit-smart-turn') or (extra == 'extra-7-roomkit-qwen-tts' and extra == 'extra-7-roomkit-smart-turn')" },
+    { name = "google-genai" },
     { name = "gradium" },
     { name = "httpx" },
     { name = "httpx-sse" },
@@ -5967,7 +5962,7 @@ dev = [
     { name = "botbuilder-core" },
     { name = "discord-py" },
     { name = "elevenlabs" },
-    { name = "google-genai", extra = ["httpx"] },
+    { name = "google-genai" },
     { name = "gradium" },
     { name = "httpx" },
     { name = "httpx-sse" },
@@ -6035,7 +6030,7 @@ fluxions = [
     { name = "httpx" },
 ]
 gemini = [
-    { name = "google-genai", extra = ["httpx"] },
+    { name = "google-genai" },
 ]
 gradium = [
     { name = "gradium" },
@@ -6124,7 +6119,7 @@ providers = [
     { name = "botbuilder-core" },
     { name = "discord-py" },
     { name = "elevenlabs" },
-    { name = "google-genai", extra = ["httpx"] },
+    { name = "google-genai" },
     { name = "gradium" },
     { name = "httpx" },
     { name = "mistralai" },
@@ -6159,7 +6154,7 @@ realtime-elevenlabs = [
     { name = "elevenlabs" },
 ]
 realtime-gemini = [
-    { name = "google-genai", extra = ["httpx"] },
+    { name = "google-genai" },
 ]
 realtime-openai = [
     { name = "openai" },
@@ -6308,11 +6303,11 @@ requires-dist = [
     { name = "elevenlabs", marker = "extra == 'realtime-elevenlabs'", specifier = ">=2.40,<2.72" },
     { name = "fastapi", marker = "extra == 'all'", specifier = ">=0.115" },
     { name = "fastapi", marker = "extra == 'fastrtc'", specifier = ">=0.115" },
-    { name = "google-genai", extras = ["httpx"], marker = "extra == 'all'", specifier = ">=3.2,<4" },
-    { name = "google-genai", extras = ["httpx"], marker = "extra == 'dev'", specifier = ">=3.2,<4" },
-    { name = "google-genai", extras = ["httpx"], marker = "extra == 'gemini'", specifier = ">=3.2,<4" },
-    { name = "google-genai", extras = ["httpx"], marker = "extra == 'providers'", specifier = ">=3.2,<4" },
-    { name = "google-genai", extras = ["httpx"], marker = "extra == 'realtime-gemini'", specifier = ">=3.2,<4" },
+    { name = "google-genai", marker = "extra == 'all'", specifier = ">=3.2,<4" },
+    { name = "google-genai", marker = "extra == 'dev'", specifier = ">=3.2,<4" },
+    { name = "google-genai", marker = "extra == 'gemini'", specifier = ">=3.2,<4" },
+    { name = "google-genai", marker = "extra == 'providers'", specifier = ">=3.2,<4" },
+    { name = "google-genai", marker = "extra == 'realtime-gemini'", specifier = ">=3.2,<4" },
     { name = "gradium", marker = "extra == 'all'", specifier = ">=0.5.7" },
     { name = "gradium", marker = "extra == 'dev'", specifier = ">=0.5.7" },
     { name = "gradium", marker = "extra == 'gradium'", specifier = ">=0.5.7" },

@@ -5,9 +5,9 @@ from __future__ import annotations
 import asyncio
 import base64
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import AsyncMock
 
-import httpx
 import httpx2
 import pytest
 
@@ -29,12 +29,12 @@ async def test_real_gemini_sdk_does_not_repeat_503(
 
     calls = []
 
-    async def respond(request: httpx.Request) -> httpx.Response:
+    async def respond(request: httpx2.Request) -> httpx2.Response:
         calls.append(request)
         if failure == "timeout":
-            raise httpx.ReadTimeout("interrupted", request=request)
+            raise httpx2.ReadTimeout("interrupted", request=request)
         if failure == "200":
-            return httpx.Response(
+            return httpx2.Response(
                 200,
                 json={
                     "id": "img-ok",
@@ -49,14 +49,14 @@ async def test_real_gemini_sdk_does_not_repeat_503(
                     ],
                 },
             )
-        return httpx.Response(503, json={"error": {"code": 503, "message": "unavailable"}})
+        return httpx2.Response(503, json={"error": {"code": 503, "message": "unavailable"}})
 
-    client_class = httpx.AsyncClient
-    monkeypatch.setattr(
-        httpx,
-        "AsyncClient",
-        lambda **kw: client_class(**kw, transport=httpx.MockTransport(respond)),
-    )
+    # A class, not a function: the SDK reads httpx2.AsyncClient with isinstance.
+    class ThroughFake(httpx2.AsyncClient):
+        def __init__(self, **kwargs: Any) -> None:
+            super().__init__(transport=httpx2.MockTransport(respond), **kwargs)
+
+    monkeypatch.setattr(httpx2, "AsyncClient", ThroughFake)
     # Pinned: the default (Nano Banana 2.1) returns JPEG only, and this answers PNG.
     provider = GeminiImageProvider(
         GeminiImageConfig(api_key="test", model="gemini-3.1-flash-image")

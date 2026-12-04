@@ -68,12 +68,12 @@ cerebras = ["openai>=3,<4"]
 # read like the family's umbrella install rather than the chat provider.
 qwen-ai = ["openai>=3,<4"]
 ollama = ["ollama>=0.4,<0.7"]
-# The `httpx` extra: RoomKit hands the SDK its own httpx client
-# (providers/gemini/sdk.py), and since 3.0 the SDK installs httpx only with it,
-# httpx2 being its default. 3.2 is the first with the Decisions API. Every
+# No `httpx` extra: RoomKit hands the SDK its own httpx2 client
+# (providers/gemini/sdk.py), and the SDK builds its sync client on httpx2 too,
+# its default since 3.0. 3.2 is the first with the Decisions API. Every
 # Developer API client is pinned to v1beta: 3.0 made v1 the default, where the
 # Live API, voices and decisions answer 404.
-gemini = ["google-genai[httpx]>=3.2,<4"]
+gemini = ["google-genai>=3.2,<4"]
 mistral = ["mistralai>=2.0,<4"]
 polargrid = ["polargrid-sdk>=0.10.0,<0.11"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
@@ -148,7 +148,7 @@ pynacl = ["pynacl>=1.5"]
 # providers speak the wire over websockets and import nothing from the SDK.
 realtime-openai = ["openai>=3,<4", "websockets>=14.2", "tiktoken>=0.7"]
 # As `gemini` above.
-realtime-gemini = ["google-genai[httpx]>=3.2,<4"]
+realtime-gemini = ["google-genai>=3.2,<4"]
 realtime-elevenlabs = ["elevenlabs>=2.40,<2.72"]
 realtime-deepgram = ["websockets>=14.2"]
 websocket = ["websockets>=14.2"]
