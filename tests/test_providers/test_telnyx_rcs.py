@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 from typing import Any
 
 import httpx2
@@ -35,25 +36,36 @@ class TestTelnyxRCSProvider:
         """sender_id returns the agent_id."""
         assert provider.sender_id == "test-agent-id"
 
-    async def test_send_text_success(self, config: TelnyxRCSConfig) -> None:
-        """Send text message successfully."""
-        transport = httpx2.MockTransport(
-            lambda req: httpx2.Response(
-                200,
-                json={
-                    "data": {
-                        "id": "msg-123",
-                        "type": "RCS",
-                    }
-                },
-            )
-        )
+    @pytest.mark.parametrize("fallback", [True, False])
+    async def test_send_text_success(self, config: TelnyxRCSConfig, fallback: bool) -> None:
+        """A text is posted to /v2/messages with the fields Telnyx documents
+        for it, the same whatever ``fallback`` says: the endpoint takes no
+        setting that holds a message to RCS (``auto_detect`` is the long-SMS
+        check)."""
+        requests: list[httpx2.Request] = []
+
+        def answer(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            return httpx2.Response(200, json={"data": {"id": "msg-123", "type": "RCS"}})
+
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(answer))
 
         event = make_event(body="Hello via RCS")
-        result = await provider.send(event, to="+15145551234")
+        result = await provider.send(event, to="+15145551234", fallback=fallback)
 
+        [request] = requests
+        assert (request.method, str(request.url)) == (
+            "POST",
+            "https://api.telnyx.com/v2/messages",
+        )
+        assert json.loads(request.content) == {
+            "from": "test-agent-id",
+            "to": "+15145551234",
+            "type": "RCS",
+            "text": "Hello via RCS",
+            "messaging_profile_id": "test-profile-id",
+        }
         assert result.success is True
         assert result.provider_message_id == "msg-123"
         assert result.channel_used == "rcs"

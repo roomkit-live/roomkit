@@ -156,6 +156,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`DiscordBotProvider.send_reaction` drops a reaction to a channel that takes no message** (RMK-2347): a forum or a category holds no message to react to, and the reaction is dropped as for a channel the bot cannot find, where `AttributeError` was raised.
 
+- **`TelnyxRCSProvider` no longer sends `auto_detect: false`** (RMK-2406): `send(fallback=False)` added `auto_detect: false` to its `/v2/messages` request to hold the message to RCS, but Telnyx documents that field as the check of a long SMS (error 40328), not as an RCS-only switch. The request is now the same whatever `fallback` says, and `fallback=False` is not applied: `/v2/messages` takes no setting that holds a message to RCS. The result's `channel_used` and `fallback` still tell which channel carried the message.
+
 ## [0.118.0] — 2026-12-02
 
 ### Added

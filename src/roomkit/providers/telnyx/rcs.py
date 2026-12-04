@@ -54,9 +54,11 @@ class TelnyxRCSConfig(BaseModel):
 class TelnyxRCSProvider(RCSProvider):
     """RCS provider using the Telnyx REST API.
 
-    Telnyx RCS uses the same /v2/messages endpoint as SMS, but requires an
-    RCS agent_id as the sender. When the recipient doesn't support RCS,
-    messages can fall back to SMS (if fallback=True).
+    Telnyx RCS uses the same /v2/messages endpoint as SMS, with the RCS
+    agent_id as the sender. That endpoint takes no setting that holds a
+    message to RCS, so ``send(fallback=False)`` is not applied; the
+    result's ``channel_used`` and ``fallback`` tell which channel carried
+    the message.
 
     Example:
         config = TelnyxRCSConfig(
@@ -98,7 +100,9 @@ class TelnyxRCSProvider(RCSProvider):
         Args:
             event: The room event containing the message content.
             to: Recipient phone number (E.164 format).
-            fallback: If True, allow SMS fallback. If False, RCS only.
+            fallback: Not applied: /v2/messages takes no setting that holds
+                a message to RCS, so ``False`` sends the same request as
+                ``True``.
 
         Returns:
             Result with delivery info including channel used.
@@ -129,10 +133,6 @@ class TelnyxRCSProvider(RCSProvider):
 
         if self._config.messaging_profile_id:
             payload["messaging_profile_id"] = self._config.messaging_profile_id
-
-        # If no fallback, set auto_detect to false to force RCS-only
-        if not fallback:
-            payload["auto_detect"] = False
 
         try:
             t0 = time.monotonic()
