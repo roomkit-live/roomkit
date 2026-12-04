@@ -41,10 +41,10 @@ from typing import Any
 
 from roomkit.tools._mcp_schema_graph import LEAF, Node, read_nodes
 
-BASE = 100_000
+BASE = 10_000
 """What any reading may count."""
 
-PER = 300
+PER = 10
 """What each subschema read adds to the bound."""
 
 

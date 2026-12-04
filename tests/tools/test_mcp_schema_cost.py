@@ -251,22 +251,22 @@ def test_a_reading_is_bounded_by_the_subschemas_applied(
 
 def _read_pair(past: bool, aspect: str | None = None) -> dict[str, Any]:
     """A gatherer under a property no result holds, read in 94 subschemas:
-    the root, the gatherer, its 39 references to ``many``, ``many``, its 45
+    the root, the gatherer, its 57 references to ``many``, ``many``, its 27
     references to ``one``, ``one``, and the gatherer's ``if``, ``then``,
     ``else``, two ``dependentSchemas`` and ``not``.
 
-    It counts itself, 39 x (1 + 1 + 45 x (1 + 1 + 71)) through ``many``, 1
+    It counts itself, 57 x (1 + 1 + 27 x (1 + 1 + 5)) through ``many``, 47
     for its ``true``, then ``if``, ``then``, ``else`` and both dependent
-    schemas: 128 200, the bound; ``not`` and ``contentSchema`` count
-    nothing. *past* writes a second ``true``: 128 201.
+    schemas: 10 940, the bound; ``not`` and ``contentSchema`` count nothing.
+    *past* writes one ``true`` more: 10 941.
 
     An *aspect* of the rule (:data:`_ASPECTS`) is written beside, with as
     many more ``true`` as keep the count on the bound.
     """
     entries, defs, root, read, count = _ASPECTS[aspect] if aspect else ([], {}, {}, 0, 0)
-    trues = 1 + PER * read - count + past
+    trues = 47 + PER * read - count + past
     gatherer = {
-        "allOf": [{"$ref": "#/$defs/many"} for _ in range(39)] + entries + [True] * trues,
+        "allOf": [{"$ref": "#/$defs/many"} for _ in range(57)] + entries + [True] * trues,
         "if": {},
         "then": {},
         "else": {},
@@ -278,8 +278,8 @@ def _read_pair(past: bool, aspect: str | None = None) -> dict[str, Any]:
     return {
         **root,
         "$defs": {
-            "many": {"allOf": [{"$ref": "#/$defs/one"} for _ in range(45)]},
-            "one": {"anyOf": [True] * 71},
+            "many": {"allOf": [{"$ref": "#/$defs/one"} for _ in range(27)]},
+            "one": {"anyOf": [True] * 5},
             **defs,
         },
         "properties": {"p": gatherer},
