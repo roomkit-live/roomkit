@@ -44,6 +44,7 @@ from roomkit.channels._acp_usage import (
 from roomkit.channels._speaker import labels_of, people_taking_part
 from roomkit.channels._turn_notes import without_header_copies
 from roomkit.channels.acp_transport import ACPSessionInvalidatedError
+from roomkit.core.task_utils import log_task_exception
 from roomkit.models.context import RoomContext
 from roomkit.models.event import RoomEvent
 from roomkit.models.response_metadata import ResponseMetadata, recorded_turn_end
@@ -90,6 +91,7 @@ class ACPTurnMixin:
     _sessions: dict[str, str]
     _agent_info: dict[str, Any] | None
     _turns: dict[str, _TurnState]
+    _closings: set[asyncio.Task[None]]
     _prompted_index: dict[str, int]
     _labelled_rooms: set[str]
     _instructed_rooms: set[str]
@@ -233,7 +235,36 @@ class ACPTurnMixin:
     async def _close_opened(self, room_id: str, opened: tuple[Any, str]) -> None:
         """Close the standalone session a cancelled turn had opened."""
         connection, session_id = opened
-        await self._close_turn_session(room_id, session_id, connection)
+        await self._close_cut_turn_session(room_id, session_id, connection)
+
+    async def _close_cut_turn_session(
+        self, room_id: str, session_id: str, connection: Any
+    ) -> None:
+        """Close a standalone turn's session its setup left behind, cut or
+        failed, and wait for the close until the turn is cancelled again.
+
+        The close runs in a task of its own: a further cancel ends this wait,
+        never the close. That cancel is read from the turn, not from the task
+        that waits: two cancels the setup's runner took as one
+        ``CancelledError``, or a second one once the runner had finished,
+        still end it (RFC §6.4 item 7).
+        """
+        closing = asyncio.get_running_loop().create_task(
+            self._close_turn_session(room_id, session_id, connection),
+            name=f"roomkit-acp-close-{session_id}",
+        )
+        self._closings.add(closing)
+        closing.add_done_callback(self._closings.discard)
+        closing.add_done_callback(log_task_exception)
+        turn = self._turns.get(_opening_key(room_id))
+        if turn is None:
+            await asyncio.wait({closing})
+            return
+        again = asyncio.ensure_future(turn.cancelled_again.wait())
+        try:
+            await asyncio.wait({closing, again}, return_when=asyncio.FIRST_COMPLETED)
+        finally:
+            again.cancel()
 
     async def _rebuild_session(self, room_id: str, session_id: str, connection: Any) -> str | None:
         """Rebuild the room's session where public cancel can stop it."""

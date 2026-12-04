@@ -686,6 +686,55 @@ class TestACancelReachesATurnWhileItsSessionOpens:
         assert channel._turn_sessions == {}
         await channel.close()
 
+    @pytest.mark.parametrize("held", [True, False], ids=["setup-held", "setup-ending"])
+    async def test_a_second_cancel_ends_the_wait_for_the_cut_standalone_sessions_close(
+        self, tmp_path: Any, held: bool
+    ) -> None:
+        # The second cancel counts though the setup's runner took both as one
+        # CancelledError (back to back while the setup is held), or had
+        # finished (the first landing as the setup ends); the close goes on.
+        channel, connection, _, agent = _setup(tmp_path, session_config={"mode": "default"})
+        reached, closing, answered, closed = (asyncio.Event() for _ in range(4))
+        close = connection.close_session
+        set_option = agent.set_config_option
+
+        async def holds(session_id: str) -> None:
+            closing.set()
+            await answered.wait()
+            await close(session_id)
+            closed.set()
+
+        async def cancels_as_it_answers(**kwargs: Any) -> Any:
+            asyncio.ensure_future(channel.cancel(ROOM))
+            return await set_option(**kwargs)
+
+        connection.close_session = holds  # type: ignore[method-assign]
+        if held:
+            self._hang(connection, "set_config_option", reached)
+        else:
+            connection.set_config_option = cancels_as_it_answers  # type: ignore[method-assign]
+        output = await channel.on_event(_request(standalone=True), _binding(), _context())
+        assert output.response_stream is not None
+        drain = asyncio.create_task(_drain(output.response_stream))
+        try:
+            if held:
+                await reached.wait()
+                assert await channel.cancel(ROOM) is True
+            else:
+                await asyncio.wait_for(closing.wait(), 1)
+            assert await channel.cancel(ROOM) is True
+
+            # Bounded: a lost cancel leaves the turn on the held close for good.
+            done, _ = await asyncio.wait({drain}, timeout=1)
+            assert drain in done
+            assert closing.is_set()
+            self._assert_never_prompted(channel, connection, output)
+            answered.set()
+            await asyncio.wait_for(closed.wait(), 1)
+        finally:
+            answered.set()
+            await channel.close()
+
     @pytest.mark.parametrize(
         ("rebuilt", "cut", "log"),
         [

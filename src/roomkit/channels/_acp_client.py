@@ -103,6 +103,10 @@ class _TurnState:
     # it, the room's session keeps them (RFC §6.4).
     instructed: bool = False
     cancel_requested: bool = False
+    cancelled_again: asyncio.Event = field(default_factory=asyncio.Event)
+    """Set by a cancel that finds the preparing turn already cancelled: it
+    ends the turn's wait for the close of the session the first one cut, even
+    when the runner took both as one ``CancelledError`` or had finished."""
     started_at: float = field(default_factory=time.monotonic)
     segments: list[list[str]] = field(default_factory=list)
     """What the agent said this turn, the chunks of each stretch between tool calls.

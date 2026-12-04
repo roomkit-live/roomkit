@@ -117,6 +117,7 @@ class ACPSessionsMixin:
     # after this one in the MRO. A ``Coroutine``, not an ``Awaitable``, for the
     # reason ``ACPTurnMixin`` gives.
     session_config: Callable[[str], dict[str, str | bool]]
+    _close_cut_turn_session: Callable[[str, str, Any], Coroutine[Any, Any, None]]
     _publish_config_options: Callable[[str, Any, dict[str, str | bool]], Coroutine[Any, Any, None]]
 
     async def _new_session(
@@ -338,7 +339,7 @@ class ACPSessionsMixin:
                 if fresh.get(config_id) != value:
                     await self._copy_config(connection, session_id, config_id, value)
         except BaseException:
-            await self._close_turn_session(room_id, session_id, connection)
+            await self._close_cut_turn_session(room_id, session_id, connection)
             raise
         return session_id
 

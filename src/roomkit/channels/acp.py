@@ -630,6 +630,8 @@ class ACPChannel(ACPConnectionMixin, ACPSessionsMixin, ACPTurnMixin, ACPEventsMi
         one can go; a prompting turn's prompt is cancelled in its session,
         the key it is registered under."""
         if turn.preparing:
+            if turn.cancel_requested:
+                turn.cancelled_again.set()
             turn.cancel_requested = True
             if turn.runner is not None:
                 turn.runner.cancel()
