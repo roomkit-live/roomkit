@@ -3,11 +3,10 @@
 The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
 first pass left out (RMK-149): Grok, Voxtral, Azure Speech, Fish Audio and
-Fluxions TTS, Voxtral STT, OpenAI and Gemini vision, the WebSocket avatar (three clients),
-the SSE source and Gemini TTS/STT. Each
-case builds the object with distinctive values and reads back the
-``timeout`` its client actually received, so the test fails the day one
-passes the float again.
+Fluxions TTS, Voxtral STT, OpenAI and Gemini vision, the WebSocket avatar
+(three clients), the SSE source and Gemini TTS/STT. Each case builds the
+object with distinctive values and reads back the ``timeout`` its client
+actually received, so the test fails the day one passes the float again.
 
 Gemini is read through the real SDK: google-genai flattens a per-request
 ``Timeout`` to its largest value, so the split only survives on the
@@ -111,7 +110,7 @@ async def _avatar_start() -> Any:
     """The async client behind ``POST /start``."""
     provider = WebSocketAvatarProvider(_AVATAR_URL, **_TIMEOUTS)
     RecordingAsyncClient.calls.clear()
-    with patch("httpx.AsyncClient", RecordingAsyncClient):
+    with patch("httpx2.AsyncClient", RecordingAsyncClient):
         await provider.start(b"png")
         timeout = RecordingAsyncClient.calls[-1]["timeout"]
         await provider.stop()
@@ -121,7 +120,7 @@ async def _avatar_start() -> Any:
 async def _avatar_sync() -> Any:
     """The sync client kept for the thread-pool calls (idle frame, restart)."""
     provider = WebSocketAvatarProvider(_AVATAR_URL, **_TIMEOUTS)
-    with patch("httpx.AsyncClient", RecordingAsyncClient):
+    with patch("httpx2.AsyncClient", RecordingAsyncClient):
         await provider.start(b"png")
         assert provider._http is not None
         timeout = provider._http.timeout
@@ -132,7 +131,7 @@ async def _avatar_sync() -> Any:
 async def _avatar_stop() -> Any:
     """The async client behind ``POST /stop``."""
     provider = WebSocketAvatarProvider(_AVATAR_URL, **_TIMEOUTS)
-    with patch("httpx.AsyncClient", RecordingAsyncClient):
+    with patch("httpx2.AsyncClient", RecordingAsyncClient):
         await provider.start(b"png")
         RecordingAsyncClient.calls.clear()
         await provider.stop()
@@ -240,17 +239,6 @@ CASES: dict[str, tuple[Builder, float | None]] = {
     "gemini-vertex": (_gemini_vertex, TIMEOUT),
 }
 
-# The clients still built on httpx: they take an ``httpx.Timeout``. The
-# others run on httpx2 and take httpx2's. Each package takes its own alone:
-# httpx2 refuses the other's with ``TypeError``, and httpx builds with httpx2's
-# and then fails every request with ``TypeError``; its client then holds the
-# whole httpx2 Timeout as its connect, which the checks below catch.
-ON_HTTPX = {
-    "websocket-avatar-start",
-    "websocket-avatar-sync",
-    "websocket-avatar-stop",
-}
-
 
 # ---------------------------------------------------------------------------
 # The property
@@ -262,8 +250,12 @@ async def test_client_timeout_splits_connect_from_read(case: str) -> None:
     build, read = CASES[case]
     timeout = await build()
 
-    kind = httpx.Timeout if case in ON_HTTPX else httpx2.Timeout
-    assert isinstance(timeout, kind), f"a {type(timeout).__module__} {type(timeout).__name__}"
+    # httpx2's, not httpx's: httpx builds with httpx2's Timeout and then fails
+    # every request with ``TypeError``, holding the whole Timeout as its
+    # connect, which the checks below catch too.
+    assert isinstance(timeout, httpx2.Timeout), (
+        f"a {type(timeout).__module__} {type(timeout).__name__}"
+    )
     assert timeout.connect == CONNECT
     assert timeout.read == read
     assert timeout.write == TIMEOUT

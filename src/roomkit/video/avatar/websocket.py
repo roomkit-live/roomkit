@@ -31,11 +31,12 @@ import struct
 from typing import TYPE_CHECKING, Any
 from urllib.parse import urlparse, urlunparse
 
-from roomkit.providers.utils import httpx_timeout_from
+import httpx2
+
+from roomkit.providers.utils import http_timeout_from
 from roomkit.video.avatar.base import AvatarProvider
 
 if TYPE_CHECKING:
-    import httpx
     from websockets.sync.client import ClientConnection
 
     from roomkit.video.video_frame import VideoFrame
@@ -86,7 +87,7 @@ class WebSocketAvatarProvider(AvatarProvider):
         self._connect_timeout = connect_timeout
         self._fps = fps
         self._sample_rate = sample_rate
-        self._http: httpx.Client | None = None
+        self._http: httpx2.Client | None = None
         self._ws: ClientConnection | None = None
         self._started = False
         self._width = 512
@@ -107,9 +108,9 @@ class WebSocketAvatarProvider(AvatarProvider):
     def is_started(self) -> bool:
         return self._started
 
-    def _http_timeout(self) -> httpx.Timeout:
+    def _http_timeout(self) -> httpx2.Timeout:
         """The connect/read split of every client here, from the two knobs."""
-        return httpx_timeout_from(self._timeout, self._connect_timeout)
+        return http_timeout_from(self._timeout, self._connect_timeout)
 
     async def start(
         self,
@@ -118,15 +119,13 @@ class WebSocketAvatarProvider(AvatarProvider):
         width: int = 512,
         height: int = 512,
     ) -> None:
-        import httpx
-
         self._width = width
         self._height = height
         self._reference_image = reference_image
 
         payload = self._build_start_payload()
         try:
-            async with httpx.AsyncClient(timeout=self._http_timeout()) as client:
+            async with httpx2.AsyncClient(timeout=self._http_timeout()) as client:
                 resp = await client.post(f"{self._base_url}/start", json=payload)
             resp.raise_for_status()
             self._fps = resp.json().get("fps", self._fps)
@@ -144,7 +143,7 @@ class WebSocketAvatarProvider(AvatarProvider):
             )
 
         # Sync client for thread-pool operations (get_idle_frame, _try_restart)
-        self._http = httpx.Client(timeout=self._http_timeout())
+        self._http = httpx2.Client(timeout=self._http_timeout())
         self._started = True
         self._idle_frame_cache = None
         self._idle_error_logged = False
@@ -310,10 +309,8 @@ class WebSocketAvatarProvider(AvatarProvider):
     async def stop(self) -> None:
         self._close_ws()
         if self._http is not None:
-            import httpx as _httpx
-
             with contextlib.suppress(Exception):
-                async with _httpx.AsyncClient(timeout=self._http_timeout()) as client:
+                async with httpx2.AsyncClient(timeout=self._http_timeout()) as client:
                     await client.post(f"{self._base_url}/stop")
             self._http.close()
             self._http = None

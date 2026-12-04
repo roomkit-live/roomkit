@@ -16,19 +16,14 @@ def _make_frame_bytes(w: int, h: int) -> bytes:
     return header + pixel_data
 
 
-def _fake_ws_modules(
-    fake_httpx: SimpleNamespace | None = None,
-) -> dict[str, SimpleNamespace]:
+def _fake_ws_modules() -> dict[str, SimpleNamespace]:
     """Build the fake module dict for patching websocket imports."""
-    if fake_httpx is None:
-        fake_httpx = SimpleNamespace(Client=MagicMock)
     fake_ws_mod = SimpleNamespace(
         sync=SimpleNamespace(
             client=SimpleNamespace(connect=MagicMock),
         ),
     )
     return {
-        "httpx": fake_httpx,
         "websockets": fake_ws_mod,
         "websockets.sync": fake_ws_mod.sync,
         "websockets.sync.client": fake_ws_mod.sync.client,
@@ -72,11 +67,7 @@ class TestWebSocketAvatarProvider:
             assert result is None
 
     async def test_stop_when_not_started(self) -> None:
-        fake_httpx = SimpleNamespace(
-            Client=MagicMock,
-            AsyncClient=MagicMock,
-        )
-        with patch.dict(sys.modules, _fake_ws_modules(fake_httpx)):
+        with patch.dict(sys.modules, _fake_ws_modules()):
             importlib.invalidate_caches()
             from roomkit.video.avatar.websocket import WebSocketAvatarProvider
 

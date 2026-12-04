@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import httpx2
 
 
@@ -22,7 +21,7 @@ class FakeResponse:
 
 
 class RecordingAsyncClient:
-    """Stand-in for ``httpx.AsyncClient`` that records its constructor kwargs.
+    """Stand-in for ``httpx2.AsyncClient`` that records its constructor kwargs.
 
     For the clients opened inside a method (a throwaway ``GET /models``, the
     avatar's ``POST /start``), where nothing holds the client afterwards.
@@ -47,10 +46,9 @@ class RecordingAsyncClient:
 
 
 async def read_and_close(
-    client: httpx.AsyncClient | httpx2.AsyncClient,
-) -> httpx.Timeout | httpx2.Timeout:
-    """The timeout *client* was built with, read before it is closed: an
-    httpx2 client's, or an httpx one's for a client still on httpx."""
+    client: httpx2.AsyncClient,
+) -> httpx2.Timeout:
+    """The timeout *client* was built with, read before it is closed."""
     try:
         return client.timeout
     finally:
