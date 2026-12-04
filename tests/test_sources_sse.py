@@ -729,15 +729,17 @@ class TestSSESourceOnTheWire:
             both_streams_read()
 
         answers = (busy, json_answer, busy, _event("e1", "first"), busy, _event("e2", "second"))
-        try:
-            async with _event_stream(*answers) as stream:
-                source = SSESource(
-                    stream.url, "sse", parser=parser, reconnect=True, max_reconnect_backoff=cap
-                )
+        async with _event_stream(*answers) as stream:
+            source = SSESource(
+                stream.url, "sse", parser=parser, reconnect=True, max_reconnect_backoff=cap
+            )
+            # The source stops before its server: a reconnection never races
+            # the server's close.
+            try:
                 await kit.attach_source("sse", source, auto_restart=False)
                 await asyncio.wait_for(both.wait(), 1)
-        finally:
-            await kit.close()
+            finally:
+                await kit.close()
 
         assert waits.seconds == expected
         assert connected == ["sse", "sse"]

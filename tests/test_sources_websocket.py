@@ -18,6 +18,7 @@ from roomkit.models.delivery import InboundResult
 from roomkit.sources import websocket as ws_module
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.websocket import WebSocketSource
+from tests.conference.test_conference_realtime import until
 from tests.environment_proxies import set_proxy_environment
 
 
@@ -602,15 +603,10 @@ class TestWebSocketSourceIntegration:
         monkeypatch.setattr(ws_module.websockets, "connect", connect)
         kit = RoomKit()
         failures: list[object] = []
-        disconnected = asyncio.Event()
 
         @kit.on("source_error")
         async def on_error(event) -> None:
             failures.append(event)
-
-        @kit.on("source_disconnected")
-        async def on_disconnected(event) -> None:
-            disconnected.set()
 
         source = WebSocketSource("ws://example.com/ws", "ws", reconnect=True)
         try:
@@ -619,11 +615,12 @@ class TestWebSocketSourceIntegration:
             await asyncio.wait_for(waits.waiting.wait(), 1)
             if end == "stop":
                 await source.stop()
+                # Its start() returns on its own: the kit lets it go.
+                await until(lambda: "ws" not in kit.list_sources())
             elif end == "detach":
                 await kit.detach_source("ws")
             else:
                 await kit.close()
-            await asyncio.wait_for(disconnected.wait(), 0.5)
         finally:
             await kit.close()
 

@@ -114,8 +114,9 @@ class SourceProvider(ABC):
         To the kit the source is attached to, returning on its own ends the
         source: the kit lets it go, out of ``list_sources()``, announces it
         ``source_disconnected`` if it was announced connected, and never
-        starts it again. Raising is a failure: the kit emits
-        ``source_error`` and, with ``auto_restart``, calls ``start()`` again.
+        starts it again. Raising is a failure: the kit announces the
+        connection over, if one was announced, emits ``source_error`` and,
+        with ``auto_restart``, calls ``start()`` again.
 
         Args:
             emit: Callback to emit messages into RoomKit. Returns InboundResult
@@ -167,8 +168,8 @@ class BaseSourceProvider(SourceProvider):
 
     _status: SourceStatus = SourceStatus.STOPPED
     _status_listener: Callable[[SourceStatus], None] | None = None
-    """Who hears each change of status :meth:`_set_status` makes: the kit
-    the source is attached to, which announces its connection (RFC §8.2)."""
+    """Who hears the statuses :meth:`_set_status` tells: the kit the source
+    is attached to, which announces its connections (RFC §8.2)."""
 
     def __init__(self) -> None:
         self._status = SourceStatus.STOPPED
@@ -194,9 +195,12 @@ class BaseSourceProvider(SourceProvider):
     def _set_status(self, status: SourceStatus, error: str | None = None) -> None:
         """Update status and optionally set error message.
 
-        A change of status is told to the kit the source is attached to,
-        which emits ``source_connected`` each time it becomes CONNECTED."""
-        changed = status != self._status
+        A change of status, and each connection, is told to the kit the
+        source is attached to, which emits ``source_connected`` each time
+        the source connects and ``source_disconnected`` once it leaves
+        CONNECTED: a CONNECTED told again is a new connection, after a
+        failure of ``start()`` that left the status CONNECTED."""
+        changed = status != self._status or status == SourceStatus.CONNECTED
         self._status = status
         self._error = error
         if status == SourceStatus.CONNECTED:
