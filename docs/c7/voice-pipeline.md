@@ -222,13 +222,16 @@ DTMF runs in parallel with other pipeline stages (before AEC/AGC/denoiser).
 Records inbound and outbound audio.
 
 ```python
-from roomkit.voice.pipeline.recorder import MockAudioRecorder, RecordingConfig
+from roomkit.voice.pipeline.recorder import (
+    MockAudioRecorder,
+    RecordingChannelMode,
+    RecordingConfig,
+)
 
 recorder = MockAudioRecorder()
 config = RecordingConfig(
     format="wav",
-    sample_rate=16000,
-    channels=1,
+    channels=RecordingChannelMode.MIXED,
 )
 ```
 

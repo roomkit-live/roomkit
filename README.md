@@ -490,10 +490,9 @@ Extensible AI capabilities via a skill registry:
 
 ```python
 registry = SkillRegistry()
-registry.register(Skill(
-    metadata=SkillMetadata(name="weather", description="Get weather forecasts"),
-    handler=my_weather_handler,
-))
+registry.discover("./skills")  # each subdirectory holding a SKILL.md is a skill
+
+ai = AIChannel("ai", provider=provider, skills=registry)
 ```
 
 ### Realtime events

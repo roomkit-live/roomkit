@@ -5190,13 +5190,16 @@ DTMF runs in parallel with other pipeline stages (before AEC/AGC/denoiser).
 Records inbound and outbound audio.
 
 ```python
-from roomkit.voice.pipeline.recorder import MockAudioRecorder, RecordingConfig
+from roomkit.voice.pipeline.recorder import (
+    MockAudioRecorder,
+    RecordingChannelMode,
+    RecordingConfig,
+)
 
 recorder = MockAudioRecorder()
 config = RecordingConfig(
     format="wav",
-    sample_rate=16000,
-    channels=1,
+    channels=RecordingChannelMode.MIXED,
 )
 ```
 
@@ -6874,16 +6877,14 @@ Both providers send an event the same way:
 
 ## WhatsApp
 
-### Business API (Cloud)
+### Business API (through Twilio)
 
 ```python
 from roomkit import WhatsAppChannel
-from roomkit.providers.whatsapp import WhatsAppProvider
+from roomkit.providers.twilio import TwilioConfig, TwilioWhatsAppProvider
 
-whatsapp = WhatsAppChannel("wa-business", provider=WhatsAppProvider(
-    access_token="...",
-    phone_number_id="...",
-))
+config = TwilioConfig(account_sid="AC...", auth_token="...", from_number="+15145551234")
+whatsapp = WhatsAppChannel("wa-business", provider=TwilioWhatsAppProvider(config))
 ```
 
 `WhatsAppChannel` cuts a text to 4096 characters. `TwilioWhatsAppProvider` (`roomkit.providers.twilio`) sends through Twilio's Messages API, which takes 1600 characters of a body: it cuts a longer text to 1600, with RFC §6.6's `...`.
@@ -7226,23 +7227,28 @@ identity hooks, send the application's own instructions with
 ### Identity Hooks
 
 ```python
-from roomkit import RoomKit, HookTrigger
-from roomkit.models import Identity, IdentityHookResult
+from roomkit import ChannelType, EventSource, HookTrigger, RoomEvent, RoomKit, TextContent
+from roomkit.models import Identity, IdentityHookResult, InjectedEvent
 
 kit = RoomKit()
 
 @kit.identity_hook(HookTrigger.ON_IDENTITY_UNKNOWN)
-async def handle_unknown(event, ctx):
+async def handle_unknown(event, ctx, id_result):
     # Option 1: Resolve to a known identity
     return IdentityHookResult.resolved(Identity(
         id="user-123",
         display_name="Alice",
     ))
 
-    # Option 2: Challenge the sender to identify
-    return IdentityHookResult.challenge(inject=InjectedEvent(
+    # Option 2: Challenge the sender to identify, on the channel they wrote from
+    question = RoomEvent(
+        room_id=event.room_id,
+        source=EventSource(channel_id="system", channel_type=ChannelType.SYSTEM),
         content=TextContent(body="Please provide your account number."),
-    ))
+    )
+    return IdentityHookResult.challenge(
+        inject=InjectedEvent(event=question, target_channel_ids=[event.source.channel_id]),
+    )
 
     # Option 3: Reject the message
     return IdentityHookResult.reject("Unknown sender")

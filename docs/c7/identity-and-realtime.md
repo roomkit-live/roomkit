@@ -28,23 +28,28 @@ identity hooks, send the application's own instructions with
 ### Identity Hooks
 
 ```python
-from roomkit import RoomKit, HookTrigger
-from roomkit.models import Identity, IdentityHookResult
+from roomkit import ChannelType, EventSource, HookTrigger, RoomEvent, RoomKit, TextContent
+from roomkit.models import Identity, IdentityHookResult, InjectedEvent
 
 kit = RoomKit()
 
 @kit.identity_hook(HookTrigger.ON_IDENTITY_UNKNOWN)
-async def handle_unknown(event, ctx):
+async def handle_unknown(event, ctx, id_result):
     # Option 1: Resolve to a known identity
     return IdentityHookResult.resolved(Identity(
         id="user-123",
         display_name="Alice",
     ))
 
-    # Option 2: Challenge the sender to identify
-    return IdentityHookResult.challenge(inject=InjectedEvent(
+    # Option 2: Challenge the sender to identify, on the channel they wrote from
+    question = RoomEvent(
+        room_id=event.room_id,
+        source=EventSource(channel_id="system", channel_type=ChannelType.SYSTEM),
         content=TextContent(body="Please provide your account number."),
-    ))
+    )
+    return IdentityHookResult.challenge(
+        inject=InjectedEvent(event=question, target_channel_ids=[event.source.channel_id]),
+    )
 
     # Option 3: Reject the message
     return IdentityHookResult.reject("Unknown sender")

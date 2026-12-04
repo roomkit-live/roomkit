@@ -134,16 +134,14 @@ Both providers send an event the same way:
 
 ## WhatsApp
 
-### Business API (Cloud)
+### Business API (through Twilio)
 
 ```python
 from roomkit import WhatsAppChannel
-from roomkit.providers.whatsapp import WhatsAppProvider
+from roomkit.providers.twilio import TwilioConfig, TwilioWhatsAppProvider
 
-whatsapp = WhatsAppChannel("wa-business", provider=WhatsAppProvider(
-    access_token="...",
-    phone_number_id="...",
-))
+config = TwilioConfig(account_sid="AC...", auth_token="...", from_number="+15145551234")
+whatsapp = WhatsAppChannel("wa-business", provider=TwilioWhatsAppProvider(config))
 ```
 
 `WhatsAppChannel` cuts a text to 4096 characters. `TwilioWhatsAppProvider` (`roomkit.providers.twilio`) sends through Twilio's Messages API, which takes 1600 characters of a body: it cuts a longer text to 1600, with RFC §6.6's `...`.
