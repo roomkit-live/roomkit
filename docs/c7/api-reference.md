@@ -392,7 +392,7 @@ kit = RoomKit(
 
 | Method | Description |
 |--------|-------------|
-| `attach_source(channel_id, source, auto_restart?, ...)` | Attach event source; while the end of the source before it on that channel is still told, `source_attached` follows that end and the call returns without waiting for it, unless called from a `source_connected`, `source_disconnected` or `source_detached` handler of that source |
+| `attach_source(channel_id, source, auto_restart?, ...)` | Attach event source; while the end of the source before it on that channel is still told, `source_attached` follows that end and the call returns without waiting for it, unless called from a `source_connected`, `source_disconnected` or `source_detached` handler of that source, or the kit's `close()` is called from a handler of that source |
 | `detach_source(channel_id)` | Detach event source; its end (`source_disconnected` if it was announced connected, then `source_detached`) is told after the source's news being told and its `source_attached`, which it does not wait for: it may follow the return |
 | `source_health(channel_id)` | Get source health; once its `start()` raised, a `BaseSourceProvider` source reads `ERROR`, the failure's text as `error`, until its next run, in `list_sources()` too, unless the last status it reported during that run was `ERROR` |
 
