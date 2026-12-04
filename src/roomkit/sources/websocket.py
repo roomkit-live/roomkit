@@ -23,16 +23,13 @@ from roomkit.telemetry.redaction import safe_url
 if TYPE_CHECKING:
     import websockets
     from websockets import ClientConnection
-    from websockets.exceptions import ConnectionClosedOK
 else:
     try:
         import websockets
         from websockets import ClientConnection
-        from websockets.exceptions import ConnectionClosedOK
     except ImportError:
         websockets = None
         ClientConnection = None
-        ConnectionClosedOK = None
 
 HAS_WEBSOCKETS = websockets is not None
 
@@ -200,12 +197,11 @@ class WebSocketSource(BaseSourceProvider):
         after a wait that doubles from a second, or from
         ``max_reconnect_backoff`` when it is less, up to
         ``max_reconnect_backoff``, and starts over once a connection is
-        accepted. Returns when the server closes the
-        connection cleanly and ``reconnect`` is off, or once :meth:`stop`
-        was called, during a connection or a wait, with the status
-        ``STOPPED``: a stop is no error and is never followed by another
-        attempt. Without ``reconnect``, raises the error that ended the
-        connection.
+        accepted. Returns once :meth:`stop` was called, during a connection
+        or a wait, with the status ``STOPPED``: a stop is no error and is
+        never followed by another attempt. Without ``reconnect``, raises the
+        error that ended the connection, a close by the server included, for
+        the kit's ``auto_restart`` to connect again.
         """
         if not HAS_WEBSOCKETS:
             raise ImportError(
@@ -254,16 +250,12 @@ class WebSocketSource(BaseSourceProvider):
                 if self._should_stop():
                     # stop() closed the connection under the read.
                     break
-                if not self._reconnect and isinstance(e, ConnectionClosedOK):
-                    # The server ended the connection cleanly: no failure.
-                    break
                 self._set_status(SourceStatus.ERROR, str(e))
                 if not self._reconnect:
                     raise
                 backoff = await self._wait_to_reconnect(e, backoff)
 
-        # A stop may have raced the connection's own CONNECTED; a connection
-        # the server closed without reconnect is no longer connected either.
+        # A stop may have raced the connection's own CONNECTED.
         self._set_status(SourceStatus.STOPPED)
 
     async def _wait_to_reconnect(self, error: Exception, backoff: float) -> float:

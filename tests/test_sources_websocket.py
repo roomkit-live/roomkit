@@ -9,7 +9,8 @@ from collections.abc import Awaitable
 from unittest.mock import AsyncMock, MagicMock
 
 import pytest
-from websockets.exceptions import ConnectionClosedOK
+from websockets.asyncio.server import ServerConnection, serve
+from websockets.exceptions import ConnectionClosedError, ConnectionClosedOK
 from websockets.frames import Close
 
 from roomkit import InboundMessage, RoomKit, TextContent
@@ -17,6 +18,7 @@ from roomkit.models.delivery import InboundResult
 from roomkit.sources import websocket as ws_module
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.websocket import WebSocketSource
+from tests.environment_proxies import set_proxy_environment
 
 
 class _Waits:
@@ -466,24 +468,6 @@ class TestWebSocketSourceWithMock:
 
         assert source.status is SourceStatus.STOPPED
 
-    async def test_a_clean_close_without_reconnect_leaves_the_source_stopped(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Without reconnect, a server that closes the connection with 1000
-        (OK) ends start() with no error, and the source stopped (RMK-2408)."""
-        seen: list[SourceStatus] = []
-        monkeypatch.setattr(ws_module.websockets, "connect", lambda **_: _ClosedCleanly())
-        source = WebSocketSource("ws://example.com/ws", "ws")
-        source._watch_status(seen.append)
-
-        async def emit(message: InboundMessage) -> InboundResult:
-            return InboundResult()
-
-        await asyncio.wait_for(source.start(emit), 1)
-
-        assert seen == [SourceStatus.CONNECTING, SourceStatus.CONNECTED, SourceStatus.STOPPED]
-        assert source.status is SourceStatus.STOPPED
-
     async def test_send_method(self, mock_websockets) -> None:
         from roomkit.sources.websocket import WebSocketSource
 
@@ -674,3 +658,84 @@ class TestWebSocketSourceIntegration:
 
         assert "ws-channel" not in kit._sources
         await kit.close()
+
+
+# =============================================================================
+# Test WebSocketSource against a loopback server
+# =============================================================================
+
+
+@pytest.fixture
+def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
+    """No proxy variable: the source reaches the loopback server itself."""
+    set_proxy_environment(monkeypatch)
+
+
+async def _emit_nothing(message: InboundMessage) -> InboundResult:
+    return InboundResult()
+
+
+@pytest.mark.usefixtures("no_proxy")
+class TestWebSocketSourceOnTheWire:
+    @pytest.mark.parametrize(
+        ("code", "raised"),
+        [(1000, ConnectionClosedOK), (1001, ConnectionClosedOK), (1011, ConnectionClosedError)],
+        ids=["normal-closure", "going-away", "internal-error"],
+    )
+    async def test_a_close_without_reconnect_raises(
+        self, code: int, raised: type[Exception]
+    ) -> None:
+        """Without reconnect, start() raises the close that ended the
+        connection, a clean one (1000, 1001) as an error (1011), with the
+        status ERROR: connecting again is the kit's restart (RMK-2408)."""
+
+        async def close(connection: ServerConnection) -> None:
+            await connection.close(code, "bye")
+
+        async with serve(close, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            source = WebSocketSource(f"ws://127.0.0.1:{port}/", "ws")
+            with pytest.raises(raised):
+                await asyncio.wait_for(source.start(_emit_nothing), 1)
+
+        assert source.status is SourceStatus.ERROR
+
+    async def test_the_kit_restarts_a_source_whose_server_went_away(self) -> None:
+        """Without reconnect, a server that goes away (1001, as it does when
+        it restarts) is a source_error: the kit restarts the source, which
+        connects to the server that came up in its place (RMK-2408)."""
+        kit = RoomKit()
+        connected: asyncio.Queue[object] = asyncio.Queue()
+        errors: list[str] = []
+
+        @kit.on("source_connected")
+        async def on_connected(event) -> None:
+            connected.put_nowait(event)
+
+        @kit.on("source_error")
+        async def on_error(event) -> None:
+            errors.append(event.data["error"])
+
+        async def hold(connection: ServerConnection) -> None:
+            await connection.wait_closed()
+
+        first = await serve(hold, "127.0.0.1", 0)
+        port = first.sockets[0].getsockname()[1]
+        servers = [first]
+        try:
+            source = WebSocketSource(f"ws://127.0.0.1:{port}/", "ws")
+            await kit.attach_source("ws", source, restart_delay=0.01)
+            await asyncio.wait_for(connected.get(), 1)
+            first.close()  # its connections closed with 1001 (going away)
+            await first.wait_closed()
+            servers.append(await serve(hold, "127.0.0.1", port, reuse_address=True))
+            await asyncio.wait_for(connected.get(), 1)
+
+            assert len(servers[1].connections) == 1
+        finally:
+            await kit.close()
+            for server in servers:
+                server.close()
+                await server.wait_closed()
+
+        assert "1001 (going away)" in errors[0]
