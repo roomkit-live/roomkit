@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import io
 import json
+import reprlib
 import wave
 from dataclasses import dataclass
 from typing import Any
@@ -24,6 +25,12 @@ _UNATTRIBUTED = ("unknown", "UU", "PENDING")
 # 1011 is a server fault ("Max session duration reached" included) and 1013 a
 # rate limit: both are worth a new stream. 1008 is a refused request.
 _RETRYABLE_CLOSE_CODES = frozenset({1011, 1013})
+
+# An error's value that is no text, as the service or a gateway may send it,
+# rendered within bounds: on an 8 MB stack, Python 3.14's parser reads a list
+# nested 65,000 deep, and str() overflows the stack from 52,000; str() of a
+# list 2 million long builds megabytes to keep 200 characters.
+_BOUNDED = reprlib.Repr(maxlevel=6, maxlist=4, maxdict=4, maxstring=200, maxlong=200, maxother=200)
 
 WAV_MIME_TYPES: frozenset[str] = frozenset(
     {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"}
@@ -190,7 +197,7 @@ def event_error(event: dict[str, Any]) -> MetaSTTError:
     Its texts are cut to 200 characters, as any frame's: a frame may be
     megabytes long.
     """
-    message = str(event.get("message") or "unknown error")[:200]
+    message = _text(event.get("message") or "unknown error")
     return MetaSTTError(
         f"Meta STT error: {message}",
         code=_cut(event.get("errorCode")),
@@ -199,11 +206,14 @@ def event_error(event: dict[str, Any]) -> MetaSTTError:
 
 
 def _cut(value: Any) -> str | None:
-    """A value the service sent, as a text cut to 200 characters; one that is
-    no text (a number, a list) as its str(), cut alike; ``None`` as it is."""
-    if value is None:
-        return None
-    return (value if isinstance(value, str) else str(value))[:200]
+    """A value the service sent, as :func:`_text`; ``None`` as it is."""
+    return None if value is None else _text(value)
+
+
+def _text(value: Any) -> str:
+    """A value the service sent, as a text of at most 200 characters: a text
+    cut, any other value (a number, a list) rendered within bounds, then cut."""
+    return (value if isinstance(value, str) else _BOUNDED.repr(value))[:200]
 
 
 def stream_error(exc: Exception) -> MetaSTTError:
@@ -245,7 +255,7 @@ def http_error(response: Any) -> MetaSTTError:
     error = _error_object(response)
     status = response.status_code
     # Bounded as a frame's texts are: a gateway's body may be megabytes long.
-    message = str(error.get("message") or response.text)[:200]
+    message = _text(error.get("message") or response.text)
     return MetaSTTError(
         f"Meta STT request failed ({status}): {message}",
         code=_cut(error.get("code")),

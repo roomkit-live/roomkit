@@ -119,6 +119,13 @@ async def _collect(provider: MetaSTTProvider, *chunks: AudioChunk) -> list[Trans
 
 _PCM_16K = b"\x01\x00" * 1600  # 100 ms of 16 kHz mono
 
+# A value nested 58,000 deep, as JSON text: on an 8 MB stack, Python 3.14's
+# parser reads it, and str() overflowed the stack (RecursionError); 3.12's
+# and 3.13's parser stop at about 10,000 levels, and an error body nested so
+# has no code. Rendered within bounds, it is _DEEP_RENDERED.
+_DEEP = "[" * 58_000 + "]" * 58_000
+_DEEP_RENDERED = "[[[[[[[...]]]]]]]"
+
 
 # ---------------------------------------------------------------------------
 # Configuration
@@ -288,6 +295,19 @@ class TestEventMapping:
         assert info.value.code == "billing_not_configured"
         assert info.value.error_type == "billing_error"
         assert info.value.retryable is False
+
+    def test_an_error_frame_s_values_nested_deep_are_rendered_within_bounds(self) -> None:
+        """An error frame's message, code and type nested 58,000 deep, as
+        Python 3.14's parser reads them from a frame, are rendered within
+        bounds (RMK-2420): str() raised RecursionError."""
+        deep: list[Any] = []
+        for _ in range(58_000):
+            deep = [deep]
+        with pytest.raises(MetaSTTError) as info:
+            to_result({"type": "error", "message": deep, "errorCode": deep, "errorType": deep})
+
+        assert str(info.value).endswith("Meta STT error: " + _DEEP_RENDERED)
+        assert (info.value.code, info.value.error_type) == (_DEEP_RENDERED, _DEEP_RENDERED)
 
 
 # ---------------------------------------------------------------------------
@@ -784,6 +804,39 @@ class TestBatch:
         assert len(str(info.value)) < 300
         assert isinstance(info.value.error_type, str | None)
         assert len(info.value.error_type or "") <= 200
+
+    @pytest.mark.parametrize(
+        ("message", "code", "codes", "ending"),
+        [
+            # No ending checked: the message is the body's text where the
+            # parser stops first.
+            (_DEEP, _DEEP, (_DEEP_RENDERED, None), ""),
+            # str() built 6 MB of text to keep 200 characters.
+            (
+                "[" + "1," * 999 + "1]",
+                "[" + "0," * 1_999_999 + "0]",
+                ("[0, 0, 0, 0, ...]",),
+                "(400): [1, 1, 1, 1, ...]",
+            ),
+        ],
+        ids=["nested-deep", "two-million-items"],
+    )
+    async def test_transcribe_renders_an_error_value_within_bounds(
+        self, message: str, code: str, codes: tuple[str | None, ...], ending: str
+    ) -> None:
+        """An error's message and code that are no text are rendered within
+        bounds, then cut as a text is (RMK-2420): nested deep, Python 3.14
+        raised RecursionError."""
+        body = f'{{"error": {{"message": {message}, "code": {code}}}}}'
+        with _rest(lambda _: httpx2.Response(400, content=body)):
+            provider = _provider("ws://unused")
+            with pytest.raises(MetaSTTError) as info:
+                await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
+            await provider.close()
+
+        assert info.value.code in codes
+        assert str(info.value).endswith(ending)
+        assert len(str(info.value)) < 300
 
     async def test_transcribe_decodes_a_wav_data_uri_locally(self) -> None:
         buffer = io.BytesIO()
