@@ -17,9 +17,15 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.core._max_length import _cut
 from roomkit.models.delivery import ProviderResult
-from roomkit.models.event import MediaContent, RichContent, RoomEvent
+from roomkit.models.event import (
+    CompositeContent,
+    EventContent,
+    MediaContent,
+    RichContent,
+    RoomEvent,
+)
 from roomkit.providers.discord.base import DiscordProvider
-from roomkit.providers.utils import exception_text, extract_event_text
+from roomkit.providers.utils import exception_text
 from roomkit.sources.base import SourceStatus
 from roomkit.telemetry.noop import NoopTelemetryProvider
 
@@ -51,13 +57,20 @@ class DiscordBotProvider(DiscordProvider):
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         """Send ``event`` to Discord channel ``to`` (a channel snowflake).
 
+        A text is a message's content, a rich text its embed, a media its
+        file or its URL after its caption; a composite is sent part by
+        part, a message each, in order. The result names the first message;
+        a message Discord refuses ends the send with its failure. A reply
+        (``channel_data.thread_id``) is the first message's.
+
         A send Discord cannot take is a failed result: ``invalid_recipient``
         for a ``to`` that is no Discord id, ``channel_not_found`` for a
         channel the bot cannot read, ``channel_not_messageable`` for one that
         takes no message (a forum, a category), ``invalid_media`` for a
         ``data:`` URI that does not decode, ``media_url_too_long`` for a
         media URL that alone passes the 2000 characters of a message's
-        content, Discord's error for another refusal, and the error's text
+        content (a composite's media alike, before any of its parts is
+        sent), Discord's error for another refusal, and the error's text
         for a request that got no answer.
         A ``channel_data.thread_id`` that is no Discord id is no reply: the
         message is sent on its own.
@@ -70,9 +83,10 @@ class DiscordBotProvider(DiscordProvider):
         channel_id = _snowflake(str(to))
         if channel_id is None:
             return ProviderResult(success=False, error="invalid_recipient")
-        if _undecodable_media(event.content):
+        media = _media_in(event.content)
+        if any(_undecodable_media(item) for item in media):
             return ProviderResult(success=False, error="invalid_media")
-        if _url_past_content(event.content):
+        if any(_url_past_content(item) for item in media):
             return ProviderResult(success=False, error="media_url_too_long")
         import aiohttp
         import discord
@@ -90,19 +104,29 @@ class DiscordBotProvider(DiscordProvider):
         if not isinstance(channel, discord.abc.Messageable):
             return ProviderResult(success=False, error="channel_not_messageable")
 
-        kwargs = self._build_kwargs(event)
-        if kwargs is None:
+        messages = self._messages_of(event.content)
+        if not messages:
             return ProviderResult(success=False, error="empty_message")
-        self._apply_reference(kwargs, event, channel)
+        self._apply_reference(messages[0], event, channel)
+        return await self._send_all(channel, messages)
 
-        t0 = time.monotonic()
-        try:
-            sent = await channel.send(**kwargs)
-        except (discord.DiscordException, *unanswered) as exc:
-            logger.warning("Discord send failed: %s", exc)
-            return ProviderResult(success=False, error=exception_text(exc))
-        self._record_send_ms((time.monotonic() - t0) * 1000)
-        return ProviderResult(success=True, provider_message_id=str(sent.id))
+    async def _send_all(self, channel: Any, messages: list[dict[str, Any]]) -> ProviderResult:
+        """Send each of *messages* (``channel.send`` keyword arguments) to
+        *channel*, in order; the first Discord refuses ends the send."""
+        import aiohttp
+        import discord
+
+        anchor: str | None = None
+        for kwargs in messages:
+            t0 = time.monotonic()
+            try:
+                sent = await channel.send(**kwargs)
+            except (discord.DiscordException, aiohttp.ClientError, TimeoutError) as exc:
+                logger.warning("Discord send failed: %s", exc)
+                return ProviderResult(success=False, error=exception_text(exc))
+            self._record_send_ms((time.monotonic() - t0) * 1000)
+            anchor = anchor or str(sent.id)
+        return ProviderResult(success=True, provider_message_id=anchor)
 
     async def send_reaction(self, channel_id: str, message_id: str, emoji: str) -> None:
         """React with ``emoji`` to message ``message_id`` of channel
@@ -136,18 +160,20 @@ class DiscordBotProvider(DiscordProvider):
         """Resolve a channel from the gateway cache, else fetch it over REST."""
         return client.get_channel(channel_id) or await client.fetch_channel(channel_id)
 
-    def _build_kwargs(self, event: RoomEvent) -> dict[str, Any] | None:
-        """Map ``event.content`` to ``channel.send`` keyword arguments.
-
-        Returns ``None`` when the event carries no sendable content.
-        """
-        content = event.content
+    def _messages_of(self, content: EventContent) -> list[dict[str, Any]]:
+        """The messages *content* is sent as, each the keyword arguments of a
+        ``channel.send``, in order: a composite's parts one by one, a
+        composite's own included; none for a content with nothing to send."""
+        if isinstance(content, CompositeContent):
+            return [message for part in content.parts for message in self._messages_of(part)]
         if isinstance(content, RichContent):
-            return self._embed_kwargs(content)
+            return [self._embed_kwargs(content)]
         if isinstance(content, MediaContent):
-            return self._media_kwargs(content)
-        text = extract_event_text(event)
-        return {"content": text} if text else None
+            return [self._media_kwargs(content)]
+        # The body a text, a system message or a template carries, as
+        # extract_event_text reads an event's: any other content has none.
+        body = getattr(content, "body", None)
+        return [{"content": body}] if isinstance(body, str) and body else []
 
     @staticmethod
     def _embed_kwargs(content: RichContent) -> dict[str, Any]:
@@ -232,19 +258,23 @@ def _data_uri_bytes(uri: str) -> bytes | None:
         return None
 
 
-def _undecodable_media(content: Any) -> bool:
-    """Whether *content* is media whose ``data:`` URI does not decode."""
-    if not isinstance(content, MediaContent) or not content.url.startswith("data:"):
-        return False
-    return _data_uri_bytes(content.url) is None
+def _media_in(content: EventContent) -> list[MediaContent]:
+    """The media *content* sends: itself, or a composite's, its own
+    composites' included."""
+    if isinstance(content, CompositeContent):
+        return [media for part in content.parts for media in _media_in(part)]
+    return [content] if isinstance(content, MediaContent) else []
 
 
-def _url_past_content(content: Any) -> bool:
-    """Whether *content* is media sent by a URL that alone passes the
-    characters a message's content takes (a ``data:`` URI is uploaded)."""
-    if not isinstance(content, MediaContent) or content.url.startswith("data:"):
-        return False
-    return len(content.url) > _CONTENT_LIMIT
+def _undecodable_media(media: MediaContent) -> bool:
+    """Whether *media* is sent by a ``data:`` URI that does not decode."""
+    return media.url.startswith("data:") and _data_uri_bytes(media.url) is None
+
+
+def _url_past_content(media: MediaContent) -> bool:
+    """Whether *media* is sent by a URL that alone passes the characters a
+    message's content takes (a ``data:`` URI is uploaded)."""
+    return not media.url.startswith("data:") and len(media.url) > _CONTENT_LIMIT
 
 
 def _fitted_caption(caption: str, url: str) -> str:

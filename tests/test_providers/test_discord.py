@@ -15,6 +15,8 @@ from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
     ChannelData,
+    CompositeContent,
+    EventContent,
     EventSource,
     MediaContent,
     RichContent,
@@ -112,6 +114,35 @@ def _make_event(content: Any, **channel_data: Any) -> RoomEvent:
         content=content,
         channel_data=ChannelData(**channel_data) if channel_data else ChannelData(),
     )
+
+
+def _sent(channel: MagicMock) -> list[dict[str, Any]]:
+    """The keyword arguments of each message sent to *channel*, an embed as
+    its description and a file as its name."""
+    shown: list[dict[str, Any]] = []
+    for call in channel.send.call_args_list:
+        kwargs = dict(call.kwargs)
+        if "embed" in kwargs:
+            kwargs["embed"] = kwargs["embed"].description
+        if "file" in kwargs:
+            kwargs["file"] = kwargs["file"].filename
+        kwargs.pop("reference", None)
+        shown.append(kwargs)
+    return shown
+
+
+def _numbering(channel: MagicMock) -> None:
+    """Have *channel* answer its messages with the ids 1, 2, 3..."""
+    channel.send = AsyncMock(side_effect=[SimpleNamespace(id=n) for n in range(1, 10)])
+
+
+A_PNG = "https://cdn.discord.com/a.png"
+B_PNG = "https://cdn.discord.com/b.png"
+# A one-pixel PNG, as RoomKit carries an image it holds the bytes of.
+PNG_URI = (
+    "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk"
+    "+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg=="
+)
 
 
 def _url_of_length(length: int) -> str:
@@ -308,16 +339,22 @@ class TestDiscordBotProvider:
         _, kwargs = channel.send.call_args
         assert kwargs["content"] == (f"{kept}\n{url}" if kept else url)
 
+    @pytest.mark.parametrize("in_composite", [False, True])
     @pytest.mark.parametrize("caption", [None, "Look"])
     async def test_a_url_past_2000_characters_is_refused_before_discord_is_asked(
-        self, caption: str | None
+        self, caption: str | None, in_composite: bool
     ) -> None:
         """A URL that alone passes the 2000 characters of a content cannot
         be sent: a failed result, before any request, where Discord answered
-        400 (50035)."""
+        400 (50035); a composite's part alike, before any part is sent."""
         source = _make_source()
         provider = DiscordBotProvider(source)
-        content = MediaContent(url=_url_of_length(2001), mime_type="image/png", caption=caption)
+        media = MediaContent(url=_url_of_length(2001), mime_type="image/png", caption=caption)
+        content: EventContent = (
+            CompositeContent(parts=[TextContent(body="Here it is"), media])
+            if in_composite
+            else media
+        )
         result = await provider.send(_make_event(content), to="999")
         assert not result.success
         assert result.error == "media_url_too_long"
@@ -353,6 +390,105 @@ class TestDiscordBotProvider:
         assert stored.delivery_results == {}
         _, kwargs = channel.send.call_args
         assert kwargs["content"] == caption[:1963] + "...\n" + url
+
+    @pytest.mark.parametrize(
+        ("parts", "messages"),
+        [
+            (
+                [TextContent(body="Here it is"), MediaContent(url=A_PNG, mime_type="image/png")],
+                [{"content": "Here it is"}, {"content": A_PNG}],
+            ),
+            (
+                [
+                    MediaContent(url=A_PNG, mime_type="image/png"),
+                    MediaContent(url=B_PNG, mime_type="image/png", caption="the second"),
+                ],
+                [{"content": A_PNG}, {"content": f"the second\n{B_PNG}"}],
+            ),
+            (
+                [RichContent(body="**bold**"), MediaContent(url=PNG_URI, mime_type="image/png")],
+                [{"embed": "**bold**"}, {"file": "attachment.png"}],
+            ),
+            (
+                [
+                    CompositeContent(parts=[TextContent(body="Hello"), TextContent(body="")]),
+                    MediaContent(url=A_PNG, mime_type="image/png", caption="Look"),
+                ],
+                [{"content": "Hello"}, {"content": f"Look\n{A_PNG}"}],
+            ),
+        ],
+        ids=["text-and-picture", "two-pictures", "rich-and-upload", "nested"],
+    )
+    async def test_a_composite_sends_its_parts_in_order(
+        self, parts: list[EventContent], messages: list[dict[str, Any]]
+    ) -> None:
+        """Each part of a composite is a message of its own, sent as that
+        part alone is, in order, where nothing was sent
+        (``empty_message``); the result names the first message."""
+        channel = _make_channel_mock()
+        _numbering(channel)
+        provider = DiscordBotProvider(_make_source(channel=channel))
+        result = await provider.send(_make_event(CompositeContent(parts=parts)), to="999")
+        assert result.success
+        assert result.provider_message_id == "1"
+        assert _sent(channel) == messages
+
+    async def test_a_composite_s_reply_is_its_first_message(self) -> None:
+        channel = _make_channel_mock()
+        provider = DiscordBotProvider(_make_source(channel=channel))
+        content = CompositeContent(
+            parts=[TextContent(body="re"), MediaContent(url=A_PNG, mime_type="image/png")]
+        )
+        await provider.send(_make_event(content, thread_id="888"), to="999")
+        first, second = channel.send.call_args_list
+        assert first.kwargs["reference"].message_id == 888
+        assert "reference" not in second.kwargs
+
+    async def test_a_part_discord_refuses_ends_the_send_with_its_failure(self) -> None:
+        """A message Discord refuses ends the send: its failure is the
+        result, and no part after it is sent."""
+        channel = _make_channel_mock()
+        refusal = discord.HTTPException(_response(500), {"code": 0, "message": "Oops"})
+        channel.send = AsyncMock(side_effect=[SimpleNamespace(id=1), refusal])
+        provider = DiscordBotProvider(_make_source(channel=channel))
+        content = CompositeContent(
+            parts=[
+                TextContent(body="Here it is"),
+                MediaContent(url=A_PNG, mime_type="image/png"),
+                TextContent(body="And more"),
+            ]
+        )
+        result = await provider.send(_make_event(content), to="999")
+        assert not result.success
+        assert result.error == "500 Internal Server Error (error code: 0): Oops"
+        assert _sent(channel) == [{"content": "Here it is"}, {"content": A_PNG}]
+
+    async def test_a_composite_with_a_picture_reaches_discord_through_the_kit(self) -> None:
+        """Through the kit, as an integrator sends it: a text and a picture
+        reach Discord as two messages, and the delivery succeeds, where it
+        failed with ``empty_message``."""
+        channel = _make_channel_mock()
+        discord_channel = DiscordChannel(
+            "discord-main", provider=DiscordBotProvider(_make_source(channel=channel))
+        )
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(discord_channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1", "discord-main", metadata={discord_channel.recipient_key: "999"}
+        )
+        content = CompositeContent(
+            parts=[TextContent(body="Here it is"), MediaContent(url=A_PNG, mime_type="image/png")]
+        )
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+        assert stored is not None
+        # A delivery set that all succeeded records nothing on the event.
+        assert stored.delivery_results == {}
+        assert _sent(channel) == [{"content": "Here it is"}, {"content": A_PNG}]
 
     async def test_reply_sets_reference(self) -> None:
         source = _make_source()
@@ -453,12 +589,23 @@ class TestDiscordBotProvider:
         assert not result.success
         assert result.error == error
 
-    async def test_data_uri_that_does_not_decode_is_invalid_media(self) -> None:
+    @pytest.mark.parametrize("in_composite", [False, True])
+    async def test_data_uri_that_does_not_decode_is_invalid_media(
+        self, in_composite: bool
+    ) -> None:
         """A ``data:`` URI whose payload does not decode is refused before
-        Discord is asked, where its text was sent as the message."""
+        Discord is asked, where its text was sent as the message; a
+        composite's part alike, in a composite of its own included, before
+        any part is sent."""
         source = _make_source()
         provider = DiscordBotProvider(source)
-        content = MediaContent(url="data:image/png;base64,abc", mime_type="image/png")
+        media = MediaContent(url="data:image/png;base64,abc", mime_type="image/png")
+        nested = CompositeContent(parts=[media])
+        content: EventContent = (
+            CompositeContent(parts=[TextContent(body="Here it is"), nested])
+            if in_composite
+            else media
+        )
         result = await provider.send(_make_event(content), to="999")
         assert not result.success
         assert result.error == "invalid_media"
