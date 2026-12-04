@@ -4,19 +4,20 @@ What the service sends and how it fails, kept apart from
 :mod:`roomkit.voice.stt.meta`, which drives the connection: the event mapping,
 the error shapes of the REST and WebSocket endpoints, and the WAV container the
 REST endpoint takes. The public import path is ``roomkit.voice.stt``.
+The rules it shares with the other vendors' protocols are in
+:mod:`roomkit.voice.stt._wire`.
 """
 
 from __future__ import annotations
 
 import io
-import json
-import reprlib
 import wave
 from dataclasses import dataclass
 from typing import Any
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.voice.base import SpeakerSegment, TranscriptionResult, speaker_label
+from roomkit.voice.base import SpeakerSegment, TranscriptionResult
+from roomkit.voice.stt import _wire
 
 # How this vendor's wire may spell a speaker it could not attribute: the
 # provider names them, RoomKit's label rule knows no vendor's (RFC §12.2.3).
@@ -25,12 +26,6 @@ _UNATTRIBUTED = ("unknown", "UU", "PENDING")
 # 1011 is a server fault ("Max session duration reached" included) and 1013 a
 # rate limit: both are worth a new stream. 1008 is a refused request.
 _RETRYABLE_CLOSE_CODES = frozenset({1011, 1013})
-
-# An error's value that is no text, as the service or a gateway may send it,
-# rendered within bounds: on an 8 MB stack, Python 3.14's parser reads a list
-# nested 65,000 deep, and str() overflows the stack from 52,000; str() of a
-# list 2 million long builds megabytes to keep 200 characters.
-_BOUNDED = reprlib.Repr(maxlevel=6, maxlist=4, maxdict=4, maxstring=200, maxlong=200, maxother=200)
 
 WAV_MIME_TYPES: frozenset[str] = frozenset(
     {"audio/wav", "audio/x-wav", "audio/wave", "audio/vnd.wave"}
@@ -46,9 +41,7 @@ def label_of(value: Any) -> str | None:
             object): no label can be told from it, and the text of one nested
             deep enough overflows the stack.
     """
-    if value is not None and (isinstance(value, bool) or not isinstance(value, str | int)):
-        raise MetaSTTError(f"Meta STT sent a speaker that is no label: {_text(value)}")
-    return speaker_label(value, unattributed=_UNATTRIBUTED)
+    return _wire.label(value, _refused, unattributed=_UNATTRIBUTED)
 
 
 class MetaSTTError(ProviderError):
@@ -74,6 +67,12 @@ class MetaSTTError(ProviderError):
         super().__init__(message, retryable=retryable, provider="MetaSTT", status_code=status_code)
         self.code = code
         self.error_type = error_type
+
+
+def _refused(what: str) -> MetaSTTError:
+    """The error for what the service sent against its protocol, from the end
+    of its message (``"sent a speaker that is no label: ['A']"``)."""
+    return MetaSTTError(f"Meta STT {what}")
 
 
 @dataclass
@@ -180,14 +179,11 @@ def rest_result(content: bytes, *, diarized: bool) -> TranscriptionResult:
             another kind. The service broke its protocol, and no result can be
             told from the answer.
     """
-    body = _json_object(content)
-    if body is None:
-        shown = content[:200].decode("utf-8", "replace")
-        raise MetaSTTError(f"Meta STT answered no JSON object: {_text(shown)}")
+    body = _wire.answer_object(content, _refused)
     text = _transcript(body.get("transcript"))
     if not diarized:
         return TranscriptionResult(text=text)
-    segments = _segments(body.get("turns"))
+    segments = _wire.segments(body.get("turns"), _turn, _refused, noun="turn")
     if text and not segments:
         # Every diarized final names its segments (RFC §12.2.3): text the
         # service answered with no turn is attributed to nobody, not dropped.
@@ -195,29 +191,15 @@ def rest_result(content: bytes, *, diarized: bool) -> TranscriptionResult:
     return TranscriptionResult(text=text, segments=segments)
 
 
-def _segments(turns: Any) -> list[SpeakerSegment]:
-    """The REST answer's turns that carry words, as speaker segments.
-
-    Each turn is checked whole, so one without words is dropped only once it
-    is of the documented shape.
-    """
-    if turns is None:
-        return []
-    if not isinstance(turns, list):
-        raise MetaSTTError(f"Meta STT sent turns that are no list: {_text(turns)}")
-    segments: list[SpeakerSegment] = []
-    for turn in turns:
-        if not isinstance(turn, dict):
-            raise MetaSTTError(f"Meta STT sent a turn that is no object: {_text(turn)}")
-        segment = SpeakerSegment(
-            label_of(turn.get("speaker")),
-            _transcript(turn.get("transcript")),
-            _offset(turn.get("startMs")),
-            _offset(turn.get("endMs")),
-        )
-        if segment.text:
-            segments.append(segment)
-    return segments
+def _turn(turn: dict[str, Any]) -> SpeakerSegment:
+    """One turn of the REST answer, ``{speaker, transcript, startMs, endMs}``,
+    as a speaker segment."""
+    return SpeakerSegment(
+        label_of(turn.get("speaker")),
+        _transcript(turn.get("transcript")),
+        _offset(turn.get("startMs")),
+        _offset(turn.get("endMs")),
+    )
 
 
 def _offset(value: Any) -> int | None:
@@ -228,7 +210,7 @@ def _offset(value: Any) -> int | None:
     """
     if value is None or (isinstance(value, int) and not isinstance(value, bool)):
         return value
-    raise MetaSTTError(f"Meta STT sent an offset that is no whole number: {_text(value)}")
+    raise _refused(f"sent an offset that is no whole number: {_wire.shown(value)}")
 
 
 def _transcript(value: Any) -> str:
@@ -238,11 +220,7 @@ def _transcript(value: Any) -> str:
         MetaSTTError: It is no text (a number, a list): the service broke its
             protocol, and no text can be told from it.
     """
-    if value is None:
-        return ""
-    if not isinstance(value, str):
-        raise MetaSTTError(f"Meta STT sent a transcript that is no text: {_text(value)}")
-    return value.strip()
+    return _wire.transcript(value, _refused).strip()
 
 
 def read_event(frame: str | bytes) -> dict[str, Any]:
@@ -251,9 +229,9 @@ def read_event(frame: str | bytes) -> dict[str, Any]:
     Raises:
         MetaSTTError: The frame is no JSON object.
     """
-    event = _json_object(frame)
+    event = _wire.json_object(frame)
     if event is None:
-        raise MetaSTTError(f"Meta STT sent a frame that is no JSON object: {frame[:200]!r}")
+        raise _refused(f"sent a frame that is no JSON object: {frame[:200]!r}")
     return event
 
 
@@ -263,23 +241,12 @@ def event_error(event: dict[str, Any]) -> MetaSTTError:
     Its texts are cut to 200 characters, as any frame's: a frame may be
     megabytes long.
     """
-    message = _text(event.get("message") or "unknown error")
+    message = _wire.shown(event.get("message") or "unknown error")
     return MetaSTTError(
         f"Meta STT error: {message}",
-        code=_cut(event.get("errorCode")),
-        error_type=_cut(event.get("errorType")),
+        code=_wire.cut(event.get("errorCode")),
+        error_type=_wire.cut(event.get("errorType")),
     )
-
-
-def _cut(value: Any) -> str | None:
-    """A value the service sent, as :func:`_text`; ``None`` as it is."""
-    return None if value is None else _text(value)
-
-
-def _text(value: Any) -> str:
-    """A value the service sent, as a text of at most 200 characters: a text
-    cut, any other value (a number, a list) rendered within bounds, then cut."""
-    return (value if isinstance(value, str) else _BOUNDED.repr(value))[:200]
 
 
 def stream_error(exc: Exception) -> MetaSTTError:
@@ -321,11 +288,11 @@ def http_error(response: Any) -> MetaSTTError:
     error = _error_object(response)
     status = response.status_code
     # Bounded as a frame's texts are: a gateway's body may be megabytes long.
-    message = _text(error.get("message") or response.text)
+    message = _wire.shown(error.get("message") or response.text)
     return MetaSTTError(
         f"Meta STT request failed ({status}): {message}",
-        code=_cut(error.get("code")),
-        error_type=_cut(error.get("type")),
+        code=_wire.cut(error.get("code")),
+        error_type=_wire.cut(error.get("type")),
         retryable=status == 429 or status >= 500,
         status_code=status,
     )
@@ -333,20 +300,10 @@ def http_error(response: Any) -> MetaSTTError:
 
 def _error_object(response: Any) -> dict[str, Any]:
     """The body's ``error`` object; ``{"message": text}`` for a bare text, else empty."""
-    error = (_json_object(response.content) or {}).get("error")
+    error = (_wire.json_object(response.content) or {}).get("error")
     if isinstance(error, str):
         return {"message": error}
     return error if isinstance(error, dict) else {}
-
-
-def _json_object(text: str | bytes) -> dict[str, Any] | None:
-    """*text* read as a JSON object; ``None`` for anything else, a value
-    nested deeper than the parser recurses included."""
-    try:
-        value = json.loads(text)
-    except (ValueError, RecursionError):
-        return None
-    return value if isinstance(value, dict) else None
 
 
 def read_wav(data: bytes) -> tuple[bytes, int, int, int]:
