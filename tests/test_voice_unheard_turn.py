@@ -225,21 +225,24 @@ class TestResumingBeforeTheResponseIsHeard:
             await kit.close()
 
     async def test_a_cough_releases_the_held_response(self) -> None:
-        kit, backend, ai, room_id, session = await _setup([FIRST, ""])
-        await _route_first_turn(backend, ai, session)
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            kit, backend, ai, room_id, session = await _setup([FIRST, ""])
+            await _route_first_turn(backend, ai, session)
 
-        await _frame(backend, session)  # a cough starts
-        ai.release.set()
-        await asyncio.sleep(0.05)
-        assert _said(backend) == []
-        await _frame(backend, session)  # and ends, with no words
+            await _frame(backend, session)  # a cough starts
+            ai.release.set()
+            await _until_stored(kit, room_id, 1)  # the answer is ready to be said
+            await clock.advance(50)  # the cough lasts 50 ms
+            assert _said(backend) == []  # nothing is said over it
+            await _frame(backend, session)  # and ends, with no words
 
-        await _until(lambda: len(_said(backend)) == 1)
-        assert _said(backend) == [_audio("Tu as 3 boards.")]
-        assert len(ai.contexts) == 1
-        (answered,) = await _ai_rows(kit, room_id)
-        assert "cancelled" not in answered.metadata
-        await kit.close()
+            await _until(lambda: len(_said(backend)) == 1)
+            assert _said(backend) == [_audio("Tu as 3 boards.")]
+            assert len(ai.contexts) == 1
+            (answered,) = await _ai_rows(kit, room_id)
+            assert "cancelled" not in answered.metadata
+            await kit.close()
 
     async def test_short_speech_with_words_does_not_supersede(self) -> None:
         kit, backend, ai, room_id, session = await _setup([FIRST, "Hm"])
