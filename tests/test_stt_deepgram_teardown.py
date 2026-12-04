@@ -102,3 +102,19 @@ async def test_cancelling_the_stream_raises_only_cancelled_error(
         await task
 
     assert connection.close_attempts == 1, "the close was not attempted"
+
+
+async def test_changing_input_channels_ends_the_stream(
+    provider: tuple[DeepgramSTTProvider, _DeadConnection],
+) -> None:
+    prov, connection = provider
+
+    async def audio() -> Any:
+        yield AudioChunk(data=bytes(4), channels=1)
+        yield AudioChunk(data=bytes(4), channels=2)
+
+    with pytest.raises(RuntimeError, match="fixed sample format"):
+        async with asyncio.timeout(2):
+            async for _result in prov.transcribe_stream(audio()):
+                pass
+    assert connection.close_attempts == 1

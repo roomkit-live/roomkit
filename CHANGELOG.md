@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Deepgram STT honors redaction and model-improvement opt-out for both prerecorded and streaming audio. It declares the input channel count, mixes stereo into one batch transcript, and rejects unsupported sample formats before sending them.
+
 - **A provider config's validation error no longer repeats its secret in its message** (RMK-2369): pydantic's error repeats the input it refused, so a `TwilioConfig` missing its `account_sid` printed its `auth_token` in clear. Every config holding a secret now leaves its input out of the error's message (`str()` and `repr()`), as `MetaConfig` and `MetaImageConfig` already did; `errors()` and `json()` still carry it unless called with `include_input=False`. A URL a config refuses no longer repeats a password either: `validate_public_url` (and so `HTTPProviderConfig`'s `webhook_url`), the `api_base_url` or `base_url` of every messaging provider, and Azure's `azure_endpoint` repeated what urllib names of a URL it cannot read, and now write `***` for it (`Port could not be cast to integer value as '***'`, `netloc '***' contains invalid characters under NFKC normalization`).
 
 - **`BuzzChannel` declares `max_length=16384`, not 65536** (RMK-2360): `max_length` counts code points (RFC §5.8), while the relay takes 65,536 bytes of UTF-8, so a non-ASCII text over 65,536 bytes, cut or not, failed to send (`content exceeds maximum size of 65536 bytes`). Any text cut to 16,384 code points fits; an ASCII text of 16,385 to 65,536 characters, which the relay took, is now cut and ends with `...`. A stored binding gets the new length when the channel is attached again.

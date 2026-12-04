@@ -10,8 +10,14 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.voice.base import AudioChunk, SpeakerSegment, TranscriptionResult, speaker_label
+from roomkit.voice.base import (
+    AudioChunk,
+    SpeakerSegment,
+    TranscriptionResult,
+    speaker_label,
+)
 from roomkit.voice.stt.base import STTProvider
+from roomkit.voice.stt.deepgram_audio import batch_options, pcm_format
 
 if TYPE_CHECKING:
     from roomkit.models.event import AudioContent
@@ -137,7 +143,7 @@ class DeepgramConfig:
     # makes every final carry ``TranscriptionResult.segments``. ``diarize=True``
     # alone keeps its old behaviour: the labels stay in ``words``.
     diarize_model: str | None = None
-    filler_words: bool = False
+    filler_words: bool = False  # Prerecorded recognition only.
     multichannel: bool = False
 
     # Keyword boosting
@@ -202,7 +208,7 @@ class DeepgramSTTProvider(STTProvider):
         return {"diarize_model": model} if model else {}
 
     def _build_connect_options(
-        self, sample_rate: int = 16000, language: str | None = None
+        self, sample_rate: int = 16000, language: str | None = None, *, channels: int = 1
     ) -> dict[str, Any]:
         """Build keyword arguments for the SDK connect() call.
 
@@ -219,6 +225,7 @@ class DeepgramSTTProvider(STTProvider):
             "language": language or c.language,
             "encoding": "linear16",
             "sample_rate": str(sample_rate),
+            "channels": str(channels),
             "punctuate": _b(c.punctuate),
             "smart_format": _b(c.smart_format),
             "diarize": _b(c.diarize),
@@ -240,6 +247,8 @@ class DeepgramSTTProvider(STTProvider):
             opts["utterance_end_ms"] = str(c.utterance_end_ms)
         if c.tag is not None:
             opts["tag"] = c.tag
+        if c.extra:
+            opts["extra"] = c.extra
         if c.mip_opt_out:
             opts["mip_opt_out"] = "true"
         if c.keywords:
@@ -258,11 +267,6 @@ class DeepgramSTTProvider(STTProvider):
             opts["request_options"] = {"additional_query_parameters": self._diarize_query()}
         return opts
 
-    def _diarize_request_options(self) -> dict[str, Any]:
-        """``request_options`` for a call that carries nothing else in it."""
-        query = self._diarize_query()
-        return {"request_options": {"additional_query_parameters": query}} if query else {}
-
     async def transcribe(
         self,
         audio: AudioContent | AudioChunk | AudioFrame,
@@ -279,37 +283,18 @@ class DeepgramSTTProvider(STTProvider):
         one for this call.
         """
         t0 = time.monotonic()
-        effective_language = language or self._config.language
-
+        options = batch_options(self._config, language)
+        query = self._diarize_query()
         if hasattr(audio, "url"):
-            response = await self._client.listen.v1.media.transcribe_url(
-                url=audio.url,
-                model=self._config.model,
-                language=effective_language,
-                smart_format=self._config.smart_format,
-                punctuate=self._config.punctuate,
-                **self._diarize_request_options(),
-            )
+            if query:
+                options["request_options"] = {"additional_query_parameters": query}
+            response = await self._client.listen.v1.media.transcribe_url(url=audio.url, **options)
         else:
-            audio_data = audio.data
-            sample_rate = getattr(audio, "sample_rate", 16000)
-            channels = getattr(audio, "channels", 1)
-
+            sample_rate, channels = pcm_format(audio)
+            query.update(sample_rate=str(sample_rate), channels=str(channels))
+            options["request_options"] = {"additional_query_parameters": query}
             response = await self._client.listen.v1.media.transcribe_file(
-                request=audio_data,
-                model=self._config.model,
-                language=effective_language,
-                smart_format=self._config.smart_format,
-                punctuate=self._config.punctuate,
-                encoding="linear16",
-                multichannel=channels > 1 if channels else None,
-                request_options={
-                    "additional_query_parameters": {
-                        "sample_rate": str(sample_rate),
-                        "channels": str(channels),
-                        **self._diarize_query(),
-                    },
-                },
+                request=audio.data, encoding="linear16", **options
             )
 
         ttfb_ms = (time.monotonic() - t0) * 1000
@@ -358,14 +343,14 @@ class DeepgramSTTProvider(STTProvider):
             logger.debug("Deepgram stream: no audio chunks received")
             return
 
-        sample_rate = first_chunk.sample_rate or 16000
+        sample_rate, channels = pcm_format(first_chunk)
         logger.debug(
             "Deepgram stream: first chunk %d bytes, sample_rate=%d",
             len(first_chunk.data),
             sample_rate,
         )
 
-        opts = self._build_connect_options(sample_rate, language)
+        opts = self._build_connect_options(sample_rate, language, channels=channels)
         logger.info(
             "Deepgram stream: connecting with model=%s, sample_rate=%s, opts=%s",
             opts.get("model"),
@@ -440,7 +425,13 @@ class DeepgramSTTProvider(STTProvider):
                         logger.debug(
                             "Deepgram: sent first chunk (%d bytes)", len(first_chunk.data)
                         )
+                    if first_chunk.is_final:
+                        return
                     async for chunk in audio_stream:
+                        if pcm_format(chunk) != (sample_rate, channels):
+                            raise ValueError(
+                                "Deepgram STT requires a fixed sample format per stream"
+                            )
                         if chunk.data:
                             await connection.send_media(chunk.data)
                             chunks_sent += 1
@@ -452,6 +443,8 @@ class DeepgramSTTProvider(STTProvider):
                     )
                 except Exception as e:
                     logger.error("Error sending audio to Deepgram: %s", e)
+                    stream_error.append(e)
+                    result_queue.put_nowait(None)
                 finally:
                     # Closing a stream whose socket is already gone is not a
                     # failure — the cancellation path arrives here with the
