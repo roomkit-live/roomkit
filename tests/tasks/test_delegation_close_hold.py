@@ -1,5 +1,5 @@
 """The kit's close holds a delegation it finds in one of the calls that set
-its task up, until the delegation returns, within its grace (RFC §23.3,
+its task up, until the task's end has started, within its grace (RFC §23.3,
 §12.10.4)."""
 
 from __future__ import annotations
@@ -164,6 +164,99 @@ async def test_the_close_holds_a_delegation_no_longer_than_its_grace(
     with pytest.raises(KitClosedError):  # its read, once the close released the store
         await delegating
     assert heard == []
+
+
+@pytest.mark.parametrize("wait", [True, False], ids=["inline", "background"])
+async def test_a_completion_callback_joining_the_close_waits_for_no_hold(wait: bool) -> None:
+    """The close began in the delegation's attach: the hold ends as the
+    task's end starts, so an ``on_complete`` that joins the close waits for
+    nothing the close waits for, on both doors (roomkit-rs's test of that
+    name). Held until delegate returned, the callback's close waited for
+    the hold, which waited for the callback, until the grace ran out."""
+    heard: list[str] = []
+    kit, sms = await _kit(heard, close_grace=1.0)
+    joined: list[bool] = []
+
+    async def on_complete(result: Any) -> None:
+        closing = asyncio.ensure_future(kit.close())
+        done, _ = await asyncio.wait({closing}, timeout=0.5)
+        joined.append(bool(done))
+        await closing
+
+    delegating = asyncio.create_task(
+        kit.delegate(
+            "r", "worker", "Go.", share_channels=["sms"], wait=wait, on_complete=on_complete
+        )
+    )
+    await sms.inside.wait()
+    closing = asyncio.create_task(kit.close())
+    await _let_the_close_read_its_work()
+    sms.go.set()
+
+    await asyncio.wait_for(closing, timeout=2.0)
+
+    task = await delegating
+    assert joined == [True]
+    assert task.result is not None and task.result.status == "cancelled"
+    assert heard == ["delegated", "completed:cancelled"]
+
+
+async def test_the_close_waits_for_the_end_of_a_delegation_it_held() -> None:
+    """Once the hold of a delegation the close found in its attach is let
+    go, the task's end is the kit's own work: the close waits for it within
+    its grace, its observers fired before the store is released."""
+    heard: list[str] = []
+    kit, sms = await _kit(heard)
+    ending, release = asyncio.Event(), asyncio.Event()
+
+    async def on_complete(result: Any) -> None:
+        ending.set()
+        await release.wait()
+
+    delegating = asyncio.create_task(
+        kit.delegate("r", "worker", "Go.", share_channels=["sms"], on_complete=on_complete)
+    )
+    await sms.inside.wait()
+    closing = asyncio.create_task(kit.close())
+    await _let_the_close_read_its_work()
+    sms.go.set()
+    await ending.wait()
+
+    done, _ = await asyncio.wait({closing}, timeout=0.05)
+
+    assert not done
+    release.set()
+    await asyncio.wait_for(closing, timeout=1.0)
+    task = await delegating
+    assert task.result is not None and task.result.status == "cancelled"
+    assert heard == ["delegated", "completed:cancelled"]
+
+
+async def test_a_delegation_whose_end_the_close_cuts_returns_its_task(cut_unwind: float) -> None:
+    """The close began in the delegation's attach and the task's
+    ``on_complete`` runs past its grace: the close cuts that end, abandons
+    it once its unwind ran out, and the delegation, once the callback
+    returns, still returns its task, ended cancelled."""
+    heard: list[str] = []
+    kit, sms = await _kit(heard, close_grace=0.01)
+    release = asyncio.Event()
+
+    async def on_complete(result: Any) -> None:
+        await release.wait()
+
+    delegating = asyncio.create_task(
+        kit.delegate("r", "worker", "Go.", share_channels=["sms"], on_complete=on_complete)
+    )
+    await sms.inside.wait()
+    closing = asyncio.create_task(kit.close())
+    await _let_the_close_read_its_work()
+    sms.go.set()
+    await asyncio.wait_for(closing, timeout=1.0)
+
+    release.set()
+
+    task = await asyncio.wait_for(delegating, timeout=1.0)
+    assert task.result is not None and task.result.status == "cancelled"
 
 
 async def test_a_close_from_the_delegation_s_own_attach_does_not_wait_for_it() -> None:

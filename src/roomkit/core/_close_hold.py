@@ -5,12 +5,13 @@ Each of those calls (the creation of the task's child room, its agent's
 attach, each shared channel's) runs under the delegation's hold, which the
 close counts among the work it gives its grace, from the call's start. Once
 the close began during a call, the hold outlasts the call's end until the
-delegation returns: its task, announced, ended by then, cancelled. Whatever
-else the close waits for ends meanwhile, the delegation stays held; the
-caller's own work past the delegation's return is not held. The hold is no
-work of its own: the close counts it in its grace alone, so that it waits
-for the delegation no longer than that grace, and its cut has nothing of it
-to cut. A close called from the delegation's own calls does not wait for it.
+task's end has started, as the kit's own work: the task, announced, ends
+cancelled. Whatever else the close waits for ends meanwhile, the delegation
+stays held; neither its end's ``on_complete`` nor the caller's own work past
+the delegation's return is. The hold is no work of its own: the close counts
+it in its grace alone, so that it waits for the delegation no longer than
+that grace, and its cut has nothing of it to cut. A close called from the
+delegation's own calls does not wait for it.
 """
 
 from __future__ import annotations
@@ -49,7 +50,7 @@ class CloseHolds:
 class CloseHold:
     """One delegation's hold: taken at the start of a call that sets its
     task up, unless the close began already; let go after the call unless
-    the close began meanwhile, else once the delegation returns
+    the close began meanwhile, else once the task's end has started
     (:meth:`release`)."""
 
     def __init__(self, holds: CloseHolds, closing: Callable[[], bool]) -> None:
@@ -69,7 +70,8 @@ class CloseHold:
                 self.release()
 
     def release(self) -> None:
-        """The delegation returns: the close no longer holds it."""
+        """The task's end has started, or the delegation returns: the close
+        no longer holds it."""
         if self._hold is not None:
             self._holds.release(self._hold)
             self._hold = None

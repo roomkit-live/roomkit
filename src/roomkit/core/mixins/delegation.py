@@ -239,7 +239,7 @@ class DelegationHost(Protocol):
         _closed: Whether the framework is closing (no delegation starts).
         _close_holds: The delegations the framework's close found in one of
             the calls that set their task up, which it holds until each
-            returns, within its grace (RFC §23.3).
+            one's end has started, within its grace (RFC §23.3).
         _background_runs: The background work the framework holds until it
             ends, so its close cuts it (a hand-back under way included).
         _task_cancels: The ``cancel_task`` cancels under way, by task: the
@@ -496,7 +496,7 @@ class DelegationMixin(HelpersMixin):
         )
         start = time.monotonic()
         started = False
-        # The close found in one of its calls holds it until it returns.
+        # The close found in one of its calls holds it until its end starts.
         hold = CloseHold(self._close_holds, lambda: self._closed)
         try:
             await self._open_child_room(handle, parent_room, context, share_channels, hold)
@@ -505,7 +505,7 @@ class DelegationMixin(HelpersMixin):
                 # The kit's close began while the task was being set up: it
                 # ends as the close ends a running one, on both doors.
                 started = True
-                await self._end_inline_cancelled(handle, context, on_complete, span, start)
+                await self._end_under_close(handle, hold, context, on_complete, span, start)
                 return handle
             if wait:
                 started = True  # its run ends it, however it ends
@@ -818,6 +818,33 @@ class DelegationMixin(HelpersMixin):
         await _finish_cleanup(self._complete_inline(handle, result, on_complete, span))
         if caller_cut:
             raise asyncio.CancelledError
+
+    async def _end_under_close(
+        self,
+        handle: DelegatedTask,
+        hold: CloseHold,
+        context: dict[str, Any] | None,
+        on_complete: Any | None,
+        span: _DelegationSpan,
+        start: float,
+    ) -> None:
+        """End, cancelled, a task the kit's close met while it was set up:
+        as the kit's own work, which the close gives its grace and then
+        cuts, its *hold* let go as that end starts (RFC §23.3), so that an
+        ``on_complete`` that joins the close waits for no hold. A cut end
+        still returns the task to the delegation's caller."""
+
+        async def end() -> None:
+            hold.release()
+            await self._end_inline_cancelled(handle, context, on_complete, span, start)
+
+        try:
+            await run_to_its_end(
+                end(), held=self._decided_writes, name=f"roomkit-delegation-end-{handle.id}"
+            )
+        except KitClosedError:
+            # The close's cut is final; the delegation returns its task.
+            _tasks_logger.warning("Task %s: the close cut its end", handle.id)
 
     async def _end_inline_cancelled(
         self,

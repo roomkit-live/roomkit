@@ -618,7 +618,8 @@ class RoomKit(
         # gives them its grace, then cuts them (RFC §12.10.4).
         self._decided_writes: set[asyncio.Task[Any]] = set()
         # The delegations close() found in one of the calls that set their
-        # task up: held, within its grace, until each returns (RFC §23.3).
+        # task up: held, within its grace, until each one's end has started
+        # (RFC §23.3).
         self._close_holds = CloseHolds()
         # The ``cancel_task`` cancels under way, by task: the channels whose
         # calls asked are not handed the cancellation back (RFC §23.4).
@@ -984,8 +985,8 @@ class RoomKit(
     def _held_work(self) -> set[asyncio.Future[Any]]:
         """What the close's grace waits for: the kit's work still running
         and the delegations it found in one of the calls that set their task
-        up, each held until it returns (RFC §23.3), but the ones the current
-        close is called from."""
+        up, each held until its end has started (RFC §23.3), but the ones the
+        current close is called from."""
         return {*self._running_work(), *self._close_holds.waited(spared_by_close())}
 
     def _cut_running_work(self) -> set[asyncio.Task[Any]]:
