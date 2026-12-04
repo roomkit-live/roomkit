@@ -19,7 +19,8 @@ work:
   the dynamic scope it walks, the values ``enum`` and ``const`` compare, the
   comparisons ``uniqueItems`` makes, and each error it writes, by the length
   of its message;
-- each pattern a check searches, compiled once per check;
+- each pattern a check searches, compiled once per check, and each search,
+  by the length of the string it scans;
 - in ``unevaluatedProperties`` and ``unevaluatedItems``, each subschema
   their gathering of what was evaluated visits, with the work it does there
   on the value's members or items.
@@ -84,6 +85,8 @@ SCOPED = 6
 scope it walks, an anchor looked up there."""
 COMPILED = 16
 """The steps compiling a pattern takes, beside one for each of its characters."""
+SEARCHED = 256
+"""Characters of a string a pattern's search scans in one step."""
 
 
 class TooCostlyError(Exception):
@@ -183,6 +186,7 @@ def search(pattern: str, string: str) -> re.Match[str] | None:
     budget = _BUDGET.get()
     if budget is None:
         return re.search(pattern, string)
+    budget.charge(len(string) // SEARCHED)
     return budget.compiled(pattern).search(string)
 
 

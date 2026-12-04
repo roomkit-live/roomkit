@@ -281,6 +281,11 @@ _PAST_ITS_BUDGET = {
         {"$schema": _D7, "items": {"allOf": [{}] * 200}},
         [0] * 10,
     ),
+    # One string searched again and again: each search scans it whole.
+    "a-long-string-searched-by-each-pattern": (
+        {"allOf": [{"pattern": "b$"}] * 100},
+        "b" * 10_000,
+    ),
     # More patterns than re keeps: each is compiled once per check, counted.
     "more-patterns-than-re-keeps": (
         {
@@ -497,6 +502,22 @@ _WITHIN_ITS_BUDGET = {
         {"additionalProperties": {"type": "integer"}, "unevaluatedProperties": False},
         {f"k{i}": i for i in range(3000)},
     ),
+    "patterns-on-many-short-strings": (
+        {
+            "items": {
+                "properties": {
+                    "id": {"pattern": "^[a-z]+-[0-9]+$"},
+                    "email": {"pattern": "^[^@]+@[^@]+$"},
+                },
+                "patternProperties": {"^x-": {"type": "string"}},
+            }
+        },
+        [
+            {"id": f"item-{i}", "email": f"user{i}@example.invalid", "x-n": "v"}
+            for i in range(1000)
+        ],
+    ),
+    "a-pattern-on-a-long-string": ({"pattern": "b$"}, "b" * 4_000_000),
 }
 
 
