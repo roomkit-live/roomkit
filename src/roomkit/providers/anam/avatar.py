@@ -209,8 +209,11 @@ class AnamAvatarProvider(AvatarProvider):
         Args:
             pcm_data: Raw PCM int16 LE audio bytes.
             sample_rate: Ignored (uses constructor's ``audio_sample_rate``).
+
+        Nothing is sent once stop() has begun, even one cut short: its
+        session is being closed.
         """
-        if self._audio_stream is not None:
+        if self._started and self._audio_stream is not None:
             self._schedule_async(self._audio_stream.send_audio_chunk(pcm_data))
         return []
 
@@ -220,7 +223,7 @@ class AnamAvatarProvider(AvatarProvider):
         Must be called when TTS finishes, otherwise the avatar
         freezes waiting for more audio.
         """
-        if self._audio_stream is not None:
+        if self._started and self._audio_stream is not None:
             self._schedule_async(self._audio_stream.end_sequence())
 
     def flush(self) -> list[Any]:
@@ -238,8 +241,6 @@ class AnamAvatarProvider(AvatarProvider):
         self._started = False
         await cancel_and_wait(self._video_task)
         await self._close_session()
-        self._session = None
-        self._audio_stream = None
         self._client = None
         logger.info("Anam avatar stopped")
 
@@ -248,7 +249,7 @@ class AnamAvatarProvider(AvatarProvider):
         that a close cancelled midway is done by the next start() or stop()
         rather than leaving the session open. A close that fails is logged,
         by its class alone (the SDK's words may carry the key), and the
-        connection is dropped."""
+        connection is dropped. The session and its audio input go with it."""
         ctx = self._ctx
         if ctx is None:
             return
@@ -257,6 +258,8 @@ class AnamAvatarProvider(AvatarProvider):
         except Exception as exc:
             logger.warning("Anam avatar: closing the session failed (%s)", type(exc).__name__)
         self._ctx = None
+        self._session = None
+        self._audio_stream = None
 
     # -- Async scheduling ------------------------------------------------------
 

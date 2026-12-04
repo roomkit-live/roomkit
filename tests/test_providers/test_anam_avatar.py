@@ -41,8 +41,9 @@ class _Connection:
         self._open = True
         stream: asyncio.Queue[Any] = asyncio.Queue()
         sessions._streams.append(stream)
+        audio = _AudioInput(sessions, sessions.opened)
         return SimpleNamespace(
-            create_agent_audio_input_stream=lambda _: SimpleNamespace(),
+            create_agent_audio_input_stream=lambda _: audio,
             video_frames=lambda: sessions._read(stream),
         )
 
@@ -58,6 +59,22 @@ class _Connection:
             sessions.closed += 1
 
 
+class _AudioInput:
+    """A session's audio input: what reaches it lands in the SDK's
+    ``audio``, as ``(session, "chunk" or "end")``, sessions counted from 1."""
+
+    def __init__(self, sessions: _AnamSessions, session: int) -> None:
+        self._sessions = sessions
+        self._session = session
+
+    async def send_audio_chunk(self, pcm: bytes) -> None:
+        self._sessions.audio.append((self._session, "chunk"))
+        self._sessions.audio_sent.set()
+
+    async def end_sequence(self) -> None:
+        self._sessions.audio.append((self._session, "end"))
+
+
 class _AnamSessions:
     """A fake anam SDK: it counts the sessions opened and closed, the exits
     of its connections and the video streams still read; a frame shown
@@ -65,12 +82,16 @@ class _AnamSessions:
     given. ``hold("open")`` holds the next connection, ``hold("end")`` the
     next end of a video stream, ``hold("close")`` the next exit of a
     connection, until ``release()``; ``held`` is set once one is held.
-    ``fail_close`` makes the next exit raise, its session left open."""
+    ``fail_close`` makes the next exit raise, its session left open.
+    ``audio`` keeps the audio each session received; ``audio_sent`` is set
+    once a chunk is."""
 
     def __init__(self) -> None:
         self.opened = 0
         self.closed = 0
         self.exits = 0
+        self.audio: list[tuple[int, str]] = []
+        self.audio_sent = asyncio.Event()
         self.fail_close = False
         self.reading = 0
         self.personas: list[dict[str, Any]] = []
@@ -203,7 +224,8 @@ class TestAnamAvatarProvider:
     ) -> None:
         """A stop cancelled while it waits for the video to end, or while the
         SDK closes the session, leaves the session to the next start() or
-        stop() to close (RMK-2390): it was dropped, open and paid for."""
+        stop() to close (RMK-2390): it was dropped, open and paid for. The
+        audio fed meanwhile reaches no session: it reached that one."""
         sessions = _AnamSessions()
         monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
         provider = AnamAvatarProvider(self._make_config())
@@ -216,12 +238,17 @@ class TestAnamAvatarProvider:
         sessions.release()
         with pytest.raises(asyncio.CancelledError):
             await asyncio.wait_for(stopping, 1)
+        provider.feed_audio(b"\x01\x00")
+        provider.end_turn()
 
         await provider.start(b"")
+        provider.feed_audio(b"\x02\x00")
+        await asyncio.wait_for(sessions.audio_sent.wait(), 1)
         await provider.stop()
 
         assert sessions.opened == sessions.closed == 2
         assert sessions.reading == 0
+        assert sessions.audio == [(2, "chunk")]
 
     async def test_a_failed_close_is_logged_without_the_key(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
