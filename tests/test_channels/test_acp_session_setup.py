@@ -446,6 +446,53 @@ class TestARefusedValueFailsClosed:
         assert "session-1 was not set up and stays open" in caplog.text
         await channel.close()
 
+    @pytest.mark.parametrize(
+        ("rebuilt", "refused", "log"),
+        [
+            (
+                False,
+                "session-1",
+                ["new session-1", "close session-1", "closed session-1"]
+                + ["new session-2", "prompt session-2"],
+            ),
+            (
+                True,
+                "session-2",
+                ["new session-1", "close session-1", "closed session-1"]
+                + ["new session-2", "close session-2", "closed session-2"]
+                + ["new session-3", "prompt session-3"],
+            ),
+        ],
+        ids=["first", "rebuild"],
+    )
+    async def test_a_cancel_during_the_refused_sessions_close_never_opens_the_next_first(
+        self, tmp_path: Any, rebuilt: bool, refused: str, log: list[str]
+    ) -> None:
+        # Item 7: the refused session's close is waited for before the room's
+        # next session, a cancel landing meanwhile included; the turn ends.
+        agent = _CutSetupAgent(refused, refuses=True)
+        async with _served(agent, invalidates_first_prompt=rebuilt) as transport:
+            channel = ACPChannel(
+                "acp-agent", transport=transport, cwd=tmp_path, session_config={"mode": "plan"}
+            )
+            kit = await _room(channel)
+            try:
+                first = asyncio.create_task(_say(kit, "hello"))
+                await asyncio.wait_for(agent.closing.wait(), 1)
+                await channel.cancel(ROOM)
+                await asyncio.wait_for(first, 1)
+
+                second = asyncio.create_task(_say(kit, "again"))
+                # Nothing can be awaited for a request that must not come: bounded.
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(agent.reopened.wait(), 0.05)
+                agent.answer_close.set()
+                await asyncio.wait_for(second, 1)
+                assert agent.log == log
+            finally:
+                agent.answer_close.set()
+                await kit.close()
+
     async def test_a_refused_host_value_fails_the_rooms_next_session(self, tmp_path: Any) -> None:
         channel, connection, transport, agent = _setup(tmp_path)
         await channel.set_config_option(ROOM, "model", "sonnet")
@@ -692,14 +739,16 @@ async def _drain(stream: Any) -> None:
 
 
 class _CutSetupAgent(acp.Agent):
-    """A real ACP agent that holds the setup of the session *cut*, then its close.
+    """A real ACP agent that holds the setup of the session *cut*, or refuses
+    it, then holds its close.
 
     It logs, in order, the sessions it opens, the closes it takes and answers,
     and the prompts: what the channel asked of it while the close was held.
     """
 
-    def __init__(self, cut: str) -> None:
+    def __init__(self, cut: str, *, refuses: bool = False) -> None:
         self.cut = cut
+        self.refuses = refuses
         self.log: list[str] = []
         self.configuring = asyncio.Event()
         self.closing = asyncio.Event()
@@ -724,6 +773,8 @@ class _CutSetupAgent(acp.Agent):
         self, config_id: str, session_id: str, value: str | bool, **kwargs: Any
     ) -> SetSessionConfigOptionResponse:
         if session_id == self.cut:
+            if self.refuses:
+                raise acp.RequestError.invalid_params({"configId": config_id})
             self.configuring.set()
             await asyncio.Event().wait()  # a cancel cuts this setup
         return SetSessionConfigOptionResponse(config_options=[])
