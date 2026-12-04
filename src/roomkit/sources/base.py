@@ -113,10 +113,11 @@ class SourceProvider(ABC):
 
         To the kit the source is attached to, returning on its own ends the
         source: the kit lets it go, out of ``list_sources()``, announces it
-        ``source_disconnected`` if it was announced connected, and never
-        starts it again. Raising is a failure: the kit announces the
-        connection over, if one was announced, emits ``source_error`` and,
-        with ``auto_restart``, calls ``start()`` again.
+        ``source_disconnected`` if it was announced connected, then
+        ``source_detached``, and never starts it again. Raising is a
+        failure: the kit announces the connection over, if one was
+        announced, emits ``source_error`` and, with ``auto_restart``, calls
+        ``start()`` again.
 
         Args:
             emit: Callback to emit messages into RoomKit. Returns InboundResult

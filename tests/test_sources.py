@@ -1113,11 +1113,11 @@ class TestSourceFrameworkEvents:
         # The kit hears no status of a source on the bare SourceProvider
         # interface: one that connects and ends, on its own (RMK-2395) or
         # detached (RMK-2195), is announced neither connected nor
-        # disconnected.
+        # disconnected, only detached.
         kit = RoomKit()
         source = MockSource()
         events: list[str] = []
-        for name in ("source_connected", "source_disconnected"):
+        for name in ("source_connected", "source_disconnected", "source_detached"):
 
             @kit.on(name)
             async def record(event) -> None:
@@ -1128,13 +1128,13 @@ class TestSourceFrameworkEvents:
             await until(lambda: source.status is SourceStatus.CONNECTED)
             if end == "its-own":
                 source._stop_event.set()
-                await until(lambda: kit.list_sources() == {})
+                await until(lambda: events == ["detached"])
             else:
                 await kit.detach_source("ch1")
         finally:
             await kit.close()
 
-        assert events == []
+        assert events == ["detached"]
 
     @pytest.mark.parametrize("news", ["connected", "disconnected", "detach"])
     async def test_a_source_s_news_still_told_at_the_close_is_cut_after_the_grace(
@@ -1233,10 +1233,11 @@ class TestSourceFrameworkEvents:
     @pytest.mark.parametrize(
         ("end", "expected"),
         [
-            ("its_own", ["attached", "connected", "disconnected"]),
+            ("its_own", ["attached", "connected", "disconnected", "detached"]),
             ("detach", ["attached", "connected", "disconnected", "detached"]),
             ("close", ["attached", "connected", "disconnected", "detached"]),
             # Only a connection announced is announced disconnected (RMK-2195).
+            ("its_own-unconnected", ["attached", "detached"]),
             ("detach-unconnected", ["attached", "detached"]),
             ("close-unconnected", ["attached", "detached"]),
         ],
@@ -1245,15 +1246,16 @@ class TestSourceFrameworkEvents:
         self, end: str, expected: list[str]
     ) -> None:
         # RFC §8.2 RK-8.2-015: a source whose start() returns on its own has
-        # disconnected, and the kit lets it go (RMK-2395); a detach or the
-        # kit's close tells it once, the start() they end telling nothing more.
+        # disconnected, and the kit lets it go: it is announced detached
+        # after it (RMK-2395); a detach or the kit's close tells it once,
+        # the start() they end telling nothing more.
         kit = RoomKit()
         source = _GatedSource(connects="unconnected" not in end)
         events: list[str] = []
-        connected, disconnected = asyncio.Event(), asyncio.Event()
-        told = {"source_connected": connected, "source_disconnected": disconnected}
+        connected, detached = asyncio.Event(), asyncio.Event()
+        told = {"source_connected": connected, "source_detached": detached}
 
-        for name in ("source_attached", "source_detached", *told):
+        for name in ("source_attached", "source_disconnected", *told):
 
             @kit.on(name)
             async def record(event) -> None:
@@ -1268,9 +1270,9 @@ class TestSourceFrameworkEvents:
                 await asyncio.wait_for(connected.wait(), 1)
             else:
                 await until(lambda: source.status is SourceStatus.CONNECTING)
-            if end == "its_own":
+            if end.startswith("its_own"):
                 source.end()
-                await asyncio.wait_for(disconnected.wait(), 1)
+                await asyncio.wait_for(detached.wait(), 1)
                 assert kit.list_sources() == {}
             elif end.startswith("detach"):
                 await kit.detach_source("ch1")

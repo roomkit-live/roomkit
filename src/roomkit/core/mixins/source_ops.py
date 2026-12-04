@@ -96,10 +96,9 @@ class SourceOpsMixin(HelpersMixin):
         and is announced neither way. ``source_error`` follows each time
         ``start()`` raises while the kit is open, and ``source_exhausted``
         when the restarts are spent. A detach, the kit's close included,
-        tells ``source_disconnected``, if owed, then ``source_detached``,
-        after the news of the source being told; a ``start()`` that returns
-        on its own ends the source, which the kit lets go:
-        ``source_disconnected``.
+        ends the source, and so does a ``start()`` that returns on its own,
+        which the kit lets go: ``source_disconnected``, if owed, then
+        ``source_detached``, told after the news of the source being told.
 
         Args:
             channel_id: The channel ID to associate with this source.
@@ -334,22 +333,14 @@ class SourceOpsMixin(HelpersMixin):
 
     def _let_ended_source_go(self, channel_id: str, source: SourceProvider) -> None:
         """*source*'s start() returned on its own: the kit lets it go, and
-        announces it disconnected, if it was announced connected (RFC
-        §8.2), as its running work, which the close waits for or cuts (RFC
-        §12.10.4). A start() that a detach or the close ended is theirs to
-        tell: they took the source back first."""
+        tells its end as a detach does (RFC §8.2, RMK-2395). A start() that
+        a detach or the close ended is theirs to tell: they took the source
+        back first."""
         if self._sources.get(channel_id) is not source:
             return
         del self._sources[channel_id]
         self._source_tasks.pop(channel_id, None)
-        announcer = self._stop_announcing(source)
-        if announcer is None:
-            return  # never announced connected, so never disconnected
-        task = start_named(
-            announcer.run_ended(left=True), name=f"roomkit-source-ended-{channel_id}"
-        )
-        task.add_done_callback(self._pending_hook_tasks.discard)
-        self._pending_hook_tasks.add(task)
+        self._tell_end(channel_id, source, self._stop_announcing(source))
 
     def _tell_end(
         self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer | None
