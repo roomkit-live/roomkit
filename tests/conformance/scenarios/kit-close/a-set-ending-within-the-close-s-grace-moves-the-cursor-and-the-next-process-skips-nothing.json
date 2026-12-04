@@ -1,0 +1,172 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-set-ending-within-the-close-s-grace-moves-the-cursor-and-the-next-process-skips-nothing",
+  "title": "A delivery set that ends within its process's close grace has run: its index moves the room's delivery cursor, and the next process's lane delivers at once, skipping nothing",
+  "rules": [
+    "§12.10.4",
+    "§13.5 Delivery lanes across processes",
+    "§8.2"
+  ],
+  "requirements": [
+    "RK-12.10.4-063",
+    "RK-12.10.4-226",
+    "RK-13.5-027",
+    "RK-13.5-028",
+    "RK-13.5-035",
+    "RK-8.2-023",
+    "RK-8.2-026"
+  ],
+  "notes": "The converse of kit-close/a-set-the-close-cut-holds-the-cursor-until-the-next-process-skips-it. The process p1 sends `quick`, index 0, held at `held`; p1's close starts, then the gate opens and ws's send ends at once, within p1's grace (2 s): the call reads kit_closed, under way as the close started, its ws target sent, and the set's index moves the room's cursor. The run's kit, over the same store, then takes `next`, index 1: its lane finds the cursor at 0 and delivers it at once, emitting no delivery_skipped. The framework events are the run's kit's; p1's are not recorded.",
+  "setup": {
+    "kit": {
+      "delivery_gap_timeout_ms": 50
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "deliver": [
+          {
+            "when": {
+              "text": "quick"
+            },
+            "gate": "held"
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "processes": [
+      {
+        "id": "p1",
+        "close_grace_ms": 2000
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "kit": "p1",
+      "room_id": "room-1",
+      "background": true,
+      "as": "quick",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "quick"
+        }
+      }
+    },
+    {
+      "wait_for": "held"
+    },
+    {
+      "call": "close",
+      "kit": "p1",
+      "background": true,
+      "as": "closing"
+    },
+    {
+      "open": "held"
+    },
+    {
+      "await": "quick",
+      "expect": {
+        "result": {
+          "event": {
+            "index": 0
+          },
+          "cancellation_reason": "kit_closed",
+          "delivery_results": {
+            "ws": {
+              "status": "sent"
+            }
+          }
+        }
+      }
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "next"
+        }
+      },
+      "expect": {
+        "result": {
+          "event": {
+            "index": 1
+          },
+          "delivery_results": {
+            "ws": {
+              "status": "sent"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "ws": [
+          {
+            "content": {
+              "body": "quick"
+            }
+          },
+          {
+            "content": {
+              "body": "next"
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "delivery_succeeded",
+          "channel_id": "ws"
+        },
+        "event_processed"
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "latest_index": 1,
+        "delivered_index": 1
+      }
+    }
+  }
+}

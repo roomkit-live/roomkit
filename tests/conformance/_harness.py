@@ -307,6 +307,15 @@ KIT_CALLS = frozenset(
 OpenProcess = Callable[[], Awaitable[tuple[ConversationStore, RoomLockManager]]]
 
 
+def _close_grace(process: Mapping[str, Any]) -> dict[str, Any]:
+    """The ``close_grace`` keyword the kit of a process of ``setup.processes``
+    is built with, as its ``close_grace_ms`` names it (README, ``processes``);
+    the kit's default without one."""
+    if "close_grace_ms" not in process:
+        return {}
+    return {"close_grace": process["close_grace_ms"] / 1000}
+
+
 class Harness:
     """One run of one scenario."""
 
@@ -924,6 +933,7 @@ class Harness:
             lock_manager=lock_manager,
             **self.executors.process_options(process_id),
             **verification_options(self._process_spec(process_id)),
+            **_close_grace(self._process_spec(process_id)),
         )
         self._publications.watch(kit)
         for channel in self.scenario.get("setup", {}).get("channels", []):

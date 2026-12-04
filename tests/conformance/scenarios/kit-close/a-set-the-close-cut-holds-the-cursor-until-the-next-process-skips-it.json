@@ -1,0 +1,179 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-set-the-close-cut-holds-the-cursor-until-the-next-process-skips-it",
+  "title": "A delivery set a process's close cut past its grace has not run: its index holds the room's delivery cursor, and the next process's lane waits on it as on any hole, then forces the cursor past it after the gap timeout and emits delivery_skipped",
+  "rules": [
+    "§12.10.4",
+    "§13.5 Delivery lanes across processes",
+    "§8.2"
+  ],
+  "requirements": [
+    "RK-12.10.4-052",
+    "RK-12.10.4-062",
+    "RK-12.10.4-226",
+    "RK-13.5-027",
+    "RK-13.5-035",
+    "RK-8.2-023",
+    "RK-8.2-026"
+  ],
+  "notes": "The process p1 is restarted first: its close_grace_ms (100 ms) is its restarted kit's. It sends `slow`, index 0, held at `held`; once the gate opens, ws's send waits 2 s, past p1's grace but within the 5 s a kit without one would give it: p1's close cuts the set, its ws target failed, kit_closed. The run's kit, over the same store, then takes `next`, index 1: its lane finds the cursor below index 0, which no lane runs, waits on it for its gap timeout (50 ms), forces the cursor past it, emitting delivery_skipped from 0 to 0, then delivers `next` and moves the cursor to 1. The framework events are the run's kit's; p1's are not recorded. ws's deliveries are the sends each process's ws was handed, `slow`'s cut included.",
+  "setup": {
+    "kit": {
+      "delivery_gap_timeout_ms": 50
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "deliver": [
+          {
+            "when": {
+              "text": "slow"
+            },
+            "gate": "held",
+            "delay_ms": 2000
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "processes": [
+      {
+        "id": "p1",
+        "close_grace_ms": 100
+      }
+    ]
+  },
+  "steps": [
+    {
+      "restart_process": "p1"
+    },
+    {
+      "call": "process_inbound",
+      "kit": "p1",
+      "room_id": "room-1",
+      "background": true,
+      "as": "slow",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "slow"
+        }
+      }
+    },
+    {
+      "wait_for": "held"
+    },
+    {
+      "open": "held"
+    },
+    {
+      "call": "close",
+      "kit": "p1",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "await": "slow",
+      "expect": {
+        "result": {
+          "event": {
+            "index": 0
+          },
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "kit_closed",
+                "retryable": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "next"
+        }
+      },
+      "expect": {
+        "result": {
+          "event": {
+            "index": 1
+          },
+          "delivery_results": {
+            "ws": {
+              "status": "sent"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "ws": [
+          {
+            "content": {
+              "body": "slow"
+            }
+          },
+          {
+            "content": {
+              "body": "next"
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "delivery_skipped",
+          "from_index": 0,
+          "to_index": 0
+        },
+        {
+          "event": "delivery_succeeded",
+          "channel_id": "ws"
+        },
+        "event_processed"
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "latest_index": 1,
+        "delivered_index": 1
+      }
+    }
+  }
+}

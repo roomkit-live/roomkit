@@ -143,7 +143,7 @@ SETUP = {
     "capture_sources",
     "virtual_clock",
 }
-PROCESS = {"id", "verification_policy", "store"}
+PROCESS = {"id", "verification_policy", "store", "close_grace_ms"}
 EVENT_HANDLER = {"event", "reactions"}
 EVENT_HANDLER_REACTION = {"when", "repeat", "registers", "spawn", "gate", "do"}
 EXECUTOR = {
