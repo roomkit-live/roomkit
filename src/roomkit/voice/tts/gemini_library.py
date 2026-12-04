@@ -38,6 +38,7 @@ from typing import Any
 from roomkit.models.event import AudioContent
 from roomkit.providers.gemini.sdk import build_genai_client, close_genai_client
 from roomkit.providers.gemini.voices import voice_info_from_catalog
+from roomkit.providers.utils import parse_data_uri
 from roomkit.voice.tts.library import CustomVoice, VoiceAudio, VoiceConsentError, VoiceLibrary
 
 logger = logging.getLogger("roomkit.voice.tts.gemini_library")
@@ -263,7 +264,7 @@ async def _replication_wav(audio: VoiceAudio, label: str) -> bytes:
         url = audio.url
         if not url.startswith("data:"):
             raise ValueError(f"{label} must carry its audio as a data: URL, not {url[:30]!r}")
-        wav = base64.b64decode(url.split(",", 1)[1])
+        wav = parse_data_uri(url)[1]
     try:
         with wave.open(io.BytesIO(wav), "rb") as reader:
             shape = (reader.getframerate(), reader.getnchannels(), reader.getsampwidth())

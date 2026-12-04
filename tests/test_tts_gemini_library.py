@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
+from urllib.parse import quote_from_bytes
 
 import pytest
 
@@ -147,12 +148,21 @@ class TestDesign:
 
 
 class TestReplication:
-    async def test_both_recordings_travel_as_wav(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize(
+        "consent",
+        [_audio(), AudioContent(url=f"data:audio/wav,{quote_from_bytes(WAV_24K)}")],
+        ids=["base64", "percent-encoded"],
+    )
+    async def test_both_recordings_travel_as_wav(
+        self, tmp_path: Path, consent: AudioContent
+    ) -> None:
+        """A ``data:`` URL without ``;base64`` holds percent-encoded octets
+        (RFC 2397): it was read as base64, and refused as no WAV (RMK-2419)."""
         sample = tmp_path / "sample.wav"
         sample.write_bytes(WAV_24K)
         library, fake = _library(create=_created(type="replicated"))
 
-        custom = await library.replicate_voice(sample, _audio(), name="Sylvain")
+        custom = await library.replicate_voice(sample, consent, name="Sylvain")
 
         replicated = fake.created[0]["voice"]["replicated"]
         assert base64.b64decode(replicated["source_audio"]["data"]) == WAV_24K
@@ -202,6 +212,18 @@ class TestReplication:
 
         with pytest.raises(ValueError, match=message):
             await library.replicate_voice(wav, WAV_24K)
+
+        assert fake.created == []
+
+    async def test_a_data_url_that_does_not_decode_is_refused_before_any_call(self) -> None:
+        """A base64 payload with a character outside the alphabet is refused,
+        where the reader skipped it and read what was left (RMK-2419)."""
+        library, fake = _library()
+        payload = base64.b64encode(WAV_24K).decode()
+        corrupt = AudioContent(url=f"data:audio/wav;base64,{payload[:40]}*{payload[40:]}")
+
+        with pytest.raises(ValueError, match="not valid base64"):
+            await library.replicate_voice(corrupt, WAV_24K)
 
         assert fake.created == []
 

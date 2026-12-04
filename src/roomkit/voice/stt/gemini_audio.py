@@ -25,6 +25,7 @@ from pathlib import Path
 from typing import Any
 from urllib.parse import urlparse
 
+from roomkit.providers.utils import parse_data_uri
 from roomkit.voice.tts.audio_utils import wrap_wav
 
 # The provider's logger, so the upload and cleanup lines keep the name they
@@ -196,11 +197,12 @@ async def _part_from_url(
     url: str, *, max_inline_bytes: int, upload_timeout: float, get_client: ClientFactory
 ) -> tuple[dict[str, Any], str | None]:
     if url.startswith("data:"):
-        header, _, payload = url.partition(",")
-        mime = header[5:].split(";", 1)[0] or "audio/wav"
+        # Its bytes, read as every provider reads a data: URI, go as base64.
+        mime, raw = parse_data_uri(url, fallback_mime="audio/wav")
         if mime not in SUPPORTED_MIME_TYPES:
             raise ValueError(f"Unsupported audio mime type in data URL: {mime}")
-        return ({"type": "audio", "data": payload, "mime_type": mime}, None)
+        data = base64.b64encode(raw).decode()
+        return ({"type": "audio", "data": data, "mime_type": mime}, None)
 
     parsed = urlparse(url)
     if parsed.scheme in ("", "file"):

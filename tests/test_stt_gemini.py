@@ -258,17 +258,36 @@ class TestInputPaths:
 
         assert client.files.deleted == ["files/abc123"]
 
-    async def test_data_url_is_inlined_with_its_own_mime(self) -> None:
+    @pytest.mark.parametrize(
+        "url",
+        [
+            f"data:audio/wav;base64,{base64.b64encode(b'RIFFfake').decode()}",
+            "data:audio/wav;BASE64,UklG RmZh\na2U",  # wrapped, unpadded
+            "data:audio/wav,RIFF%66ake",
+        ],
+        ids=["base64", "base64-as-written", "percent-encoded"],
+    )
+    async def test_data_url_is_inlined_with_its_own_mime(self, url: str) -> None:
+        """The payload goes as the base64 of the bytes the URI carries: a
+        URI without ``;base64`` holds percent-encoded octets (RFC 2397),
+        which went to Google as if they were base64 (RMK-2419)."""
         provider, client = _provider()
-        payload = base64.b64encode(b"RIFFfake").decode()
 
-        await provider.transcribe_recording(
-            AudioContent(url=f"data:audio/wav;base64,{payload}", mime_type="audio/wav")
-        )
+        await provider.transcribe_recording(AudioContent(url=url, mime_type="audio/wav"))
 
         audio = client.interactions.calls[0]["input"][0]
-        assert audio["data"] == payload
+        assert audio["data"] == base64.b64encode(b"RIFFfake").decode()
         assert audio["mime_type"] == "audio/wav"
+
+    async def test_a_data_url_that_does_not_decode_is_refused_before_any_call(self) -> None:
+        provider, client = _provider()
+
+        with pytest.raises(ValueError, match="not valid base64"):
+            await provider.transcribe_recording(
+                AudioContent(url="data:audio/wav;base64,QUJDM", mime_type="audio/wav")
+            )
+
+        assert client.interactions.calls == []
 
     async def test_raw_frame_is_sent_as_wav_carrying_its_rate(self) -> None:
         """The dedicated recogniser refuses bare ``audio/l16`` (verified
