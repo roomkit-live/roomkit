@@ -737,9 +737,16 @@ class TestBatch:
             (400, {"error": "nope"}, None, "(400): nope", False),
             (400, {"error": ["nope"]}, None, "nope", False),
             (400, ["nope"], None, "nope", False),
-            # A long text is cut to 200 characters, as a frame's is.
+            # A long text, and the error's code and type, are cut to 200
+            # characters, as a frame's are.
             (400, {"error": "n" * 5000}, None, "(400): " + "n" * 200, False),
-            (400, {"error": {"message": "n" * 5000}}, None, "(400): " + "n" * 200, False),
+            (
+                400,
+                {"error": {"message": "n" * 5000, "code": "c" * 5000, "type": "t" * 5000}},
+                "c" * 200,
+                "(400): " + "n" * 200,
+                False,
+            ),
         ],
         ids=[
             "402",
@@ -749,7 +756,7 @@ class TestBatch:
             "error-list",
             "body-list",
             "error-text-long",
-            "error-message-long",
+            "error-object-long",
         ],
     )
     async def test_transcribe_maps_error_bodies(
@@ -766,6 +773,7 @@ class TestBatch:
         assert text in str(info.value)
         assert info.value.retryable is retryable
         assert len(str(info.value)) < 300
+        assert len(info.value.error_type or "") <= 200
 
     async def test_transcribe_decodes_a_wav_data_uri_locally(self) -> None:
         buffer = io.BytesIO()

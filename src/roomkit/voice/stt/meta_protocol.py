@@ -241,12 +241,12 @@ def http_error(response: Any) -> MetaSTTError:
     """
     error = _error_object(response)
     status = response.status_code
-    # Bounded as a frame's text is: a gateway's body may be megabytes long.
+    # Bounded as a frame's texts are: a gateway's body may be megabytes long.
     message = str(error.get("message") or response.text)[:200]
     return MetaSTTError(
         f"Meta STT request failed ({status}): {message}",
-        code=error.get("code"),
-        error_type=error.get("type"),
+        code=_cut(error.get("code")),
+        error_type=_cut(error.get("type")),
         retryable=status == 429 or status >= 500,
         status_code=status,
     )
