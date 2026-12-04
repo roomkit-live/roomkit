@@ -213,7 +213,8 @@
                       ]
                     }
                   ]
-                }
+                },
+                "gate": "mode_answer"
               }
             ],
             "prompts": [
@@ -292,6 +293,9 @@
       "open": "opening"
     },
     {
+      "wait_for": "mode_answer"
+    },
+    {
       "await": "model",
       "expect": {
         "result": {
@@ -299,6 +303,9 @@
           "mode": "auto"
         }
       }
+    },
+    {
+      "open": "mode_answer"
     },
     {
       "await": "mode",

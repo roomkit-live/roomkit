@@ -152,7 +152,8 @@
                       ]
                     }
                   ]
-                }
+                },
+                "gate": "mode_answer"
               }
             ]
           }
@@ -218,6 +219,9 @@
       "open": "opening"
     },
     {
+      "wait_for": "mode_answer"
+    },
+    {
       "await": "model",
       "expect": {
         "result": {
@@ -225,6 +229,9 @@
           "mode": "auto"
         }
       }
+    },
+    {
+      "open": "mode_answer"
     },
     {
       "await": "mode",
