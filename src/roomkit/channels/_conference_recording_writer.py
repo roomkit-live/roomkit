@@ -308,27 +308,34 @@ class TrackWriter:
         moment the next call enters it. So it is re-read after every wait, until
         there is nothing left or the budget is gone.
         """
-        deadline = _clock.monotonic() + timeout
-        while True:
-            pending = [call for call in self._in_recorder if not call.done()]
-            if not pending:
-                return True
-            remaining = deadline - _clock.monotonic()
-            if remaining <= 0:
-                logger.error(
-                    "%d call(s) to the recorder for track %s have not returned %.1fs after "
-                    "the recording was closed. The recorder is not being released: a "
-                    "provider freed while a call is running in it is a crash rather than an "
-                    "error",
-                    len(pending),
-                    self._track.id,
-                    timeout,
-                )
-                return False
-            # On the media clock, as the recording's own budgets: running out
-            # of it ends this wait only, never the calls it waits for.
-            with contextlib.suppress(TimeoutError):
-                await _clock.wait_for(asyncio.wait(pending), remaining)
+        if not self.unsettled:
+            return True
+        try:
+            # One wait on the media clock for the whole budget, as the
+            # recording's own budgets. Not a deadline re-read off the clock:
+            # in float seconds, what is left of it can come out one ulp above
+            # zero once the budget is spent, and waiting that ulp outlasts the
+            # budget (RMK-2236). Running out of it ends this wait only, never
+            # the calls it waits for.
+            await _clock.wait_for(self._quiesce(), timeout)
+        except TimeoutError:
+            logger.error(
+                "%d call(s) to the recorder for track %s have not returned %.1fs after "
+                "the recording was closed. The recorder is not being released: a "
+                "provider freed while a call is running in it is a crash rather than an "
+                "error",
+                sum(1 for call in self._in_recorder if not call.done()),
+                self._track.id,
+                timeout,
+            )
+            return False
+        return True
+
+    async def _quiesce(self) -> None:
+        """Return once no call of this writer's is running in the recorder,
+        reading them again after every wait: see :meth:`settle`."""
+        while pending := [call for call in self._in_recorder if not call.done()]:
+            await asyncio.wait(pending)
 
     # -------------------------------------------------------------------------
     # The writer's own task

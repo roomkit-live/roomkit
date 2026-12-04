@@ -20,6 +20,7 @@ import contextlib
 import logging
 import struct
 import threading
+import time
 from typing import TYPE_CHECKING
 
 import pytest
@@ -1157,7 +1158,13 @@ class TestTheReleaseWaitRunsOnTheMediaClock:
             room_id=ROOM,
             max_queued_frames=4,
         )
-        clock = VirtualClock()
+        # A start at which a deadline taken in float seconds outlasts the
+        # budget: the wait starts at 1020.015838226 s, and 1020.015838226 + 5
+        # rounds one ulp above 1025.015838226, the clock's reading once the
+        # budget is spent (RMK-2236).
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(time, "monotonic_ns", lambda: 1_015_015_838_226)
+            clock = VirtualClock()
         try:
             with _clock.installed(clock):
                 writer.start()
