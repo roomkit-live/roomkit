@@ -133,7 +133,8 @@ pip install roomkit[realtime-gemini]   # Google Gemini Live API
 ### Messaging Providers
 
 ```bash
-pip install roomkit[twilio]            # Twilio SMS/RCS
+# SMS, RCS, email, Messenger and webhook providers: no extra (httpx2, in the core)
+pip install roomkit[pynacl]            # Telnyx webhook signature check (ED25519)
 pip install roomkit[telegram]          # Telegram Bot API
 pip install roomkit[teams]             # Microsoft Teams (Bot Framework)
 pip install roomkit[whatsapp-personal] # WhatsApp Personal (neonize)
