@@ -176,7 +176,9 @@ class _GatedProvider(MockRealtimeProvider):
     gate opens; with *disconnect_error*, disconnect() raises it once the
     session is closed. With *opening_first*, a session is open from the
     start of connect(), as a WebRTC session the vendor opens before its
-    handshake ends."""
+    handshake ends. With *swallowing*, a cancellation of connect() while it
+    waits for its gate is swallowed and the handshake goes on, as some
+    SDKs' do."""
 
     def __init__(
         self,
@@ -186,6 +188,7 @@ class _GatedProvider(MockRealtimeProvider):
         connect_error: Exception | None = None,
         disconnect_error: Exception | None = None,
         opening_first: bool = False,
+        swallowing: bool = False,
     ) -> None:
         super().__init__()
         self.connecting = asyncio.Event()
@@ -199,12 +202,17 @@ class _GatedProvider(MockRealtimeProvider):
         self._connect_error = connect_error
         self._disconnect_error = disconnect_error
         self._opening_first = opening_first
+        self._swallowing = swallowing
 
     async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
         if self._opening_first:
             self.open_sessions.add(session.id)
         self.connecting.set()
-        await self.gate.wait()
+        try:
+            await self.gate.wait()
+        except asyncio.CancelledError:
+            if not self._swallowing:
+                raise
         if self._connect_error is not None:
             raise self._connect_error
         if not (self._lenient and session.state == VoiceSessionState.ENDED):
@@ -229,6 +237,27 @@ class _GatedProvider(MockRealtimeProvider):
 
 def _call(name: str = "call-1") -> VoiceSession:
     return VoiceSession(id=name, room_id="r", participant_id="p", channel_id="voice")
+
+
+async def _connect_hung_up_meanwhile(
+    bridge: RealtimeAVBridge, provider: _GatedProvider, backend: MockVoiceBackend
+) -> tuple[asyncio.Task[VoiceSession], asyncio.Event]:
+    """Connect a call that hangs up while *provider*, a lenient one,
+    connects it, the hang-up's disconnect run; the connect then ends, its
+    session open. Return the connect() task once the bridge disconnects
+    that session, and the gate that disconnect waits for."""
+    provider.gate = asyncio.Event()
+    call = _call()
+    task = asyncio.create_task(bridge.connect(call))
+    await provider.connecting.wait()
+    await backend.simulate_client_disconnected(call)
+    await asyncio.wait_for(provider.disconnecting.wait(), 1)
+    provider.disconnecting.clear()
+    disconnect_gate = asyncio.Event()
+    provider.disconnect_gate = disconnect_gate
+    provider.gate.set()
+    await asyncio.wait_for(provider.disconnecting.wait(), 1)
+    return task, disconnect_gate
 
 
 class TestRealtimeAVBridgeClose:
@@ -630,6 +659,7 @@ class TestRealtimeAVBridgeClose:
             "before-close-s-stop",
             "before-the-start-s-stop",
             "before-the-rollback-s-disconnect",
+            "during-a-hung-up-call-s-disconnect",
         ],
     )
     async def test_a_stalled_release_is_cut_after_its_grace(
@@ -643,14 +673,16 @@ class TestRealtimeAVBridgeClose:
         cancelled before it (close() cut while it disconnects a call, a
         connect() cut during a start close() gave up on) or during it, and
         the provider's disconnect of a connect() cut during the provider's
-        connect. The task ends cancelled, the release cut and logged,
-        nothing of it left running."""
+        connect, or of a call hung up meanwhile, cut during it. The task
+        ends cancelled, the release cut and logged, nothing of it left
+        running."""
         monkeypatch.setattr(bridge_module, "_RELEASE_GRACE_S", 0.02)
         caplog.set_level(logging.WARNING, logger="roomkit.voice.realtime.bridge")
-        provider = _GatedProvider()
+        provider = _GatedProvider(lenient=True)
         avatar = _GatedAvatar(opening_first=True)
         avatar.stop_gate = asyncio.Event()
-        bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend, avatar=avatar)
         if cancelled == "before-the-start-s-stop":
             avatar.gate = asyncio.Event()
             task = asyncio.create_task(bridge.connect(_call()))
@@ -662,6 +694,8 @@ class TestRealtimeAVBridgeClose:
             provider.disconnect_gate = asyncio.Event()
             task = asyncio.create_task(bridge.connect(_call()))
             await provider.connecting.wait()
+        elif cancelled == "during-a-hung-up-call-s-disconnect":
+            task, _ = await _connect_hung_up_meanwhile(bridge, provider, backend)
         else:
             await bridge.connect(_call())
             reached = avatar.stopping
@@ -830,6 +864,85 @@ class TestRealtimeAVBridgeFailedConnect:
         assert ended == ["call-1"]
         disconnected = [c.args["session_id"] for c in provider.calls if c.method == "disconnect"]
         assert disconnected == ["call-1"]
+
+    async def test_a_hung_up_call_s_session_is_closed_once_connected(self) -> None:
+        """A provider whose connect ends after the caller hung up holds a
+        session open, which the bridge disconnects. connect() cancelled
+        during that disconnect waits for it, then ends cancelled: cut
+        midway, it would leave the session open, and the call forgotten,
+        nothing else would close it."""
+        provider = _GatedProvider(lenient=True)
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        connecting, disconnect_gate = await _connect_hung_up_meanwhile(bridge, provider, backend)
+
+        connecting.cancel()
+        await asyncio.sleep(0)
+        assert not connecting.done()
+        disconnect_gate.set()
+        with pytest.raises(asyncio.CancelledError):
+            await connecting
+
+        assert provider.open_sessions == set()
+        await bridge.close()
+
+    async def test_a_hung_up_call_s_failed_disconnect_reaches_connect_s_caller(self) -> None:
+        """The disconnect of a call hung up while the provider connected it
+        fails, connect() not cancelled: connect() raises its error, the one
+        sign that the session may be left open."""
+        provider = _GatedProvider(lenient=True, disconnect_error=ConnectionError("gone"))
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        connecting, disconnect_gate = await _connect_hung_up_meanwhile(bridge, provider, backend)
+
+        disconnect_gate.set()
+
+        with pytest.raises(ConnectionError, match="gone"):
+            await connecting
+        await bridge.close()
+
+    @pytest.mark.parametrize("stalled", [True, False], ids=["stalled", "ending"])
+    async def test_a_swallowed_cancellation_bounds_a_hung_up_call_s_disconnect(
+        self, stalled: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """connect() cancelled while the provider connects a call hung up
+        meanwhile, the provider swallowing the cancellation and ending its
+        handshake: the bridge's disconnect of that session gets its grace
+        from that cancellation, so that a stalled one, cut and logged, hangs
+        no connect(); one that ends within it closes the session. connect()
+        then returns the provider's session, as the provider's connect
+        returned, the task's cancellation left requested: the bridge
+        neither raises it nor withdraws it."""
+        grace = 0.02 if stalled else 1.0
+        monkeypatch.setattr(bridge_module, "_RELEASE_GRACE_S", grace)
+        caplog.set_level(logging.WARNING, logger="roomkit.voice.realtime.bridge")
+        provider = _GatedProvider(lenient=True, swallowing=True)
+        provider.gate = asyncio.Event()
+        backend = MockVoiceBackend()
+        bridge = RealtimeAVBridge(provider, backend)
+        call = _call()
+        connecting = asyncio.create_task(bridge.connect(call))
+        await provider.connecting.wait()
+        await backend.simulate_client_disconnected(call)
+        await asyncio.wait_for(provider.disconnecting.wait(), 1)
+        provider.disconnecting.clear()
+        disconnect_gate = asyncio.Event()
+        provider.disconnect_gate = disconnect_gate
+
+        connecting.cancel()
+        await asyncio.wait_for(provider.disconnecting.wait(), 1)
+        if not stalled:
+            disconnect_gate.set()
+        done, _ = await asyncio.wait({connecting}, timeout=1)
+
+        assert connecting in done
+        session = connecting.result()
+        assert (session.id, session.channel_id) == ("call-1", "realtime-av-bridge")
+        assert connecting.cancelling() == 1
+        assert ("the provider's disconnect outlasted" in caplog.text) is stalled
+        if not stalled:
+            assert provider.open_sessions == set()
+        await bridge.close()
 
     @pytest.mark.parametrize("taker", ["hang-up", "close"])
     async def test_a_call_whose_connect_rolls_back_is_already_forgotten(self, taker: str) -> None:

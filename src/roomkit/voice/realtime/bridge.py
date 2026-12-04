@@ -99,18 +99,19 @@ def resample_pcm(pcm: bytes, from_rate: int, to_rate: int) -> bytes:
 
 # The key the shared avatar's frames go through the video pipeline under.
 _AVATAR = "avatar"
-# What the logs call the avatar's stop.
+# What the logs call the avatar's stop and the provider's disconnect.
 _AVATAR_STOP = "the avatar's stop"
+_PROVIDER_DISCONNECT = "the provider's disconnect"
 
 # How long a cancelled task still waits for a release under way, the avatar's
-# stop or the provider's disconnect of a call that did not connect: cut
-# midway, a release leaves a paid session open. One that stalls past it is
-# cut, so that no close hangs behind it. 5 s is the longest single wait a
-# built-in provider gives its close (Anam realtime's CLOSE_TIMEOUT_S,
-# ElevenLabs realtime's wait for its session's end); the Anam avatar's stop
-# has no bound of its own. A close that chains several waits, as OpenAI
-# Live's does (5 s for session.closed, then up to 4 s for its socket), can be
-# cut in its last one (RMK-2438).
+# stop or the provider's disconnect of a call that did not connect or hung up
+# as it connected: cut midway, a release leaves a paid session open. One that
+# stalls past it is cut, so that no close hangs behind it. 5 s is the longest
+# single wait a built-in provider gives its close (Anam realtime's
+# CLOSE_TIMEOUT_S, ElevenLabs realtime's wait for its session's end); the Anam
+# avatar's stop has no bound of its own. A close that chains several waits, as
+# OpenAI Live's does (5 s for session.closed, then up to 4 s for its socket),
+# can be cut in its last one (RMK-2438).
 _RELEASE_GRACE_S = 5.0
 
 
@@ -303,9 +304,11 @@ class RealtimeAVBridge:
         forgotten: its caller's audio no longer reaches the provider, nor the
         avatar's video the caller, and its hang-up calls no ``on_call_ended``.
         After the provider's connect failed or was cancelled, the call is
-        forgotten, then the provider's session disconnected; a cancellation
-        waits for that disconnect 5 s at most, which a provider whose close
-        chains several waits (OpenAI Live's) can outlast.
+        forgotten, then the provider's session disconnected; so is the
+        session of a call hung up while the provider connected it, once
+        connected. A cancellation waits for that disconnect 5 s at most,
+        which a provider whose close chains several waits (OpenAI Live's)
+        can outlast.
 
         Returns:
             The provider-side VoiceSession.
@@ -317,7 +320,11 @@ class RealtimeAVBridge:
             Exception: The avatar's start failed: its error. Or the bridge
                 closed during a start that returned, and the avatar's stop
                 then failed: the stop's error. After a start that failed or
-                was cancelled, a stop that fails is logged instead.
+                was cancelled, a stop that fails is logged instead. Or the
+                caller hung up while the provider connected the call, and
+                the provider's disconnect of its session then failed: the
+                disconnect's error, logged instead once connect() is
+                cancelled.
         """
         if self._closed:
             raise RuntimeError("RealtimeAVBridge is closed")
@@ -364,12 +371,15 @@ class RealtimeAVBridge:
 
         # If the backend session died during the provider negotiation
         # (e.g. SIP BYE during the 3-4s WebRTC handshake), disconnect
-        # the provider immediately to stop its consume loops.
+        # the provider immediately to stop its consume loops. The call is
+        # forgotten: cut midway, the disconnect would leave the session
+        # open until close() closes the provider (RMK-2446).
         if backend_session.id not in self._calls:
             logger.info(
                 "Backend session ended during provider negotiation, disconnecting",
             )
-            await self._provider.disconnect(state.provider_session)
+            disconnect = self._provider.disconnect(state.provider_session)
+            await _finish_release(disconnect, since, _PROVIDER_DISCONNECT)
             if self._closed:
                 raise RuntimeError("RealtimeAVBridge closed while the call connected")
             return
@@ -396,7 +406,7 @@ class RealtimeAVBridge:
             return
         disconnect = self._provider.disconnect(state.provider_session)
         try:
-            await _finish_release(disconnect, since, "the provider's disconnect")
+            await _finish_release(disconnect, since, _PROVIDER_DISCONNECT)
         except Exception:
             logger.warning(
                 "RealtimeAVBridge: the provider's disconnect failed after its connect failed "
