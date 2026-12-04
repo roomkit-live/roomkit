@@ -438,7 +438,7 @@ def _assert_no_password(refused: BaseException, caplog: pytest.LogCaptureFixture
 # __del__ (``is_closed`` reads a state httpx2 had not set yet), which Python
 # prints as an exception ignored: the SDK's, with nothing of the proxy in it.
 _HALF_BUILT_CLIENT_FAILS_TO_DELETE = pytest.mark.filterwarnings(
-    "ignore:Exception ignored in.*AsyncHttpxClientWrapper.__del__"
+    "ignore:Exception ignored (in|while calling deallocator).*AsyncHttpxClientWrapper\\.__del__"
     ":pytest.PytestUnraisableExceptionWarning"
 )
 
