@@ -11,7 +11,8 @@ refused once another went out fails the event, final, with the ids sent.
 
 A refusal is retryable when Meta documents its Graph error code as a
 temporary failure or a rate limit, which it sends under a 400 as well, or
-when its HTTP status is transient (RFC §6.7); any other is final.
+when its HTTP status is transient (RFC §6.7); any other is final. So is an
+answer of success the provider cannot read, as Meta may have sent the message.
 """
 
 from __future__ import annotations
@@ -119,11 +120,11 @@ class FacebookMessengerProvider(MessengerProvider):
             return self._parse_error(exc)
         except httpx2.HTTPError as exc:
             return ProviderResult(success=False, error=str(exc))
-
-        return ProviderResult(
-            success=True,
-            provider_message_id=data.get("message_id"),
-        )
+        except ValueError:
+            # A 2xx carrying something other than JSON: an intercepting
+            # proxy's page passes raise_for_status intact.
+            return _unreadable()
+        return _result_of(data)
 
     @staticmethod
     def _parse_error(exc: Any) -> ProviderResult:
@@ -185,6 +186,25 @@ class FacebookMessengerProvider(MessengerProvider):
 
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _unreadable() -> ProviderResult:
+    """A 2xx whose body the provider cannot read: final, as Telegram's and an
+    AI provider's unreadable answer are (RFC §6.7), since Meta may have sent
+    the message."""
+    return final_refusal("invalid_response", result_cls=ProviderResult)
+
+
+def _result_of(answer: Any) -> ProviderResult:
+    """The result a Send API answer of success says: the message it took,
+    under its ``message_id`` (none when it names none); unreadable when the
+    answer is no JSON object or its ``message_id`` no text."""
+    if not isinstance(answer, dict):
+        return _unreadable()
+    message_id = answer.get("message_id")
+    if message_id is not None and not isinstance(message_id, str):
+        return _unreadable()
+    return ProviderResult(success=True, provider_message_id=message_id)
 
 
 def _transient(code: Any) -> bool:

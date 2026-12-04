@@ -382,28 +382,63 @@ class TestMessengerRefusals:
         (RFC §6.7); any other is final (RMK-2416). Every refusal declared
         nothing, so a binding's retry policy sent each one again."""
         transport = _Graph((status, body))
-        channel = MessengerChannel("fb", provider=_provider(transport))
-        kit = RoomKit()
-        kit.register_channel(WebSocketChannel("app"))
-        kit.register_channel(channel)
-        await kit.create_room(room_id="r1")
-        await kit.attach_channel("r1", "app")
-        await kit.attach_channel(
-            "r1",
-            "fb",
-            metadata={channel.recipient_key: "user-1"},
-            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
-        )
 
-        sent = await kit.send_event("r1", "app", TextContent(body="Hi"), participant_id="u1")
-        stored = await kit.store.get_event(sent.id)
-        await kit.close()
+        failed = await _failed_under_retries(transport)
 
         assert len(transport.requests) == (3 if retried else 1)
-        assert stored is not None
-        failed = stored.delivery_results["fb"]
         assert failed["status"] == "failed"
         assert failed["error"]["retryable"] is retried
+
+    @pytest.mark.parametrize(
+        "answer",
+        [
+            {"content": b"<html>captive portal</html>"},
+            {"json": ["not", "an", "object"]},
+            {"json": {"recipient_id": "user-1", "message_id": 42}},
+        ],
+        ids=["html", "json-list", "message-id-no-text"],
+    )
+    async def test_a_send_answered_unreadably_is_not_retried(self, answer: dict[str, Any]) -> None:
+        """A 2xx the provider cannot read may have been delivered: final
+        ``invalid_response``, so that a retry policy never sends it twice, as
+        Telegram's (RMK-2416). It raised out of ``send()``, recorded
+        retryable, and was sent with each attempt."""
+        requests: list[httpx2.Request] = []
+
+        def handle(request: httpx2.Request) -> httpx2.Response:
+            requests.append(request)
+            return httpx2.Response(200, request=request, **answer)
+
+        failed = await _failed_under_retries(httpx2.MockTransport(handle))
+
+        assert len(requests) == 1
+        assert failed["status"] == "failed"
+        assert (failed["error"]["code"], failed["error"]["retryable"]) == (
+            "invalid_response",
+            False,
+        )
+
+
+async def _failed_under_retries(transport: httpx2.AsyncBaseTransport) -> dict[str, Any]:
+    """The failed delivery of a text to Messenger through *transport*, sent
+    through the kit to a binding with a retry policy (2 retries)."""
+    channel = MessengerChannel("fb", provider=_provider(transport))
+    kit = RoomKit()
+    kit.register_channel(WebSocketChannel("app"))
+    kit.register_channel(channel)
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "app")
+    await kit.attach_channel(
+        "r1",
+        "fb",
+        metadata={channel.recipient_key: "user-1"},
+        retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+    )
+    sent = await kit.send_event("r1", "app", TextContent(body="Hi"), participant_id="u1")
+    stored = await kit.store.get_event(sent.id)
+    await kit.close()
+    assert stored is not None
+    return stored.delivery_results["fb"]
 
 
 class TestParseMessengerWebhook:
