@@ -203,7 +203,13 @@ def without_unread_user_information(url: str) -> str:
     as an address (``http://proxy:8080/x``, ``proxy:3128``), and written
     ``***`` where it can hold a password: a port that does not read, a
     user's password with no host (``http://user:s3cr/et``, ``user:s3cret``),
-    or no scheme before its ``://`` (``user:s3cret://x``)."""
+    or no scheme before its ``://`` (``user:s3cret://x``).
+
+    Not masked: a password with no host whose head, before an unencoded
+    ``/``, ``?`` or ``#``, reads as a port, digits or nothing
+    (``http://user:12/s3cret``, ``http://user:/s3cret``,
+    ``wss://user:12/s3cret#f``), reads as an address, a port then a path,
+    and is kept as written."""
     if "@" in url:
         return without_user_information(url)
     scheme, separator, _ = url.partition("://")
