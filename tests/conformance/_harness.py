@@ -138,6 +138,7 @@ from tests.conformance._strategies import (
     kit_orchestration,
     strategies,
 )
+from tests.conformance._stt_provider import stream_to_batch
 from tests.conformance._subscriptions import SUBSCRIPTION_CALLS
 from tests.conformance._task_runner import task_runner_options
 from tests.conformance._tasks import TASK_CALLS
@@ -1166,6 +1167,7 @@ class Harness:
         calls = CALLS | STORE_CALLS | TASK_CALLS | MEMBER_CALLS | INPUT_CALLS | STRATEGY_CALLS
         calls |= VERIFICATION_CALLS | ROUTING_CALLS | HANDOFF_CALLS | DISCUSSION_CALLS
         calls |= CONFERENCE_CALLS | REALTIME_CALLS
+        calls["stt.stream_to_batch"] = stream_to_batch
         calls |= ADDRESSING_CALLS
         calls |= MCP_HOST_CALLS
         calls |= SKILL_REGISTRY_CALLS
