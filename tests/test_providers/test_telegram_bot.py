@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.models.event import (
@@ -40,48 +40,48 @@ def _error_response(error_code: int = 401, description: str = "Unauthorized") ->
     return {"ok": False, "error_code": error_code, "description": description}
 
 
-class _MockTransport(httpx.AsyncBaseTransport):
+class _MockTransport(httpx2.AsyncBaseTransport):
     def __init__(self, response_data: dict[str, Any], status: int = 200) -> None:
         self._data = response_data
         self._status = status
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx.Response(self._status, json=self._data, request=request)
+        return httpx2.Response(self._status, json=self._data, request=request)
 
 
-class _TimeoutTransport(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out")
+class _TimeoutTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
 
 
-class _BytesTransport(httpx.AsyncBaseTransport):
+class _BytesTransport(httpx2.AsyncBaseTransport):
     """Serves raw bytes — the shape of a Telegram file download, not JSON."""
 
     def __init__(self, content: bytes, status: int = 200) -> None:
         self._content = content
         self._status = status
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx.Response(self._status, content=self._content, request=request)
+        return httpx2.Response(self._status, content=self._content, request=request)
 
 
-class _MethodTransport(httpx.AsyncBaseTransport):
+class _MethodTransport(httpx2.AsyncBaseTransport):
     """Succeeds for every Bot API method except those named in ``errors``."""
 
     def __init__(self, errors: dict[str, int] | None = None) -> None:
         self._errors = errors or {}
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         for method, code in self._errors.items():
             if f"/{method}" in str(request.url):
-                return httpx.Response(code, json=_error_response(code), request=request)
-        return httpx.Response(200, json=_ok_response(70), request=request)
+                return httpx2.Response(code, json=_error_response(code), request=request)
+        return httpx2.Response(200, json=_ok_response(70), request=request)
 
 
 class TestTelegramConfig:
@@ -95,7 +95,7 @@ class TestTelegramBotProvider:
     async def test_send_text_success(self) -> None:
         transport = _MockTransport(_ok_response(42))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello!")
         result = await provider.send(event, to="12345")
@@ -122,7 +122,7 @@ class TestTelegramBotProvider:
     async def test_send_photo(self) -> None:
         transport = _MockTransport(_ok_response(43))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_media_event(
             url="https://example.com/photo.jpg",
@@ -142,7 +142,7 @@ class TestTelegramBotProvider:
     async def test_send_document(self) -> None:
         transport = _MockTransport(_ok_response(44))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_media_event(
             url="https://example.com/file.pdf",
@@ -160,7 +160,7 @@ class TestTelegramBotProvider:
     async def test_send_location(self) -> None:
         transport = _MockTransport(_ok_response(45))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         from roomkit.models.enums import ChannelType
         from roomkit.models.event import EventSource, RoomEvent
@@ -183,7 +183,7 @@ class TestTelegramBotProvider:
     async def test_send_video(self) -> None:
         transport = _MockTransport(_ok_response(46))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         from roomkit.models.enums import ChannelType
         from roomkit.models.event import EventSource, RoomEvent
@@ -205,7 +205,7 @@ class TestTelegramBotProvider:
     async def test_send_audio(self) -> None:
         transport = _MockTransport(_ok_response(47))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         from roomkit.models.enums import ChannelType
         from roomkit.models.event import EventSource, RoomEvent
@@ -227,7 +227,7 @@ class TestTelegramBotProvider:
     async def test_send_api_error(self) -> None:
         transport = _MockTransport(_error_response(401, "Unauthorized"), status=401)
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="test")
         result = await provider.send(event, to="12345")
@@ -239,7 +239,7 @@ class TestTelegramBotProvider:
     @pytest.mark.asyncio
     async def test_send_timeout(self) -> None:
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_TimeoutTransport())
+        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
 
         event = make_event(body="timeout")
         result = await provider.send(event, to="12345")
@@ -271,7 +271,7 @@ class TestTelegramInboundFiles:
             }
         )
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         path = await provider.get_file("AwACAgIAAxkBAAIC")
 
@@ -287,14 +287,14 @@ class TestTelegramInboundFiles:
             _error_response(400, "Bad Request: file is too big"), status=400
         )
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         assert await provider.get_file("huge_file_id") is None
 
     @pytest.mark.asyncio
     async def test_get_file_timeout_returns_none(self) -> None:
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_TimeoutTransport())
+        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
 
         assert await provider.get_file("some_file_id") is None
 
@@ -302,7 +302,7 @@ class TestTelegramInboundFiles:
     async def test_get_file_missing_path_returns_none(self) -> None:
         transport = _MockTransport({"ok": True, "result": {"file_id": "x"}})
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         assert await provider.get_file("x") is None
 
@@ -311,7 +311,7 @@ class TestTelegramInboundFiles:
         audio = b"OggS\x00\x02voice-note-bytes"
         transport = _BytesTransport(audio)
         provider = TelegramBotProvider(_config(bot_token="111:AAA"))
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         data = await provider.download_file("voice/file_3.oga")
 
@@ -324,7 +324,7 @@ class TestTelegramInboundFiles:
     @pytest.mark.asyncio
     async def test_download_file_error_returns_none(self) -> None:
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_BytesTransport(b"", status=404))
+        provider._client = httpx2.AsyncClient(transport=_BytesTransport(b"", status=404))
 
         assert await provider.download_file("voice/gone.oga") is None
 
@@ -332,10 +332,10 @@ class TestTelegramInboundFiles:
     async def test_failures_never_log_the_bot_token(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """Every Bot API URL embeds the token, and httpx puts the URL in its error string."""
+        """Every Bot API URL embeds the token, and httpx2 puts the URL in its error string."""
         token = "999888:SUPER-SECRET-TOKEN"
         provider = TelegramBotProvider(_config(bot_token=token))
-        provider._client = httpx.AsyncClient(transport=_BytesTransport(b"", status=404))
+        provider._client = httpx2.AsyncClient(transport=_BytesTransport(b"", status=404))
 
         with caplog.at_level("WARNING", logger="roomkit.providers.telegram"):
             assert await provider.get_file("some_file_id") is None
@@ -354,7 +354,7 @@ class TestTelegramMarkdown:
     async def test_markdown_renders_to_entities(self) -> None:
         transport = _MockTransport(_ok_response(50))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         md = "## Titre\n\n| A | B |\n|---|---|\n| x | y |\n\n**gras** et du texte."
         result = await provider.send(make_event(body=md), to="999")
@@ -376,7 +376,7 @@ class TestTelegramMarkdown:
     async def test_long_message_splits_into_chunks(self) -> None:
         transport = _MockTransport(_ok_response(51))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         long_body = "\n\n".join(f"Paragraphe {i} " + "mot " * 40 for i in range(120))
         result = await provider.send(make_event(body=long_body), to="1")
@@ -394,7 +394,7 @@ class TestTelegramMarkdown:
     ) -> None:
         transport = _MockTransport(_ok_response(52))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         async def _unavailable(_text: str) -> None:
             return None
@@ -413,7 +413,7 @@ class TestTelegramMarkdown:
     async def test_short_code_block_stays_inline(self) -> None:
         transport = _MockTransport(_ok_response(54))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         md = "Exemple:\n```python\nprint('hi')\n```\nVoilà."
         result = await provider.send(make_event(body=md), to="5")
@@ -430,7 +430,7 @@ class TestTelegramMarkdown:
     async def test_large_code_block_sent_as_document(self) -> None:
         transport = _MockTransport(_ok_response(55))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         code = "\n".join(f"line_{i} = {i}" for i in range(80))
         md = f"Code:\n```python\n{code}\n```\nFin."
@@ -449,7 +449,7 @@ class TestTelegramMarkdown:
 
         transport = _MockTransport(_ok_response(53))
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = RoomEvent(
             room_id="r1",
@@ -477,7 +477,7 @@ class TestTelegramRichMessages:
     async def test_uses_send_rich_message_when_enabled(self) -> None:
         transport = _MethodTransport()
         provider = TelegramBotProvider(_config(rich_messages=True))
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
@@ -493,7 +493,7 @@ class TestTelegramRichMessages:
     async def test_default_does_not_use_rich_messages(self) -> None:
         transport = _MethodTransport()
         provider = TelegramBotProvider(_config())  # rich_messages defaults False
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
@@ -504,7 +504,7 @@ class TestTelegramRichMessages:
     async def test_falls_back_to_entities_on_api_error(self) -> None:
         transport = _MethodTransport(errors={"sendRichMessage": 400})
         provider = TelegramBotProvider(_config(rich_messages=True))
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
@@ -523,7 +523,7 @@ class TestTelegramRichMessages:
         monkeypatch.setattr(telegramify_markdown, "telegramify_rich", _boom)
         transport = _MethodTransport()
         provider = TelegramBotProvider(_config(rich_messages=True))
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         result = await provider.send(make_event(body=self.TABLE_MD), to="9")
 
@@ -554,7 +554,7 @@ class TestTelegramSignatureVerification:
 
     async def test_explicit_registration_makes_the_secret_verifiable(self) -> None:
         provider = TelegramBotProvider(_config())
-        provider._client = httpx.AsyncClient(
+        provider._client = httpx2.AsyncClient(
             transport=_MockTransport({"ok": True, "result": True})
         )
 
@@ -565,7 +565,7 @@ class TestTelegramSignatureVerification:
 
     async def test_successful_webhook_registration_updates_the_verified_secret(self) -> None:
         provider = TelegramBotProvider(_config(webhook_secret="old-secret"))
-        provider._client = httpx.AsyncClient(
+        provider._client = httpx2.AsyncClient(
             transport=_MockTransport({"ok": True, "result": True})
         )
 
@@ -577,7 +577,7 @@ class TestTelegramSignatureVerification:
 
     async def test_failed_webhook_registration_keeps_the_previous_verified_secret(self) -> None:
         provider = TelegramBotProvider(_config(webhook_secret="old-secret"))
-        provider._client = httpx.AsyncClient(
+        provider._client = httpx2.AsyncClient(
             transport=_MockTransport(
                 {"ok": False, "error_code": 400, "description": "Bad webhook"},
                 status=400,

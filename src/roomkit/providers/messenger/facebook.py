@@ -5,34 +5,25 @@ from __future__ import annotations
 import hashlib
 import hmac
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.config import MessengerConfig
 from roomkit.providers.utils import extract_event_text as _extract_event_text
-from roomkit.providers.utils import httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import http_timeout
 
 
 class FacebookMessengerProvider(MessengerProvider):
     """Send messages via the Facebook Messenger Platform Send API."""
 
     def __init__(self, config: MessengerConfig) -> None:
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for FacebookMessengerProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
         self._config = config
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(
-            timeout=httpx_timeout(config),
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(
+            timeout=http_timeout(config),
         )
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
@@ -68,11 +59,11 @@ class FacebookMessengerProvider(MessengerProvider):
                 unit="ms",
                 attributes={"provider": "FacebookMessengerProvider"},
             )
-        except self._httpx.TimeoutException:
+        except httpx2.TimeoutException:
             return ProviderResult(success=False, error="timeout")
-        except self._httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             return self._parse_error(exc)
-        except self._httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             return ProviderResult(success=False, error=str(exc))
 
         return ProviderResult(

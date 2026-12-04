@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.models.event import TextContent
@@ -33,20 +33,20 @@ def _error_response(
     return {"error": {"message": message, "type": "OAuthException", "code": code}}
 
 
-class _MockTransport(httpx.AsyncBaseTransport):
+class _MockTransport(httpx2.AsyncBaseTransport):
     def __init__(self, response_data: dict[str, Any], status: int = 200) -> None:
         self._data = response_data
         self._status = status
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx.Response(self._status, json=self._data, request=request)
+        return httpx2.Response(self._status, json=self._data, request=request)
 
 
-class _TimeoutTransport(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out")
+class _TimeoutTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
 
 
 class TestMessengerConfig:
@@ -65,7 +65,7 @@ class TestFacebookMessengerProvider:
     async def test_send_success(self) -> None:
         transport = _MockTransport(_success_response("mid.42"))
         provider = FacebookMessengerProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello!")
         result = await provider.send(event, to="user-1")
@@ -83,7 +83,7 @@ class TestFacebookMessengerProvider:
     async def test_send_passes_access_token(self) -> None:
         transport = _MockTransport(_success_response())
         provider = FacebookMessengerProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="user-1")
@@ -106,7 +106,7 @@ class TestFacebookMessengerProvider:
     async def test_send_graph_api_error(self) -> None:
         transport = _MockTransport(_error_response(190, "Invalid token"), status=401)
         provider = FacebookMessengerProvider(_config())
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="test")
         result = await provider.send(event, to="user-1")
@@ -118,7 +118,7 @@ class TestFacebookMessengerProvider:
     @pytest.mark.asyncio
     async def test_send_timeout(self) -> None:
         provider = FacebookMessengerProvider(_config())
-        provider._client = httpx.AsyncClient(transport=_TimeoutTransport())
+        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
 
         event = make_event(body="timeout")
         result = await provider.send(event, to="user-1")

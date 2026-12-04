@@ -4,7 +4,6 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
 import httpx2
 import pytest
 from pydantic import ValidationError
@@ -65,16 +64,16 @@ def test_the_vendors_hosts_stay_the_default() -> None:
 
 
 async def test_telegram_sends_to_the_configured_server() -> None:
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
 
-    def handle(request: httpx.Request) -> httpx.Response:
+    def handle(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         body: dict[str, Any] = {"ok": True, "result": {"message_id": 7, "chat": {"id": 1}}}
-        return httpx.Response(200, json=body)
+        return httpx2.Response(200, json=body)
 
     config = TelegramConfig(bot_token="111:AAA", api_base_url="https://bots.example.com")
     provider = TelegramBotProvider(config)
-    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(handle))  # noqa: SLF001
+    provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))  # noqa: SLF001
 
     result = await provider.send(make_event(body="Hi"), to="1")
 

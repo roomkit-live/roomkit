@@ -15,15 +15,14 @@ from __future__ import annotations
 
 import logging
 import time
-from typing import TYPE_CHECKING, Any, Literal
+from typing import Any, Literal
+
+import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.providers.telegram.config import TelegramConfig
-from roomkit.providers.utils import httpx_timeout
+from roomkit.providers.utils import http_timeout
 from roomkit.telemetry.noop import NoopTelemetryProvider
-
-if TYPE_CHECKING:
-    import httpx
 
 logger = logging.getLogger("roomkit.providers.telegram")
 
@@ -56,20 +55,12 @@ class TelegramBotAPI:
     """
 
     def __init__(self, config: TelegramConfig) -> None:
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for TelegramBotProvider. "
-                "Install it with: pip install roomkit[telegram]"
-            ) from exc
         self._config = config
         self._webhook_secret = (
             config.webhook_secret.get_secret_value() if config.webhook_secret else None
         )
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(
-            timeout=httpx_timeout(config),
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(
+            timeout=http_timeout(config),
         )
 
     # --- Identity and update source -------------------------------------
@@ -283,7 +274,7 @@ class TelegramBotAPI:
             )
             resp.raise_for_status()
             body = resp.json()
-        except (self._httpx.HTTPError, ValueError) as exc:
+        except (httpx2.HTTPError, ValueError) as exc:
             # ValueError covers a 2xx that is not JSON — an intercepting proxy's
             # error page reaches raise_for_status intact.
             logger.warning("getFile failed for file_id %s: %s", file_id, self._error_label(exc))
@@ -310,7 +301,7 @@ class TelegramBotAPI:
         try:
             resp = await self._client.get(f"{self._config.file_base_url}/{file_path}")
             resp.raise_for_status()
-        except self._httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             logger.warning("download failed for %s: %s", file_path, self._error_label(exc))
             return None
         return resp.content
@@ -319,7 +310,7 @@ class TelegramBotAPI:
 
     @staticmethod
     def _error_label(exc: Exception) -> str:
-        """Describe an httpx failure without its URL — every Bot API URL holds the token.
+        """Describe an httpx2 failure without its URL — every Bot API URL holds the token.
 
         ``str(HTTPStatusError)`` names the URL it failed on, which would put the
         bot token in the logs.
@@ -362,12 +353,12 @@ class TelegramBotAPI:
                 unit="ms",
                 attributes={"provider": "TelegramBotProvider"},
             )
-        except self._httpx.TimeoutException:
+        except httpx2.TimeoutException:
             return ProviderResult(success=False, error="timeout")
-        except self._httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             return self._parse_error(exc)
-        except self._httpx.HTTPError as exc:
-            # httpx error strings commonly include the request URL. Telegram
+        except httpx2.HTTPError as exc:
+            # httpx2 error strings commonly include the request URL. Telegram
             # embeds the bot token in that URL, so expose only a safe label.
             return ProviderResult(success=False, error=self._error_label(exc))
         except ValueError:

@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.providers.telegram import TelegramBotAPI, TelegramConfig
@@ -19,17 +19,17 @@ def _config(**overrides: Any) -> TelegramConfig:
     return TelegramConfig(**defaults)
 
 
-class _Recorder(httpx.AsyncBaseTransport):
+class _Recorder(httpx2.AsyncBaseTransport):
     """Answers every call with ``result``, keeping the requests it was sent."""
 
     def __init__(self, result: Any = None, status: int = 200) -> None:
         self._result = result if result is not None else {"message_id": 7}
         self._status = status
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx.Response(
+        return httpx2.Response(
             self._status, json={"ok": True, "result": self._result}, request=request
         )
 
@@ -42,37 +42,37 @@ class _Recorder(httpx.AsyncBaseTransport):
         return json.loads(self.requests[-1].content)
 
 
-class _Refusing(httpx.AsyncBaseTransport):
+class _Refusing(httpx2.AsyncBaseTransport):
     def __init__(self, status: int = 401, description: str = "Unauthorized") -> None:
         self._status = status
         self._description = description
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        return httpx.Response(
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(
             self._status,
             json={"ok": False, "error_code": self._status, "description": self._description},
             request=request,
         )
 
 
-class _TimingOut(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out")
+class _TimingOut(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
 
 
-class _ConnectionFailure(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ConnectError(f"could not connect to {request.url}", request=request)
+class _ConnectionFailure(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ConnectError(f"could not connect to {request.url}", request=request)
 
 
-class _WrongJsonShape(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        return httpx.Response(200, json=["valid JSON", "wrong shape"], request=request)
+class _WrongJsonShape(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, json=["valid JSON", "wrong shape"], request=request)
 
 
-def _api(transport: httpx.AsyncBaseTransport) -> TelegramBotAPI:
+def _api(transport: httpx2.AsyncBaseTransport) -> TelegramBotAPI:
     api = TelegramBotAPI(_config())
-    api._client = httpx.AsyncClient(transport=transport)
+    api._client = httpx2.AsyncClient(transport=transport)
     return api
 
 
@@ -160,7 +160,7 @@ class TestWebhookLifecycle:
     async def test_set_webhook_uses_the_configured_secret_by_default(self) -> None:
         transport = _Recorder(result=True)
         api = TelegramBotAPI(_config(webhook_secret="configured-secret"))
-        api._client = httpx.AsyncClient(transport=transport)
+        api._client = httpx2.AsyncClient(transport=transport)
 
         await api.set_webhook("https://example.test/hook")
 
@@ -314,9 +314,9 @@ class TestErrorShape:
         assert result.metadata["description"] == "Forbidden: bot was blocked by the user"
 
     async def test_a_refusal_without_a_bot_api_body_falls_back_to_the_status(self) -> None:
-        class _Html(httpx.AsyncBaseTransport):
-            async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-                return httpx.Response(502, content=b"<html>gateway</html>", request=request)
+        class _Html(httpx2.AsyncBaseTransport):
+            async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+                return httpx2.Response(502, content=b"<html>gateway</html>", request=request)
 
         result = await _api(_Html()).get_me()
 
@@ -330,9 +330,11 @@ class TestErrorShape:
         the parse would break that promise for the whole surface at once.
         """
 
-        class _Intercepted(httpx.AsyncBaseTransport):
-            async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-                return httpx.Response(200, content=b"<html>captive portal</html>", request=request)
+        class _Intercepted(httpx2.AsyncBaseTransport):
+            async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+                return httpx2.Response(
+                    200, content=b"<html>captive portal</html>", request=request
+                )
 
         result = await _api(_Intercepted()).get_me()
 
@@ -347,8 +349,8 @@ class TestErrorShape:
 
     async def test_success_without_a_result_is_invalid(self) -> None:
         result = await _api(
-            httpx.MockTransport(
-                lambda request: httpx.Response(200, json={"ok": True}, request=request)
+            httpx2.MockTransport(
+                lambda request: httpx2.Response(200, json={"ok": True}, request=request)
             )
         ).get_me()
 
@@ -380,8 +382,8 @@ class TestErrorShape:
 
     async def test_a_200_bot_api_refusal_is_still_a_failure(self) -> None:
         result = await _api(
-            httpx.MockTransport(
-                lambda request: httpx.Response(
+            httpx2.MockTransport(
+                lambda request: httpx2.Response(
                     200,
                     json={"ok": False, "error_code": 429, "description": "Too Many Requests"},
                     request=request,
