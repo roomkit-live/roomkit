@@ -10,7 +10,39 @@ from unittest.mock import AsyncMock, MagicMock
 import pytest
 
 from roomkit import InboundMessage, RoomKit, TextContent
+from roomkit.models.delivery import InboundResult
+from roomkit.sources import websocket as ws_module
 from roomkit.sources.base import SourceStatus
+from roomkit.sources.websocket import WebSocketSource
+
+
+class _Sleeps:
+    """The WebSocket module's asyncio with each wait before a reconnect
+    recorded, not waited out; the source is stopped at the *count*-th."""
+
+    def __init__(self, count: int) -> None:
+        self.seconds: list[float] = []
+        self.count = count
+        self.source: WebSocketSource | None = None
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(asyncio, name)
+
+    async def sleep(self, delay: float) -> None:
+        self.seconds.append(delay)
+        if len(self.seconds) == self.count and self.source is not None:
+            await self.source.stop()
+
+
+class _Refused:
+    """websockets' opening of a connection the server refuses."""
+
+    async def __aenter__(self) -> None:
+        raise ConnectionRefusedError("Connection refused")
+
+    async def __aexit__(self, *exc: object) -> None:
+        return None
+
 
 # =============================================================================
 # Test default_json_parser
@@ -169,6 +201,13 @@ class TestWebSocketSourceInit:
         assert source._close_timeout == 5.0
         assert source._max_size == 1024 * 1024
         assert source._origin == "https://example.com"
+
+    @pytest.mark.parametrize("cap", [0, -1.0, float("nan")], ids=["zero", "negative", "nan"])
+    def test_a_backoff_cap_not_above_zero_is_refused(self, cap: float) -> None:
+        """A source without a wait between attempts would reconnect in a
+        busy loop (RMK-2389)."""
+        with pytest.raises(ValueError, match="max_reconnect_backoff"):
+            WebSocketSource("wss://example.com/ws", "ws", max_reconnect_backoff=cap)
 
 
 # =============================================================================
@@ -346,6 +385,33 @@ class TestWebSocketSourceWithMock:
             await source.start(emit)
 
         assert source.status == SourceStatus.ERROR
+
+    @pytest.mark.parametrize(
+        ("cap", "expected"),
+        [(30.0, [1.0, 2.0, 4.0, 8.0]), (3.0, [1.0, 2.0, 3.0, 3.0]), (0.25, [0.25] * 4)],
+        ids=["default-cap", "cap-3s", "cap-under-1s"],
+    )
+    async def test_each_refused_connection_doubles_the_wait_up_to_the_cap(
+        self, cap: float, expected: list[float], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """With reconnect, the wait before each new attempt doubles from a
+        second, or from the cap when it is less, up to the cap (RMK-2389)."""
+        sleeps = _Sleeps(count=len(expected))
+        monkeypatch.setattr(ws_module, "asyncio", sleeps)
+        monkeypatch.setattr(ws_module.websockets, "connect", lambda **_: _Refused())
+        source = WebSocketSource(
+            "ws://example.com/ws", "ws", reconnect=True, max_reconnect_backoff=cap
+        )
+        sleeps.source = source
+
+        async def emit(message: InboundMessage) -> InboundResult:
+            return InboundResult()
+
+        # Stopped at the last wait, the source raises the next refusal.
+        with pytest.raises(ConnectionRefusedError):
+            await asyncio.wait_for(source.start(emit), 1)
+
+        assert sleeps.seconds == expected
 
     async def test_send_method(self, mock_websockets) -> None:
         from roomkit.sources.websocket import WebSocketSource

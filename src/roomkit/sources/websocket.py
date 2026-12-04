@@ -152,9 +152,18 @@ class WebSocketSource(BaseSourceProvider):
             max_size: Maximum message size in bytes.
             origin: Origin header value.
             reconnect: Automatically reconnect with exponential backoff on errors.
-            max_reconnect_backoff: Maximum backoff between reconnect attempts in seconds.
+            max_reconnect_backoff: Maximum backoff between reconnect attempts in
+                seconds, the first one included.
             rate_limit: Optional rate limit to drop excess messages before emitting.
+
+        Raises:
+            ValueError: ``max_reconnect_backoff`` is not above zero: the source
+                would reconnect without waiting.
         """
+        if not max_reconnect_backoff > 0:
+            raise ValueError(
+                f"max_reconnect_backoff must be above zero, got {max_reconnect_backoff!r}"
+            )
         super().__init__()
         self._url = url
         self._channel_id = channel_id
@@ -212,7 +221,8 @@ class WebSocketSource(BaseSourceProvider):
         if self._origin is not None:
             connect_kwargs["origin"] = self._origin
 
-        backoff = 1.0
+        # A second, or less if the cap is: the cap bounds every wait.
+        backoff = first_backoff = min(1.0, self._max_reconnect_backoff)
         while True:
             try:
                 opening = websockets.connect(**connect_kwargs)
@@ -220,7 +230,7 @@ class WebSocketSource(BaseSourceProvider):
                     self._ws = ws
                     self._set_status(SourceStatus.CONNECTED)
                     logger.info("Connected to %s", safe_url(self._url))
-                    backoff = 1.0  # Reset on successful connection
+                    backoff = first_backoff  # Reset on successful connection
 
                     await self._receive_loop(ws, emit)
                     # Normal exit from receive loop (stop signaled)
