@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from roomkit.channels import DiscordChannel
+from roomkit.channels import DiscordChannel, WebSocketChannel
 from roomkit.core.framework import RoomKit
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import ChannelType
@@ -112,6 +112,30 @@ def _make_event(content: Any, **channel_data: Any) -> RoomEvent:
         content=content,
         channel_data=ChannelData(**channel_data) if channel_data else ChannelData(),
     )
+
+
+def _url_of_length(length: int) -> str:
+    """An http(s) picture URL *length* characters long."""
+    stem = "https://cdn.discord.com/"
+    return stem + "a" * (length - len(stem) - len(".png")) + ".png"
+
+
+def _refusing_past_2000(channel: MagicMock) -> None:
+    """Have *channel* answer as Discord does a content past its documented
+    2000 characters: ``400 Bad Request``, error code 50035."""
+
+    async def send(**kwargs: Any) -> SimpleNamespace:
+        if len(kwargs.get("content") or "") > 2000:
+            raise discord.HTTPException(
+                SimpleNamespace(status=400, reason="Bad Request"),
+                {
+                    "code": 50035,
+                    "message": "Invalid Form Body\nIn content: Must be 2000 or fewer in length.",
+                },
+            )
+        return SimpleNamespace(id=555)
+
+    channel.send = AsyncMock(side_effect=send)
 
 
 # =============================================================================
@@ -253,6 +277,81 @@ class TestDiscordBotProvider:
         await provider.send(_make_event(content), to="999")
         _, kwargs = source.client.get_channel.return_value.send.call_args
         assert "https://cdn.discord.com/a.png" in kwargs["content"]
+
+    @pytest.mark.parametrize(
+        ("url_length", "caption", "kept"),
+        [
+            # 1966 characters left: the caption cut, ending with the marker.
+            (33, "c" * 2000, "c" * 1963 + "..."),
+            # Three left: a cut below four characters has no marker.
+            (1996, "Look", "Loo"),
+            # None left, or less than none: the URL alone.
+            (1999, "Look", ""),
+            (2000, "Look", ""),
+        ],
+        ids=["cut-with-marker", "cut-below-four", "no-room", "less-than-none"],
+    )
+    async def test_a_caption_is_cut_to_the_room_its_url_leaves(
+        self, url_length: int, caption: str, kept: str
+    ) -> None:
+        """A picture sent by its URL is the caption, a newline and the URL in
+        one content, of which Discord takes 2000 characters: the caption is
+        cut to what the URL leaves, by RFC §6.6's rule, where Discord refused
+        the message (400, 50035)."""
+        channel = _make_channel_mock()
+        _refusing_past_2000(channel)
+        provider = DiscordBotProvider(_make_source(channel=channel))
+        url = _url_of_length(url_length)
+        content = MediaContent(url=url, mime_type="image/png", caption=caption)
+        result = await provider.send(_make_event(content), to="999")
+        assert result.success
+        _, kwargs = channel.send.call_args
+        assert kwargs["content"] == (f"{kept}\n{url}" if kept else url)
+
+    @pytest.mark.parametrize("caption", [None, "Look"])
+    async def test_a_url_past_2000_characters_is_refused_before_discord_is_asked(
+        self, caption: str | None
+    ) -> None:
+        """A URL that alone passes the 2000 characters of a content cannot
+        be sent: a failed result, before any request, where Discord answered
+        400 (50035)."""
+        source = _make_source()
+        provider = DiscordBotProvider(source)
+        content = MediaContent(url=_url_of_length(2001), mime_type="image/png", caption=caption)
+        result = await provider.send(_make_event(content), to="999")
+        assert not result.success
+        assert result.error == "media_url_too_long"
+        source.client.get_channel.assert_not_called()
+        source.client.fetch_channel.assert_not_called()
+
+    async def test_a_caption_at_max_length_reaches_discord_with_its_url(self) -> None:
+        """Through the kit, as an integrator sends it: a picture whose caption
+        is at the channel's max_length (2000), which the router lets through,
+        reaches Discord with its URL, within the 2000 characters Discord
+        takes."""
+        channel = _make_channel_mock()
+        _refusing_past_2000(channel)
+        discord_channel = DiscordChannel(
+            "discord-main", provider=DiscordBotProvider(_make_source(channel=channel))
+        )
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(discord_channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1", "discord-main", metadata={discord_channel.recipient_key: "999"}
+        )
+        url = _url_of_length(33)
+        content = MediaContent(url=url, mime_type="image/png", caption="c" * 2000)
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+        assert stored is not None
+        # A delivery set that all succeeded records nothing on the event.
+        assert stored.delivery_results == {}
+        _, kwargs = channel.send.call_args
+        assert kwargs["content"] == "c" * 1963 + "...\n" + url
 
     async def test_reply_sets_reference(self) -> None:
         source = _make_source()

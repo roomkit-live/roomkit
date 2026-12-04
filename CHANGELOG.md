@@ -46,6 +46,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`DiscordBotProvider` fits a media's caption and URL into Discord's 2000 characters** (RMK-2392): a picture sent by its URL goes out as the caption, a newline and the URL in one message, so a caption the channel's `max_length` of 2000 lets through was refused by Discord (`400`, error code 50035) as soon as the URL was added. The caption is now cut to what the URL leaves, with RFC §6.6's `...`, and left out where the URL leaves no room; a URL that alone passes 2000 characters is a failed result, `media_url_too_long`, before any request. A `data:` upload, which sends the caption alone, is unchanged.
+
 - **`kit.close()` gives an `AudioVideoChannel` call's video start and end handlers the grace** (RMK-2176): the `video_session_started` and `video_session_ended` events and the `ON_VIDEO_SESSION_STARTED` and `ON_VIDEO_SESSION_ENDED` hooks of an A/V call ran on tasks the kit did not hold, so a close cut a handler still running as the channel closed, where a voice or video session's gets the grace (RFC §12.10.4).
 
 - **`SSESource.stop()` closes the connection, so `start()` returns at once on a quiet stream** (RMK-2380): `stop()` only set a flag, which `start()` read at the next event, so on a stream that sent nothing more, or only comments, `start()` waited for an event that might never come. It now returns as soon as `stop()` closes the client, with the status `STOPPED`, and connects no more, also when the stop comes during a reconnect's wait. `kit.detach_source()` and `kit.close()` still end the source by cancelling its task.

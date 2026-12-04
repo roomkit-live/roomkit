@@ -15,6 +15,7 @@ import logging
 import time
 from typing import TYPE_CHECKING, Any
 
+from roomkit.core._max_length import _cut
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import MediaContent, RichContent, RoomEvent
 from roomkit.providers.discord.base import DiscordProvider
@@ -26,6 +27,9 @@ if TYPE_CHECKING:
     from roomkit.sources.discord import DiscordGatewaySource
 
 logger = logging.getLogger("roomkit.providers.discord")
+
+_CONTENT_LIMIT = 2000
+"""The most characters Discord takes in a message's content."""
 
 
 class DiscordBotProvider(DiscordProvider):
@@ -51,8 +55,10 @@ class DiscordBotProvider(DiscordProvider):
         for a ``to`` that is no Discord id, ``channel_not_found`` for a
         channel the bot cannot read, ``channel_not_messageable`` for one that
         takes no message (a forum, a category), ``invalid_media`` for a
-        ``data:`` URI that does not decode, Discord's error for another
-        refusal, and the error's text for a request that got no answer.
+        ``data:`` URI that does not decode, ``media_url_too_long`` for a
+        media URL that alone passes the 2000 characters of a message's
+        content, Discord's error for another refusal, and the error's text
+        for a request that got no answer.
         A ``channel_data.thread_id`` that is no Discord id is no reply: the
         message is sent on its own.
         """
@@ -66,6 +72,8 @@ class DiscordBotProvider(DiscordProvider):
             return ProviderResult(success=False, error="invalid_recipient")
         if _undecodable_media(event.content):
             return ProviderResult(success=False, error="invalid_media")
+        if _url_past_content(event.content):
+            return ProviderResult(success=False, error="media_url_too_long")
         import aiohttp
         import discord
 
@@ -150,8 +158,9 @@ class DiscordBotProvider(DiscordProvider):
 
     @staticmethod
     def _media_kwargs(content: MediaContent) -> dict[str, Any]:
-        """Send media: http(s) URLs ride in content (Discord auto-embeds);
-        ``data:`` URIs are decoded and uploaded as a file."""
+        """Send media: http(s) URLs ride in content (Discord auto-embeds),
+        after the caption cut to what the URL leaves of it; ``data:`` URIs
+        are decoded and uploaded as a file."""
         file = (
             _decode_data_uri(content.url, content.filename)
             if content.url.startswith("data:")
@@ -162,7 +171,8 @@ class DiscordBotProvider(DiscordProvider):
             if content.caption:
                 kwargs["content"] = content.caption
             return kwargs
-        body = content.url if not content.caption else f"{content.caption}\n{content.url}"
+        caption = _fitted_caption(content.caption, content.url) if content.caption else ""
+        body = f"{caption}\n{content.url}" if caption else content.url
         return {"content": body}
 
     @staticmethod
@@ -227,6 +237,21 @@ def _undecodable_media(content: Any) -> bool:
     if not isinstance(content, MediaContent) or not content.url.startswith("data:"):
         return False
     return _data_uri_bytes(content.url) is None
+
+
+def _url_past_content(content: Any) -> bool:
+    """Whether *content* is media sent by a URL that alone passes the
+    characters a message's content takes (a ``data:`` URI is uploaded)."""
+    if not isinstance(content, MediaContent) or content.url.startswith("data:"):
+        return False
+    return len(content.url) > _CONTENT_LIMIT
+
+
+def _fitted_caption(caption: str, url: str) -> str:
+    """*caption* cut by RFC §6.6's rule to what *url* and the newline before
+    it leave of a message's content; empty where they leave nothing."""
+    room = _CONTENT_LIMIT - len(url) - 1
+    return _cut(caption, room) if room > 0 else ""
 
 
 def _decode_data_uri(uri: str, filename: str | None) -> Any:
