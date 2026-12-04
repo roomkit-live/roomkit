@@ -89,8 +89,8 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         fails, the raw text is sent unformatted so a message is never dropped.
 
         With ``config.rich_messages`` the send is attempted as a Bot API 10.1
-        Rich Message first (native tables/headings); any failure before a
-        message goes out falls through to the entity path below.
+        Rich Message first (native tables/headings); when Telegram refuses the
+        first one, the send falls through to the entity path below.
         """
         if self._config.rich_messages:
             rich = await self._send_rich_message(to, text)
@@ -112,9 +112,11 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
 
         Returns ``None`` to signal the caller should fall back to entity
         formatting — when the converter is unavailable, conversion fails, or
-        the very first send fails (nothing went out). If a later chunk fails
-        mid-stream the failure is surfaced instead, final, so neither the
-        fallback nor a retry re-sends content that already reached the chat.
+        Telegram refuses the very first send (nothing went out). Any other
+        failure is surfaced instead, so the fallback never re-sends content
+        that may have reached the chat: a first send that timed out, lost its
+        connection or got an answer the provider cannot read as it stands; a
+        later chunk's failure final, so neither does a retry.
         """
         try:
             from telegramify_markdown import telegramify_rich
@@ -132,7 +134,9 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
                 "sendRichMessage", {"chat_id": to, "rich_message": message.to_dict()}
             )
             if not result.success:
-                return partly_sent(result, sent) if sent else None
+                if sent:
+                    return partly_sent(result, sent)
+                return None if self._was_refused(result) else result
             sent.append(result)
         return ProviderResult(success=True, provider_message_id=_first_id(sent))
 

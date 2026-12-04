@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from typing import Any
 
 import httpx2
@@ -89,6 +90,22 @@ class _MethodTransport(httpx2.AsyncBaseTransport):
                 return httpx2.Response(code, json=_error_response(code), request=request)
         message_id = 70 + len(self.requests) - 1
         return httpx2.Response(200, json=_ok_response(message_id), request=request)
+
+
+def _refused(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(400, json=_error_response(400, "Bad Request"), request=request)
+
+
+def _timed_out(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ReadTimeout("timed out", request=request)
+
+
+def _connection_lost(request: httpx2.Request) -> httpx2.Response:
+    raise httpx2.ReadError("connection reset", request=request)
+
+
+def _unreadable(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, content=b"<html>captive portal</html>", request=request)
 
 
 class TestTelegramConfig:
@@ -507,6 +524,55 @@ class TestTelegramRichMessages:
         urls = [str(r.url) for r in transport.requests]
         assert any("/sendRichMessage" in u for u in urls)  # tried rich first
         assert any("/sendMessage" in u for u in urls)  # then fell back, nothing lost
+
+    @pytest.mark.parametrize(
+        ("answer", "methods", "failed"),
+        [
+            (_refused, ["sendRichMessage", "sendMessage"], False),
+            (_timed_out, ["sendRichMessage"], True),
+            (_connection_lost, ["sendRichMessage"], True),
+            (_unreadable, ["sendRichMessage"], True),
+        ],
+        ids=["refused", "timeout", "connection-lost", "unreadable"],
+    )
+    async def test_a_first_rich_message_falls_back_only_once_refused(
+        self,
+        answer: Callable[[httpx2.Request], httpx2.Response],
+        methods: list[str],
+        failed: bool,
+    ) -> None:
+        """The entity path sends the text again, so it follows a first rich
+        message Telegram refused, never one that may have gone out: a timeout,
+        a lost connection or an answer the provider cannot read ends the send
+        (RMK-2414); each fell back and could reach the chat twice."""
+        sent: list[str] = []
+
+        def handle(request: httpx2.Request) -> httpx2.Response:
+            method = request.url.path.rsplit("/", 1)[-1]
+            sent.append(method)
+            if method == "sendRichMessage":
+                return answer(request)
+            return httpx2.Response(200, json=_ok_response(), request=request)
+
+        provider = TelegramBotProvider(_config(rich_messages=True))
+        provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))
+        telegram = TelegramChannel("telegram", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(telegram)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel("r1", "telegram", metadata={telegram.recipient_key: "9"})
+
+        event = await kit.send_event(
+            "r1", "app", TextContent(body=self.TABLE_MD), participant_id="u1"
+        )
+        stored = await kit.store.get_event(event.id)
+        await kit.close()
+
+        assert sent == methods
+        assert stored is not None
+        assert ("telegram" in stored.delivery_results) is failed
 
     @pytest.mark.asyncio
     async def test_falls_back_when_converter_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:

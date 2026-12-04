@@ -428,6 +428,13 @@ class TelegramBotAPI:
         )
 
     @staticmethod
+    def _was_refused(result: ProviderResult) -> bool:
+        """Whether a failed call was refused with an HTTP status, by Telegram
+        or a server in front of it, unlike a timeout, a lost connection or an
+        answer the provider cannot read, any of which may have delivered it."""
+        return (result.error or "").startswith(("telegram_", "http_"))
+
+    @staticmethod
     def _parse_error(exc: Any) -> ProviderResult:
         """Extract a Telegram Bot API error when available, declared
         retryable by the answer's HTTP status."""
