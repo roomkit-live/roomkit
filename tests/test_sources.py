@@ -240,8 +240,9 @@ class _Runs(BaseSourceProvider):
     connected, then raises, its status left CONNECTED;
     ``connects-from-a-thread`` does so from a thread of its own, raising
     before the kit's loop has run that news; ``fails`` tells its ERROR
-    alone. Once the runs are spent, start() connects and waits to be
-    stopped. ``started`` counts the starts."""
+    alone; ``errs-then-connects`` tells its ERROR, then that it
+    connected, then raises. Once the runs are spent, start() connects and
+    waits to be stopped. ``started`` counts the starts."""
 
     def __init__(self, *runs: str) -> None:
         super().__init__()
@@ -263,6 +264,9 @@ class _Runs(BaseSourceProvider):
             telling = threading.Thread(target=self._set_status, args=(SourceStatus.CONNECTED,))
             telling.start()
             telling.join()
+        elif run == "errs-then-connects":
+            self._set_status(SourceStatus.ERROR, "down")
+            self._set_status(SourceStatus.CONNECTED)
         elif run.startswith("connects"):
             self._set_status(SourceStatus.CONNECTED)
         if run in ("connects", "fails"):
@@ -761,6 +765,59 @@ class TestSourceFrameworkEvents:
             "disconnected",
             "detached",
         ]
+
+    @pytest.mark.parametrize(
+        ("runs", "listed"),
+        [
+            # Runs that told no ERROR: the kit sets it, with each failure's
+            # text, the first run's connection left CONNECTED included.
+            (
+                ("connects-silently", "raises"),
+                [("disconnected", "run 1 down"), ("error", "run 1 down"), ("error", "run 2 down")],
+            ),
+            # Runs whose last status told is their own ERROR keep its message.
+            (
+                ("connects", "fails"),
+                [("disconnected", "down"), ("error", "down"), ("error", "down")],
+            ),
+            # An ERROR the run told before it connected is no longer its
+            # status: the kit sets its own.
+            (
+                ("errs-then-connects", "raises"),
+                [("disconnected", "run 1 down"), ("error", "run 1 down"), ("error", "run 2 down")],
+            ),
+        ],
+        ids=["told-none", "told-its-own", "told-error-then-connected"],
+    )
+    async def test_a_failed_run_lists_its_source_in_error_until_the_next_run(
+        self, runs: tuple[str, ...], listed: list[tuple[str, str]], clock: _Clock
+    ) -> None:
+        # list_sources() and source_health() follow the source_disconnected
+        # and source_error the kit announces, through the restart wait, and
+        # the next run tells its own status (RMK-2474).
+        kit = RoomKit()
+        source = _Runs(*runs)
+        read: list[tuple[str, SourceStatus, str | None]] = []
+
+        @kit.on("source_disconnected")
+        @kit.on("source_error")
+        async def read_the_status(event) -> None:
+            health = await kit.source_health("ch1")
+            assert health is not None
+            read.append(
+                (event.type.removeprefix("source_"), kit.list_sources()["ch1"], health.error)
+            )
+
+        try:
+            await kit.attach_source("ch1", source, auto_restart=True, restart_delay=0.01)
+            await until(lambda: source.started == 3 and source.status is SourceStatus.CONNECTED)
+            health = await kit.source_health("ch1")
+        finally:
+            await kit.close()
+
+        assert read == [(kind, SourceStatus.ERROR, error) for kind, error in listed]
+        assert health is not None
+        assert (health.status, health.error) == (SourceStatus.CONNECTED, None)
 
     @pytest.mark.parametrize(
         ("story", "told"),

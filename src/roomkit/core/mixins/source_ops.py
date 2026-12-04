@@ -272,6 +272,7 @@ class SourceOpsMixin(HelpersMixin):
         the connection it cut, if one was announced (RFC §8.2)."""
         while True:
             connections = announcer.connections if announcer is not None else 0
+            reports = _status_reports(source)
             try:
                 logger.info("Starting source %s for channel %s", source.name, channel_id)
                 await source.start(emit)
@@ -284,6 +285,7 @@ class SourceOpsMixin(HelpersMixin):
                     # restarts nothing (RFC §12.10.4).
                     logger.debug("Source %s ended as the kit closes: %s", source.name, e)
                     return
+                _list_failed_run(source, e, reports)
                 if announcer is not None:
                     await announcer.run_ended()
                 connected = announcer is not None and announcer.connections > connections
@@ -390,6 +392,27 @@ class SourceOpsMixin(HelpersMixin):
             Dict mapping channel_id to current SourceStatus.
         """
         return {cid: source.status for cid, source in self._sources.items()}
+
+
+def _status_reports(source: SourceProvider) -> int:
+    """How many statuses *source* has told so far; 0 for a source on the
+    bare interface, which tells the kit none."""
+    return source._status_reports if isinstance(source, BaseSourceProvider) else 0
+
+
+def _list_failed_run(source: SourceProvider, error: Exception, reports: int) -> None:
+    """*source*'s ``start()`` raised *error*: unless the run told its own
+    ERROR (it told statuses since *reports*, the last one ERROR), the kit
+    sets the source in ERROR with the failure's text, so that its listed
+    status follows the end of its connection and its ``source_error``,
+    through the restart wait and once it is given up; its next run tells
+    its own (RFC §6.5, RMK-2474). A source on the bare interface keeps the
+    status it tells."""
+    if not isinstance(source, BaseSourceProvider):
+        return
+    if source.status is SourceStatus.ERROR and source._status_reports > reports:
+        return
+    source._set_status(SourceStatus.ERROR, str(error))
 
 
 class _Restarts:

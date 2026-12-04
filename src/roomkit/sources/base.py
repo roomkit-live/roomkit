@@ -117,7 +117,9 @@ class SourceProvider(ABC):
         ``source_detached``, and never starts it again. Raising is a
         failure: the kit announces the connection over, if one was
         announced, emits ``source_error`` and, with ``auto_restart``, calls
-        ``start()`` again.
+        ``start()`` again. A :class:`BaseSourceProvider` is then listed in
+        ``ERROR``, the error's text as its ``error``, until its next run,
+        unless the last status it reported during that run was ``ERROR``.
 
         Args:
             emit: Callback to emit messages into RoomKit. Returns InboundResult
@@ -171,6 +173,9 @@ class BaseSourceProvider(SourceProvider):
     _status_listener: Callable[[SourceStatus], None] | None = None
     """Who hears the statuses :meth:`_set_status` tells: the kit the source
     is attached to, which announces its connections (RFC §8.2)."""
+    _status_reports: int = 0
+    """How many statuses :meth:`_set_status` was told, changed or not: the
+    kit reads whether a run that failed told its own ERROR (RMK-2474)."""
 
     def __init__(self) -> None:
         self._status = SourceStatus.STOPPED
@@ -202,6 +207,7 @@ class BaseSourceProvider(SourceProvider):
         CONNECTED: a CONNECTED told again is a new connection, after a
         failure of ``start()`` that left the status CONNECTED."""
         changed = status != self._status or status == SourceStatus.CONNECTED
+        self._status_reports += 1
         self._status = status
         self._error = error
         if status == SourceStatus.CONNECTED:

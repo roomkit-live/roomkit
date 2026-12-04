@@ -8725,7 +8725,7 @@ kit = RoomKit(
 |--------|-------------|
 | `attach_source(channel_id, source, auto_restart?, ...)` | Attach event source |
 | `detach_source(channel_id)` | Detach event source; its end (`source_disconnected` if it was announced connected, then `source_detached`) is told after the source's news being told, which it does not wait for: it may follow the return |
-| `source_health(channel_id)` | Get source health |
+| `source_health(channel_id)` | Get source health; once its `start()` raised, a `BaseSourceProvider` source reads `ERROR`, the failure's text as `error`, until its next run, in `list_sources()` too, unless the last status it reported during that run was `ERROR` |
 
 ### Other
 
