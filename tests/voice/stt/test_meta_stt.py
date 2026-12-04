@@ -761,7 +761,8 @@ class TestBatch:
             assert wav.readframes(wav.getnframes()) == _PCM_16K
 
     async def test_diarized_clip_comes_back_as_speaker_segments(self) -> None:
-        # The live answer's shape (2026-09-27), plus a turn Meta left unattributed.
+        # The live answer's shape (2026-09-27), plus a turn Meta left unattributed
+        # and a turn without words, which no segment carries.
         answer = {
             "sessionId": "s",
             "transcript": "Bonjour Julie? Oui. Parfait.",
@@ -781,7 +782,8 @@ class TestBatch:
                     "transcript": " Oui. ",
                     "speaker": "B",
                 },
-                {"turnId": 2, "startMs": 9660, "endMs": 11000, "transcript": "Parfait."},
+                {"turnId": 2, "startMs": 9420, "endMs": 9660, "transcript": " ", "speaker": "B"},
+                {"turnId": 3, "startMs": 9660, "endMs": 11000, "transcript": "Parfait."},
             ],
         }
         with _rest(lambda _: httpx2.Response(200, json=answer)) as seen:

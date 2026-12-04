@@ -184,6 +184,9 @@ class TestFile:
             "text": "Hi, Julie. Did you read it? Yes.",
             "segments": [
                 {"text": "Hi, Julie.", "start": 0.0, "end": 0.4, "speaker_id": "speaker_1"},
+                # Without words, it is dropped before the runs are made: it
+                # splits none.
+                {"text": " ", "start": 0.4, "end": 0.8, "speaker_id": "speaker_2"},
                 {"text": " Did you read it?", "start": 0.8, "end": 2.3, "speaker_id": "speaker_1"},
                 {"text": " Yes.", "start": 3.1, "end": 3.4, "speaker_id": "speaker_2"},
             ],
