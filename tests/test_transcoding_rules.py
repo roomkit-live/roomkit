@@ -2,13 +2,16 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 import pytest
 
 from roomkit import RoomKit
 from roomkit._media import media_label, text_form
 from roomkit.channels import SMSChannel, TelegramChannel, WhatsAppPersonalChannel
 from roomkit.channels.base import Channel
-from roomkit.core.event_router import EventRouter, _cut_content
+from roomkit.core._max_length import cut_content as _cut_content
+from roomkit.core.event_router import EventRouter
 from roomkit.core.transcoder import DefaultContentTranscoder
 from roomkit.models.channel import ChannelBinding, ChannelCapabilities
 from roomkit.models.context import RoomContext
@@ -25,6 +28,7 @@ from roomkit.models.event import (
     RichContent,
     RoomEvent,
     SystemContent,
+    TemplateContent,
     TextContent,
     VideoContent,
 )
@@ -34,46 +38,119 @@ from roomkit.providers.telegram.mock import MockTelegramProvider
 from roomkit.providers.whatsapp.mock import MockWhatsAppProvider
 from tests.test_framework import SimpleChannel
 
-_TEXT_AND_SYSTEM = [
-    TextContent(body=""),
-    SystemContent(body="", code="room_notice", data={"by": "ops"}),
+_RICH = RichContent(
+    body="",
+    buttons=[{"text": "Pay", "callback_data": "pay"}],
+    cards=[{"title": "Invoice"}],
+    quick_replies=["Later"],
+)
+_PHOTO_PART = MediaContent(url="https://example.com/a.jpg", mime_type="image/jpeg")
+
+_CUT_TEXTS = [
+    (TextContent(body=""), "body"),
+    (SystemContent(body="", code="room_notice", data={"by": "ops"}), "body"),
+    (_RICH, "body"),
+    (_RICH.model_copy(update={"plain_text": ""}), "plain_text"),
+    (_PHOTO_PART.model_copy(update={"filename": "a.jpg", "caption": ""}), "caption"),
 ]
 
+_WRAPS: dict[str, Callable[[EventContent], EventContent]] = {
+    "composite-part": lambda part: CompositeContent(parts=[part, _PHOTO_PART]),
+    "native-edit": lambda new: EditContent(target_event_id="e1", new_content=new),
+    "native-edit-composite-part": lambda part: EditContent(
+        target_event_id="e1", new_content=CompositeContent(parts=[part, _PHOTO_PART])
+    ),
+}
 
-@pytest.mark.parametrize("blank", _TEXT_AND_SYSTEM, ids=["text", "system"])
+
+@pytest.mark.parametrize(
+    ("blank", "field"),
+    _CUT_TEXTS,
+    ids=["text", "system", "rich-body", "rich-plain-text", "media-caption"],
+)
 class TestMaxLength:
-    """RFC §6.6: a text and a system notice's body are cut alike, every
-    other field of the content kept."""
+    """RFC §6.6: a text's and a system notice's body, a rich text's body and
+    plain text, and a media's caption are cut alike, every other field of
+    the content kept, alone, as a composite's part or in a native edit's new
+    content."""
 
     @staticmethod
-    def _cut(blank: TextContent | SystemContent, body: str, max_length: int) -> str:
-        cut = _cut_content(blank.model_copy(update={"body": body}), max_length)
+    def _cut(blank: EventContent, field: str, text: str, max_length: int) -> str:
+        cut = _cut_content(blank.model_copy(update={field: text}), max_length)
         assert isinstance(cut, type(blank))
-        assert cut.model_copy(update={"body": ""}) == blank
-        return cut.body
+        assert cut.model_copy(update={field: ""}) == blank
+        return getattr(cut, field)
 
-    def test_a_cut_body_ends_with_the_marker_within_the_limit(
-        self, blank: TextContent | SystemContent
+    def test_a_cut_text_ends_with_the_marker_within_the_limit(
+        self, blank: EventContent, field: str
     ) -> None:
-        assert self._cut(blank, "élèves présents", 6) == "élè..."
+        assert self._cut(blank, field, "élèves présents", 6) == "élè..."
 
     def test_a_limit_below_four_cuts_without_the_marker(
-        self, blank: TextContent | SystemContent
+        self, blank: EventContent, field: str
     ) -> None:
-        assert self._cut(blank, "élève!", 3) == "élè"
+        assert self._cut(blank, field, "élève!", 3) == "élè"
 
-    def test_a_body_within_the_limit_is_the_same_object(
-        self, blank: TextContent | SystemContent
+    @pytest.mark.parametrize("wrap", [None, *_WRAPS.values()], ids=["alone", *_WRAPS])
+    def test_a_text_within_the_limit_is_the_same_object(
+        self,
+        blank: EventContent,
+        field: str,
+        wrap: Callable[[EventContent], EventContent] | None,
     ) -> None:
-        short = blank.model_copy(update={"body": "short"})
-        assert _cut_content(short, 10) is short
+        short = blank.model_copy(update={field: "short"})
+        content = short if wrap is None else wrap(short)
+        assert _cut_content(content, 10) is content
 
-    def test_a_composite_s_part_is_cut_alike(self, blank: TextContent | SystemContent) -> None:
-        photo = MediaContent(url="https://example.com/a.jpg", mime_type="image/jpeg")
-        part = blank.model_copy(update={"body": "Receipt attached"})
-        cut = _cut_content(CompositeContent(parts=[part, photo]), 7)
-        assert isinstance(cut, CompositeContent)
-        assert cut.parts == [blank.model_copy(update={"body": "Rece..."}), photo]
+    @pytest.mark.parametrize("wrap", _WRAPS.values(), ids=list(_WRAPS))
+    def test_a_text_held_inside_is_cut_alike(
+        self, blank: EventContent, field: str, wrap: Callable[[EventContent], EventContent]
+    ) -> None:
+        whole = wrap(blank.model_copy(update={field: "Receipt attached"}))
+
+        assert _cut_content(whole, 7) == wrap(blank.model_copy(update={field: "Rece..."}))
+
+
+@pytest.mark.parametrize(
+    ("rich", "max_length", "body"),
+    [
+        (
+            RichContent(body="Run:\n```bash\npip install roomkit\n```"),
+            26,
+            "Run:\n```bash\npip instal...",
+        ),
+        (
+            RichContent(
+                body='<p>See <a href="https://example.com">pricing</a></p>', format="html"
+            ),
+            22,
+            '<p>See <a href="htt...',
+        ),
+    ],
+    ids=["markdown-fence", "html-tag"],
+)
+def test_a_rich_body_is_cut_with_no_regard_for_its_markup(
+    rich: RichContent, max_length: int, body: str
+) -> None:
+    """RFC §6.6: a rich body is cut as a text is, wherever the cut falls
+    in its markup: inside a fence, inside a tag."""
+    assert _cut_content(rich, max_length) == rich.model_copy(update={"body": body})
+
+
+@pytest.mark.parametrize("wrap", _WRAPS.values(), ids=list(_WRAPS))
+def test_a_template_held_inside_is_never_cut(
+    wrap: Callable[[EventContent], EventContent],
+) -> None:
+    """RFC §6.6: a template is checked against the model approved for it,
+    which a cut would break; held in a composite or as a native edit's new
+    content, it is not cut either (the end-to-end test in
+    tests/test_channels/test_whatsapp.py sends one alone)."""
+    template = TemplateContent(
+        template_id="order_ready", parameters={"1": "x" * 20}, body="y" * 20
+    )
+    content = wrap(template)
+
+    assert _cut_content(content, 8) is content
 
 
 def _text_only(channel_id: str) -> ChannelBinding:

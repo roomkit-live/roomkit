@@ -2,14 +2,22 @@
 
 from __future__ import annotations
 
-from roomkit.channels import WhatsAppChannel
+from roomkit import RoomKit
+from roomkit.channels import WebSocketChannel, WhatsAppChannel
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
 from roomkit.models.delivery import InboundMessage
-from roomkit.models.enums import ChannelMediaType, ChannelType
-from roomkit.models.event import TextContent
+from roomkit.models.enums import ChannelMediaType, ChannelType, EventType
+from roomkit.models.event import (
+    EditContent,
+    MediaContent,
+    RichContent,
+    TemplateContent,
+    TextContent,
+)
 from roomkit.models.room import Room
 from roomkit.providers.whatsapp.mock import MockWhatsAppProvider
+from tests.conference.test_conference_realtime import until
 from tests.conftest import make_event
 
 
@@ -44,3 +52,44 @@ class TestWhatsAppChannel:
         caps = ch.capabilities()
         assert ChannelMediaType.TEMPLATE in caps.media_types
         assert caps.supports_templates is True
+
+
+class TestWhatsAppMaxLength:
+    async def test_a_rich_text_a_caption_and_an_edit_reach_the_provider_cut(self) -> None:
+        """RFC §6.6, through the public API: a rich text's body and plain
+        text, an image's caption and a native edit's new content reach the
+        provider cut to the channel's max_length (4096 code points, the last
+        three the marker), every other field kept; a template, which the
+        vendor validates, reaches it whole."""
+        provider = MockWhatsAppProvider()
+        kit = RoomKit()
+        kit.register_channel(WhatsAppChannel("wa", provider=provider))
+        kit.register_channel(WebSocketChannel("bank"))
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "bank")
+        await kit.attach_channel("r1", "wa", metadata={"phone_number": "+15550000001"})
+        long = "\N{GRINNING FACE}" * 30_000
+        cut = "\N{GRINNING FACE}" * 4093 + "..."
+        rich = RichContent(
+            body=long,
+            plain_text=long,
+            buttons=[{"text": "Pay", "id": "pay"}],
+            quick_replies=["Later"],
+        )
+        photo = MediaContent(url="https://example.com/a.jpg", mime_type="image/jpeg", caption=long)
+        template = TemplateContent(template_id="order_ready", parameters={"1": long}, body=long)
+
+        first = await kit.send_event("r1", "bank", TextContent(body="Hello"), participant_id="u1")
+        edit = EditContent(target_event_id=first.id, new_content=TextContent(body=long))
+        await kit.send_event("r1", "bank", edit, event_type=EventType.EDIT, participant_id="u1")
+        for content in (rich, photo, template):
+            await kit.send_event("r1", "bank", content)
+        await until(lambda: len(provider.sent) == 5)
+
+        sent = [record["event"].content for record in provider.sent]
+        assert isinstance(sent[1], EditContent)
+        assert sent[1].new_content == TextContent(body=cut)
+        assert sent[2] == rich.model_copy(update={"body": cut, "plain_text": cut})
+        assert sent[3] == photo.model_copy(update={"caption": cut})
+        assert sent[4] == template
+        await kit.close()

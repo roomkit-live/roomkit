@@ -15,6 +15,7 @@ from roomkit.channels.base import Channel
 from roomkit.core._changes import for_channels, opens_no_turn
 from roomkit.core._failure_log import log_failure
 from roomkit.core._instructions import response_metadata
+from roomkit.core._max_length import cut_content
 from roomkit.core._reentrance import answers_past_limit, within_turn
 from roomkit.core._room_metadata import without_framework_keys
 from roomkit.core._room_turns import RoomTurns
@@ -42,16 +43,13 @@ from roomkit.models.enums import (
 )
 from roomkit.models.event import (
     AudioContent,
-    CompositeContent,
     DeleteContent,
     EditContent,
-    EventContent,
     EventSource,
     LocationContent,
     MediaContent,
     RichContent,
     RoomEvent,
-    SystemContent,
     TemplateContent,
     TextContent,
     VideoContent,
@@ -138,39 +136,6 @@ def unanswered(trigger: RoomEvent, channel_id: str, channel_type: Any) -> RoomEv
         parent_event_id=trigger.parent_event_id,
         responds_to=trigger.id,
     )
-
-
-CUT_MARKER = "..."
-"""What ends a cut text (RFC §6.6): three ASCII dots, since U+2026 is outside
-the GSM 7-bit alphabet and would turn an SMS into UCS-2."""
-
-
-def _cut_text[T: TextContent | SystemContent](text: T, max_length: int) -> T:
-    """*text*, a text or a system notice, its body cut to *max_length*
-    Unicode code points, never inside one: it ends with :data:`CUT_MARKER`
-    within the limit, except below four code points, where the cut has no
-    marker. Every other field is kept."""
-    if len(text.body) <= max_length:
-        return text
-    if max_length > len(CUT_MARKER):
-        body = text.body[: max_length - len(CUT_MARKER)] + CUT_MARKER
-    else:
-        body = text.body[:max_length]
-    return text.model_copy(update={"body": body})
-
-
-def _cut_content(content: EventContent, max_length: int) -> EventContent:
-    """*content* with its text cut to *max_length*: a text, a system
-    notice's body, or each such part of a composite (RFC §6.6). The same
-    object when nothing is cut."""
-    if isinstance(content, TextContent | SystemContent):
-        return _cut_text(content, max_length)
-    if isinstance(content, CompositeContent):
-        parts = [_cut_content(part, max_length) for part in content.parts]
-        if all(new is old for new, old in zip(parts, content.parts, strict=True)):
-            return content
-        return content.model_copy(update={"parts": parts})
-    return content
 
 
 def _answering(
@@ -723,7 +688,7 @@ class EventRouter:
                     target_results.append(tr)
                     return
 
-                # Enforce max_length on text content
+                # Cut the content's texts to max_length (RFC §6.6)
                 if binding.capabilities.max_length is not None:
                     transcoded_event = self._enforce_max_length(
                         transcoded_event, binding.capabilities.max_length
@@ -1213,8 +1178,8 @@ class EventRouter:
 
     @staticmethod
     def _enforce_max_length(event: RoomEvent, max_length: int) -> RoomEvent:
-        """Cut the event's text to the channel's ``max_length`` (RFC §6.6):
-        a text or a system notice's body, or each such part of a composite
-        the target keeps whole."""
-        cut = _cut_content(event.content, max_length)
+        """Cut the event's texts to the channel's ``max_length`` (RFC §6.6):
+        a body, a rich body and plain text, a caption, a native edit's new
+        content; never a template."""
+        cut = cut_content(event.content, max_length)
         return event if cut is event.content else event.model_copy(update={"content": cut})
