@@ -20,8 +20,9 @@ from typing import Any, Literal
 import httpx2
 
 from roomkit.models.delivery import ProviderResult
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.telegram.config import TelegramConfig
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout
 from roomkit.telemetry.noop import NoopTelemetryProvider
 
 logger = logging.getLogger("roomkit.providers.telegram")

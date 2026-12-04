@@ -19,8 +19,9 @@ from typing import Any, Literal
 
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.event import AudioContent
+from roomkit.providers._url_refusal import masking_url_refusal_on_entry
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import masking_url_refusal_on_entry, parse_data_uri
+from roomkit.providers.utils import parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult, require_pcm16
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider

@@ -5,17 +5,13 @@ from __future__ import annotations
 import json
 from typing import TYPE_CHECKING, Any
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import AIContext, ModelInfo
 from roomkit.providers.ai.reasoning import thinking_switch, turn_setting
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openrouter.config import OpenRouterConfig
 from roomkit.providers.openrouter.models import MODELS
-from roomkit.providers.utils import (
-    import_openai,
-    masking_url_refusal,
-    openai_http_client,
-    openai_timeout,
-)
+from roomkit.providers.utils import import_openai, openai_http_client, openai_timeout
 
 if TYPE_CHECKING:
     import httpx2

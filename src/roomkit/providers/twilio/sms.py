@@ -9,6 +9,7 @@ import httpx2
 
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.sms.base import SMSProvider
 from roomkit.providers.sms.meta import (
     extract_media_urls,
@@ -16,7 +17,7 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.twilio._signature import verify_twilio_signature
 from roomkit.providers.twilio.config import TwilioConfig
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout
 
 if TYPE_CHECKING:
     from roomkit.telemetry.base import TelemetryProvider

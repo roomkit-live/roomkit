@@ -15,7 +15,8 @@ from urllib.parse import urlencode
 import httpx2
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import http_timeout, masking_url_refusal, masking_url_refusal_on_entry
+from roomkit.providers._url_refusal import masking_url_refusal, masking_url_refusal_on_entry
+from roomkit.providers.utils import http_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import streamed_format
 from roomkit.voice.tts.base import TTSProvider

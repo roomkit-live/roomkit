@@ -28,10 +28,10 @@ import time
 from functools import partial
 from typing import Any, NoReturn, cast
 
+from roomkit.providers._url_refusal import masking_url_refusal, masking_url_refusal_async
 from roomkit.providers.elevenlabs import sdk_patch
 from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.providers.elevenlabs.voices import VOICES as _VOICES
-from roomkit.providers.utils import masking_url_refusal, masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo

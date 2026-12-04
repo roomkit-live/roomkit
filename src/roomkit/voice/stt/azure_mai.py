@@ -31,7 +31,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import masking_url_refusal_async
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider

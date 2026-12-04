@@ -29,8 +29,9 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content
 from roomkit.voice.tts.base import TTSProvider

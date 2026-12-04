@@ -31,8 +31,8 @@ from collections.abc import Callable
 from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait, close_unstarted, log_task_exception
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.anam.config import AnamConfig
-from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.video.avatar.base import AvatarProvider
 
 logger = logging.getLogger("roomkit.providers.anam.avatar")

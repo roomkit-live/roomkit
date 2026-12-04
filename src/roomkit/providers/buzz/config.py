@@ -9,7 +9,8 @@ from typing import Any
 
 from pydantic import BaseModel, SecretStr, field_validator
 
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, without_user_information
+from roomkit.providers._url_refusal import without_user_information
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 _HEX_LOWER = set(string.digits + "abcdef")
 

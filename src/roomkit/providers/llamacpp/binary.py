@@ -24,9 +24,9 @@ from pathlib import Path
 
 import httpx2
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp._builds import ASSETS, BUILD
-from roomkit.providers.utils import masking_url_refusal
 
 logger = logging.getLogger("roomkit.providers.llamacpp")
 

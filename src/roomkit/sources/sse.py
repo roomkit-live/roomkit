@@ -13,7 +13,7 @@ import httpx2
 from roomkit.models.channel import RateLimit
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
-from roomkit.providers.utils import masking_url_refusal
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 from roomkit.telemetry.redaction import safe_url
 

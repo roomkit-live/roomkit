@@ -13,9 +13,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 
 from roomkit.core.task_utils import cancel_and_wait
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.tool_declaration import declared_parameters
-from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime._rime_session import PrismSession
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction

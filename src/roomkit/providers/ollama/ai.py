@@ -18,6 +18,7 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIImagePart,
@@ -56,7 +57,7 @@ from roomkit.providers.ai.tool_declaration import chat_tool_declarations
 from roomkit.providers.ollama import sdk_patch
 from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.ollama.models import MODELS
-from roomkit.providers.utils import _aclose_stream, httpx_timeout, masking_url_refusal
+from roomkit.providers.utils import _aclose_stream, httpx_timeout
 
 # Bounded parallelism for the per-model ``/api/show`` fan-out in
 # ``list_models``. Local Ollama serialises heavy work anyway; 8 keeps the

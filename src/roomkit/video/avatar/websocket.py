@@ -33,7 +33,8 @@ from urllib.parse import urlparse, urlunparse
 
 import httpx2
 
-from roomkit.providers.utils import http_timeout_from, masking_url_refusal
+from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.utils import http_timeout_from
 from roomkit.video.avatar.base import AvatarProvider
 
 if TYPE_CHECKING:

@@ -33,6 +33,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.openai_dialect import (
     chat_finish_reason,
     choice_refusal,
@@ -43,7 +44,6 @@ from roomkit.providers.ai.response_schema import check_schema_answer, check_sche
 from roomkit.providers.openai.config import refuses_custom_temperature, refuses_max_tokens
 from roomkit.providers.utils import (
     import_openai,
-    masking_url_refusal,
     openai_http_client,
     openai_timeout,
     refuse_httpx_transport,

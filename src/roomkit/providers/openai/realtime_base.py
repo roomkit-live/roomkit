@@ -19,13 +19,13 @@ from abc import abstractmethod
 from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.ai.tool_declaration import ToolNameRule, declared_parameters
 from roomkit.providers.openai.realtime_events import (
     OpenAIRealtimeEventHandlersMixin,
     _OutputAudioState,
 )
 from roomkit.providers.openai.response_calls import PendingResponse
-from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice._g711 import _G711Codec, _get_codec
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction

@@ -19,8 +19,8 @@ from uuid import uuid4
 import httpx2
 
 from roomkit.core.task_utils import cancel_and_wait
+from roomkit.providers._url_refusal import masking_url_refusal, masking_url_refusal_on_entry
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import masking_url_refusal, masking_url_refusal_on_entry
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content, whole_samples
 from roomkit.voice.tts.base import TTSProvider

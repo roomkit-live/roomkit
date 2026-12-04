@@ -31,7 +31,7 @@ except ImportError as exc:  # pragma: no cover - depends on the installed extras
         "Install with: pip install 'roomkit[fish-audio]'"
     ) from exc
 
-from roomkit.providers.utils import masking_url_refusal_async
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.voice.tts._fish_audio_text import StreamedText
 
 logger = logging.getLogger("roomkit.voice.tts.fish_audio")

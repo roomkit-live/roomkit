@@ -12,10 +12,11 @@ import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.http.base import HTTPProvider
 from roomkit.providers.http.config import HTTPProviderConfig
 from roomkit.providers.utils import extract_event_text as _extract_event_text
-from roomkit.providers.utils import http_timeout, masking_url_refusal, refuse_httpx_transport
+from roomkit.providers.utils import http_timeout, refuse_httpx_transport
 
 
 class WebhookHTTPProvider(HTTPProvider):

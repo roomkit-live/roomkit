@@ -11,6 +11,7 @@ import logging
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIProvider,
@@ -36,7 +37,7 @@ from roomkit.providers.anthropic.models import MODELS
 from roomkit.providers.anthropic.request import build_kwargs
 from roomkit.providers.anthropic.stream_events import done_event, is_first_output, stream_events
 from roomkit.providers.anthropic.tool_blocks import ToolUseBlocks
-from roomkit.providers.utils import _aclose_stream, masking_url_refusal
+from roomkit.providers.utils import _aclose_stream
 from roomkit.providers.vendor_endpoint import ANTHROPIC_BASE_URL, is_vendor_endpoint
 
 logger = logging.getLogger("roomkit.providers.anthropic.ai")

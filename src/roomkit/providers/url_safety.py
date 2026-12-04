@@ -33,7 +33,7 @@ import re
 import socket
 from urllib.parse import urlparse
 
-from roomkit.providers.utils import masking_url_refusal
+from roomkit.providers._url_refusal import masking_url_refusal
 
 _LOCALHOST_NAMES = frozenset(
     {

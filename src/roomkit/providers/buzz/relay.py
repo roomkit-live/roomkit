@@ -14,13 +14,12 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
-from roomkit.providers.buzz.base import BuzzRelayProvider
-from roomkit.providers.utils import (
-    exception_text,
-    extract_event_text,
+from roomkit.providers._url_refusal import (
     without_refused_url_pieces,
     without_urls_user_information,
 )
+from roomkit.providers.buzz.base import BuzzRelayProvider
+from roomkit.providers.utils import exception_text, extract_event_text
 
 if TYPE_CHECKING:
     from roomkit.sources.buzz import BuzzRelaySource

@@ -13,7 +13,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from roomkit.providers.utils import masking_url_refusal
+from roomkit.providers._url_refusal import masking_url_refusal
 
 if TYPE_CHECKING:
     from roomkit.local_models._model import LocalModel, ModelFile

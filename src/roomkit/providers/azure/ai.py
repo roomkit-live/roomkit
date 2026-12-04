@@ -4,15 +4,11 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.azure.config import AzureAIConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
-from roomkit.providers.utils import (
-    import_openai,
-    masking_url_refusal,
-    openai_http_client,
-    openai_timeout,
-)
+from roomkit.providers.utils import import_openai, openai_http_client, openai_timeout
 
 if TYPE_CHECKING:
     import httpx2

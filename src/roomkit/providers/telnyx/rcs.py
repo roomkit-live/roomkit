@@ -10,6 +10,7 @@ from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.rcs.base import RCSDeliveryResult, RCSProvider
 from roomkit.providers.sms.meta import (
     build_inbound_content,
@@ -17,7 +18,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout, masking_url_refusal
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
 
 
 class TelnyxRCSConfig(BaseModel):

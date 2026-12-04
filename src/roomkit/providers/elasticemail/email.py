@@ -9,9 +9,10 @@ import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RichContent, RoomEvent, TextContent
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.elasticemail.config import ElasticEmailConfig
 from roomkit.providers.email.base import EmailProvider
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout
 
 
 class ElasticEmailProvider(EmailProvider):

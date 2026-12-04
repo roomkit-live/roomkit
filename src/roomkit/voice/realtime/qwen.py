@@ -10,9 +10,9 @@ from dataclasses import dataclass, field
 from typing import Any, Literal
 from uuid import uuid4
 
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.openai.live_events import format_backend_tools
-from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime._qwen_session import QwenSession
 from roomkit.voice.realtime.injection import VoiceInjectionResult

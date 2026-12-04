@@ -20,8 +20,8 @@ from pydantic import ValidationError
 
 from roomkit._text import bounded_text, is_label
 from roomkit.core.exceptions import ToolFailedError, UnservedToolCallError
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import AITool, some_vendor_accepts_tool_name
-from roomkit.providers.utils import masking_url_refusal
 from roomkit.tools._mcp_capture import WireCapture
 from roomkit.tools._mcp_freshness import ListingFreshness, listing_ttl_ms
 from roomkit.tools._mcp_output_schema import SchemaReading, read_schema

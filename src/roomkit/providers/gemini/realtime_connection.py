@@ -18,8 +18,8 @@ from collections.abc import Callable, Coroutine
 from typing import Any
 
 from roomkit.core.task_utils import _finish_cleanup
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.gemini.realtime_state import _GeminiSessionState, _GoAwayError
-from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 

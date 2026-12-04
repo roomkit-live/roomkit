@@ -8,7 +8,8 @@ from urllib.parse import urlsplit, urlunsplit
 
 from pydantic import BaseModel, SecretStr, field_validator
 
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, masking_url_refusal
+from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 
 # Path suffixes that can never belong to an Azure *base* endpoint, because the
 # SDK is about to append its own copy of them. Azure hands out a different full

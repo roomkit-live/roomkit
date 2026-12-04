@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
@@ -38,7 +39,7 @@ from roomkit.providers.ai.response_schema import checked_stream, schema_for_gene
 from roomkit.providers.ai.tool_declaration import ToolNameRule, chat_tool_declarations
 from roomkit.providers.mistral.config import MistralConfig
 from roomkit.providers.mistral.models import MODELS
-from roomkit.providers.utils import _aclose_stream, masking_url_refusal
+from roomkit.providers.utils import _aclose_stream
 from roomkit.providers.vendor_endpoint import MISTRAL_BASE_URL, is_vendor_endpoint
 
 MISTRAL_CHAT = ChatDialect(names_tool_results=True)

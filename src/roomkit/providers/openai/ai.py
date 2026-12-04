@@ -20,6 +20,7 @@ from collections.abc import AsyncIterator
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any, ClassVar
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
@@ -68,7 +69,6 @@ from roomkit.providers.openai.models import MODELS
 from roomkit.providers.utils import (
     _aclose_stream,
     import_openai,
-    masking_url_refusal,
     openai_http_client,
     openai_timeout,
 )

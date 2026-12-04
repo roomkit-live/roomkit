@@ -48,7 +48,8 @@ from typing import TYPE_CHECKING, Any
 
 import httpx2
 
-from roomkit.providers.utils import http_timeout, masking_url_refusal, parse_data_uri
+from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.utils import http_timeout, parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider

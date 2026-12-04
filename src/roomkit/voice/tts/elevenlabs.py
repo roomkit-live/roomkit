@@ -24,8 +24,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field, fields
 from typing import TYPE_CHECKING, Any
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.elevenlabs.voices import VOICES as ELEVENLABS_VOICES
-from roomkit.providers.utils import masking_url_refusal
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts._elevenlabs_stitching import RequestIdLedger, request_id_of
 from roomkit.voice.tts._elevenlabs_ws import DialogueSocket, socket_for, stream_audio

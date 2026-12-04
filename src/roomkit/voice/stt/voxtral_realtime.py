@@ -19,7 +19,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.providers.utils import masking_url_refusal_async
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.stt.voxtral_protocol import (
     VoxtralSTTError,

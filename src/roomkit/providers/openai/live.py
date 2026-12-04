@@ -28,6 +28,7 @@ from typing import Any
 from pydantic import SecretStr
 
 from roomkit.core.task_utils import cancel_and_wait, log_task_exception
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.ai.tool_declaration import ToolNameRule
 from roomkit.providers.openai.ai import OPENAI_TOOL_NAMES
@@ -58,7 +59,6 @@ from roomkit.providers.openai.live_events import (
 from roomkit.providers.openai.live_handlers import OpenAILiveEventHandlersMixin
 from roomkit.providers.openai.live_hosted import OpenAILiveHostedDelegationMixin
 from roomkit.providers.openai.live_models import MODELS
-from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.providers.vendor_endpoint import is_vendor_endpoint
 from roomkit.voice._g711 import _get_codec
 from roomkit.voice.base import VoiceSession, VoiceSessionState

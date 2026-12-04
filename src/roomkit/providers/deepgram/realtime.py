@@ -28,11 +28,11 @@ from pydantic import SecretStr
 
 from roomkit._text import fence
 from roomkit.core.task_utils import cancel_and_wait
+from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.ai.tool_calls import realtime_call_arguments
 from roomkit.providers.deepgram.config import DeepgramAgentConfig
 from roomkit.providers.deepgram.settings import build_settings, patch_speak, patch_think
 from roomkit.providers.deepgram.voices import VOICES as _VOICES
-from roomkit.providers.utils import masking_url_refusal_async
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo

@@ -19,6 +19,7 @@ from typing import Any
 
 import httpx2
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIImagePart,
     ModelInfo,
@@ -36,7 +37,7 @@ from roomkit.providers.image.base import (
 )
 from roomkit.providers.openrouter.config import OpenRouterImageConfig
 from roomkit.providers.openrouter.image_models import MODELS
-from roomkit.providers.utils import http_timeout, masking_url_refusal, refuse_httpx_transport
+from roomkit.providers.utils import http_timeout, refuse_httpx_transport
 
 
 class OpenRouterImageProvider(ImageProvider):

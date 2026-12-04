@@ -11,10 +11,11 @@ import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.messenger.base import MessengerProvider
 from roomkit.providers.messenger.config import MessengerConfig
 from roomkit.providers.utils import extract_event_text as _extract_event_text
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout
 
 
 class FacebookMessengerProvider(MessengerProvider):

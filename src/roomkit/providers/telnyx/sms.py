@@ -9,6 +9,7 @@ import httpx2
 
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.sms.base import SMSProvider
 from roomkit.providers.sms.meta import (
     build_inbound_content,
@@ -16,7 +17,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.telnyx.config import TelnyxConfig
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout
 
 
 class TelnyxSMSProvider(SMSProvider):

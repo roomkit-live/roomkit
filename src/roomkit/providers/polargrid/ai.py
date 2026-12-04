@@ -40,6 +40,7 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
+from roomkit.providers._url_refusal import masked_url_refusal
 from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
@@ -86,7 +87,7 @@ from roomkit.providers.polargrid.models import (
     REGIONS,
     PolarGridRegion,
 )
-from roomkit.providers.utils import _aclose_stream, httpx_timeout, masked_url_refusal
+from roomkit.providers.utils import _aclose_stream, httpx_timeout
 
 logger = logging.getLogger("roomkit.providers.polargrid")
 

@@ -32,8 +32,8 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from roomkit.providers._url_refusal import masking_url_refusal_on_entry
 from roomkit.providers.gemini.sdk import build_genai_client, close_genai_client
-from roomkit.providers.utils import masking_url_refusal_on_entry
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.stt.base import STTProvider
 

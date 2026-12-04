@@ -15,10 +15,10 @@ from pathlib import Path
 
 import httpx2
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp.binary import LlamaBinary, resolve_binary
 from roomkit.providers.llamacpp.config import LlamaCppConfig
-from roomkit.providers.utils import masking_url_refusal
 
 logger = logging.getLogger("roomkit.providers.llamacpp")
 

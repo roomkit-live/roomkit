@@ -30,6 +30,7 @@ from pydantic import SecretStr
 from websockets.exceptions import InvalidProxy
 
 from roomkit.models.delivery import InboundMessage, InboundResult
+from roomkit.providers._url_refusal import masking_url_refusal_on_entry
 from roomkit.providers.anam import AnamAvatarProvider, AnamConfig, AnamRealtimeProvider
 from roomkit.providers.anam import avatar as anam_avatar
 from roomkit.providers.anam import realtime as anam_realtime
@@ -38,7 +39,6 @@ from roomkit.providers.elevenlabs import ElevenLabsRealtimeConfig, ElevenLabsRea
 from roomkit.providers.gemini import GeminiLiveProvider
 from roomkit.providers.openai import OpenAILiveProvider, OpenAIRealtimeProvider
 from roomkit.providers.personaplex import PersonaPlexRealtimeProvider
-from roomkit.providers.utils import masking_url_refusal_on_entry
 from roomkit.sources import WebSocketSource
 from roomkit.sources.base import SourceStatus
 from roomkit.video.avatar import WebSocketAvatarProvider

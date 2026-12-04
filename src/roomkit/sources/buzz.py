@@ -20,13 +20,13 @@ from typing import TYPE_CHECKING, Any
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import TextContent
-from roomkit.providers.buzz.config import BuzzConfig
-from roomkit.providers.utils import (
-    exception_text,
+from roomkit.providers._url_refusal import (
     masked_url_refusal,
     without_refused_url_pieces,
     without_urls_user_information,
 )
+from roomkit.providers.buzz.config import BuzzConfig
+from roomkit.providers.utils import exception_text
 from roomkit.sources.base import BaseSourceProvider, EmitCallback, SourceStatus
 
 # Optional dependency --------------------------------------------------------

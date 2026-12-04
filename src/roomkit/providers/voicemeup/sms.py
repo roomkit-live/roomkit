@@ -16,13 +16,14 @@ import httpx2
 from roomkit.core.task_utils import log_task_exception
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.sms.base import SMSProvider
 from roomkit.providers.sms.meta import (
     build_inbound_content,
     extract_media_urls,
     extract_text_body,
 )
-from roomkit.providers.utils import http_timeout, masking_url_refusal
+from roomkit.providers.utils import http_timeout
 from roomkit.providers.voicemeup.config import VoiceMeUpConfig
 
 logger = logging.getLogger(__name__)

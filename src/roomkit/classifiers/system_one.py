@@ -33,7 +33,7 @@ from roomkit.classifiers.base import (
     YesNoAnswer,
     check_answers,
 )
-from roomkit.providers.utils import masking_url_refusal
+from roomkit.providers._url_refusal import masking_url_refusal
 
 _NO_KEY = "no-key"
 """What a server that asks for no key is sent: the SDK insists on one."""

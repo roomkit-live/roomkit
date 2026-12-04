@@ -11,6 +11,7 @@ from typing import Any
 from pydantic import SecretStr
 
 from roomkit.core.task_utils import _finish_cleanup, cancel_and_wait
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import ModelInfo
 from roomkit.providers.gemini.realtime_config import (
     blocking_tool_names,
@@ -32,7 +33,6 @@ from roomkit.providers.gemini.realtime_tools import GeminiLiveToolsMixin
 from roomkit.providers.gemini.realtime_transcription import GeminiLiveTranscriptionMixin
 from roomkit.providers.gemini.sdk import DEVELOPER_API_VERSION
 from roomkit.providers.gemini.voices import VOICES as _VOICES
-from roomkit.providers.utils import masking_url_refusal
 from roomkit.telemetry.noop import NoopTelemetryProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo

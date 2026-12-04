@@ -32,7 +32,7 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from roomkit.providers.utils import masking_url_refusal_on_entry
+from roomkit.providers._url_refusal import masking_url_refusal_on_entry
 
 logger = logging.getLogger("roomkit.voice.tts.elevenlabs")
 

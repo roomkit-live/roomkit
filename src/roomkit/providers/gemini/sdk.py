@@ -46,7 +46,8 @@ from typing import Any, NamedTuple
 
 import httpx2
 
-from roomkit.providers.utils import HTTPTimeouts, http_timeout, masking_url_refusal
+from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.utils import HTTPTimeouts, http_timeout
 
 logger = logging.getLogger("roomkit.providers.gemini.sdk")
 

@@ -38,8 +38,9 @@ from roomkit.classifiers.base import (
     YesNoQuestion,
     check_answers,
 )
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.openai_dialect import status_error_text
-from roomkit.providers.utils import import_openai, masking_url_refusal
+from roomkit.providers.utils import import_openai
 
 DEFAULT_MODEL = "gpt-6-luna"
 """The one model the Decisions API takes in its beta."""

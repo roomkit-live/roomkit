@@ -14,6 +14,7 @@ from importlib import import_module
 from math import gcd
 from typing import TYPE_CHECKING, Any
 
+from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
     AIImagePart,
     ModelInfo,
@@ -30,12 +31,7 @@ from roomkit.providers.image.base import (
     payload_mime_type,
     to_data_uri,
 )
-from roomkit.providers.utils import (
-    import_openai,
-    masking_url_refusal,
-    openai_http_client,
-    openai_timeout,
-)
+from roomkit.providers.utils import import_openai, openai_http_client, openai_timeout
 from roomkit.providers.xai.config import XAIImageConfig
 from roomkit.providers.xai.image_models import MODELS
 
