@@ -63,18 +63,29 @@ class _Connection:
 
 class _AudioInput:
     """A session's audio input: what reaches it lands in the SDK's
-    ``audio``, as ``(session, "chunk" or "end")``, sessions counted from 1."""
+    ``audio``, as ``(session, "chunk" or "end")``, sessions counted from 1,
+    and each chunk's bytes in ``chunks``, as ``(session, pcm)``.
+    As anam 0.12.0's, it stamps a chunk with the turn's sequence number,
+    kept in ``numbers``, before the chunk's send, and counts the chunk once
+    the send has ended; the end of a turn resets the count once sent."""
 
     def __init__(self, sessions: _AnamSessions, session: int) -> None:
         self._sessions = sessions
         self._session = session
+        self._sequence = 0
 
     async def send_audio_chunk(self, pcm: bytes) -> None:
         self._sessions.audio.append((self._session, "chunk"))
+        self._sessions.chunks.append((self._session, pcm))
+        self._sessions.numbers.append(self._sequence)
+        await self._sessions._send()
+        self._sequence += 1
         self._sessions.audio_sent.set()
 
     async def end_sequence(self) -> None:
         self._sessions.audio.append((self._session, "end"))
+        await self._sessions._send()
+        self._sequence = 0
         self._sessions.turn_ended.set()
 
 
@@ -85,15 +96,24 @@ class _AnamSessions:
     given. ``hold("open")`` holds the next connection, ``hold("end")`` the
     next end of a video stream, ``hold("close")`` the next exit of a
     connection, until ``release()``; ``held`` is set once one is held.
-    ``fail_close`` makes the next exit raise, its session left open.
+    ``fail_close`` makes the next exit raise, its session left open, and
+    ``fail_send`` the next send of audio.
     ``audio`` keeps the audio each session received; ``audio_sent`` is set
-    once a chunk is, ``turn_ended`` once the end of a turn is."""
+    once a chunk is, ``turn_ended`` once the end of a turn is. With
+    ``backpressure``, each send waits a turn of the loop, as the websocket's
+    does over its high-water mark; ``hold("send")`` holds the next send, and
+    ``sends_cut`` counts the sends cancelled midway."""
 
     def __init__(self) -> None:
         self.opened = 0
         self.closed = 0
         self.exits = 0
         self.audio: list[tuple[int, str]] = []
+        self.chunks: list[tuple[int, bytes]] = []
+        self.numbers: list[int] = []
+        self.backpressure = False
+        self.sends_cut = 0
+        self.fail_send = False
         self.audio_sent = asyncio.Event()
         self.turn_ended = asyncio.Event()
         self.fail_close = False
@@ -117,6 +137,18 @@ class _AnamSessions:
 
     def release(self) -> None:
         self._released.set()
+
+    async def _send(self) -> None:
+        try:
+            await self._wait_if_held("send")
+        except asyncio.CancelledError:
+            self.sends_cut += 1
+            raise
+        if self.fail_send:
+            self.fail_send = False
+            raise RuntimeError("send failed for test-key")
+        if self.backpressure:
+            await asyncio.sleep(0)
 
     async def _wait_if_held(self, step: str) -> None:
         if self._holding == step:
@@ -254,24 +286,6 @@ class TestAnamAvatarProvider:
         assert sessions.reading == 0
         assert sessions.audio == [(2, "chunk")]
 
-    async def test_audio_fed_on_the_loop_just_before_stop_reaches_the_session(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        """Audio and the end of a turn fed on the loop the avatar started on,
-        as RealtimeAVBridge feeds them, start at once (RMK-2420): fed just
-        before stop(), they still reach the session. A send handed to the
-        loop would wait for it, and find the avatar stopping."""
-        sessions = _AnamSessions()
-        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
-        provider = AnamAvatarProvider(self._make_config())
-        await provider.start(b"")
-
-        assert provider.feed_audio(b"\x01\x00") == []
-        provider.end_turn()
-        await provider.stop()
-
-        assert sessions.audio == [(1, "chunk"), (1, "end")]
-
     async def test_audio_fed_from_a_worker_thread_reaches_the_session(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -327,6 +341,96 @@ class TestAnamAvatarProvider:
         assert unawaited == []
         assert sessions.audio == []
 
+    @pytest.mark.parametrize("fed_from", ["loop", "worker"])
+    async def test_a_turn_s_chunks_are_numbered_in_order_under_backpressure(
+        self, fed_from: str, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A turn's chunks reach the session one at a time, in the order fed,
+        then its end, each chunk numbered after the one before (RMK-2427):
+        sent side by side, the chunks the websocket held back took a number
+        already taken, 0 0 0 0 0 fed on the loop; fed from a worker, a
+        number repeated in every run, which one up to the thread's timing."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+        sessions.backpressure = True
+
+        def feed() -> None:
+            for _ in range(5):
+                provider.feed_audio(b"\x01\x00")
+            provider.end_turn()
+
+        if fed_from == "worker":
+            await asyncio.to_thread(feed)
+        else:
+            feed()
+        await asyncio.wait_for(sessions.turn_ended.wait(), 1)
+        await provider.stop()
+
+        assert sessions.numbers == [0, 1, 2, 3, 4]
+        assert sessions.audio == [(1, "chunk")] * 5 + [(1, "end")]
+
+    async def test_audio_fed_for_a_session_stopped_before_its_hand_off_is_dropped(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Audio a worker thread feeds while the avatar is started, whose
+        hand-off reaches the loop once the avatar has stopped and started
+        again, is dropped with its session (RMK-2427): it reached the next."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+        loop = asyncio.get_running_loop()
+        handing_off, go = asyncio.Event(), threading.Event()
+        worker = threading.Thread(target=provider.feed_audio, args=(b"\x01\x00",))
+        running_loop = asyncio.get_running_loop
+
+        def held_in_the_worker() -> asyncio.AbstractEventLoop:
+            # The worker, past its check that the avatar is started, asks
+            # which loop it runs on before its hand-off: it is held there, as
+            # a thread the system deschedules would be.
+            if threading.current_thread() is worker:
+                loop.call_soon_threadsafe(handing_off.set)
+                go.wait(1)
+            return running_loop()
+
+        monkeypatch.setattr(asyncio, "get_running_loop", held_in_the_worker)
+        worker.start()
+        await asyncio.wait_for(handing_off.wait(), 1)
+        await provider.stop()
+        await provider.start(b"")
+        go.set()
+        await asyncio.to_thread(worker.join)
+        provider.feed_audio(b"\x02\x00")
+        await asyncio.wait_for(sessions.audio_sent.wait(), 1)
+        await provider.stop()
+
+        assert sessions.chunks == [(2, b"\x02\x00")]
+
+    async def test_stop_drops_the_audio_queued_behind_a_send_held_back(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """A stop() while the websocket holds a send back cancels that send
+        and drops the audio queued behind it, unsent (RMK-2427): every chunk
+        and the end of the turn were sent at once, to the session being
+        closed, and the send held back was left pending."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+        sessions.hold("send")
+
+        for _ in range(5):
+            provider.feed_audio(b"\x01\x00")
+        provider.end_turn()
+        await asyncio.wait_for(sessions.held.wait(), 1)
+        await asyncio.wait_for(provider.stop(), 1)
+
+        assert sessions.audio == [(1, "chunk")]
+        assert sessions.sends_cut == 1
+        assert sessions.opened == sessions.closed == 1
+
     async def test_a_failed_close_is_logged_without_the_key(
         self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
@@ -347,6 +451,29 @@ class TestAnamAvatarProvider:
         assert "RuntimeError" in failed[0].getMessage()
         assert "test-key" not in caplog.text
         assert sessions.exits == 1
+
+    async def test_a_failed_send_is_logged_without_the_key_and_the_next_go_out(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A send the SDK fails is logged, by its class alone as a failed
+        close is, and the audio fed after it still reaches the session
+        (RMK-2427): its error, which may carry the key, was logged whole."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+        sessions.fail_send = True
+
+        with caplog.at_level("WARNING"):
+            provider.feed_audio(b"\x01\x00")
+            provider.feed_audio(b"\x02\x00")
+            provider.end_turn()
+            await asyncio.wait_for(sessions.turn_ended.wait(), 1)
+            await provider.stop()
+
+        assert sessions.audio == [(1, "chunk"), (1, "chunk"), (1, "end")]
+        assert "RuntimeError" in caplog.text
+        assert "test-key" not in caplog.text
 
     @pytest.mark.parametrize(
         ("story", "opened", "started"),
