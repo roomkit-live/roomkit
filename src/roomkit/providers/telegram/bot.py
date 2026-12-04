@@ -14,6 +14,7 @@ import hmac
 import json
 from typing import Any
 
+from roomkit._media import is_link
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import (
     AudioContent,
@@ -45,11 +46,15 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
 
         Once one message went out, a failure is final and names the messages
         sent (``partly_sent``), as a retry would send them again. The result
-        names the first message.
+        names the first message. Nothing to send is refused with
+        ``empty_message``, and a media Telegram cannot fetch, a ``data:`` URI
+        or a reference (RFC §6.4), with ``invalid_media``, before any message.
         """
         parts = [part for part in _parts_of(event.content) if _has_content(part)]
         if not parts:
             return final_refusal("empty_message", result_cls=ProviderResult)
+        if any(_unfetchable(part) for part in parts):
+            return final_refusal("invalid_media", result_cls=ProviderResult)
         sent: list[ProviderResult] = []
         for part in parts:
             failure = await self._send_part(to, part, sent)
@@ -336,6 +341,13 @@ def _has_content(content: EventContent) -> bool:
     if isinstance(content, RichContent):
         return bool(content.plain_text or content.body)
     return bool(_body_of(content))
+
+
+def _unfetchable(content: EventContent) -> bool:
+    """Whether *content* is a media whose URL Telegram cannot fetch: it is
+    handed the URL as it is, and fetches only an http(s) link."""
+    media = MediaContent | VideoContent | AudioContent
+    return isinstance(content, media) and not is_link(content.url)
 
 
 def _kept(result: ProviderResult, sent: list[ProviderResult]) -> ProviderResult | None:

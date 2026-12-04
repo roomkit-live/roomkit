@@ -880,20 +880,46 @@ class TestTelegramComposites:
         assert result.metadata == {}
         assert _sent(transport) == calls
 
-    async def test_a_composite_with_nothing_to_send_is_refused_before_any_request(
-        self,
+    @pytest.mark.parametrize(
+        ("content", "error"),
+        [
+            (
+                CompositeContent(parts=[TextContent(body=""), RichContent(body="")]),
+                "empty_message",
+            ),
+            (
+                MediaContent(url="data:image/png;base64,iVBORw0KGgo=", mime_type="image/png"),
+                "invalid_media",
+            ),
+            (MediaContent(url="app-media://photo-42", mime_type="image/png"), "invalid_media"),
+            (
+                CompositeContent(
+                    parts=[
+                        TextContent(body="Here it is"),
+                        AudioContent(url="data:audio/ogg;base64,T2dnUw==", mime_type="audio/ogg"),
+                    ]
+                ),
+                "invalid_media",
+            ),
+        ],
+        ids=["nothing-to-send", "data-uri", "reference", "data-uri-after-a-text"],
+    )
+    async def test_a_send_it_cannot_make_is_refused_before_any_request(
+        self, content: EventContent, error: str
     ) -> None:
+        """Telegram fetches a media from an http(s) link: a data: URI or a
+        reference (RFC §6.4) is refused before any message, where a
+        composite sent the parts before it, then failed (RMK-2415)."""
         transport = _MethodTransport()
         provider = TelegramBotProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
-        content = CompositeContent(parts=[TextContent(body=""), RichContent(body="")])
 
         result = await provider.send(_event(content), to="9")
         await provider.close()
 
         assert (result.success, result.error, result.metadata) == (
             False,
-            "empty_message",
+            error,
             {"retryable": False},
         )
         assert transport.requests == []
