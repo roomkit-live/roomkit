@@ -257,6 +257,21 @@ class TestVoiceMeUpSMSProvider:
         assert (result.success, result.error) == (False, "permission_refused")
         assert len(transport.requests) == 1
 
+    async def test_a_text_sent_in_parts_answers_with_its_last_part_s_id(self) -> None:
+        """A text sent whole in parts answers with its last part's id, as it
+        always has (RMK-2404)."""
+        transport = _MockTransport(
+            [_success_response("h1"), _success_response("h2"), _success_response("h3")]
+        )
+        provider = VoiceMeUpSMSProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+
+        result = await provider.send(make_event(body="A" * 2500), to="+15145559999")
+
+        assert len(transport.requests) == 3
+        assert (result.success, result.provider_message_id) == (True, "h3")
+        assert result.metadata == {}
+
     async def test_a_segment_refused_after_others_went_out_is_final(self) -> None:
         """A retry re-sends every segment, so once one went out the refusal
         is final and names the ones sent (RMK-2404)."""
