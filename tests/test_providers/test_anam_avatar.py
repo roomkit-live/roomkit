@@ -254,6 +254,24 @@ class TestAnamAvatarProvider:
         assert sessions.reading == 0
         assert sessions.audio == [(2, "chunk")]
 
+    async def test_audio_fed_on_the_loop_just_before_stop_reaches_the_session(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """Audio and the end of a turn fed on the loop the avatar started on,
+        as RealtimeAVBridge feeds them, start at once (RMK-2420): fed just
+        before stop(), they still reach the session. A send handed to the
+        loop would wait for it, and find the avatar stopping."""
+        sessions = _AnamSessions()
+        monkeypatch.setattr(anam_avatar, "_anam_mod", sessions.sdk())
+        provider = AnamAvatarProvider(self._make_config())
+        await provider.start(b"")
+
+        assert provider.feed_audio(b"\x01\x00") == []
+        provider.end_turn()
+        await provider.stop()
+
+        assert sessions.audio == [(1, "chunk"), (1, "end")]
+
     async def test_audio_fed_from_a_worker_thread_reaches_the_session(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
