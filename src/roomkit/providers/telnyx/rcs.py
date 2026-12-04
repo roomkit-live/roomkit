@@ -8,6 +8,7 @@ from typing import Any
 import httpx2
 from pydantic import BaseModel, SecretStr, field_validator
 
+from roomkit.core._max_length import _cut
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
@@ -20,6 +21,9 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.url_safety import validate_api_base_url
 from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
+
+_TEXT_LIMIT = 3072
+"""The most characters Telnyx takes of an RCS message's text."""
 
 
 class TelnyxRCSConfig(BaseModel):
@@ -105,10 +109,12 @@ class TelnyxRCSProvider(RCSProvider):
                 ``True``.
 
         Returns:
-            Result with delivery info including channel used.
+            Result with delivery info including channel used. The text is
+            cut by RFC §6.6's rule (the ``...`` marker) to the 3072
+            characters Telnyx takes of it.
         """
         content = event.content
-        body = extract_text_body(content)
+        body = _cut(extract_text_body(content), _TEXT_LIMIT)
         media_urls = extract_media_urls(content)
 
         if not body and not media_urls:

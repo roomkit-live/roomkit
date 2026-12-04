@@ -5,13 +5,14 @@ RCS 8000), and the router cuts a text to them (RFC §6.6). A vendor takes
 less: each provider cuts its text to its vendor's own limit, with the same
 rule and marker. Each fake wire keeps the text it is sent, and refuses
 what its vendor documents refusing: Twilio a body past 1600 characters
-(21617) on every channel. A carrier may refuse a long UCS-2 SMS that
-Twilio's API took, which Twilio reports later (30019): the tests assert the
-text sent.
+(21617) on every channel; Telnyx an SMS past ten segments. A carrier may
+refuse a long UCS-2 SMS that Twilio's API took, which Twilio reports later
+(30019): the tests assert the text sent.
 """
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from urllib.parse import parse_qs
 
@@ -27,6 +28,12 @@ from roomkit.channels import (
     WhatsAppChannel,
 )
 from roomkit.models.event import EventContent, MediaContent, TextContent
+from roomkit.providers.telnyx import (
+    TelnyxConfig,
+    TelnyxRCSConfig,
+    TelnyxRCSProvider,
+    TelnyxSMSProvider,
+)
 from roomkit.providers.twilio import (
     TwilioConfig,
     TwilioRCSConfig,
@@ -38,30 +45,58 @@ from roomkit.providers.twilio import (
 NUMBER = "+15145551234"
 EMOJI = "\N{GRINNING FACE}"
 
+# What the fakes know of GSM-7: the characters these tests send. The
+# extension table's take two septets.
+_GSM7 = {"a", "."}
+_GSM7_EXTENSION = {"\N{EURO SIGN}", "["}
 
-def _characters(limit: int) -> Callable[[str], bool]:
-    return lambda text: len(text) <= limit
+
+def _sms_rule(gsm7: int, ucs2: int) -> Callable[[str, bool], bool]:
+    """A vendor's rule for an SMS: *gsm7* septets for a text all in GSM-7,
+    else *ucs2* UTF-16 code units; an MMS's text is not counted so."""
+
+    def takes(text: str, mms: bool) -> bool:
+        if mms:
+            return True
+        if all(char in _GSM7 or char in _GSM7_EXTENSION for char in text):
+            return len(text) + sum(char in _GSM7_EXTENSION for char in text) <= gsm7
+        return len(text.encode("utf-16-le")) // 2 <= ucs2
+
+    return takes
+
+
+def _characters(limit: int) -> Callable[[str, bool], bool]:
+    return lambda text, _mms: len(text) <= limit
 
 
 class _Wire:
     """A vendor's Messages API: it keeps each text it is sent, and refuses
     one its vendor's rule refuses as the vendor does (400)."""
 
-    def __init__(self, takes: Callable[[str], bool]) -> None:
+    def __init__(self, takes: Callable[[str, bool], bool], *, form: bool) -> None:
         self.texts: list[str] = []
         self._takes = takes
+        self._form = form
 
     def transport(self) -> httpx2.MockTransport:
         return httpx2.MockTransport(self._answer)
 
     def _answer(self, request: httpx2.Request) -> httpx2.Response:
-        # Twilio: a form, and Twilio's refusal of a body past its limit.
-        text = parse_qs(request.content.decode())["Body"][0]
-        taken = httpx2.Response(201, json={"sid": "SM1", "status": "queued"})
-        said = "The concatenated message body exceeds the 1600 character limit."
-        refused = httpx2.Response(400, json={"code": 21617, "message": said})
+        if self._form:
+            # Twilio: a form, and Twilio's refusal of a body past its limit.
+            form = parse_qs(request.content.decode())
+            text, mms = form["Body"][0], "MediaUrl0" in form
+            taken = httpx2.Response(201, json={"sid": "SM1", "status": "queued"})
+            said = "The concatenated message body exceeds the 1600 character limit."
+            refused = httpx2.Response(400, json={"code": 21617, "message": said})
+        else:
+            # Telnyx: JSON.
+            payload = json.loads(request.content)
+            text, mms = payload["text"], "media_urls" in payload
+            taken = httpx2.Response(200, json={"data": {"id": "m1", "type": "RCS"}})
+            refused = httpx2.Response(400, json={"errors": [{"detail": "Text too long."}]})
         self.texts.append(text)
-        return taken if self._takes(text) else refused
+        return taken if self._takes(text, mms) else refused
 
 
 def _twilio_sms(wire: _Wire) -> TransportChannel:
@@ -86,11 +121,28 @@ def _twilio_rcs(wire: _Wire) -> TransportChannel:
     return RCSChannel("vendor", provider=provider)
 
 
-# Each vendor: its channel over a wire, and the rule its wire applies.
-VENDORS: dict[str, tuple[Callable[[_Wire], TransportChannel], Callable[[str], bool]]] = {
-    "twilio-sms": (_twilio_sms, _characters(1600)),
-    "twilio-whatsapp": (_twilio_whatsapp, _characters(1600)),
-    "twilio-rcs": (_twilio_rcs, _characters(1600)),
+def _telnyx_sms(wire: _Wire) -> TransportChannel:
+    provider = TelnyxSMSProvider(TelnyxConfig(api_key="k", from_number=NUMBER))
+    provider._client = httpx2.AsyncClient(transport=wire.transport())
+    return SMSChannel("vendor", provider=provider)
+
+
+def _telnyx_rcs(wire: _Wire) -> TransportChannel:
+    provider = TelnyxRCSProvider(TelnyxRCSConfig(api_key="k", agent_id="agent"))
+    provider._client = httpx2.AsyncClient(transport=wire.transport())
+    return RCSChannel("vendor", provider=provider)
+
+
+# Each vendor: its channel over a wire, the rule its wire applies, and
+# whether the wire is form-encoded (Twilio) or JSON (Telnyx).
+VENDORS: dict[
+    str, tuple[Callable[[_Wire], TransportChannel], Callable[[str, bool], bool], bool]
+] = {
+    "twilio-sms": (_twilio_sms, _characters(1600), True),
+    "twilio-whatsapp": (_twilio_whatsapp, _characters(1600), True),
+    "twilio-rcs": (_twilio_rcs, _characters(1600), True),
+    "telnyx-sms": (_telnyx_sms, _sms_rule(1530, 670), False),
+    "telnyx-rcs": (_telnyx_rcs, _characters(3072), False),
 }
 
 EURO, BRACKET = "\N{EURO SIGN}", "["
@@ -147,6 +199,36 @@ CASES = [
     # Twilio RCS: 1600 characters.
     pytest.param("twilio-rcs", "a" * 1600, "a" * 1600, id="twilio-rcs-at-limit"),
     pytest.param("twilio-rcs", "a" * 1601, "a" * 1597 + "...", id="twilio-rcs-one-past"),
+    # Telnyx SMS: 1530 septets, 670 UTF-16 units.
+    pytest.param("telnyx-sms", "a" * 1530, "a" * 1530, id="telnyx-sms-gsm7-at-limit"),
+    pytest.param("telnyx-sms", "a" * 1531, "a" * 1527 + "...", id="telnyx-sms-gsm7-one-past"),
+    pytest.param(
+        "telnyx-sms", EMOJI + "a" * 668, EMOJI + "a" * 668, id="telnyx-sms-emoji-at-limit"
+    ),
+    pytest.param(
+        "telnyx-sms", EMOJI + "a" * 669, EMOJI + "a" * 665 + "...", id="telnyx-sms-emoji-one-past"
+    ),
+    pytest.param(
+        "telnyx-sms",
+        EURO * 400 + BRACKET * 365,
+        EURO * 400 + BRACKET * 365,
+        id="telnyx-sms-extension-at-limit",
+    ),
+    pytest.param(
+        "telnyx-sms",
+        EURO * 400 + BRACKET * 366,
+        EURO * 400 + BRACKET * 363 + "...",
+        id="telnyx-sms-extension-one-past",
+    ),
+    pytest.param(
+        "telnyx-sms",
+        "a" * 1000 + E_CIRCUMFLEX,
+        "a" * 1000 + "...",
+        id="telnyx-sms-cut-in-gsm7-before-ucs2",
+    ),
+    # Telnyx RCS: 3072 characters.
+    pytest.param("telnyx-rcs", "a" * 3072, "a" * 3072, id="telnyx-rcs-at-limit"),
+    pytest.param("telnyx-rcs", "a" * 3073, "a" * 3069 + "...", id="telnyx-rcs-one-past"),
 ]
 
 
@@ -160,11 +242,12 @@ async def test_a_text_reaches_the_vendor_cut_to_what_it_takes(
     assert await _sent(vendor, TextContent(body=text)) == [sent]
 
 
-@pytest.mark.parametrize("vendor", ["twilio-sms"])
+@pytest.mark.parametrize("vendor", ["twilio-sms", "telnyx-sms"])
 async def test_an_mms_text_is_not_cut_as_an_sms(vendor: str) -> None:
     """An MMS (a picture and its caption) is no SMS: Twilio takes 1600
-    characters of its body and does not segment it. Its text reaches the
-    vendor as the channel cut it, past what an SMS in UCS-2 takes."""
+    characters of its body and does not segment it, Telnyx documents no
+    limit for it. Its text reaches the vendor as the channel cut it, past
+    what an SMS in UCS-2 takes."""
     # 900 characters, 1800 UTF-16 units: past what an SMS in UCS-2 takes.
     caption = EMOJI * 900
     picture = MediaContent(url="https://cdn.test/a.jpg", mime_type="image/jpeg", caption=caption)
@@ -174,8 +257,8 @@ async def test_an_mms_text_is_not_cut_as_an_sms(vendor: str) -> None:
 async def _sent(vendor: str, content: EventContent) -> list[str]:
     """The texts the vendor's wire got of *content*, sent through the kit;
     the delivery succeeded."""
-    build, takes = VENDORS[vendor]
-    wire = _Wire(takes)
+    build, takes, form = VENDORS[vendor]
+    wire = _Wire(takes, form=form)
     channel = build(wire)
     kit = RoomKit()
     kit.register_channel(WebSocketChannel("app"))

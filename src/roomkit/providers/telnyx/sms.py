@@ -11,6 +11,7 @@ from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.http_errors import final_refusal, handle_http_error, parse_telnyx_error
+from roomkit.providers.sms._length import sms_cut
 from roomkit.providers.sms.base import SMSProvider
 from roomkit.providers.sms.meta import (
     build_inbound_content,
@@ -19,6 +20,13 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.telnyx.config import TelnyxConfig
 from roomkit.providers.utils import http_timeout
+
+_GSM7_LIMIT = 1530
+"""The most GSM-7 septets Telnyx takes of an SMS text."""
+
+_UCS2_LIMIT = 670
+"""The most UTF-16 code units Telnyx takes of an SMS text with a character
+outside GSM-7."""
 
 
 class TelnyxSMSProvider(SMSProvider):
@@ -43,9 +51,19 @@ class TelnyxSMSProvider(SMSProvider):
         return self._config.from_number
 
     async def send(self, event: RoomEvent, to: str, from_: str | None = None) -> ProviderResult:
+        """Send *event* to *to* through Telnyx's ``/v2/messages``.
+
+        An SMS's text is cut by RFC §6.6's rule (the ``...`` marker) to
+        what Telnyx takes of it: 1530 GSM-7 septets, or 670 UTF-16 code
+        units for a text sent in UCS-2. An MMS's text (a message with
+        media), which Telnyx documents no limit for, goes as the channel
+        cut it.
+        """
         content = event.content
-        body = extract_text_body(content)
         media_urls = extract_media_urls(content)
+        body = extract_text_body(content)
+        if not media_urls:
+            body = sms_cut(body, gsm7=_GSM7_LIMIT, ucs2=_UCS2_LIMIT)
 
         if not body and not media_urls:
             return final_refusal("empty_message", result_cls=ProviderResult)
