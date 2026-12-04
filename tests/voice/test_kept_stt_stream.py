@@ -274,12 +274,12 @@ def test_explicit_boundary_retains_terminal_words_language_and_speaker_segments(
     from roomkit.voice.stt._utterance import Utterance
 
     pending = Utterance()
-    first = SpeakerSegment(speaker="0", text="good")
+    first = SpeakerSegment(speaker="0", text="good", start_ms=120, end_ms=250)
     assert not pending.receive(
         TranscriptionResult("good", segments=[first], words=[{"word": "good"}])
     ).is_final
     assert not pending.receive(TranscriptionResult("mor", is_final=False)).is_final
-    last = SpeakerSegment(speaker="0", text="morning")
+    last = SpeakerSegment(speaker="0", text="morning", start_ms=300, end_ms=620)
     complete = pending.receive(
         TranscriptionResult(
             "morning",
@@ -293,6 +293,17 @@ def test_explicit_boundary_retains_terminal_words_language_and_speaker_segments(
     assert complete.text == "good morning"
     assert complete.is_final and complete.is_speech_end
     assert complete.language == "en"
-    assert complete.segments == [first, last]
+    assert complete.segments == [SpeakerSegment("0", "good morning", 120, 620)]
     assert complete.words == [{"word": "good"}, {"word": "morning"}]
     assert pending.receive(TranscriptionResult("", is_speech_end=True)).text == ""
+
+
+def test_a_word_without_a_speaker_is_kept_after_a_diarized_segment() -> None:
+    from roomkit.voice.base import SpeakerSegment, TranscriptionResult
+    from roomkit.voice.stt._utterance import Utterance
+
+    pending = Utterance()
+    first = SpeakerSegment("0", "good")
+    pending.receive(TranscriptionResult("good", segments=[first]))
+    result = pending.receive(TranscriptionResult("morning", is_speech_end=True, is_final=False))
+    assert result.segments == [first, SpeakerSegment(None, "morning")]
