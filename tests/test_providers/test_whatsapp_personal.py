@@ -449,7 +449,7 @@ class TestWhatsAppPersonalProvider:
             MediaContent(url=f"https://example.com/{name}.jpg", mime_type="image/jpeg")
             for name in ("a", "b")
         ]
-        event = _make_event(CompositeContent(parts=[TextContent(body="Two photos"), *photos]))
+        event = _make_event(CompositeContent(parts=photos))
 
         result = await provider.send(event, "1234567890")
 
@@ -524,7 +524,7 @@ class TestWhatsAppPersonalProvider:
         event = await kit.send_event(
             "r1",
             "app",
-            CompositeContent(parts=[TextContent(body="Photos"), *photos]),
+            CompositeContent(parts=photos),
             participant_id="u1",
         )
         await kit.close()
@@ -546,7 +546,7 @@ class TestWhatsAppPersonalProvider:
             MediaContent(url=f"https://example.com/{n}.jpg", mime_type="image/jpeg")
             for n in range(3)
         ]
-        event = _make_event(CompositeContent(parts=[TextContent(body="Photos"), *photos]))
+        event = _make_event(CompositeContent(parts=photos))
 
         result = await provider.send(event, "1234567890")
 
@@ -566,8 +566,8 @@ class TestWhatsAppPersonalProvider:
 )
 class TestWhatsAppPersonalComposites:
     """A composite goes out part by part, in order, each as that part alone
-    is sent, none dropped (RMK-2415); its first text still rides as the
-    caption of its first picture or video without one, as it did."""
+    is sent, none dropped, and a text is never folded into a media's
+    caption, as Telegram, Discord and Messenger send it (RMK-2415)."""
 
     @pytest.mark.parametrize(
         ("parts", "calls"),
@@ -575,7 +575,8 @@ class TestWhatsAppPersonalComposites:
             (
                 [TextContent(body="Here it is"), _PICTURE, TextContent(body="And more")],
                 [
-                    call.send_image(_JID, _PNG, caption="Here it is"),
+                    call.send_message(_JID, "Here it is"),
+                    call.send_image(_JID, _PNG, caption=""),
                     call.send_message(_JID, "And more"),
                 ],
             ),
@@ -622,8 +623,7 @@ class TestWhatsAppPersonalComposites:
             ),
             (
                 # A system message goes as its text, as Telegram sends it,
-                # where the composite was refused, and is never a caption: the
-                # first text is, which moves to the picture's place.
+                # where the composite was refused.
                 [
                     SystemContent(body="Call transferred"),
                     TextContent(body="Hi"),
@@ -632,12 +632,13 @@ class TestWhatsAppPersonalComposites:
                 ],
                 [
                     call.send_message(_JID, "Call transferred"),
-                    call.send_image(_JID, _PNG, caption="Hi"),
+                    call.send_message(_JID, "Hi"),
+                    call.send_image(_JID, _PNG, caption=""),
                 ],
             ),
         ],
         ids=[
-            "caption-then-text",
+            "text-picture-text",
             "two-texts",
             "captioned-picture-then-text",
             "rich-and-captioned-picture",
@@ -660,12 +661,16 @@ class TestWhatsAppPersonalComposites:
     async def test_a_composite_with_a_picture_reaches_whatsapp_through_the_kit(
         self, _mock_jid: MagicMock
     ) -> None:
-        """Through the kit, as an integrator sends it: the text after the
-        picture reaches the chat too, where it was dropped, and on_sent hears
-        of both messages (RMK-2414)."""
+        """Through the kit, as an integrator sends it: each part is a
+        message of its own, in order, the text before the picture never its
+        caption, and the text after it reaching the chat too, where it was
+        dropped (RMK-2415); on_sent hears of every message (RMK-2414)."""
         source = _make_source()
-        source.client.send_image.return_value = SimpleNamespace(ID="wa-1")
-        source.client.send_message.return_value = SimpleNamespace(ID="wa-2")
+        source.client.send_message.side_effect = [
+            SimpleNamespace(ID="wa-1"),
+            SimpleNamespace(ID="wa-3"),
+        ]
+        source.client.send_image.return_value = SimpleNamespace(ID="wa-2")
         provider = WhatsAppPersonalProvider(source)
         heard: list[str] = []
         provider.on_sent = lambda _event_id, message_id: heard.append(message_id)
@@ -688,7 +693,8 @@ class TestWhatsAppPersonalComposites:
         # A delivery set that all succeeded records nothing on the event.
         assert stored.delivery_results == {}
         assert source.client.mock_calls == [
-            call.send_image(_JID, _PNG, caption="Here it is"),
+            call.send_message(_JID, "Here it is"),
+            call.send_image(_JID, _PNG, caption=""),
             call.send_message(_JID, "And more"),
         ]
-        assert heard == ["wa-1", "wa-2"]
+        assert heard == ["wa-1", "wa-2", "wa-3"]

@@ -127,9 +127,9 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         """Send *event* through the neonize client, one message per content:
         a composite part by part, in order, each as that part alone is sent,
-        its first text the caption of its first picture or video without
-        one, a system message or a template as its text, a tool call left
-        out; a rich text as its plain text.
+        a text never folded into a media's caption (RFC §6.6), a system
+        message or a template as its text, a tool call left out; a rich
+        text as its plain text.
 
         What it cannot send, nothing at all, a content of another kind
         alone or a media neonize cannot be handed, is refused before any
@@ -145,7 +145,7 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
                 result_cls=ProviderResult,
             )
 
-        parts = _captioned(_parts_of(event.content))
+        parts = _parts_of(event.content)
         refusal = _refusal_of(parts)
         if refusal is not None:
             return refusal
@@ -325,33 +325,6 @@ def _body_of(content: EventContent) -> str:
     content has none."""
     body = getattr(content, "body", None)
     return body if isinstance(body, str) else ""
-
-
-def _captioned(parts: list[EventContent]) -> list[EventContent]:
-    """*parts*, their first text the caption of their first picture or video
-    without one, rather than a message of its own. The fold stays where it
-    worked before: an audio file shows no caption, and a document's was not
-    sent, so no text is folded into either."""
-    texts = [(i, part.body) for i, part in enumerate(parts) if isinstance(part, TextContent)]
-    media = next(
-        (
-            i
-            for i, part in enumerate(parts)
-            if isinstance(part, MediaContent)
-            and not part.caption
-            and (part.mime_type or "").lower().startswith(("image/", "video/"))
-        ),
-        None,
-    )
-    if not texts or media is None:
-        return parts
-    text, caption = texts[0]
-    captioned = [
-        part.model_copy(update={"caption": caption}) if i == media else part
-        for i, part in enumerate(parts)
-    ]
-    del captioned[text]
-    return captioned
 
 
 def _refusal_of(parts: list[EventContent]) -> ProviderResult | None:
