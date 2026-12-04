@@ -244,7 +244,6 @@ CASES: dict[str, tuple[Builder, float | None]] = {
 # and then fails every request with ``TypeError``; its client then holds the
 # whole httpx2 Timeout as its connect, which the checks below catch.
 ON_HTTPX = {
-    "voxtral-stt",
     "websocket-avatar-start",
     "websocket-avatar-sync",
     "websocket-avatar-stop",

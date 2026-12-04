@@ -46,7 +46,9 @@ from dataclasses import asdict
 from io import BytesIO
 from typing import TYPE_CHECKING, Any
 
-from roomkit.providers.utils import httpx_timeout, parse_data_uri
+import httpx2
+
+from roomkit.providers.utils import http_timeout, parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
@@ -78,24 +80,13 @@ model. Any other is resampled to 16 kHz, the service's default."""
 _DEFAULT_RATE = 16000
 
 
-def _import_httpx() -> Any:
-    try:
-        import httpx
-    except ImportError as exc:
-        raise ImportError(
-            "httpx is required for VoxtralSTTProvider.transcribe(). "
-            "Install with: pip install roomkit[mistral-voice]"
-        ) from exc
-    return httpx
-
-
 class VoxtralSTTProvider(STTProvider):
     """Speech-to-text on Mistral's Voxtral Transcribe 3, file and realtime."""
 
     def __init__(self, config: VoxtralSTTConfig) -> None:
         self._config = config
         self._resampler = LinearResamplerProvider()
-        self._http: Any = None
+        self._http: httpx2.AsyncClient | None = None
 
     @property
     def name(self) -> str:
@@ -201,10 +192,9 @@ class VoxtralSTTProvider(STTProvider):
             writer.writeframes(pcm)
         return buffer.getvalue()
 
-    def _http_client(self) -> Any:
+    def _http_client(self) -> httpx2.AsyncClient:
         if self._http is None:
-            httpx = _import_httpx()
-            self._http = httpx.AsyncClient(timeout=httpx_timeout(self._config))
+            self._http = httpx2.AsyncClient(timeout=http_timeout(self._config))
         return self._http
 
     # ------------------------------------------------------------------

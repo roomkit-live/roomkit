@@ -6063,7 +6063,6 @@ meta = [
     { name = "openai" },
 ]
 meta-stt = [
-    { name = "httpx" },
     { name = "websockets" },
 ]
 minimax = [
@@ -6073,7 +6072,6 @@ mistral = [
     { name = "mistralai" },
 ]
 mistral-voice = [
-    { name = "httpx" },
     { name = "websockets" },
 ]
 neutts = [
@@ -6306,8 +6304,6 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'all'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'dev'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'httpx'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'meta-stt'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'mistral-voice'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'providers'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'sources'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'sse'", specifier = ">=0.27" },

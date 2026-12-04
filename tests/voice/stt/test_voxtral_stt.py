@@ -21,7 +21,7 @@ from http import HTTPStatus
 from typing import Any
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 from websockets.asyncio.server import ServerConnection, serve
 
@@ -813,7 +813,7 @@ def _multipart(request: Any) -> list[tuple[str, str | None, str | None, bytes]]:
 
 @contextlib.contextmanager
 def _rest(respond: Callable[[Any], Any]) -> Any:
-    real = httpx.AsyncClient
+    real = httpx2.AsyncClient
     seen: list[Any] = []
 
     def handler(request: Any) -> Any:
@@ -821,8 +821,8 @@ def _rest(respond: Callable[[Any], Any]) -> Any:
         return respond(request)
 
     with patch(
-        "httpx.AsyncClient",
-        side_effect=lambda **kwargs: real(transport=httpx.MockTransport(handler), **kwargs),
+        "httpx2.AsyncClient",
+        side_effect=lambda **kwargs: real(transport=httpx2.MockTransport(handler), **kwargs),
     ):
         yield seen
 
@@ -838,7 +838,7 @@ _ANSWER = {
 
 class TestFile:
     async def test_pcm_is_uploaded_as_a_wav_with_the_settings(self) -> None:
-        with _rest(lambda _: httpx.Response(200, json=_ANSWER)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=_ANSWER)) as seen:
             provider = VoxtralSTTProvider(
                 VoxtralSTTConfig(
                     api_key="test-key", language="fr-CA", context_bias=["Northwind", "Quillara"]
@@ -866,7 +866,7 @@ class TestFile:
             assert wav.readframes(wav.getnframes()) == _PCM_16K
 
     async def test_a_call_language_overrides_the_configured_one(self) -> None:
-        with _rest(lambda _: httpx.Response(200, json=_ANSWER)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=_ANSWER)) as seen:
             provider = VoxtralSTTProvider(VoxtralSTTConfig(api_key="k", language="en"))
             await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000), language="de")
             await provider.close()
@@ -875,7 +875,7 @@ class TestFile:
 
     async def test_a_frame_at_another_rate_is_resampled(self) -> None:
         frame = AudioFrame(data=b"\x03\x00" * 1200, sample_rate=12000)
-        with _rest(lambda _: httpx.Response(200, json=_ANSWER)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=_ANSWER)) as seen:
             provider = VoxtralSTTProvider(VoxtralSTTConfig(api_key="k"))
             await provider.transcribe(frame)
             await provider.close()
@@ -886,7 +886,7 @@ class TestFile:
 
     async def test_a_data_uri_is_sent_as_the_file_it_carries(self) -> None:
         url = "data:audio/mpeg;base64," + base64.b64encode(b"ID3fake").decode()
-        with _rest(lambda _: httpx.Response(200, json=_ANSWER)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=_ANSWER)) as seen:
             provider = VoxtralSTTProvider(VoxtralSTTConfig(api_key="k"))
             await provider.transcribe(AudioContent(url=url, mime_type="audio/mpeg"))
             await provider.close()
@@ -895,7 +895,7 @@ class TestFile:
         assert (name, filename, mime, payload) == ("file", "audio.mp3", "audio/mpeg", b"ID3fake")
 
     async def test_an_http_url_is_fetched_by_mistral_not_roomkit(self) -> None:
-        with _rest(lambda _: httpx.Response(200, json=_ANSWER)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=_ANSWER)) as seen:
             provider = VoxtralSTTProvider(VoxtralSTTConfig(api_key="k"))
             await provider.transcribe(AudioContent(url="https://example.com/call.mp3"))
             await provider.close()
@@ -940,7 +940,7 @@ class TestFile:
         code: str | None,
         retryable: bool,
     ) -> None:
-        with _rest(lambda _: httpx.Response(status, json=body)):
+        with _rest(lambda _: httpx2.Response(status, json=body)):
             provider = VoxtralSTTProvider(VoxtralSTTConfig(api_key="k"))
             with pytest.raises(VoxtralSTTError, match=message or None) as info:
                 await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))

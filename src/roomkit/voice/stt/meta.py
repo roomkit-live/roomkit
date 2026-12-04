@@ -35,6 +35,8 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 
+import httpx2
+
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers.utils import parse_data_uri
 from roomkit.voice.audio_frame import AudioFrame
@@ -129,17 +131,6 @@ def _import_websockets() -> tuple[Any, Any]:
     return connect, exceptions
 
 
-def _import_httpx() -> Any:
-    try:
-        import httpx
-    except ImportError as exc:
-        raise ImportError(
-            "httpx is required for MetaSTTProvider.transcribe(). "
-            "Install with: pip install roomkit[meta-stt]"
-        ) from exc
-    return httpx
-
-
 @dataclass
 class MetaSTTConfig:
     """Configuration for :class:`MetaSTTProvider`.
@@ -200,7 +191,7 @@ class MetaSTTProvider(STTProvider):
     def __init__(self, config: MetaSTTConfig) -> None:
         self._config = config
         self._resampler = LinearResamplerProvider()
-        self._http: Any = None
+        self._http: httpx2.AsyncClient | None = None
 
     @property
     def name(self) -> str:
@@ -276,10 +267,9 @@ class MetaSTTProvider(STTProvider):
             raise http_error(response)
         return rest_result(response.json(), diarized=self.supports_diarization)
 
-    def _http_client(self) -> Any:
+    def _http_client(self) -> httpx2.AsyncClient:
         if self._http is None:
-            httpx = _import_httpx()
-            self._http = httpx.AsyncClient(timeout=self._config.timeout_s)
+            self._http = httpx2.AsyncClient(timeout=self._config.timeout_s)
         return self._http
 
     # ------------------------------------------------------------------

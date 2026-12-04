@@ -8,7 +8,7 @@ from __future__ import annotations
 import base64
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit import HookResult, HookTrigger, RoomKit, VoiceChannel
@@ -216,7 +216,7 @@ class TestFile:
 
     async def test_the_request_asks_for_labelled_segments(self) -> None:
         answer = {"text": "Hi.", "segments": [{"text": "Hi.", "speaker_id": "speaker_1"}]}
-        with _rest(lambda _: httpx.Response(200, json=answer)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=answer)) as seen:
             provider = _diarizing(speaker_references={"Julie": b"RIFF"})
             result = await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
             await provider.close()

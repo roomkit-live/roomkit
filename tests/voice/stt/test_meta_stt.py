@@ -21,7 +21,7 @@ from http import HTTPStatus
 from typing import Any
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 from websockets.asyncio.server import ServerConnection, serve
 
@@ -555,7 +555,7 @@ def _multipart(request: Any) -> dict[str, tuple[str | None, bytes]]:
 
 @contextlib.contextmanager
 def _rest(respond: Callable[[Any], Any]) -> Any:
-    real = httpx.AsyncClient
+    real = httpx2.AsyncClient
     seen: list[Any] = []
 
     def handler(request: Any) -> Any:
@@ -563,8 +563,8 @@ def _rest(respond: Callable[[Any], Any]) -> Any:
         return respond(request)
 
     with patch(
-        "httpx.AsyncClient",
-        side_effect=lambda **kwargs: real(transport=httpx.MockTransport(handler), **kwargs),
+        "httpx2.AsyncClient",
+        side_effect=lambda **kwargs: real(transport=httpx2.MockTransport(handler), **kwargs),
     ):
         yield seen
 
@@ -572,7 +572,7 @@ def _rest(respond: Callable[[Any], Any]) -> Any:
 class TestBatch:
     async def test_transcribe_uploads_a_wav_and_returns_the_transcript(self) -> None:
         answer = {"sessionId": "s", "transcript": " Bonjour. ", "turns": []}
-        with _rest(lambda _: httpx.Response(200, json=answer)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=answer)) as seen:
             provider = _provider("ws://unused", language_bias=["French"])
             result = await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
             await provider.close()
@@ -616,7 +616,7 @@ class TestBatch:
                 {"turnId": 2, "startMs": 9660, "endMs": 11000, "transcript": "Parfait."},
             ],
         }
-        with _rest(lambda _: httpx.Response(200, json=answer)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=answer)) as seen:
             provider = _provider("ws://unused", mode="DIARIZATION")
             result = await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
             await provider.close()
@@ -631,7 +631,7 @@ class TestBatch:
 
     async def test_diarized_text_without_turns_is_attributed_to_nobody(self) -> None:
         answer = {"sessionId": "s", "transcript": "Bonjour.", "turns": []}
-        with _rest(lambda _: httpx.Response(200, json=answer)):
+        with _rest(lambda _: httpx2.Response(200, json=answer)):
             provider = _provider("ws://unused", mode="DIARIZATION")
             result = await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
             await provider.close()
@@ -641,7 +641,7 @@ class TestBatch:
     @pytest.mark.parametrize(("status", "retryable"), [(402, False), (429, True), (503, True)])
     async def test_transcribe_maps_error_bodies(self, status: int, retryable: bool) -> None:
         body = {"error": {"code": "billing_not_configured", "type": "billing_error"}}
-        with _rest(lambda _: httpx.Response(status, json=body)):
+        with _rest(lambda _: httpx2.Response(status, json=body)):
             provider = _provider("ws://unused")
             with pytest.raises(MetaSTTError) as info:
                 await provider.transcribe(AudioChunk(data=_PCM_16K, sample_rate=16000))
@@ -661,7 +661,7 @@ class TestBatch:
         url = "data:audio/wav;base64," + base64.b64encode(buffer.getvalue()).decode()
 
         answer = {"sessionId": "s", "transcript": "Allô", "turns": []}
-        with _rest(lambda _: httpx.Response(200, json=answer)) as seen:
+        with _rest(lambda _: httpx2.Response(200, json=answer)) as seen:
             provider = _provider("ws://unused")
             result = await provider.transcribe(AudioContent(url=url, mime_type="audio/wav"))
             await provider.close()
