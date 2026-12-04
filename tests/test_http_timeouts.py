@@ -233,8 +233,9 @@ CASES: dict[str, tuple[Builder, float | None]] = {
 
 # The clients still built on httpx: they take an ``httpx.Timeout``. The
 # others run on httpx2 and take httpx2's. Each package takes its own alone:
-# httpx2 refuses the other's with ``TypeError``, and httpx takes httpx2's but
-# loses its budget, which the connect and read checks below catch.
+# httpx2 refuses the other's with ``TypeError``, and httpx builds with httpx2's
+# and then fails every request with ``TypeError``; its client then holds the
+# whole httpx2 Timeout as its connect, which the checks below catch.
 ON_HTTPX = {
     "grok-tts",
     "voxtral-stt",

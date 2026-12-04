@@ -306,7 +306,9 @@ def http_timeout_from(timeout: float, connect_timeout: float) -> httpx2.Timeout:
 
     For a client on httpx2. One on ``httpx`` takes :func:`httpx_timeout_from`:
     each package takes its own ``Timeout`` alone. httpx2 refuses httpx's with
-    ``TypeError``; httpx takes httpx2's without a word and loses its budget.
+    ``TypeError`` when the client is built; httpx builds with httpx2's, then
+    fails every request with ``TypeError`` (``unsupported operand type(s) for
+    +: 'float' and 'Timeout'``).
     """
     return httpx2.Timeout(timeout, connect=connect_timeout)
 

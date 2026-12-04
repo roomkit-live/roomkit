@@ -92,9 +92,8 @@ class AnthropicAIProvider(AIProvider):
         client_kwargs: dict[str, Any] = {
             "api_key": api_key,
             # The SDK's own ``Timeout``, with the connect/read split of
-            # ``http_timeout_from``: anthropic 1.x runs on httpx2 and refuses
-            # any object from the ``httpx`` package. This one needs no
-            # ``httpx`` installed at all.
+            # ``http_timeout``: the SDK refuses another package's, and its
+            # own is whatever it runs on (httpx2 in anthropic 1.x).
             "timeout": self._anthropic.Timeout(
                 self._config.timeout, connect=self._config.connect_timeout
             ),
