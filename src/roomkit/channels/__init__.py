@@ -200,7 +200,11 @@ TEAMS_CAPABILITIES = ChannelCapabilities(
         ChannelMediaType.TEXT,
         ChannelMediaType.RICH,
     ],
-    max_length=28000,
+    # Teams measures a message in UTF-16 and refuses one past its budget
+    # (80 KB recommended, 413 MessageSizeTooBig), while max_length counts code
+    # points (RFC §6.6): at four bytes a code point at most, any text cut to
+    # 20,000 fits.
+    max_length=20000,
     supports_threading=True,
     supports_reactions=True,
     supports_edit=True,

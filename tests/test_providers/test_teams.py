@@ -20,6 +20,8 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from pydantic import SecretStr, ValidationError
 
+from roomkit.channels import TeamsChannel, WebSocketChannel
+from roomkit.core.framework import RoomKit
 from roomkit.models.event import ChannelData, TextContent
 from roomkit.providers.teams import (
     BotFrameworkTeamsProvider,
@@ -816,6 +818,28 @@ class TestMockTeamsProvider:
     async def test_provider_name(self) -> None:
         provider = MockTeamsProvider()
         assert provider.name == "MockTeamsProvider"
+
+
+class TestTeamsOutboundDelivery:
+    async def test_a_long_text_reaches_teams_within_its_utf16_budget(self) -> None:
+        """Teams measures a message in UTF-16, 80 KB recommended: a text the
+        kit cuts to the channel's max_length (code points, RFC §6.6) fits it,
+        whatever its characters. Each emoji here is four bytes of UTF-16."""
+        provider = MockTeamsProvider()
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(TeamsChannel("teams-main", provider=provider))
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel("r1", "teams-main", metadata={"teams_conversation_id": "conv-1"})
+
+        content = TextContent(body="\N{GRINNING FACE}" * 20_001)
+        await kit.send_event("r1", "app", content, participant_id="u1")
+        await kit.close()
+
+        body = provider.sent[0]["event"].content.body
+        assert len(body) == 20_000 and body.endswith("...")
+        assert len(body.encode("utf-16-le")) <= 80_000
 
 
 # ---------------------------------------------------------------------------
