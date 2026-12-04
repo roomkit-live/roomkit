@@ -375,8 +375,10 @@ def test_parse_data_uri_repairs_missing_padding() -> None:
         ("data:text/plain,not*base64", b"not*base64"),
         ("data:text/plain,100%", b"100%"),  # an escape that is none stays
         ("data:text/plain;base64;charset=utf-8,QUJD", b"QUJD"),  # the marker comes last
+        ("data:image/png;name=a.png;base64,QUJD", b"ABC"),  # a parameter before it
         ("data:image/png;BASE64,QUJD", b"ABC"),
         ("data:image/png; base64 ,QUJD", b"ABC"),
+        ("data:image/png;\x1cbase64\x1f,QUJD", b"ABC"),  # what str.strip() takes
     ],
 )
 def test_parse_data_uri_reads_base64_only_where_the_header_says_so(url: str, data: bytes) -> None:
@@ -391,6 +393,7 @@ def test_parse_data_uri_takes_the_media_type_from_the_header_then_the_fallback()
     )
     assert parse_data_uri("data:;base64,QUJD", fallback_mime="image/webp")[0] == "image/webp"
     assert parse_data_uri("data:;base64,QUJD")[0] == "image/png"
+    assert parse_data_uri("data:image/png;name=a.png;base64,QUJD")[0] == "image/png"
 
 
 @pytest.mark.parametrize(
