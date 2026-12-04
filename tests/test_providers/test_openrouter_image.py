@@ -3,7 +3,7 @@
 Offline: the HTTP client is a stub, so request building — the pixels-through
 ``size``, the ``input_references`` blocks, the per-request fan-out for ``n`` —
 response mapping and error translation are exercised without a key or a
-network. ``httpx`` itself is imported for its exception types only.
+network. ``httpx2`` itself is imported for its exception types only.
 """
 
 from __future__ import annotations
@@ -14,6 +14,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
+import httpx2
 import pytest
 
 from roomkit.providers.ai.base import AIImagePart, ProviderError
@@ -32,7 +33,7 @@ JPEG_B64 = base64.b64encode(b"\xff\xd8\xff\xe0" + b"\x00" * 20).decode("ascii")
 def _provider(**overrides: Any) -> Any:
     defaults: dict[str, Any] = {"api_key": "or-test", "model": "google/gemini-3.1-flash-image"}
     defaults.update(overrides)
-    with patch("httpx.AsyncClient"):
+    with patch("httpx2.AsyncClient"):
         return OpenRouterImageProvider(OpenRouterImageConfig(**defaults))
 
 
@@ -240,7 +241,7 @@ async def test_usage_is_empty_when_the_vendor_reports_none() -> None:
 def _status_response(provider: Any, status: int, text: str = "err") -> None:
     response = MagicMock()
     response.raise_for_status = MagicMock(
-        side_effect=httpx.HTTPStatusError(
+        side_effect=httpx2.HTTPStatusError(
             "boom",
             request=MagicMock(),
             response=SimpleNamespace(status_code=status, text=text),
@@ -276,10 +277,10 @@ async def test_status_errors_map_to_retryability(status: int, retryable: bool) -
 @pytest.mark.parametrize(
     ("failure", "retryable"),
     [
-        (httpx.ConnectError("refused"), True),
-        (httpx.PoolTimeout("no connection free"), True),
-        (httpx.ReadTimeout("slow"), False),
-        (httpx.RemoteProtocolError("dropped"), False),
+        (httpx2.ConnectError("refused"), True),
+        (httpx2.PoolTimeout("no connection free"), True),
+        (httpx2.ReadTimeout("slow"), False),
+        (httpx2.RemoteProtocolError("dropped"), False),
     ],
     ids=["connect-error", "pool-timeout", "read-timeout", "dropped"],
 )
@@ -324,9 +325,15 @@ async def test_a_non_object_payload_is_an_error() -> None:
         await provider.generate("a fox")
 
 
-def test_missing_httpx_names_the_extra() -> None:
-    with (
-        patch.dict("sys.modules", {"httpx": None}),
-        pytest.raises(ImportError, match=r"roomkit\[openrouter\]"),
+def test_an_httpx_transport_is_refused_naming_the_provider() -> None:
+    """The client is an httpx2 one: an httpx transport would let the request
+    out, then fail on the answer with a bare ``AssertionError``."""
+    never = httpx.MockTransport(lambda _: pytest.fail("a refused transport sends nothing"))
+    config = OpenRouterImageConfig(api_key="k", model="openai/gpt-image-2")
+
+    with pytest.raises(
+        TypeError,
+        match=r"httpx transport \(MockTransport\), and OpenRouterImageProvider runs on "
+        r"httpx2: build it on httpx2\.AsyncBaseTransport instead",
     ):
-        OpenRouterImageProvider(OpenRouterImageConfig(api_key="k", model="openai/gpt-image-2"))
+        OpenRouterImageProvider(config, transport=never)

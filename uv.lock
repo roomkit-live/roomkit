@@ -6092,7 +6092,6 @@ openai = [
     { name = "openai" },
 ]
 openrouter = [
-    { name = "httpx" },
     { name = "openai" },
 ]
 opentelemetry = [
@@ -6321,7 +6320,6 @@ requires-dist = [
     { name = "httpx", marker = "extra == 'llamacpp'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'meta-stt'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'mistral-voice'", specifier = ">=0.27" },
-    { name = "httpx", marker = "extra == 'openrouter'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'providers'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'rime'", specifier = ">=0.27" },
     { name = "httpx", marker = "extra == 'sources'", specifier = ">=0.27" },

@@ -9,8 +9,8 @@ users name too: the OpenAI, Azure, xAI and Meta image providers and
 ``OpenAIVisionProvider``; and by the requests beside a completion, such as
 LiteLLM's and OpenRouter's model listings. The SDK runs on httpx2 (openai
 3.x), so these take an httpx2 transport and refuse an httpx one.
-``OpenRouterImageProvider``, on httpx alone, takes the same keyword with an
-httpx transport (RMK-453).
+``OpenRouterImageProvider``, whose httpx2 client RoomKit builds itself,
+takes the same keyword (RMK-453).
 """
 
 from __future__ import annotations
@@ -149,9 +149,8 @@ class _Client(NamedTuple):
     """``(origin, transport, **config)``: the client for an endpoint at this
     origin, over this transport, its config's other fields overridden."""
     call: Callable[[Any], Awaitable[object]]
-    http: Any = httpx2
-    """The package its HTTP client is of, whose transports it takes: httpx2
-    under the openai SDK."""
+    on_the_sdk: bool = True
+    """Whether its HTTP client is the openai SDK's, not one RoomKit builds."""
 
 
 def _draw(provider: Any) -> Awaitable[object]:
@@ -214,7 +213,7 @@ _CALLS: dict[str, _Client] = {
             transport=t,
         ),
         _draw,
-        http=httpx,
+        on_the_sdk=False,
     ),
     "openrouter models": _Client(
         lambda origin, t, **c: OpenRouterAIProvider(
@@ -284,7 +283,7 @@ def _timing_out() -> httpx2.AsyncBaseTransport:
 async def test_each_call_sends_its_request_through_the_transport(kind: str) -> None:
     seen: list[Any] = []
     client = _CALLS[kind]
-    provider = client.build("https://models.example", _recording(client.http, seen))
+    provider = client.build("https://models.example", _recording(httpx2, seen))
     try:
         await client.call(provider)
     finally:
@@ -302,7 +301,7 @@ async def test_a_policy_in_the_transport_refuses_a_private_endpoint_before_any_r
     monkeypatch.setattr("openai._base_client.INITIAL_RETRY_DELAY", 0.0)
     sent: list[Any] = []
     client = _CALLS[kind]
-    policy = _public_only(client.http, _recording(client.http, sent))
+    policy = _public_only(httpx2, _recording(httpx2, sent))
     provider = client.build("https://169.254.169.254", policy)
     try:
         with pytest.raises((ProviderError, openai.APIConnectionError)) as caught:
@@ -417,7 +416,7 @@ _ON_THE_SDK: dict[str, Callable[[Any], Any]] = {
     **{
         kind: (lambda t, client=client: client.build("https://models.example", t))
         for kind, client in _CALLS.items()
-        if client.http is httpx2
+        if client.on_the_sdk
     },
 }
 

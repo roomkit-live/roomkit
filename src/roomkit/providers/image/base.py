@@ -51,9 +51,10 @@ def never_sent(exc: BaseException, httpx: Any) -> bool:
     failure may be retried; a timeout or a connection lost once the request
     went out is ambiguous, and final (RFC §25.2).
 
-    *httpx* is the module of the client that raised: ``httpx``, or ``httpx2``
-    for a client of the openai SDK. The client makes one attempt: no image
-    provider retries a generation, so the error is the request's own."""
+    *httpx* is the module of the client that raised: ``httpx2``, which every
+    image provider's client runs on, or ``httpx``, read the same way. The
+    client makes one attempt: no image provider retries a generation, so the
+    error is the request's own."""
     unsent = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
     seen: BaseException | None = exc
     visited: set[int] = set()

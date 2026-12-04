@@ -15,7 +15,9 @@ unbounded concurrency and spend.
 from __future__ import annotations
 
 import asyncio
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx2
 
 from roomkit.providers.ai.base import (
     AIImagePart,
@@ -34,37 +36,26 @@ from roomkit.providers.image.base import (
 )
 from roomkit.providers.openrouter.config import OpenRouterImageConfig
 from roomkit.providers.openrouter.image_models import MODELS
-from roomkit.providers.utils import httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import http_timeout, refuse_httpx_transport
 
 
 class OpenRouterImageProvider(ImageProvider):
     """Image provider using OpenRouter's Image API."""
 
     def __init__(
-        self, config: OpenRouterImageConfig, *, transport: httpx.AsyncBaseTransport | None = None
+        self, config: OpenRouterImageConfig, *, transport: httpx2.AsyncBaseTransport | None = None
     ) -> None:
         """*transport* carries every request, as for
         :class:`~roomkit.providers.openai.ai.OpenAIAIProvider`: the seam for a
         policy that judges the address dialled when users name ``base_url``.
         It owns the pool and closes with the provider; redirects are not
-        followed, with or without one."""
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for OpenRouterImageProvider. "
-                "Install it with: pip install roomkit[openrouter]"
-            ) from exc
+        followed, with or without one. The client is an httpx2 one: a
+        transport built on ``httpx`` raises ``TypeError``."""
+        refuse_httpx_transport(transport, type(self).__name__)
         self._config = config
-        self._status_error = _httpx.HTTPStatusError
-        self._transport_error = _httpx.TransportError
-        self._httpx = _httpx
-        self._http = _httpx.AsyncClient(
+        self._http = httpx2.AsyncClient(
             base_url=config.base_url.rstrip("/"),
-            timeout=httpx_timeout(config),
+            timeout=http_timeout(config),
             headers=self._headers(config),
             transport=transport,
         )
@@ -185,7 +176,7 @@ class OpenRouterImageProvider(ImageProvider):
             payload = response.json()
         except ProviderError:
             raise
-        except self._status_error as exc:
+        except httpx2.HTTPStatusError as exc:
             status = exc.response.status_code
             raise ProviderError(
                 f"OpenRouter images API returned {status}: {exc.response.text[:500]}",
@@ -193,10 +184,10 @@ class OpenRouterImageProvider(ImageProvider):
                 provider="openrouter",
                 status_code=status,
             ) from exc
-        except self._transport_error as exc:
+        except httpx2.TransportError as exc:
             raise ProviderError(
                 str(exc),
-                retryable=never_sent(exc, self._httpx),
+                retryable=never_sent(exc, httpx2),
                 provider="openrouter",
             ) from exc
         except Exception as exc:

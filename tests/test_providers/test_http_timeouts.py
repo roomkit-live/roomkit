@@ -294,14 +294,13 @@ CASES: dict[str, Builder] = {
 }
 
 
-# The clients still built on httpx, by RoomKit or by their SDK (ollama,
-# polargrid-sdk): they take an ``httpx.Timeout``. Every other client runs on
+# The clients still built on httpx, by their SDK (ollama, polargrid-sdk):
+# they take an ``httpx.Timeout``. Every other client runs on
 # httpx2 and takes httpx2's. Each package takes its own alone: httpx2 refuses
 # the other's with ``TypeError``, and httpx builds with httpx2's and then fails
 # every request with ``TypeError``; its client then holds the whole httpx2
 # Timeout as its connect, which the checks below catch.
 ON_HTTPX = {
-    "openrouter-image",
     "ollama",
     "polargrid-pinned",
     "polargrid-autorouted",
