@@ -160,3 +160,11 @@ async def test_speech_end_is_independent_of_final_words(text: str, final: bool, 
     assert [(r.text, r.is_final, r.is_speech_end) for r in results] == (
         [(text, final, end)] if text or end else []
     )
+
+
+async def test_speech_started_is_an_empty_nonfinal_result() -> None:
+    provider, _ = _provider(SimpleNamespace(type="SpeechStarted", channel=[0], timestamp=0.3))
+    results = await asyncio.wait_for(_collect(provider), timeout=5)
+    assert [(r.text, r.is_final, r.is_speech_start, r.is_speech_end) for r in results] == [
+        ("", False, True, False)
+    ]

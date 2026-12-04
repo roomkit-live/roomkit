@@ -369,6 +369,11 @@ class DeepgramSTTProvider(STTProvider):
         def on_message(message: Any) -> None:
             """Handle transcription results from the SDK."""
             try:
+                if getattr(message, "type", None) == "SpeechStarted":
+                    result_queue.put_nowait(
+                        TranscriptionResult(text="", is_final=False, is_speech_start=True)
+                    )
+                    return
                 if not hasattr(message, "channel"):
                     return
                 alt = message.channel.alternatives[0]

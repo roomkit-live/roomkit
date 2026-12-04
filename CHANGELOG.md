@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Deepgram streaming reports the start of speech before the first transcript.
+
 - Streaming Deepgram recognition exposes a detected end of speech as `TranscriptionResult.is_speech_end`, including a pause reported after the last words.
 
 - Standalone ElevenLabs TTS now defaults to Eleven v4 Turbo for low-latency speech. Set `ElevenLabsConfig(api_key=key, model_id="eleven_multilingual_v2")` to keep using the previous model.
