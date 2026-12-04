@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+import httpx2
 from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.models.delivery import InboundMessage
@@ -16,10 +17,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
 
 
 class TelnyxRCSConfig(BaseModel):
@@ -75,17 +73,9 @@ class TelnyxRCSProvider(RCSProvider):
             public_key: Telnyx public key for webhook signature verification.
                 Found in Mission Control Portal > Keys & Credentials > Public Key.
         """
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for TelnyxRCSProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
         self._config = config
         self._public_key = public_key
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=httpx_timeout(config))
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(timeout=http_timeout(config))
 
     @property
     def sender_id(self) -> str:
@@ -158,9 +148,9 @@ class TelnyxRCSProvider(RCSProvider):
                 unit="ms",
                 attributes={"provider": "TelnyxRCSProvider"},
             )
-        except self._httpx.TimeoutException:
+        except httpx2.TimeoutException:
             return RCSDeliveryResult(success=False, error="timeout")
-        except self._httpx.HTTPStatusError as exc:
+        except httpx2.HTTPStatusError as exc:
             status = exc.response.status_code
             if status == 401:
                 return RCSDeliveryResult(success=False, error="auth_error")
@@ -184,7 +174,7 @@ class TelnyxRCSProvider(RCSProvider):
                 except Exception:
                     return RCSDeliveryResult(success=False, error="invalid_request")
             return RCSDeliveryResult(success=False, error=f"http_{status}")
-        except self._httpx.HTTPError as exc:
+        except httpx2.HTTPError as exc:
             return RCSDeliveryResult(success=False, error=str(exc))
 
         return self._parse_response(data)
@@ -229,7 +219,7 @@ class TelnyxRCSProvider(RCSProvider):
             resp = await self._client.get(url, headers=headers)
             resp.raise_for_status()
             data = resp.json()
-        except self._httpx.HTTPError:
+        except httpx2.HTTPError:
             return False
 
         # Check if RCS is supported

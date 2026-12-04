@@ -6,7 +6,7 @@ import asyncio
 from typing import Any
 from urllib.parse import parse_qs
 
-import httpx
+import httpx2
 
 from roomkit import HookTrigger, RoomKit
 from roomkit.channels import WhatsAppChannel
@@ -22,12 +22,12 @@ from tests.conftest import make_event
 ALICE = "+15550000001"
 
 
-def _provider(requests: list[httpx.Request], status_code: int = 201, **config: Any):
-    def handle(request: httpx.Request) -> httpx.Response:
+def _provider(requests: list[httpx2.Request], status_code: int = 201, **config: Any):
+    def handle(request: httpx2.Request) -> httpx2.Response:
         requests.append(request)
         if status_code >= 400:
-            return httpx.Response(status_code, json={"code": 63016, "message": "Outside window"})
-        return httpx.Response(status_code, json={"sid": "SM-wa-1", "status": "queued"})
+            return httpx2.Response(status_code, json={"code": 63016, "message": "Outside window"})
+        return httpx2.Response(status_code, json={"sid": "SM-wa-1", "status": "queued"})
 
     settings: dict[str, Any] = {
         "account_sid": "ACtest123",
@@ -36,16 +36,16 @@ def _provider(requests: list[httpx.Request], status_code: int = 201, **config: A
         **config,
     }
     provider = TwilioWhatsAppProvider(TwilioConfig(**settings))
-    provider._messages._client = httpx.AsyncClient(transport=httpx.MockTransport(handle))  # noqa: SLF001
+    provider._messages._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))  # noqa: SLF001
     return provider
 
 
-def _form(request: httpx.Request) -> dict[str, str]:
+def _form(request: httpx2.Request) -> dict[str, str]:
     return {key: values[0] for key, values in parse_qs(request.content.decode()).items()}
 
 
 async def test_both_addresses_go_out_as_whatsapp() -> None:
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     provider = _provider(requests)
 
     result = await provider.send(make_event(body="Hello"), to=ALICE)
@@ -60,7 +60,7 @@ async def test_both_addresses_go_out_as_whatsapp() -> None:
 
 
 async def test_an_address_already_written_for_whatsapp_keeps_one_prefix() -> None:
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     provider = _provider(requests, from_number="whatsapp:+15145551234")
 
     await provider.send(make_event(body="Hello"), to=f"whatsapp:{ALICE}")
@@ -82,7 +82,7 @@ async def test_a_refusal_comes_back_as_a_failed_result() -> None:
 
 
 async def test_a_customer_writing_on_whatsapp_is_answered_on_whatsapp() -> None:
-    requests: list[httpx.Request] = []
+    requests: list[httpx2.Request] = []
     provider = _provider(requests)
     kit = RoomKit()
     kit.register_channel(WhatsAppChannel("wa", provider=provider))

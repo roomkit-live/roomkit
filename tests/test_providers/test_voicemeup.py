@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.models.delivery import InboundMessage
@@ -50,7 +50,7 @@ def _error_response(code: str, description: str = "") -> dict[str, Any]:
     }
 
 
-class _MockTransport(httpx.AsyncBaseTransport):
+class _MockTransport(httpx2.AsyncBaseTransport):
     """Captures requests and returns a canned JSON response."""
 
     def __init__(self, response_data: dict[str, Any] | list[dict[str, Any]]) -> None:
@@ -58,17 +58,17 @@ class _MockTransport(httpx.AsyncBaseTransport):
             self._responses = list(response_data)
         else:
             self._responses = [response_data]
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         data = self._responses.pop(0) if len(self._responses) > 1 else self._responses[0]
-        return httpx.Response(200, json=data, request=request)
+        return httpx2.Response(200, json=data, request=request)
 
 
-class _TimeoutTransport(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out")
+class _TimeoutTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
 
 
 # ---------------------------------------------------------------------------
@@ -101,7 +101,7 @@ class TestVoiceMeUpSMSProvider:
         transport = _MockTransport(_success_response("hash-42"))
         cfg = _config()
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello from RoomKit")
         result = await provider.send(event, to="+15145559999")
@@ -121,7 +121,7 @@ class TestVoiceMeUpSMSProvider:
         transport = _MockTransport(_success_response())
         cfg = _config(from_number="+15145551234")
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999")
@@ -138,7 +138,7 @@ class TestVoiceMeUpSMSProvider:
         transport = _MockTransport(_success_response())
         cfg = _config()
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         long_body = "A" * 2500
         event = make_event(body=long_body)
@@ -152,7 +152,7 @@ class TestVoiceMeUpSMSProvider:
         transport = _MockTransport(_error_response("duplicate_entry", "SMS already queued"))
         cfg = _config()
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="dup")
         result = await provider.send(event, to="+15145559999")
@@ -165,7 +165,7 @@ class TestVoiceMeUpSMSProvider:
         transport = _MockTransport(_error_response("permission_refused"))
         cfg = _config()
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="nope")
         result = await provider.send(event, to="+15145559999")
@@ -177,7 +177,7 @@ class TestVoiceMeUpSMSProvider:
     async def test_send_sms_network_error(self) -> None:
         cfg = _config()
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=_TimeoutTransport())
+        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
 
         event = make_event(body="timeout")
         result = await provider.send(event, to="+15145559999")
@@ -191,7 +191,7 @@ class TestVoiceMeUpSMSProvider:
         transport = _MockTransport(_success_response())
         cfg = _config()
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -212,7 +212,7 @@ class TestVoiceMeUpSMSProvider:
         transport = _MockTransport(_success_response())
         cfg = _config()
         provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_media_event(
             url="https://example.com/image.jpg",

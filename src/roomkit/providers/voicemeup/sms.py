@@ -9,7 +9,9 @@ import textwrap
 import time
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx2
 
 from roomkit.core.task_utils import log_task_exception
 from roomkit.models.delivery import InboundMessage, ProviderResult
@@ -20,11 +22,8 @@ from roomkit.providers.sms.meta import (
     extract_media_urls,
     extract_text_body,
 )
-from roomkit.providers.utils import httpx_timeout
+from roomkit.providers.utils import http_timeout
 from roomkit.providers.voicemeup.config import VoiceMeUpConfig
-
-if TYPE_CHECKING:
-    import httpx
 
 logger = logging.getLogger(__name__)
 
@@ -115,16 +114,8 @@ class VoiceMeUpSMSProvider(SMSProvider):
     """
 
     def __init__(self, config: VoiceMeUpConfig) -> None:
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for VoiceMeUpSMSProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
         self._config = config
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=httpx_timeout(config))
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(timeout=http_timeout(config))
         # Per-instance MMS aggregation state
         self._mms_buffer: dict[str, _PendingMMS] = {}
         self._mms_timeout_seconds: float = 5.0
@@ -284,13 +275,13 @@ class VoiceMeUpSMSProvider(SMSProvider):
                 attributes={"provider": "VoiceMeUpSMSProvider"},
             )
         except (
-            self._httpx.TimeoutException,
-            self._httpx.HTTPStatusError,
-            self._httpx.HTTPError,
+            httpx2.TimeoutException,
+            httpx2.HTTPStatusError,
+            httpx2.HTTPError,
         ) as exc:
             from roomkit.providers.http_errors import handle_http_error
 
-            return handle_http_error(exc, self._httpx)
+            return handle_http_error(exc, httpx2)
 
         return self._parse_response(data)
 

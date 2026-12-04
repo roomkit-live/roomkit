@@ -301,12 +301,6 @@ CASES: dict[str, Builder] = {
 # every request with ``TypeError``; its client then holds the whole httpx2
 # Timeout as its connect, which the checks below catch.
 ON_HTTPX = {
-    "twilio-sms",
-    "twilio-rcs",
-    "telnyx-sms",
-    "telnyx-rcs",
-    "sinch-sms",
-    "voicemeup-sms",
     "telegram",
     "messenger",
     "webhook-http",

@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx2
 
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
@@ -14,10 +16,7 @@ from roomkit.providers.sms.meta import (
     extract_text_body,
 )
 from roomkit.providers.telnyx.config import TelnyxConfig
-from roomkit.providers.utils import httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import http_timeout
 
 
 class TelnyxSMSProvider(SMSProvider):
@@ -31,17 +30,9 @@ class TelnyxSMSProvider(SMSProvider):
             public_key: Telnyx public key for webhook signature verification.
                 Found in Mission Control Portal > Keys & Credentials > Public Key.
         """
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for TelnyxSMSProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
         self._config = config
         self._public_key = public_key
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=httpx_timeout(config))
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(timeout=http_timeout(config))
 
     @property
     def from_number(self) -> str:
@@ -95,13 +86,13 @@ class TelnyxSMSProvider(SMSProvider):
                 attributes={"provider": "TelnyxSMSProvider"},
             )
         except (
-            self._httpx.TimeoutException,
-            self._httpx.HTTPStatusError,
-            self._httpx.HTTPError,
+            httpx2.TimeoutException,
+            httpx2.HTTPStatusError,
+            httpx2.HTTPError,
         ) as exc:
             from roomkit.providers.http_errors import handle_http_error, parse_telnyx_error
 
-            return handle_http_error(exc, self._httpx, parse_400=parse_telnyx_error)
+            return handle_http_error(exc, httpx2, parse_400=parse_telnyx_error)
 
         return self._parse_response(data)
 

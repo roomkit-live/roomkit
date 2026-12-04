@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
+import httpx2
 from pydantic import BaseModel, SecretStr, field_validator
 
 from roomkit.models.delivery import InboundMessage
@@ -16,10 +17,7 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.twilio._signature import verify_twilio_signature
 from roomkit.providers.url_safety import validate_api_base_url
-from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS, http_timeout
 
 
 class TwilioRCSConfig(BaseModel):
@@ -55,16 +53,8 @@ class TwilioRCSProvider(RCSProvider):
     """
 
     def __init__(self, config: TwilioRCSConfig) -> None:
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for TwilioRCSProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
         self._config = config
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(timeout=httpx_timeout(config))
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(timeout=http_timeout(config))
 
     @property
     def sender_id(self) -> str:
@@ -135,15 +125,15 @@ class TwilioRCSProvider(RCSProvider):
                 attributes={"provider": "TwilioRCSProvider"},
             )
         except (
-            self._httpx.TimeoutException,
-            self._httpx.HTTPStatusError,
-            self._httpx.HTTPError,
+            httpx2.TimeoutException,
+            httpx2.HTTPStatusError,
+            httpx2.HTTPError,
         ) as exc:
             from roomkit.providers.http_errors import handle_http_error, parse_twilio_error
 
             return handle_http_error(  # ty: ignore[invalid-return-type]
                 exc,
-                self._httpx,
+                httpx2,
                 parse_400=parse_twilio_error,
                 result_cls=RCSDeliveryResult,
             )

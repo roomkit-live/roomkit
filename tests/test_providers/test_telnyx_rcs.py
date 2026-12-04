@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.models.event import MediaContent, TextContent
@@ -35,8 +35,8 @@ class TestTelnyxRCSProvider:
 
     async def test_send_text_success(self, config: TelnyxRCSConfig) -> None:
         """Send text message successfully."""
-        transport = httpx.MockTransport(
-            lambda req: httpx.Response(
+        transport = httpx2.MockTransport(
+            lambda req: httpx2.Response(
                 200,
                 json={
                     "data": {
@@ -47,7 +47,7 @@ class TestTelnyxRCSProvider:
             )
         )
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello via RCS")
         result = await provider.send(event, to="+15145551234")
@@ -59,14 +59,14 @@ class TestTelnyxRCSProvider:
 
     async def test_send_with_media(self, config: TelnyxRCSConfig) -> None:
         """Send message with media."""
-        transport = httpx.MockTransport(
-            lambda req: httpx.Response(
+        transport = httpx2.MockTransport(
+            lambda req: httpx2.Response(
                 200,
                 json={"data": {"id": "msg-456", "type": "RCS"}},
             )
         )
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         from roomkit.models.event import CompositeContent, EventSource, RoomEvent
 
@@ -94,8 +94,8 @@ class TestTelnyxRCSProvider:
 
     async def test_send_fallback_occurred(self, config: TelnyxRCSConfig) -> None:
         """Detect when SMS fallback occurred."""
-        transport = httpx.MockTransport(
-            lambda req: httpx.Response(
+        transport = httpx2.MockTransport(
+            lambda req: httpx2.Response(
                 200,
                 json={
                     "data": {
@@ -106,7 +106,7 @@ class TestTelnyxRCSProvider:
             )
         )
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello")
         result = await provider.send(event, to="+15145551234")
@@ -118,12 +118,12 @@ class TestTelnyxRCSProvider:
     async def test_send_timeout(self, config: TelnyxRCSConfig) -> None:
         """Timeout returns error."""
 
-        def raise_timeout(req: httpx.Request) -> httpx.Response:
-            raise httpx.TimeoutException("timeout")
+        def raise_timeout(req: httpx2.Request) -> httpx2.Response:
+            raise httpx2.TimeoutException("timeout")
 
-        transport = httpx.MockTransport(raise_timeout)
+        transport = httpx2.MockTransport(raise_timeout)
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello")
         result = await provider.send(event, to="+15145551234")
@@ -133,11 +133,11 @@ class TestTelnyxRCSProvider:
 
     async def test_send_auth_error(self, config: TelnyxRCSConfig) -> None:
         """401 returns auth_error."""
-        transport = httpx.MockTransport(
-            lambda req: httpx.Response(401, json={"error": "Unauthorized"})
+        transport = httpx2.MockTransport(
+            lambda req: httpx2.Response(401, json={"error": "Unauthorized"})
         )
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello")
         result = await provider.send(event, to="+15145551234")
@@ -147,28 +147,28 @@ class TestTelnyxRCSProvider:
 
     async def test_check_capability_supported(self, config: TelnyxRCSConfig) -> None:
         """check_capability returns True when RCS is supported."""
-        transport = httpx.MockTransport(
-            lambda req: httpx.Response(
+        transport = httpx2.MockTransport(
+            lambda req: httpx2.Response(
                 200,
                 json={"data": {"rcs_enabled": True}},
             )
         )
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         result = await provider.check_capability("+15145551234")
         assert result is True
 
     async def test_check_capability_not_supported(self, config: TelnyxRCSConfig) -> None:
         """check_capability returns False when RCS is not supported."""
-        transport = httpx.MockTransport(
-            lambda req: httpx.Response(
+        transport = httpx2.MockTransport(
+            lambda req: httpx2.Response(
                 200,
                 json={"data": {"rcs_enabled": False}},
             )
         )
         provider = TelnyxRCSProvider(config)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         result = await provider.check_capability("+15145551234")
         assert result is False

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.models.event import CompositeContent, MediaContent, TextContent
@@ -34,7 +34,7 @@ def _success_response(sid: str = "SM123456") -> dict[str, Any]:
     }
 
 
-class _MockTransport(httpx.AsyncBaseTransport):
+class _MockTransport(httpx2.AsyncBaseTransport):
     """Captures requests and returns a canned JSON response."""
 
     def __init__(
@@ -44,20 +44,20 @@ class _MockTransport(httpx.AsyncBaseTransport):
     ) -> None:
         self._response_data = response_data
         self._status_code = status_code
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
 
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
-        return httpx.Response(
+        return httpx2.Response(
             self._status_code,
             json=self._response_data,
             request=request,
         )
 
 
-class _TimeoutTransport(httpx.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
-        raise httpx.ReadTimeout("timed out")
+class _TimeoutTransport(httpx2.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        raise httpx2.ReadTimeout("timed out")
 
 
 # ---------------------------------------------------------------------------
@@ -77,7 +77,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport(_success_response("SM-42"))
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hello from RoomKit")
         result = await provider.send(event, to="+15145559999")
@@ -95,7 +95,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport(_success_response())
         cfg = _config(messaging_service_sid="MG123")
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999")
@@ -111,7 +111,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport(_success_response())
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="")
         result = await provider.send(event, to="+15145559999")
@@ -125,7 +125,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport({"message": "Unauthorized"}, status_code=401)
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -138,7 +138,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport({"message": "Rate limit"}, status_code=429)
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="test")
         result = await provider.send(event, to="+15145559999")
@@ -154,7 +154,7 @@ class TestTwilioSMSProvider:
         )
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="test")
         result = await provider.send(event, to="invalid")
@@ -166,7 +166,7 @@ class TestTwilioSMSProvider:
     async def test_send_sms_timeout(self) -> None:
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=_TimeoutTransport())
+        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
 
         event = make_event(body="timeout")
         result = await provider.send(event, to="+15145559999")
@@ -179,7 +179,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport(_success_response())
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_event(body="Hi")
         await provider.send(event, to="+15145559999", from_="+15140001111")
@@ -194,7 +194,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport(_success_response("SM-MMS"))
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_media_event(
             url="https://example.com/image.jpg",
@@ -214,7 +214,7 @@ class TestTwilioSMSProvider:
         transport = _MockTransport(_success_response("SM-MMS2"))
         cfg = _config()
         provider = TwilioSMSProvider(cfg)
-        provider._client = httpx.AsyncClient(transport=transport)
+        provider._client = httpx2.AsyncClient(transport=transport)
 
         event = make_media_event(
             url="https://example.com/image.jpg",

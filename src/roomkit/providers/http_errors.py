@@ -71,7 +71,8 @@ def handle_http_error(
 
     Args:
         exc: The caught httpx exception.
-        httpx_module: The ``httpx`` module reference (avoids top-level import).
+        httpx_module: The package of the client that raised it: ``httpx2``,
+            or ``httpx`` for a client still built on it.
         parse_400: Optional callback that receives the JSON-decoded response
             body for a 400 status and returns ``(error_string, metadata_dict)``.
             If *None* or if JSON decoding fails, falls back to

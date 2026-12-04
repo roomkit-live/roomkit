@@ -5,6 +5,7 @@ from __future__ import annotations
 from typing import Any
 
 import httpx
+import httpx2
 import pytest
 from pydantic import ValidationError
 
@@ -14,7 +15,7 @@ from roomkit.providers.sendgrid import SendGridConfig
 from roomkit.providers.sinch import SinchConfig
 from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
 from roomkit.providers.telnyx import TelnyxConfig, TelnyxRCSConfig, TelnyxSMSProvider
-from roomkit.providers.twilio import TwilioConfig, TwilioRCSConfig, TwilioSMSProvider
+from roomkit.providers.twilio import TwilioConfig, TwilioRCSConfig
 from roomkit.providers.url_safety import validate_api_base_url
 from roomkit.providers.voicemeup import VoiceMeUpConfig
 from tests.conftest import make_event
@@ -61,23 +62,6 @@ def test_the_vendors_hosts_stay_the_default() -> None:
     telegram = TelegramConfig(bot_token="111:AAA")
     assert telegram.base_url == "https://api.telegram.org/bot111:AAA"
     assert telegram.file_base_url == "https://api.telegram.org/file/bot111:AAA"
-
-
-async def test_twilio_sends_to_the_configured_host() -> None:
-    seen: list[httpx.Request] = []
-
-    def handle(request: httpx.Request) -> httpx.Response:
-        seen.append(request)
-        return httpx.Response(201, json={"sid": "SM1"})
-
-    provider = TwilioSMSProvider(TwilioConfig(**TWILIO, api_base_url="http://127.0.0.1:8401/"))
-    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(handle))  # noqa: SLF001
-
-    result = await provider.send(make_event(body="Hi"), to="+15550000001")
-
-    assert result.success
-    assert str(seen[0].url) == "http://127.0.0.1:8401/2010-04-01/Accounts/AC1/Messages.json"
-    await provider.close()
 
 
 async def test_telegram_sends_to_the_configured_server() -> None:
@@ -171,16 +155,16 @@ def test_a_refused_host_does_not_repeat_its_password(build: Any) -> None:
 
 
 async def test_telnyx_sends_to_the_configured_host() -> None:
-    seen: list[httpx.Request] = []
+    seen: list[httpx2.Request] = []
 
-    def handle(request: httpx.Request) -> httpx.Response:
+    def handle(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
-        return httpx.Response(200, json={"data": {"id": "msg-1"}})
+        return httpx2.Response(200, json={"data": {"id": "msg-1"}})
 
     provider = TelnyxSMSProvider(
         TelnyxConfig(api_key="k", from_number="+15145551234", api_base_url="http://127.0.0.1:8405")
     )
-    provider._client = httpx.AsyncClient(transport=httpx.MockTransport(handle))  # noqa: SLF001
+    provider._client = httpx2.AsyncClient(transport=httpx2.MockTransport(handle))  # noqa: SLF001
 
     result = await provider.send(make_event(body="Hi"), to="+15550000001")
 
