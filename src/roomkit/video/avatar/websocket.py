@@ -205,11 +205,14 @@ class WebSocketAvatarProvider(AvatarProvider):
         return ws
 
     def _close_ws(self) -> None:
-        """Close the WS connection (idempotent)."""
-        if self._ws is not None:
+        """Close the WS connection (idempotent). It is taken under _ws_guard
+        before its close, which waits for the server: a socket another
+        thread opens meanwhile is kept, never dropped open."""
+        with self._ws_guard:
+            ws, self._ws = self._ws, None
+        if ws is not None:
             with contextlib.suppress(Exception):
-                self._ws.close()
-            self._ws = None
+                ws.close()
 
     # -- Frame parsing ---------------------------------------------------------
 

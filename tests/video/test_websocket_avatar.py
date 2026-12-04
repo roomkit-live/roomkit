@@ -482,3 +482,58 @@ async def test_two_threads_feeding_at_once_keep_one_socket(
     assert fed == [[], []]
     assert len(sockets) == 2
     assert [socket.closed.is_set() for socket in sockets] == [True, True]
+
+
+class _LostSocket(_AudioSocket):
+    """An audio socket whose connection is lost: recv() fails, and only the
+    first close() waits until ``may_close`` is set, as one thread's close
+    can end after another's."""
+
+    def __init__(self, loop: asyncio.AbstractEventLoop) -> None:
+        super().__init__(loop, slow_close=True)
+        self._closes = 0
+
+    def recv(self, timeout: float | None = None) -> bytes:
+        raise ConnectionError("the connection is lost")
+
+    def close(self) -> None:
+        self._closes += 1
+        if self._closes == 1:
+            super().close()
+        else:
+            self.closed.set()
+
+
+async def test_a_socket_opened_while_another_thread_closes_one_is_kept(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A thread still closing a lost socket keeps the socket another thread
+    opened meanwhile, which stop() then closes (RMK-2420): its close ended
+    by setting the avatar's socket to none, and the new one stayed open."""
+    _serve(monkeypatch, _answered, on="/start")
+    loop = asyncio.get_running_loop()
+    lost = _LostSocket(loop)
+    sockets: list[_AudioSocket] = []
+
+    def connect(url: str, **_: Any) -> _AudioSocket:
+        socket = _AudioSocket(loop, slow_close=False) if sockets else lost
+        sockets.append(socket)
+        return socket
+
+    monkeypatch.setattr(websockets.sync.client, "connect", connect)
+    avatar = WebSocketAvatarProvider("http://avatar.test")
+    await avatar.start(b"png")
+
+    def feed() -> Any:
+        return asyncio.wait_for(asyncio.to_thread(avatar.feed_audio, b"\x00\x00"), 1)
+
+    closing = asyncio.create_task(feed())  # its close of the lost socket waits
+    await asyncio.wait_for(lost.closing.wait(), 1)
+    fed = [await feed(), await feed()]  # one finds the socket lost, one opens one
+    lost.may_close.set()
+    fed.append(await closing)
+    await avatar.stop()
+
+    assert fed == [[], [], []]
+    assert len(sockets) == 2
+    assert [socket.closed.is_set() for socket in sockets] == [True, True]
