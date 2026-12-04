@@ -9,7 +9,7 @@ import wave
 from collections.abc import AsyncIterator
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 from websockets.asyncio.server import ServerConnection
 
@@ -178,14 +178,14 @@ async def test_voice_catalog_filters_model_language_gender_and_query(
         {"speaker": "other", "modelId": "mistv3", "lang": "fra", "gender": "Female"},
         {"speaker": "astra", "modelId": "coda", "lang": "eng", "gender": "Female"},
     ]
-    real = httpx.AsyncClient
+    real = httpx2.AsyncClient
 
-    def respond(request: httpx.Request) -> httpx.Response:
+    def respond(request: httpx2.Request) -> httpx2.Response:
         assert "authorization" not in request.headers
-        return httpx.Response(200, json=entries)
+        return httpx2.Response(200, json=entries)
 
     monkeypatch.setattr(
-        httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(respond), **kw)
+        httpx2, "AsyncClient", lambda **kw: real(transport=httpx2.MockTransport(respond), **kw)
     )
     voices = await provider("ws://unused").list_voices(
         language="fr", gender="female", query="warm"

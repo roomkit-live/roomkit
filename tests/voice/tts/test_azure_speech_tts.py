@@ -1,4 +1,4 @@
-"""AzureSpeechTTSProvider against a fake Azure Speech endpoint (httpx.MockTransport).
+"""AzureSpeechTTSProvider against a fake Azure Speech endpoint (httpx2.MockTransport).
 
 The requests follow Microsoft's MAI-Voice page (Learn, 2026-09-30) and the
 long-standing Azure Speech REST contract. No test here has met the live service.
@@ -10,7 +10,7 @@ import base64
 from collections.abc import AsyncIterator
 from xml.dom import minidom
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.voice.tts.azure_speech import (
@@ -24,7 +24,7 @@ from roomkit.voice.tts.azure_speech import (
 from roomkit.voice.tts.context import TTSContextLevel
 
 
-class _Chunks(httpx.AsyncByteStream):
+class _Chunks(httpx2.AsyncByteStream):
     def __init__(self, chunks: list[bytes]) -> None:
         self._chunks = chunks
         self.closed = False
@@ -43,23 +43,23 @@ class FakeAzureSpeech:
     def __init__(self, audio: list[bytes] | None = None, status: int = 200) -> None:
         self.audio = audio if audio is not None else [b"\x01\x00\x02\x00"]
         self.status = status
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
         self.streams: list[_Chunks] = []
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         if self.status != 200:
-            return httpx.Response(self.status, text="Quota exceeded")
+            return httpx2.Response(self.status, text="Quota exceeded")
         self.streams.append(_Chunks(self.audio))
-        return httpx.Response(200, stream=self.streams[-1])
+        return httpx2.Response(200, stream=self.streams[-1])
 
 
 def _provider(fake: FakeAzureSpeech, **config: object) -> AzureSpeechTTSProvider:
     config.setdefault("region", "swedencentral")
     provider = AzureSpeechTTSProvider(AzureSpeechTTSConfig(api_key="az-key", **config))  # type: ignore[arg-type]
     real = provider._get_client()
-    provider._client = httpx.AsyncClient(
-        headers=real.headers, timeout=real.timeout, transport=httpx.MockTransport(fake.handle)
+    provider._client = httpx2.AsyncClient(
+        headers=real.headers, timeout=real.timeout, transport=httpx2.MockTransport(fake.handle)
     )
     return provider
 
@@ -68,7 +68,7 @@ async def _pcm(provider: AzureSpeechTTSProvider, text: str = "Hi.", **kwargs: ob
     return b"".join([c.data async for c in provider.synthesize_stream(text, **kwargs)])  # type: ignore[arg-type]
 
 
-def _ssml(request: httpx.Request) -> minidom.Document:
+def _ssml(request: httpx2.Request) -> minidom.Document:
     """The request body, parsed: it must be well-formed XML."""
     return minidom.parseString(request.content)
 
@@ -244,6 +244,10 @@ class TestConfig:
         with pytest.raises(ValueError, match="https"):
             synthesis_url(None, "http://my-resource.example/cognitiveservices/v1")
         assert synthesis_url(None, "http://127.0.0.1:8080/v1") == "http://127.0.0.1:8080/v1"
+
+    def test_an_endpoint_the_client_cannot_read_raises_httpx2s_invalid_url(self) -> None:
+        with pytest.raises(httpx2.InvalidURL, match="notaport"):
+            synthesis_url(None, "https://my-resource.example:notaport/v1")
 
     def test_an_unsupported_rate_is_refused(self) -> None:
         with pytest.raises(ValueError, match="sample_rate"):

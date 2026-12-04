@@ -1,4 +1,4 @@
-"""FluxionsTTSProvider against a fake Fluxions API (httpx.MockTransport)."""
+"""FluxionsTTSProvider against a fake Fluxions API (httpx2.MockTransport)."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import base64
 import json
 from collections.abc import AsyncIterator, Callable
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.voice.tts.context import TTSContextLevel
@@ -21,7 +21,7 @@ def _voice(short: str, full: str, **extra: object) -> dict[str, object]:
     return {"id": short, "voice_id": full, "name": short.title(), **extra}
 
 
-class _Chunks(httpx.AsyncByteStream):
+class _Chunks(httpx2.AsyncByteStream):
     def __init__(self, chunks: list[bytes]) -> None:
         self._chunks = chunks
         self.closed = False
@@ -50,30 +50,30 @@ class FakeFluxions:
         self.audio = audio if audio is not None else [b"\x01\x00\x02\x00"]
         self.render_status = render_status
         self.listings = 0
-        self.renders: list[httpx.Request] = []
+        self.renders: list[httpx2.Request] = []
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
         if request.url.path == "/vui/voices":
             catalog = self.catalogs[min(self.listings, len(self.catalogs) - 1)]
             self.listings += 1
-            return httpx.Response(200, json={"voices": catalog})
+            return httpx2.Response(200, json={"voices": catalog})
         if request.url.path == "/vui/v1/voices/mine":
-            return httpx.Response(200, json={"voices": self.mine})
+            return httpx2.Response(200, json={"voices": self.mine})
         self.renders.append(request)
         voice = json.loads(request.content)["voice"]
         status = self.render_status(voice)
         if status != 200:
-            return httpx.Response(status, json={"detail": f"render failed: {voice}"})
+            return httpx2.Response(status, json={"detail": f"render failed: {voice}"})
         self.streams.append(_Chunks(self.audio))
-        return httpx.Response(200, stream=self.streams[-1])
+        return httpx2.Response(200, stream=self.streams[-1])
 
 
 def _provider(fake: FakeFluxions, **config: object) -> FluxionsTTSProvider:
     provider = FluxionsTTSProvider(FluxionsTTSConfig(api_key="fx-key", **config))
-    provider._client = httpx.AsyncClient(
+    provider._client = httpx2.AsyncClient(
         base_url="https://api.fluxions.ai",
         headers={"Authorization": "fx-key"},
-        transport=httpx.MockTransport(fake.handle),
+        transport=httpx2.MockTransport(fake.handle),
     )
     return provider
 
@@ -165,7 +165,7 @@ class TestVoiceChanges:
     async def test_an_unknown_voice_fails_after_one_new_listing(self) -> None:
         fake = FakeFluxions([[_voice("maeve", "maeve.h1")]], render_status=lambda voice: 404)
 
-        with pytest.raises(httpx.HTTPStatusError):
+        with pytest.raises(httpx2.HTTPStatusError):
             await _pcm(_provider(fake), voice="nobody")
 
         assert (fake.listings, len(fake.renders)) == (2, 2)
@@ -174,7 +174,7 @@ class TestVoiceChanges:
     async def test_other_errors_are_raised_at_once(self, status: int) -> None:
         fake = FakeFluxions([[_voice("maeve", "maeve.h1")]], render_status=lambda voice: status)
 
-        with pytest.raises(httpx.HTTPStatusError) as raised:
+        with pytest.raises(httpx2.HTTPStatusError) as raised:
             await _pcm(_provider(fake))
 
         assert raised.value.response.status_code == status
@@ -246,13 +246,12 @@ class TestProvider:
         assert "fx-key" not in repr(FluxionsTTSConfig(api_key="fx-key"))
 
     async def test_the_client_carries_the_key_and_the_api_root(self) -> None:
-        provider = FluxionsTTSProvider(FluxionsTTSConfig(api_key="fx-key", timeout=42.0))
+        provider = FluxionsTTSProvider(FluxionsTTSConfig(api_key="fx-key"))
 
         client = provider._get_client()
 
         assert client.headers["Authorization"] == "fx-key"
         assert str(client.base_url) == "https://api.fluxions.ai"
-        assert (client.timeout.read, client.timeout.connect) == (42.0, 5.0)
         await provider.close()
 
     async def test_close_releases_the_client(self) -> None:

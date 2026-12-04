@@ -22,10 +22,10 @@ from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import httpx_timeout
+from roomkit.providers.utils import http_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts._fish_audio_text import dialogue_text, prepare, says_words
 from roomkit.voice.tts._fish_audio_ws import FishAudioSocketError, stream_audio
@@ -140,7 +140,7 @@ class FishAudioTTSConfig:
 
 
 def _check_secure(url: str, name: str, *, secure: str, plain: str) -> None:
-    parsed = httpx.URL(url)
+    parsed = httpx2.URL(url)
     if parsed.scheme != secure and not (parsed.scheme == plain and parsed.host in _LOOPBACK_HOSTS):
         raise ValueError(
             f"{name} must use {secure}: a plain connection would send the key in clear"
@@ -152,7 +152,7 @@ class FishAudioTTSProvider(TTSProvider):
 
     def __init__(self, config: FishAudioTTSConfig) -> None:
         self._config = config
-        self._client: httpx.AsyncClient | None = None
+        self._client: httpx2.AsyncClient | None = None
 
     @property
     def name(self) -> str:
@@ -177,12 +177,12 @@ class FishAudioTTSProvider(TTSProvider):
             "User-Agent": "roomkit",
         }
 
-    def _get_client(self) -> httpx.AsyncClient:
+    def _get_client(self) -> httpx2.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(
+            self._client = httpx2.AsyncClient(
                 base_url=self._config.base_url,
                 headers=self._headers(),
-                timeout=httpx_timeout(self._config),
+                timeout=http_timeout(self._config),
             )
         return self._client
 
@@ -364,7 +364,7 @@ def _voice_info(entry: dict[str, Any]) -> VoiceInfo:
     )
 
 
-def _refusal(what: str, response: httpx.Response, body: bytes) -> FishAudioTTSError:
+def _refusal(what: str, response: httpx2.Response, body: bytes) -> FishAudioTTSError:
     """The error of a refused call, with Fish's error code and message."""
     detail = body.decode(errors="replace")[:200] or response.reason_phrase
     code = response.headers.get("x-fish-error-code")

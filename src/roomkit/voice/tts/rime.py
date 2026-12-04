@@ -16,6 +16,8 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
 from uuid import uuid4
 
+import httpx2
+
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers.ai.base import ProviderError
 from roomkit.voice.base import AudioChunk
@@ -124,11 +126,7 @@ class RimeTTSProvider(TTSProvider):
         query: str | None = None,
     ) -> list[VoiceInfo]:
         """Query Rime's public catalog, restricted to the configured model."""
-        try:
-            import httpx
-        except ImportError as exc:
-            raise ImportError("Install Rime dependencies with: pip install roomkit[rime]") from exc
-        async with httpx.AsyncClient(timeout=self._config.connect_timeout_s) as client:
+        async with httpx2.AsyncClient(timeout=self._config.connect_timeout_s) as client:
             response = await client.get(_VOICES_URL)
             response.raise_for_status()
             entries = response.json()

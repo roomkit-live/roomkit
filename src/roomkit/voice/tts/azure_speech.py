@@ -22,10 +22,10 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
-import httpx
+import httpx2
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import httpx_timeout
+from roomkit.providers.utils import http_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content, whole_samples
 from roomkit.voice.tts.base import TTSProvider
@@ -147,7 +147,7 @@ def synthesis_url(region: str | None, endpoint: str | None) -> str:
         if not _REGION.match(region):
             raise ValueError(f"region must be an identifier such as swedencentral, got {region!r}")
         return f"https://{region}.tts.speech.microsoft.com/cognitiveservices/v1"
-    url = httpx.URL(str(endpoint))
+    url = httpx2.URL(str(endpoint))
     if url.scheme != "https" and not (url.scheme == "http" and url.host in _LOOPBACK_HOSTS):
         raise ValueError("endpoint must use https: a plain connection would send the key in clear")
     return str(url)
@@ -194,7 +194,7 @@ class AzureSpeechTTSProvider(TTSProvider):
     def __init__(self, config: AzureSpeechTTSConfig) -> None:
         self._config = config
         self._url = synthesis_url(config.region, config.endpoint)
-        self._client: httpx.AsyncClient | None = None
+        self._client: httpx2.AsyncClient | None = None
 
     @property
     def name(self) -> str:
@@ -204,14 +204,14 @@ class AzureSpeechTTSProvider(TTSProvider):
     def default_voice(self) -> str:
         return self._config.voice
 
-    def _get_client(self) -> httpx.AsyncClient:
+    def _get_client(self) -> httpx2.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(
+            self._client = httpx2.AsyncClient(
                 headers={
                     "Ocp-Apim-Subscription-Key": self._config.api_key,
                     "User-Agent": "roomkit",
                 },
-                timeout=httpx_timeout(self._config),
+                timeout=http_timeout(self._config),
             )
         return self._client
 
@@ -245,7 +245,7 @@ class AzureSpeechTTSProvider(TTSProvider):
         yield AudioChunk(data=b"", sample_rate=rate, is_final=True)
 
     @contextlib.asynccontextmanager
-    async def _render(self, ssml: str) -> AsyncGenerator[httpx.Response, None]:
+    async def _render(self, ssml: str) -> AsyncGenerator[httpx2.Response, None]:
         """Open the streamed render of *ssml*; a refused render raises."""
         headers = {
             "Content-Type": "application/ssml+xml",

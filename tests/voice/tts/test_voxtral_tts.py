@@ -1,4 +1,4 @@
-"""VoxtralTTSProvider against a fake Mistral speech API (httpx.MockTransport).
+"""VoxtralTTSProvider against a fake Mistral speech API (httpx2.MockTransport).
 
 The streamed answers are shaped as the live service sent them on 2026-10-21:
 server-sent events, base64 audio of 32-bit float samples.
@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Callable, Iterator
 from typing import Any
 from unittest.mock import patch
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.voice.base import AudioChunk
@@ -51,7 +51,7 @@ def _delta(audio: bytes) -> dict[str, Any]:
 _DONE = {"type": "speech.audio.done", "usage": {"prompt_tokens": 15}}
 
 
-class _Pieces(httpx.AsyncByteStream):
+class _Pieces(httpx2.AsyncByteStream):
     """A body served in the pieces given, as the network cuts it."""
 
     def __init__(self, body: bytes, size: int) -> None:
@@ -63,23 +63,23 @@ class _Pieces(httpx.AsyncByteStream):
 
 
 @contextlib.contextmanager
-def _api(respond: Callable[[httpx.Request], httpx.Response]) -> Iterator[list[httpx.Request]]:
-    real = httpx.AsyncClient
-    seen: list[httpx.Request] = []
+def _api(respond: Callable[[httpx2.Request], httpx2.Response]) -> Iterator[list[httpx2.Request]]:
+    real = httpx2.AsyncClient
+    seen: list[httpx2.Request] = []
 
-    def handler(request: httpx.Request) -> httpx.Response:
+    def handler(request: httpx2.Request) -> httpx2.Response:
         seen.append(request)
         return respond(request)
 
     with patch(
-        "httpx.AsyncClient",
-        side_effect=lambda **kwargs: real(transport=httpx.MockTransport(handler), **kwargs),
+        "httpx2.AsyncClient",
+        side_effect=lambda **kwargs: real(transport=httpx2.MockTransport(handler), **kwargs),
     ):
         yield seen
 
 
-def _streamed(body: bytes, piece: int = 7) -> Callable[[httpx.Request], httpx.Response]:
-    return lambda _: httpx.Response(
+def _streamed(body: bytes, piece: int = 7) -> Callable[[httpx2.Request], httpx2.Response]:
+    return lambda _: httpx2.Response(
         200, headers={"content-type": "text/event-stream"}, stream=_Pieces(body, piece)
     )
 
@@ -229,7 +229,7 @@ class TestStream:
         error_type: str | None,
         retryable: bool,
     ) -> None:
-        refusal = httpx.Response(status, json=body)
+        refusal = httpx2.Response(status, json=body)
         with _api(lambda _: refusal), pytest.raises(VoxtralTTSError) as info:
             await _render(_provider(), "Hi.", voice="nope")
 
@@ -296,8 +296,8 @@ class TestVoices:
             },
         }
 
-        def respond(request: httpx.Request) -> httpx.Response:
-            return httpx.Response(200, json=pages[request.url.params.get("page_token")])
+        def respond(request: httpx2.Request) -> httpx2.Response:
+            return httpx2.Response(200, json=pages[request.url.params.get("page_token")])
 
         with _api(respond) as seen:
             provider = _provider()
@@ -318,7 +318,7 @@ class TestVoices:
         assert [v.id for v in french] == ["voice_3137"]
 
     async def test_a_refused_listing_raises(self) -> None:
-        with _api(lambda _: httpx.Response(401, json={"detail": "Invalid API Key"})):
+        with _api(lambda _: httpx2.Response(401, json={"detail": "Invalid API Key"})):
             provider = _provider()
             with pytest.raises(VoxtralTTSError, match="Invalid API Key") as info:
                 await provider.list_voices()

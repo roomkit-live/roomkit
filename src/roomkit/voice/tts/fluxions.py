@@ -7,7 +7,8 @@ conversation context (:attr:`TTSContextLevel.NONE`). For replies generated
 inside the dialogue, run Vui locally with :class:`~roomkit.voice.tts.vui.VuiTTSProvider`.
 
 Audio is 24 kHz mono 16-bit PCM, streamed as it renders. Fluxions keeps each
-render in the account's history. Install with ``pip install roomkit[fluxions]``.
+render in the account's history. It needs no extra: its client is httpx2's, a
+base dependency (``roomkit[fluxions]`` installs nothing more).
 """
 
 from __future__ import annotations
@@ -18,9 +19,9 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 
-from roomkit.providers.utils import httpx_timeout
+from roomkit.providers.utils import http_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content, whole_samples
 from roomkit.voice.tts.base import TTSProvider
@@ -69,7 +70,7 @@ class FluxionsTTSProvider(TTSProvider):
 
     def __init__(self, config: FluxionsTTSConfig) -> None:
         self._config = config
-        self._client: httpx.AsyncClient | None = None
+        self._client: httpx2.AsyncClient | None = None
         self._catalog: list[dict[str, Any]] | None = None
 
     @property
@@ -80,12 +81,12 @@ class FluxionsTTSProvider(TTSProvider):
     def default_voice(self) -> str:
         return self._config.voice
 
-    def _get_client(self) -> httpx.AsyncClient:
+    def _get_client(self) -> httpx2.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(
+            self._client = httpx2.AsyncClient(
                 base_url=self._config.base_url,
                 headers={"Authorization": self._config.api_key},
-                timeout=httpx_timeout(self._config),
+                timeout=http_timeout(self._config),
             )
         return self._client
 
@@ -162,7 +163,7 @@ class FluxionsTTSProvider(TTSProvider):
         return body
 
     @contextlib.asynccontextmanager
-    async def _render(self, text: str, voice: str | None) -> AsyncGenerator[httpx.Response, None]:
+    async def _render(self, text: str, voice: str | None) -> AsyncGenerator[httpx2.Response, None]:
         """Open the streamed render of *text*, listing the voices again once on a 404.
 
         A voice's full id carries the model's checkpoint, which changes with

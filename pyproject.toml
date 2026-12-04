@@ -44,8 +44,6 @@ anthropic = ["anthropic>=1.8,<2"]
 # passes, the SDK's own `Timeout`). Capped below 4.0 as anthropic is below 2.0:
 # a major of this SDK is a port with its tests, not a bump. The floor is the
 # oldest release the provider tests ran against (3.0.0).
-# An extra whose code calls `httpx` itself declares it, now that the SDK brings
-# none: `xai` (Grok TTS over REST).
 openai = ["openai>=3,<4"]
 azure = ["openai>=3,<4"]
 vllm = ["openai>=3,<4"]
@@ -56,7 +54,7 @@ openrouter = ["openai>=3,<4"]
 # The extra equips roomkit to talk *to* a LiteLLM proxy (an OpenAI-compatible
 # gateway); it intentionally does not install the `litellm` package itself.
 litellm = ["openai>=3,<4"]
-xai = ["openai>=3,<4", "httpx>=0.27"]
+xai = ["openai>=3,<4"]
 meta = ["openai>=3,<4"]
 deepseek = ["openai>=3,<4"]
 minimax = ["openai>=3,<4"]
@@ -96,7 +94,9 @@ qwen-tts = ["qwen-tts>=0.1"]
 qwen-asr = ["qwen-asr>=0.0.4"]
 neutts = ["neutts>=0.1"]
 vui = ["vui-tts>=1.2.3,<1.3; python_version < '3.13'"]
-fluxions = ["httpx>=0.27"]
+# Empty: the provider runs on httpx2, a base dependency. Kept so an install
+# line naming it still resolves.
+fluxions = []
 # Pulls the CUDA build of torch on Linux; for CPU only, install from
 # https://download.pytorch.org/whl/cpu (see the Pocket TTS guide).
 pocket-tts = ["pocket-tts>=3.2"]
@@ -156,16 +156,16 @@ gradium = ["gradium>=0.5.7"]
 meta-stt = ["websockets>=14.2", "httpx>=0.27"]
 # Microsoft Foundry speech: MAI-Transcribe (realtime WebSocket) and Azure Speech
 # TTS, MAI-Voice included (REST). No Azure SDK: both speak the wire protocol.
-azure-speech = ["websockets>=14.2", "httpx>=0.27"]
+azure-speech = ["websockets>=14.2"]
 # Fish Audio TTS (Drama 3, S2 family): REST, and msgpack over WebSocket for
 # streaming text input. No SDK: the provider speaks the wire protocol.
-fish-audio = ["websockets>=14.2", "httpx>=0.27", "msgpack>=1.0"]
+fish-audio = ["websockets>=14.2", "msgpack>=1.0"]
 # Mistral Voxtral 3 speech: transcription (file and realtime WebSocket) and TTS.
 # No Mistral SDK: its realtime client cannot send turn detection (3.0.0), so
 # both providers speak the wire protocol.
 mistral-voice = ["websockets>=14.2", "httpx>=0.27"]
 # Rime Coda/Mist v3 TTS, STT and Prism speech-to-speech, using the wire APIs.
-rime = ["websockets>=14.2", "httpx>=0.27"]
+rime = ["websockets>=14.2"]
 opentelemetry = ["opentelemetry-api>=1.20", "opentelemetry-sdk>=1.20"]
 pyroscope = ["pyroscope-io>=1.0"]
 smart-turn = ["numpy>=1.26", "onnxruntime>=1.20", "transformers>=5.5"]

@@ -27,10 +27,10 @@ from collections.abc import AsyncGenerator, AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-import httpx
+import httpx2
 
 from roomkit.providers.ai.base import ProviderError
-from roomkit.providers.utils import httpx_timeout
+from roomkit.providers.utils import http_timeout
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.tts.audio_utils import collect_wav_content
 from roomkit.voice.tts.base import TTSProvider
@@ -158,7 +158,7 @@ class VoxtralTTSProvider(TTSProvider):
 
     def __init__(self, config: VoxtralTTSConfig) -> None:
         self._config = config
-        self._client: httpx.AsyncClient | None = None
+        self._client: httpx2.AsyncClient | None = None
         self._voices: list[VoiceInfo] | None = None
 
     @property
@@ -207,12 +207,12 @@ class VoxtralTTSProvider(TTSProvider):
                 return entries
             params["page_token"] = token
 
-    def _get_client(self) -> httpx.AsyncClient:
+    def _get_client(self) -> httpx2.AsyncClient:
         if self._client is None:
-            self._client = httpx.AsyncClient(
+            self._client = httpx2.AsyncClient(
                 base_url=self._config.base_url,
                 headers={"Authorization": f"Bearer {self._config.api_key}"},
-                timeout=httpx_timeout(self._config),
+                timeout=http_timeout(self._config),
             )
         return self._client
 
@@ -229,7 +229,7 @@ class VoxtralTTSProvider(TTSProvider):
         return body
 
     @contextlib.asynccontextmanager
-    async def _render(self, text: str, voice: str | None) -> AsyncGenerator[httpx.Response, None]:
+    async def _render(self, text: str, voice: str | None) -> AsyncGenerator[httpx2.Response, None]:
         """Open the streamed render of *text*; a refusal raises before any audio."""
         async with self._get_client().stream(
             "POST", "/v1/audio/speech", json=self._body(text, voice)
@@ -298,7 +298,7 @@ def pcm16(float32: bytes) -> bytes:
     return out.tobytes()
 
 
-async def _events(response: httpx.Response) -> AsyncGenerator[dict[str, Any], None]:
+async def _events(response: httpx2.Response) -> AsyncGenerator[dict[str, Any], None]:
     """The JSON payload of each ``data:`` line of a server-sent event stream.
 
     An event that reports an error raises: the stream has nothing more to give.
@@ -341,7 +341,7 @@ def _code(body: dict[str, Any]) -> str | None:
     return str(code) if code is not None else None
 
 
-def _http_error(response: httpx.Response) -> VoxtralTTSError:
+def _http_error(response: httpx2.Response) -> VoxtralTTSError:
     """A REST error body as an exception.
 
     Mistral answers ``{"object": "error", "message", "type", "code"}``, a

@@ -1,4 +1,4 @@
-"""FishAudioTTSProvider over HTTP, against a fake Fish Audio API (httpx.MockTransport).
+"""FishAudioTTSProvider over HTTP, against a fake Fish Audio API (httpx2.MockTransport).
 
 Requests follow docs.fish.audio and the live probes of RMK-762 (2026-10-14):
 the ``model`` header picks the model, ``format: pcm`` streams 16-bit mono at
@@ -12,7 +12,7 @@ import json
 from collections.abc import AsyncIterator
 from typing import Any
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.voice.tts.fish_audio import (
@@ -42,7 +42,7 @@ MINE = {
 }
 
 
-class _Chunks(httpx.AsyncByteStream):
+class _Chunks(httpx2.AsyncByteStream):
     def __init__(self, chunks: list[bytes]) -> None:
         self._chunks = chunks
         self.closed = False
@@ -61,26 +61,26 @@ class FakeFishAudio:
     def __init__(self, audio: list[bytes] | None = None, status: int = 200) -> None:
         self.audio = audio if audio is not None else [b"\x01\x00\x02\x00"]
         self.status = status
-        self.requests: list[httpx.Request] = []
+        self.requests: list[httpx2.Request] = []
         self.streams: list[_Chunks] = []
         self.own: list[dict[str, Any]] = [MINE]
         self.public: list[dict[str, Any]] = [CLEMENCE]
 
-    def handle(self, request: httpx.Request) -> httpx.Response:
+    def handle(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         if self.status != 200:
-            return httpx.Response(
+            return httpx2.Response(
                 self.status,
                 headers={"x-fish-error-code": "insufficient_balance"},
                 json={"status": self.status, "message": "Insufficient API credit."},
             )
         if request.url.path == "/model":
             own = request.url.params.get("self") == "true"
-            return httpx.Response(
+            return httpx2.Response(
                 200, json={"total": 1, "items": self.own if own else self.public}
             )
         self.streams.append(_Chunks(self.audio))
-        return httpx.Response(200, stream=self.streams[-1])
+        return httpx2.Response(200, stream=self.streams[-1])
 
     def bodies(self) -> list[dict[str, Any]]:
         return [json.loads(r.content) for r in self.requests if r.url.path == "/v1/tts"]
@@ -89,11 +89,11 @@ class FakeFishAudio:
 def _provider(fake: FakeFishAudio, **config: Any) -> FishAudioTTSProvider:
     provider = FishAudioTTSProvider(FishAudioTTSConfig(api_key="fish-key", **config))
     real = provider._get_client()
-    provider._client = httpx.AsyncClient(
+    provider._client = httpx2.AsyncClient(
         base_url=real.base_url,
         headers=real.headers,
         timeout=real.timeout,
-        transport=httpx.MockTransport(fake.handle),
+        transport=httpx2.MockTransport(fake.handle),
     )
     return provider
 
@@ -137,6 +137,11 @@ class TestConfig:
         kwargs: dict[str, Any] = {"api_key": "k", field: value}
         with pytest.raises(ValueError, match=match):
             FishAudioTTSConfig(**kwargs)
+
+    @pytest.mark.parametrize("field", ["base_url", "ws_url"])
+    def test_a_url_the_client_cannot_read_raises_httpx2s_invalid_url(self, field: str) -> None:
+        with pytest.raises(httpx2.InvalidURL, match="notaport"):
+            FishAudioTTSConfig(api_key="k", **{field: "https://api.fish.audio:notaport/v1"})
 
     def test_a_loopback_url_may_be_plain(self) -> None:
         config = FishAudioTTSConfig(

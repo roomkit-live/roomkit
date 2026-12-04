@@ -2,8 +2,8 @@
 
 The providers' own clients are covered by
 ``tests/test_providers/test_http_timeouts.py``; this file walks the sites the
-first pass left out (RMK-149): Grok, Voxtral, Azure Speech and Fish Audio TTS,
-Voxtral STT, OpenAI and Gemini vision, the WebSocket avatar (three clients),
+first pass left out (RMK-149): Grok, Voxtral, Azure Speech, Fish Audio and
+Fluxions TTS, Voxtral STT, OpenAI and Gemini vision, the WebSocket avatar (three clients),
 the SSE source and Gemini TTS/STT. Each
 case builds the object with distinctive values and reads back the
 ``timeout`` its client actually received, so the test fails the day one
@@ -44,6 +44,7 @@ from roomkit.voice.stt.gemini import GeminiSTTConfig, GeminiSTTProvider
 from roomkit.voice.stt.voxtral import VoxtralSTTConfig, VoxtralSTTProvider
 from roomkit.voice.tts.azure_speech import AzureSpeechTTSConfig, AzureSpeechTTSProvider
 from roomkit.voice.tts.fish_audio import FishAudioTTSConfig, FishAudioTTSProvider
+from roomkit.voice.tts.fluxions import FluxionsTTSConfig, FluxionsTTSProvider
 from roomkit.voice.tts.gemini import GeminiTTSConfig, GeminiTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
 from roomkit.voice.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
@@ -90,6 +91,11 @@ async def _azure_speech_tts() -> Any:
 
 async def _fish_audio_tts() -> Any:
     provider = FishAudioTTSProvider(FishAudioTTSConfig(api_key="k", **_TIMEOUTS))
+    return await read_and_close(provider._get_client())
+
+
+async def _fluxions_tts() -> Any:
+    provider = FluxionsTTSProvider(FluxionsTTSConfig(api_key="k", **_TIMEOUTS))
     return await read_and_close(provider._get_client())
 
 
@@ -218,6 +224,7 @@ CASES: dict[str, tuple[Builder, float | None]] = {
     "voxtral-tts": (_voxtral_tts, TIMEOUT),
     "azure-speech-tts": (_azure_speech_tts, TIMEOUT),
     "fish-audio-tts": (_fish_audio_tts, TIMEOUT),
+    "fluxions-tts": (_fluxions_tts, TIMEOUT),
     "openai-vision": (_openai_vision, TIMEOUT),
     "websocket-avatar-start": (_avatar_start, TIMEOUT),
     "websocket-avatar-sync": (_avatar_sync, TIMEOUT),
@@ -237,11 +244,7 @@ CASES: dict[str, tuple[Builder, float | None]] = {
 # and then fails every request with ``TypeError``; its client then holds the
 # whole httpx2 Timeout as its connect, which the checks below catch.
 ON_HTTPX = {
-    "grok-tts",
     "voxtral-stt",
-    "voxtral-tts",
-    "azure-speech-tts",
-    "fish-audio-tts",
     "websocket-avatar-start",
     "websocket-avatar-sync",
     "websocket-avatar-stop",

@@ -7,7 +7,7 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
 
-import httpx
+import httpx2
 import pytest
 
 from roomkit.voice.base import AudioChunk
@@ -109,13 +109,13 @@ class TestBuildRequestBody:
 class TestSynthesize:
     async def test_synthesize_returns_audio_content(self):
         fake_audio = b"\x00\x01" * 1200  # 1200 samples = 2400 bytes
-        mock_response = MagicMock(spec=httpx.Response)
+        mock_response = MagicMock(spec=httpx2.Response)
         mock_response.content = fake_audio
         mock_response.raise_for_status = MagicMock()
 
         provider = GrokTTSProvider(GrokTTSConfig(api_key="xai-test"))
 
-        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client = AsyncMock(spec=httpx2.AsyncClient)
         mock_client.post = AsyncMock(return_value=mock_response)
         provider._client = mock_client
 
@@ -134,12 +134,12 @@ class TestSynthesize:
 
     async def test_synthesize_mp3_no_duration(self):
         """MP3 codec cannot compute duration from byte count."""
-        mock_response = MagicMock(spec=httpx.Response)
+        mock_response = MagicMock(spec=httpx2.Response)
         mock_response.content = b"\xff\xfb\x90" * 100
         mock_response.raise_for_status = MagicMock()
 
         provider = GrokTTSProvider(GrokTTSConfig(api_key="xai-test", codec="mp3"))
-        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client = AsyncMock(spec=httpx2.AsyncClient)
         mock_client.post = AsyncMock(return_value=mock_response)
         provider._client = mock_client
 
@@ -165,7 +165,7 @@ class TestSynthesizeStream:
         mock_response.status_code = 200
         mock_response.aiter_bytes = fake_aiter_bytes
 
-        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client = AsyncMock(spec=httpx2.AsyncClient)
 
         # Make stream() return an async context manager yielding our mock response.
         stream_cm = AsyncMock()
@@ -258,7 +258,7 @@ async def _stream_over_http(provider: GrokTTSProvider) -> tuple[str, list[AudioC
     stream_cm = AsyncMock()
     stream_cm.__aenter__ = AsyncMock(return_value=response)
     stream_cm.__aexit__ = AsyncMock(return_value=False)
-    client = AsyncMock(spec=httpx.AsyncClient)
+    client = AsyncMock(spec=httpx2.AsyncClient)
     client.stream = MagicMock(return_value=stream_cm)
     provider._client = client
     chunks = [chunk async for chunk in provider.synthesize_stream("Hello")]
@@ -340,10 +340,10 @@ class TestStreamedWav:
         assert {chunk.format for chunk in chunks} == {declared}
 
     async def test_synthesize_keeps_wav(self):
-        response = MagicMock(spec=httpx.Response)
+        response = MagicMock(spec=httpx2.Response)
         response.content = b"RIFF" + b"\x00" * 40 + b"\x00\x01" * 100
         response.raise_for_status = MagicMock()
-        client = AsyncMock(spec=httpx.AsyncClient)
+        client = AsyncMock(spec=httpx2.AsyncClient)
         client.post = AsyncMock(return_value=response)
         provider = GrokTTSProvider(GrokTTSConfig(api_key="xai-test", codec="wav"))
         provider._client = client
@@ -362,7 +362,7 @@ class TestStreamedWav:
 class TestClose:
     async def test_close_releases_client(self):
         provider = GrokTTSProvider(GrokTTSConfig(api_key="xai-test"))
-        mock_client = AsyncMock(spec=httpx.AsyncClient)
+        mock_client = AsyncMock(spec=httpx2.AsyncClient)
         provider._client = mock_client
 
         await provider.close()
