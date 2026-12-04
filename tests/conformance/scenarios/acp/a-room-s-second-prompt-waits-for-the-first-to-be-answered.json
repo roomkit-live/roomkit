@@ -135,10 +135,10 @@
       "open": "first-answered"
     },
     {
-      "open": "second-prompt"
+      "await": "one"
     },
     {
-      "await": "one"
+      "open": "second-prompt"
     },
     {
       "await": "two"
