@@ -41,9 +41,9 @@ class TestTelegramChannel:
 
     async def test_capabilities(self) -> None:
         # RFC §6.3, the channel's row: its media types, and buttons (its
-        # provider sends them as an inline keyboard), edit and delete;
-        # Appendix A.13: rich text (its provider renders a message's
-        # formatting) and typing (its provider's chat action) too.
+        # provider sends them as an inline keyboard); Appendix A.13: rich
+        # text (its provider renders a message's formatting) and typing (its
+        # provider's chat action) too.
         ch = TelegramChannel("tg1")
         caps = ch.capabilities()
         assert set(caps.media_types) == {
@@ -57,8 +57,6 @@ class TestTelegramChannel:
         assert caps.supports_buttons is True
         assert caps.supports_rich_text is True
         assert caps.supports_typing is True
-        assert caps.supports_edit is True
-        assert caps.supports_delete is True
         assert caps.supports_reactions is True
         assert caps.supports_media is True
         assert caps.max_length == 4096

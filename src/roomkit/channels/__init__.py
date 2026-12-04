@@ -89,6 +89,11 @@ __all__ = [
 # Capability constants
 # ---------------------------------------------------------------------------
 
+# A channel declares supports_edit or supports_delete only when its provider
+# sends that change to the platform. None of these providers sends either:
+# an edit or a delete reaches the platform as its text form, a new message
+# (RFC §6.6, Appendix A).
+
 SMS_CAPABILITIES = ChannelCapabilities(
     media_types=[ChannelMediaType.TEXT, ChannelMediaType.MEDIA],
     max_length=1600,
@@ -123,8 +128,6 @@ WHATSAPP_CAPABILITIES = ChannelCapabilities(
     caption_max_length=1024,
     supports_read_receipts=True,
     supports_reactions=True,
-    supports_edit=True,
-    supports_delete=True,
     supports_templates=True,
     supports_rich_text=True,
     supports_buttons=True,
@@ -145,8 +148,6 @@ WHATSAPP_PERSONAL_CAPABILITIES = ChannelCapabilities(
     max_length=4096,
     supports_read_receipts=True,
     supports_reactions=True,
-    supports_edit=True,
-    supports_delete=True,
     supports_media=True,
     supports_audio=True,
     supported_audio_formats=["audio/ogg", "audio/mp4"],
@@ -164,7 +165,6 @@ MESSENGER_CAPABILITIES = ChannelCapabilities(
     ],
     max_length=2000,
     supports_read_receipts=True,
-    supports_delete=True,
     supports_buttons=True,
     max_buttons=3,
     supports_quick_replies=True,
@@ -189,8 +189,6 @@ TELEGRAM_CAPABILITIES = ChannelCapabilities(
     # shows the platform's typing status (RFC Appendix A.13).
     supports_rich_text=True,
     supports_typing=True,
-    supports_edit=True,
-    supports_delete=True,
     supports_reactions=True,
     supports_media=True,
 )
@@ -207,8 +205,6 @@ TEAMS_CAPABILITIES = ChannelCapabilities(
     max_length=20000,
     supports_threading=True,
     supports_reactions=True,
-    supports_edit=True,
-    supports_delete=True,
     supports_read_receipts=True,
     supports_rich_text=True,
 )

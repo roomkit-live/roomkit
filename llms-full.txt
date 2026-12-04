@@ -1019,6 +1019,12 @@ beside `max_length=4096`).
 | `EditContent` | `supports_edit` → pass, a file in `new_content` the target does not take as its text form | `TextContent("Correction: {text form of new_content}")`, whatever the target takes of `new_content` |
 | `DeleteContent` | `supports_delete` → pass | `TextContent("[Message deleted]")` |
 
+Of the channels RoomKit ships, `WebSocketChannel` takes edits and deletes
+natively. `TelegramChannel`, `TeamsChannel`, `WhatsAppChannel`,
+`WhatsAppPersonalChannel` and `MessengerChannel` declare neither, as their
+providers send neither: an edit reaches them as `Correction: …` and a delete
+as `[Message deleted]`, each a new message.
+
 ### Multichannel Transcoding Example
 
 A single event gets adapted differently for each channel:

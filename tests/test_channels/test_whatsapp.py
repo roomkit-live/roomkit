@@ -57,7 +57,7 @@ class TestWhatsAppChannel:
 class TestWhatsAppMaxLength:
     async def test_a_rich_text_a_caption_and_an_edit_reach_the_provider_cut(self) -> None:
         """RFC §6.6, through the public API: a rich text's body and plain
-        text and a native edit's new content reach the provider cut to the
+        text and an edit's text form reach the provider cut to the
         channel's max_length (4096 code points, the last three the marker),
         an image's caption to its caption_max_length (1024), every other
         field kept; a template, which the vendor validates, reaches it
@@ -88,8 +88,8 @@ class TestWhatsAppMaxLength:
         await until(lambda: len(provider.sent) == 5)
 
         sent = [record["event"].content for record in provider.sent]
-        assert isinstance(sent[1], EditContent)
-        assert sent[1].new_content == TextContent(body=cut)
+        # The channel edits nothing: the edit is its text form (RMK-2382).
+        assert sent[1] == TextContent(body=("Correction: " + long)[:4093] + "...")
         assert sent[2] == rich.model_copy(update={"body": cut, "plain_text": cut})
         # A caption to the platform's caption limit, 1024 (RMK-2383).
         assert sent[3] == photo.model_copy(update={"caption": "\N{GRINNING FACE}" * 1021 + "..."})

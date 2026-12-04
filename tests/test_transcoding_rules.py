@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from typing import Any
 
 import pytest
 
 from roomkit import RoomKit
 from roomkit._media import media_label, text_form
 from roomkit.channels import (
+    MessengerChannel,
     SMSChannel,
+    TeamsChannel,
     TelegramChannel,
     WhatsAppChannel,
     WhatsAppPersonalChannel,
@@ -21,10 +24,11 @@ from roomkit.core.transcoder import DefaultContentTranscoder
 from roomkit.models.channel import ChannelBinding, ChannelCapabilities
 from roomkit.models.context import RoomContext
 from roomkit.models.delivery import InboundMessage
-from roomkit.models.enums import ChannelMediaType, ChannelType
+from roomkit.models.enums import ChannelMediaType, ChannelType, DeleteType, EventType
 from roomkit.models.event import (
     AudioContent,
     CompositeContent,
+    DeleteContent,
     EditContent,
     EventContent,
     EventSource,
@@ -38,7 +42,9 @@ from roomkit.models.event import (
     VideoContent,
 )
 from roomkit.models.room import Room
+from roomkit.providers.messenger.mock import MockMessengerProvider
 from roomkit.providers.sms.mock import MockSMSProvider
+from roomkit.providers.teams.mock import MockTeamsProvider
 from roomkit.providers.telegram.mock import MockTelegramProvider
 from roomkit.providers.whatsapp.mock import MockWhatsAppProvider
 from tests.test_framework import SimpleChannel
@@ -373,6 +379,46 @@ class TestTheDeclarationsChannelsShip:
             update={"caption": grin * 1021 + "..."}
         )
         assert await _delivered(channel(), text) == text
+
+    @pytest.mark.parametrize(
+        ("factory", "provider_class"),
+        [
+            (TelegramChannel, MockTelegramProvider),
+            (TeamsChannel, MockTeamsProvider),
+            (WhatsAppChannel, MockWhatsAppProvider),
+            (WhatsAppPersonalChannel, MockWhatsAppProvider),
+            (MessengerChannel, MockMessengerProvider),
+        ],
+        ids=["telegram", "teams", "whatsapp", "whatsapp-personal", "messenger"],
+    )
+    async def test_an_edit_and_a_delete_reach_a_platform_as_their_text(
+        self, factory: Callable[..., Channel], provider_class: Callable[[], Any]
+    ) -> None:
+        """Their providers send neither an edit nor a delete, and refuse
+        one handed to them (``empty_message``): each reaches the platform
+        as its text form, a new message (RFC §6.6, Appendix A.3 to A.6,
+        A.13)."""
+        provider = provider_class()
+        target = factory("out", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(SimpleChannel("in"))
+        kit.register_channel(target)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "in")
+        await kit.attach_channel("r1", "out", metadata={target.recipient_key: "+15550000001"})
+
+        first = await kit.send_event("r1", "in", TextContent(body="Hello"), participant_id="u1")
+        edit = EditContent(target_event_id=first.id, new_content=TextContent(body="Hi"))
+        await kit.send_event("r1", "in", edit, event_type=EventType.EDIT, participant_id="u1")
+        delete = DeleteContent(target_event_id=first.id, delete_type=DeleteType.SENDER)
+        await kit.send_event("r1", "in", delete, event_type=EventType.DELETE, participant_id="u1")
+        await kit.close()
+
+        assert [sent["event"].content for sent in provider.sent] == [
+            TextContent(body="Hello"),
+            TextContent(body="Correction: Hi"),
+            TextContent(body="[Message deleted]"),
+        ]
 
 
 class _EditingPhone(_PhotoPhone):
