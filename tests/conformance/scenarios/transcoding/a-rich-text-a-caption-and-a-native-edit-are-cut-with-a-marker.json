@@ -1,0 +1,353 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transcoding/a-rich-text-a-caption-and-a-native-edit-are-cut-with-a-marker",
+  "title": "A rich text's body and plain text, a media's caption and a native edit's new content past a target's max_length are cut to it as a text is; a template is never cut",
+  "rules": [
+    "§6.6"
+  ],
+  "requirements": [
+    "RK-6.6-033",
+    "RK-6.6-034",
+    "RK-6.6-038",
+    "RK-6.6-039",
+    "RK-6.6-040",
+    "RK-6.6-041"
+  ],
+  "notes": "short and tiny take rich texts, files and templates and edit natively, so each content reaches them as it is, then is cut. The rich text's body and its plain text are each cut, its format, buttons and quick replies kept; the HTML body is cut inside its tag, with no regard for its markup. The image keeps its file, its caption cut. The edit reaches them as an edit, its new content (a composite of a text and a captioned image, which neither flattens) cut part by part. The template reaches them whole. The HTML rich text has no plain text and gains none. A caption of exactly 8 code points reaches short whole. With a limit of 3, each cut has no marker.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text",
+            "rich",
+            "media",
+            "template"
+          ],
+          "supports_edit": true
+        }
+      },
+      {
+        "id": "short",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text",
+            "rich",
+            "media",
+            "template"
+          ],
+          "max_length": 8,
+          "supports_edit": true
+        }
+      },
+      {
+        "id": "tiny",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text",
+            "rich",
+            "media",
+            "template"
+          ],
+          "max_length": 3,
+          "supports_edit": true
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "short"
+          },
+          {
+            "channel_id": "tiny"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "media",
+          "url": "https://example.com/hall.png",
+          "mime_type": "image/png",
+          "caption": "Thank you for calling"
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "composite",
+            "parts": [
+              {
+                "type": "text",
+                "body": "Thank you for holding"
+              },
+              {
+                "type": "media",
+                "url": "https://example.com/hall2.png",
+                "mime_type": "image/png",
+                "caption": "A new drawing of the hall"
+              }
+            ]
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "rich",
+          "body": "**Thank you** for calling",
+          "format": "markdown",
+          "plain_text": "Thank you for calling",
+          "buttons": [
+            {
+              "text": "Pay",
+              "callback_data": "pay"
+            }
+          ],
+          "quick_replies": [
+            "Later"
+          ]
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "rich",
+          "body": "<a href=\"https://example.com\">pricing</a>",
+          "format": "html"
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "template",
+          "template_id": "order_ready",
+          "language": "en",
+          "parameters": {
+            "1": "Thank you for calling"
+          },
+          "body": "Your order is ready for pickup"
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "media",
+          "url": "https://example.com/hall.png",
+          "mime_type": "image/png",
+          "caption": "Welcome!"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "short": [
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Thank..."
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "new_content": {
+                "type": "composite",
+                "parts": [
+                  {
+                    "type": "text",
+                    "body": "Thank..."
+                  },
+                  {
+                    "type": "media",
+                    "url": "https://example.com/hall2.png",
+                    "mime_type": "image/png",
+                    "caption": "A new..."
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "rich",
+              "body": "**Tha...",
+              "format": "markdown",
+              "plain_text": "Thank...",
+              "buttons": [
+                {
+                  "text": "Pay",
+                  "callback_data": "pay"
+                }
+              ],
+              "quick_replies": [
+                "Later"
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "rich",
+              "body": "<a hr...",
+              "format": "html",
+              "plain_text": null
+            }
+          },
+          {
+            "content": {
+              "type": "template",
+              "template_id": "order_ready",
+              "language": "en",
+              "parameters": {
+                "1": "Thank you for calling"
+              },
+              "body": "Your order is ready for pickup"
+            }
+          },
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Welcome!"
+            }
+          }
+        ],
+        "tiny": [
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Tha"
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "new_content": {
+                "type": "composite",
+                "parts": [
+                  {
+                    "type": "text",
+                    "body": "Tha"
+                  },
+                  {
+                    "type": "media",
+                    "url": "https://example.com/hall2.png",
+                    "mime_type": "image/png",
+                    "caption": "A n"
+                  }
+                ]
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "rich",
+              "body": "**T",
+              "format": "markdown",
+              "plain_text": "Tha",
+              "buttons": [
+                {
+                  "text": "Pay",
+                  "callback_data": "pay"
+                }
+              ],
+              "quick_replies": [
+                "Later"
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "rich",
+              "body": "<a ",
+              "format": "html",
+              "plain_text": null
+            }
+          },
+          {
+            "content": {
+              "type": "template",
+              "template_id": "order_ready",
+              "language": "en",
+              "parameters": {
+                "1": "Thank you for calling"
+              },
+              "body": "Your order is ready for pickup"
+            }
+          },
+          {
+            "content": {
+              "type": "media",
+              "url": "https://example.com/hall.png",
+              "mime_type": "image/png",
+              "caption": "Wel"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
