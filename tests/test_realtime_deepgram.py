@@ -1382,9 +1382,13 @@ class TestLifecycle:
         """RMK-2494: while the application hears the last words of the
         connection lost or disconnected, the session connects again under its
         id. The call the new connection issues stays its own, answered on its
-        socket; the old session, if another, is ended."""
+        socket; the old session, if another, is ended. Only a session that did
+        not connect again is reported lost (RMK-2501): the lost connection is
+        retired, its last words told, before its loss is."""
         cancelled = _Recorder()
         provider.on_tool_call_cancelled(cancelled)
+        errors: list[VoiceSession] = []
+        provider.on_error(lambda s, code, message: errors.append(s))
         reported, release = asyncio.Event(), asyncio.Event()
 
         async def application_hears_the_last_words(
@@ -1426,6 +1430,8 @@ class TestLifecycle:
         assert new.state == VoiceSessionState.ACTIVE
         if not same_session:
             assert session.state == VoiceSessionState.ENDED
+        told_lost = ending == "lost" and not same_session
+        assert [s is session for s in errors] == ([True] if told_lost else [])
         await provider.disconnect(new)
 
     async def test_a_failed_keepalive_ends_the_session_once(self, session: VoiceSession) -> None:

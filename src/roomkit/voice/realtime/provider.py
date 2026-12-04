@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import contextvars
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Coroutine, Iterable
+from collections.abc import Callable, Coroutine, Generator, Iterable
 from typing import TYPE_CHECKING, Any
 
+from roomkit.core.exceptions import RoomKitError
 from roomkit.core.task_utils import log_task_exception
 from roomkit.providers.ai.base import ProviderError
 from roomkit.telemetry.base import Attr
@@ -60,6 +62,23 @@ class _RealtimeSessionRejectedError(ProviderError, RuntimeError):
         self.event = event
 
 
+class _SessionIdInUseError(RoomKitError, RuntimeError, ValueError):
+    """A connect of a session id a connection or a call holds, connected or
+    connecting: refused, not reconciled (RMK-2479, RMK-2501).
+
+    A ``RuntimeError``, as ``RealtimeAVBridge`` raised it, and a
+    ``ValueError``, as Qwen's and Rime's providers raised it: a caller
+    catching either still catches it.
+    """
+
+    def __init__(self, owner: str, session_id: str, *, holder: str = "connection") -> None:
+        super().__init__(
+            f"{owner}: session id {session_id!r} is in use by a {holder} connected or "
+            "connecting; refused, not reconciled"
+        )
+        self.session_id = session_id
+
+
 class RealtimeVoiceProvider(ABC):
     """Abstract base class for speech-to-speech AI providers.
 
@@ -101,6 +120,9 @@ class RealtimeVoiceProvider(ABC):
         # and call id, each with what its provider needs to answer it (a
         # name, a pending future): the one book of RFC §12.4's ids.
         self._open_tool_calls: dict[str, dict[str, Any]] = {}
+        # The session ids a connect() holds before its connection registers
+        # (:meth:`_connecting_session_id`).
+        self._connecting_session_ids: set[str] = set()
 
     @property
     @abstractmethod
@@ -310,6 +332,18 @@ class RealtimeVoiceProvider(ABC):
             server_vad: Whether to use server-side voice activity detection.
             provider_config: Provider-specific configuration options.
                 Each provider documents which keys it accepts.
+
+        A provider keys a session by its id, so one id holds one
+        connection: a connect of a session id whose connection is connected
+        or still connecting is refused, not reconciled, as
+        ``RealtimeAVBridge`` refuses a call's (RMK-2501). It connects
+        nothing and leaves that connection as it is. A connection's
+        teardown (:meth:`disconnect`, or the provider's own of a connection
+        it lost) frees its id.
+
+        Raises:
+            RuntimeError: The session id is in use; the error is a
+                ``ValueError`` as well.
         """
         ...
 
@@ -786,6 +820,33 @@ class RealtimeVoiceProvider(ABC):
         if not calls:
             self._open_tool_calls.pop(session.id, None)
         return taken
+
+    def _refuse_session_id_in_use(self, session: VoiceSession, *, held: bool) -> None:
+        """Refuse a connect of *session*'s id while a connection holds it:
+        *held*, the provider's records name it, or a connect of it has not
+        registered yet (:meth:`_connecting_session_id`). A second connection
+        under the id would take the first's place, which nothing would then
+        close (RMK-2501). Each ``connect()`` calls it first, before it does
+        anything.
+
+        Raises:
+            _SessionIdInUseError: The id is in use.
+        """
+        if held or session.id in self._connecting_session_ids:
+            raise _SessionIdInUseError(self.name, session.id)
+
+    @contextlib.contextmanager
+    def _connecting_session_id(self, session: VoiceSession) -> Generator[None]:
+        """Hold *session*'s id as connecting while the block runs: from the
+        first await of a ``connect()`` that :meth:`_refuse_session_id_in_use`
+        let through, up to the step that registers its connection, from
+        which the provider's records hold the id. A failed or cancelled
+        connect lets it go."""
+        self._connecting_session_ids.add(session.id)
+        try:
+            yield
+        finally:
+            self._connecting_session_ids.discard(session.id)
 
     async def _abandon_previous_connection(self, session: VoiceSession) -> None:
         """Before a connection registers under *session*'s id: the calls an

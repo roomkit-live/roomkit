@@ -280,6 +280,34 @@ async def test_close_cancels_an_unacknowledged_connection_setup() -> None:
         assert s.state == VoiceSessionState.ENDED
 
 
+@pytest.mark.parametrize("held", ["connected", "connecting"])
+async def test_a_connect_of_a_session_id_in_use_is_refused(held: str) -> None:
+    """RMK-2501: refused with every realtime provider's words and error, a
+    RuntimeError that is the ValueError Prism raised before."""
+    reached = asyncio.Event()
+
+    async def handler(ws: ServerConnection) -> None:
+        if held == "connected":
+            await prism_handshake(ws)
+        reached.set()
+        await ws.wait_closed()
+
+    async with server(handler) as url:
+        rt, s = provider(url), session()
+        connecting = asyncio.create_task(rt.connect(s))
+        await asyncio.wait_for(reached.wait(), 1)
+        if held == "connected":
+            await asyncio.wait_for(connecting, 1)
+        with pytest.raises(
+            RuntimeError, match="RimeRealtime: session id 's1' is in use by a "
+        ) as e:
+            await rt.connect(session())
+        assert isinstance(e.value, ValueError)
+        assert str(e.value).endswith("connection connected or connecting; refused, not reconciled")
+        await asyncio.wait_for(rt.close(), 1)
+        await asyncio.wait([connecting])
+
+
 async def test_concurrent_close_waits_for_pending_tool_cleanup() -> None:
     called, closing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
 

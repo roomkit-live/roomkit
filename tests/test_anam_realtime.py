@@ -13,6 +13,7 @@ import pytest
 
 from roomkit.providers.anam.config import AnamConfig
 from roomkit.voice.base import VoiceSession, VoiceSessionState
+from tests.conference.test_conference_realtime import until
 
 # ---------------------------------------------------------------------------
 # Mock anam SDK
@@ -41,6 +42,7 @@ class _MockAnamSession:
         self.spoken: list[str] = []
         self._audio_frames: list[Any] = []
         self._video_frames: list[Any] = []
+        self._ended = asyncio.Event()
 
     def send_user_audio(
         self,
@@ -61,10 +63,13 @@ class _MockAnamSession:
 
     def close(self) -> None:
         self.closed = True
+        self._ended.set()
 
     async def audio_frames(self) -> Any:
         for frame in self._audio_frames:
             yield frame
+        # The audio track lasts as long as the session: its end is a loss.
+        await self._ended.wait()
 
     async def video_frames(self) -> Any:
         for frame in self._video_frames:
@@ -81,7 +86,7 @@ class _MockAnamConnectCtx:
         return self._session
 
     async def __aexit__(self, *exc: Any) -> None:
-        self._session.closed = True
+        self._session.close()
 
 
 class _MockAnamClient:
@@ -326,7 +331,7 @@ class TestAnamConsumeLoops:
             state = provider._states[session.id]
             state.anam_session._audio_frames = [_FakeAVAudioFrame()]
 
-            await asyncio.wait_for(state.audio_task, 5)  # every frame was read
+            await until(lambda: audio_received)
 
             await provider.disconnect(session)
 

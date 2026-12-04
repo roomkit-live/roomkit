@@ -136,8 +136,9 @@ class QwenLiveProvider(RealtimeVoiceProvider):
             raise ValueError("Unsupported Qwen Live session settings")
         if session.state == VoiceSessionState.ENDED:
             raise ValueError("Cannot connect an ended session")
-        if session.id in self._sessions or session.id in self._connecting:
-            raise ValueError("Qwen Live session is already connected or connecting")
+        self._refuse_session_id_in_use(
+            session, held=session.id in self._sessions or session.id in self._connecting
+        )
         settings = self._settings(system_prompt, voice, tools or [])
         task = asyncio.create_task(
             self._open(session, settings), name=f"qwen_connect:{session.id}"

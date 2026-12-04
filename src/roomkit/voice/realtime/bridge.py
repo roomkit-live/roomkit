@@ -38,7 +38,11 @@ from roomkit.core.task_utils import cancel_and_wait, log_task_exception
 from roomkit.video.pipeline.engine import VideoPipeline
 from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
-from roomkit.voice.realtime.provider import RealtimeAudioVideoProvider, RealtimeVoiceProvider
+from roomkit.voice.realtime.provider import (
+    RealtimeAudioVideoProvider,
+    RealtimeVoiceProvider,
+    _SessionIdInUseError,
+)
 
 if TYPE_CHECKING:
     from roomkit.video.avatar.base import AvatarProvider
@@ -393,10 +397,7 @@ class RealtimeAVBridge:
         if self._closed:
             raise RuntimeError("RealtimeAVBridge is closed")
         if self._in_use(session_id):
-            raise RuntimeError(
-                f"RealtimeAVBridge: session id {session_id!r} is in use by a call "
-                "connected or connecting; refused, not reconciled"
-            )
+            raise _SessionIdInUseError("RealtimeAVBridge", session_id, holder="call")
         state = _new_call(backend_session, participant_id)
         await self._connect(state)
         return state.provider_session

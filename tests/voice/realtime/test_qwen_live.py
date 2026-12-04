@@ -375,6 +375,39 @@ async def test_a_remote_close_can_close_the_provider_and_reconnect(
     await provider.disconnect(session)
 
 
+@pytest.mark.parametrize("held", ["connected", "connecting"])
+async def test_a_connect_of_a_session_id_in_use_is_refused(
+    socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch, held: str
+) -> None:
+    """RMK-2501: refused with every realtime provider's words and error, a
+    RuntimeError that is the ValueError Qwen raised before."""
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    connecting = None
+    if held == "connected":
+        await provider.connect(session)
+    else:
+        started = asyncio.Event()
+
+        async def handshake(*args: Any, **kwargs: Any) -> None:
+            started.set()
+            await asyncio.Future()
+
+        monkeypatch.setattr("websockets.asyncio.client.connect", handshake)
+        connecting = asyncio.create_task(provider.connect(session))
+        await started.wait()
+
+    again = VoiceSession(id="voice", room_id="room", channel_id="qwen", participant_id="user")
+    with pytest.raises(RuntimeError, match="QwenLive: session id 'voice' is in use by a ") as e:
+        await provider.connect(again)
+    assert isinstance(e.value, ValueError)
+    assert str(e.value).endswith("connection connected or connecting; refused, not reconciled")
+    if connecting is not None:
+        connecting.cancel()
+        await asyncio.wait([connecting])
+    else:
+        await provider.disconnect(session)
+
+
 async def test_shutdown_waits_only_for_the_handshake(
     socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

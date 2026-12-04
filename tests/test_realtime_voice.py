@@ -2369,13 +2369,14 @@ class TestFatalProviderCleanup:
             await provider.connect(s)
 
         provider.on_error(connects_again)
-        session.state = VoiceSessionState.ENDED
+        # The loss: the provider's own teardown has freed the session id.
+        await provider.disconnect(session)
         await provider.simulate_error(session, "connection_closed", "peer closed")
         await advance()
 
         assert session.state == VoiceSessionState.ACTIVE
         assert channel.get_room_sessions(room_id) == [session]
-        assert [c.method for c in provider.calls].count("disconnect") == 0
+        assert [c.method for c in provider.calls].count("disconnect") == 1
         assert [c.method for c in transport.calls].count("disconnect") == 0
         await channel.end_session(session)
 

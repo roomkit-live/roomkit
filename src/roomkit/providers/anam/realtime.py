@@ -157,6 +157,7 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._states)
         _ensure_deps()
         self._input_sample_rate = input_sample_rate
 
@@ -197,17 +198,18 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
 
         # client.connect() returns an async context manager; enter it
         # to get the session, and store the ctx for cleanup on disconnect.
-        anam_ctx = client.connect()
-        try:
-            # The SDK opens its signalling WebSocket here, through
-            # websockets, which reads a proxy from the environment.
-            anam_session = await asyncio.wait_for(
-                masking_url_refusal_async(anam_ctx.__aenter__),
-                timeout=self._config.timeout,
-            )
-        except Exception:
-            logger.exception("Anam connect failed for session %s", session.id)
-            raise
+        with self._connecting_session_id(session):
+            anam_ctx = client.connect()
+            try:
+                # The SDK opens its signalling WebSocket here, through
+                # websockets, which reads a proxy from the environment.
+                anam_session = await asyncio.wait_for(
+                    masking_url_refusal_async(anam_ctx.__aenter__),
+                    timeout=self._config.timeout,
+                )
+            except Exception:
+                logger.exception("Anam connect failed for session %s", session.id)
+                raise
 
         state = _SessionState(
             session=session,
@@ -296,6 +298,14 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
         state = self._states.pop(session.id, None)
         if state is None:
             return
+        await self._retire(state)
+        session.state = VoiceSessionState.ENDED
+        logger.info("Anam session disconnected: %s", session.id)
+
+    async def _retire(self, state: _SessionState) -> None:
+        """Close *state*'s connection, its records already off the session
+        id: stop its streams, end its open response, leave the SDK session."""
+        session = state.session
         state._closed = True
 
         # Cancel consume tasks
@@ -320,8 +330,22 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
             except Exception:
                 logger.debug("Anam session close failed: %s", session.id, exc_info=True)
 
+    async def _end_lost_connection(self, state: _SessionState, code: str, message: str) -> None:
+        """End the session of *state*, whose connection was lost, and report
+        it as *code*. Its records go first, which frees the session id: a
+        callback told of the loss can connect the session again (RMK-2501),
+        which is then neither ended nor reported lost."""
+        session = state.session
+        if self._states.get(session.id) is not state:
+            return
+        logger.warning("Anam audio stream ended unexpectedly (session %s)", session.id)
+        del self._states[session.id]
+        await self._retire(state)
+        current = self._states.get(session.id)
+        if current is not None and current.session is session:
+            return
         session.state = VoiceSessionState.ENDED
-        logger.info("Anam session disconnected: %s", session.id)
+        await self._fire(self._error_callbacks, session, code, message, label="error")
 
     async def close(self) -> None:
         for sid in list(self._states):
@@ -366,15 +390,9 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
         except asyncio.CancelledError:
             raise
         except Exception:
-            if session.state == VoiceSessionState.ACTIVE and not state._closed:
-                logger.warning("Anam audio stream ended unexpectedly (session %s)", session_id)
-                await self._fire(
-                    self._error_callbacks,
-                    session,
-                    "audio_stream_closed",
-                    "Audio stream ended",
-                    label="error",
-                )
+            logger.debug("Anam audio stream failed (session %s)", session_id, exc_info=True)
+        # The SDK also ends the stream on its own, once the audio track ends.
+        await self._end_lost_connection(state, "audio_stream_closed", "Audio stream ended")
 
     async def _video_consume_loop(self, session_id: str) -> None:
         """Consume video frames from Anam and fire video callbacks."""

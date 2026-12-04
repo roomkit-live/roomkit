@@ -280,6 +280,7 @@ class OpenAILiveProvider(
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._states)
         websockets = self._import_websockets()
         pc = dict(provider_config or {})
         tool_list = list(tools or [])
@@ -303,52 +304,55 @@ class OpenAILiveProvider(
                 "[%s] server_vad=False ignored: a full-duplex model takes no activity signals",
                 _LOG_TAG,
             )
-        codec = await asyncio.to_thread(_get_codec, law) if law is not None else None
-        # Appends are measured with the model's tokenizer, whose table is
-        # fetched on first use: load it here so the session's first append
-        # does not wait for it.
-        await tokenizer()
+        with self._connecting_session_id(session):
+            codec = await asyncio.to_thread(_get_codec, law) if law is not None else None
+            # Appends are measured with the model's tokenizer, whose table is
+            # fetched on first use: load it here so the session's first append
+            # does not wait for it.
+            await tokenizer()
 
-        logger.info(
-            "[%s →] session.start model=%s format=%s/%s delegation=%s (session %s)",
-            _LOG_TAG,
-            self._model,
-            audio_format["type"],
-            audio_format["rate"],
-            config["delegation"]["type"],
-            session.id,
-        )
-        ws = await asyncio.wait_for(
-            masking_url_refusal_async(
-                lambda: websockets.connect(self._base_url, additional_headers=self._auth_headers())
-            ),
-            timeout=_CONNECT_TIMEOUT,
-        )
-        state = _LiveSession(
-            ws=ws,
-            session=session,
-            session_rate=int(audio_format["rate"]),
-            input_rate=input_sample_rate,
-            output_rate=output_sample_rate,
-            codec=codec,
-            system_prompt=system_prompt,
-            voice=voice,
-            tools=tool_list,
-            provider_config=pc,
-            user_turn=TurnGrouper(
-                self._turn_gap_s,
-                on_open=lambda: self._user_turn_opened(session),
-                on_close=lambda text: self._user_turn_closed(session, text),
-            ),
-            # The assistant's turn tells its own connection, which ``state``
-            # names once built: the one under the session id may be newer.
-            assistant_turn=TurnGrouper(
-                self._turn_gap_s,
-                on_open=lambda: self._assistant_turn_opened(state),
-                on_close=lambda text: self._assistant_turn_closed(state, text),
-            ),
-        )
-        await self._abandon_previous_connection(session)
+            logger.info(
+                "[%s →] session.start model=%s format=%s/%s delegation=%s (session %s)",
+                _LOG_TAG,
+                self._model,
+                audio_format["type"],
+                audio_format["rate"],
+                config["delegation"]["type"],
+                session.id,
+            )
+            ws = await asyncio.wait_for(
+                masking_url_refusal_async(
+                    lambda: websockets.connect(
+                        self._base_url, additional_headers=self._auth_headers()
+                    )
+                ),
+                timeout=_CONNECT_TIMEOUT,
+            )
+            state = _LiveSession(
+                ws=ws,
+                session=session,
+                session_rate=int(audio_format["rate"]),
+                input_rate=input_sample_rate,
+                output_rate=output_sample_rate,
+                codec=codec,
+                system_prompt=system_prompt,
+                voice=voice,
+                tools=tool_list,
+                provider_config=pc,
+                user_turn=TurnGrouper(
+                    self._turn_gap_s,
+                    on_open=lambda: self._user_turn_opened(session),
+                    on_close=lambda text: self._user_turn_closed(session, text),
+                ),
+                # The assistant's turn tells its own connection, which ``state``
+                # names once built: the one under the session id may be newer.
+                assistant_turn=TurnGrouper(
+                    self._turn_gap_s,
+                    on_open=lambda: self._assistant_turn_opened(state),
+                    on_close=lambda text: self._assistant_turn_closed(state, text),
+                ),
+            )
+            await self._abandon_previous_connection(session)
         self._states[session.id] = state
 
         try:

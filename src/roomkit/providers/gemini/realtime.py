@@ -208,6 +208,7 @@ class GeminiLiveProvider(
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._sessions)
         warned: set[str] = set()
         live_config = self._build_config(
             system_prompt=system_prompt,
@@ -219,25 +220,26 @@ class GeminiLiveProvider(
             warned=warned,
         )
 
-        ctxmgr, live_session = await self._open_live_session(live_config)
+        with self._connecting_session_id(session):
+            ctxmgr, live_session = await self._open_live_session(live_config)
 
-        state = _GeminiSessionState(
-            session=session,
-            live_session=live_session,
-            ctxmgr=ctxmgr,
-            live_config=live_config,
-            started_at=time.monotonic(),
-            input_sample_rate=input_sample_rate,
-            system_prompt=system_prompt,
-            voice=voice,
-            tools=tools,
-            temperature=temperature,
-            server_vad=server_vad,
-            provider_config=deepcopy(provider_config or {}),
-            blocking_tool_names=self._blocking_tool_names(tools, warned),
-            warned_unsupported=warned,
-        )
-        await self._abandon_previous_connection(session)
+            state = _GeminiSessionState(
+                session=session,
+                live_session=live_session,
+                ctxmgr=ctxmgr,
+                live_config=live_config,
+                started_at=time.monotonic(),
+                input_sample_rate=input_sample_rate,
+                system_prompt=system_prompt,
+                voice=voice,
+                tools=tools,
+                temperature=temperature,
+                server_vad=server_vad,
+                provider_config=deepcopy(provider_config or {}),
+                blocking_tool_names=self._blocking_tool_names(tools, warned),
+                warned_unsupported=warned,
+            )
+            await self._abandon_previous_connection(session)
         self._sessions[session.id] = state
 
         session.state = VoiceSessionState.ACTIVE

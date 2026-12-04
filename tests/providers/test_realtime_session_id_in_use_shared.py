@@ -1,0 +1,579 @@
+"""A connect of a session id in use is refused, on every realtime provider
+(RMK-2501).
+
+A provider keys a session by its id. A second connect of an id whose
+connection is connected, or still connecting, took that connection's place,
+which nothing then closed. It is refused now, not reconciled, as
+``RealtimeAVBridge`` refuses a call's (RMK-2479): it opens nothing and leaves
+that connection as it is. A connection's teardown frees the id, and so does a
+connect that fails or is cancelled. Qwen's and Rime's providers, which
+refused already, are pinned in their own files.
+
+A connection lost frees its id before the application hears of the loss: the
+error callback can connect the session again.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import sys
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+from pydantic import SecretStr
+
+from roomkit.core.exceptions import RoomKitError
+from roomkit.providers.anam import realtime as anam_realtime
+from roomkit.providers.anam.config import AnamConfig
+from roomkit.providers.deepgram.config import DeepgramAgentConfig
+from roomkit.providers.deepgram.realtime import DeepgramAgentProvider
+from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
+from roomkit.providers.elevenlabs.realtime import ElevenLabsRealtimeProvider
+from roomkit.providers.gemini.realtime import GeminiLiveProvider
+from roomkit.providers.openai.realtime import OpenAIRealtimeProvider
+from roomkit.providers.personaplex.realtime import PersonaPlexRealtimeProvider
+from roomkit.providers.xai.realtime import XAIRealtimeProvider
+from roomkit.voice.base import VoiceSession, VoiceSessionState
+from roomkit.voice.realtime.mock import MockRealtimeProvider
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider
+from tests.conference.test_conference_realtime import until
+from tests.test_openai_live import _FakeWS as _OpenAIFakeWS
+from tests.test_openai_live import _provider as _openai_live_provider
+from tests.test_openai_live import _started
+from tests.test_realtime_deepgram import _FakeWS as _DeepgramFakeWS
+from tests.test_realtime_elevenlabs import _FakeAsyncConversation, _install_fake_sdk
+
+_REFUSED = "is in use by a connection connected or connecting; refused, not reconciled"
+_ENDED = object()
+
+
+def _session() -> VoiceSession:
+    return VoiceSession(id="s1", room_id="r1", participant_id="u1", channel_id="rt")
+
+
+class _Wire:
+    """A provider over a fake service. Each connection it opens passes
+    ``gate`` first, while the provider's connect() awaits, and is listed in
+    ``opened``."""
+
+    kwargs: dict[str, Any] = {}
+
+    def __init__(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        self.monkeypatch = monkeypatch
+        self.gate = asyncio.Event()
+        self.gate.set()
+        self.waiting = 0
+        self.opened: list[Any] = []
+
+    async def _through_gate(self) -> None:
+        self.waiting += 1
+        await self.gate.wait()
+
+    def provider(self) -> RealtimeVoiceProvider:
+        raise NotImplementedError
+
+    async def connect(self, provider: RealtimeVoiceProvider, session: VoiceSession) -> None:
+        """Connect *session* the whole way, answering the service's side."""
+        await provider.connect(session, **self.kwargs)
+
+    def closed(self, index: int) -> bool:
+        return bool(self.opened[index].closed)
+
+    async def lose(self, index: int) -> None:
+        """The service drops connection *index*."""
+        raise NotImplementedError
+
+
+class _OpenAIWire(_Wire):
+    kwargs = {"input_sample_rate": 24000, "output_sample_rate": 24000}
+
+    def provider(self) -> RealtimeVoiceProvider:
+        provider = OpenAIRealtimeProvider(api_key="sk", model="gpt-realtime-2.1")
+        provider._import_websockets = lambda: SimpleNamespace(connect=self._open)
+        return provider
+
+    async def _open(self, *args: Any, **kwargs: Any) -> _OpenAIFakeWS:
+        await self._through_gate()
+        self.opened.append(_OpenAIFakeWS())
+        return self.opened[-1]
+
+    async def lose(self, index: int) -> None:
+        self.opened[index].end()
+
+
+class _XAIWire(_OpenAIWire):
+    def provider(self) -> RealtimeVoiceProvider:
+        provider = XAIRealtimeProvider(api_key="xai")
+        provider._import_websockets = lambda: SimpleNamespace(connect=self._open)
+        return provider
+
+
+class _OpenAILiveWire(_Wire):
+    def provider(self) -> RealtimeVoiceProvider:
+        provider = _openai_live_provider()
+        provider._import_websockets = lambda: SimpleNamespace(connect=self._open)
+        return provider
+
+    async def _open(self, *args: Any, **kwargs: Any) -> _OpenAIFakeWS:
+        await self._through_gate()
+        self.opened.append(_OpenAIFakeWS())
+        self.opened[-1].push(_started())
+        return self.opened[-1]
+
+    async def lose(self, index: int) -> None:
+        self.opened[index].end()
+
+
+class _PolicyViolationError(Exception):
+    """A close Gemini gives no retry: its ``code`` is 1008."""
+
+    code = 1008
+
+
+class _GeminiLive:
+    """A Gemini Live session that says nothing until it closes."""
+
+    def __init__(self) -> None:
+        self.closed = False
+        self.said: asyncio.Queue[Any] = asyncio.Queue()
+
+    def receive(self) -> Any:
+        return self._messages()
+
+    async def _messages(self) -> Any:
+        while True:
+            message = await self.said.get()
+            if isinstance(message, BaseException):
+                raise message
+            yield message
+
+
+class _GeminiContext:
+    def __init__(self, wire: _GeminiWire) -> None:
+        self.wire = wire
+        self.live = _GeminiLive()
+
+    async def __aenter__(self) -> _GeminiLive:
+        await self.wire._through_gate()
+        self.wire.opened.append(self.live)
+        return self.live
+
+    async def __aexit__(self, *exc: Any) -> None:
+        self.live.closed = True
+
+
+class _GeminiWire(_Wire):
+    def provider(self) -> RealtimeVoiceProvider:
+        pytest.importorskip("google.genai", reason="google-genai not installed")
+        provider = GeminiLiveProvider(api_key="test-key")
+        connect = lambda model, config: _GeminiContext(self)  # noqa: E731
+        provider._client = SimpleNamespace(
+            aio=SimpleNamespace(live=SimpleNamespace(connect=connect))
+        )
+        return provider
+
+    async def lose(self, index: int) -> None:
+        self.opened[index].said.put_nowait(_PolicyViolationError("policy violation"))
+
+
+class _ElevenLabsWire(_Wire):
+    def provider(self) -> RealtimeVoiceProvider:
+        _install_fake_sdk(self.monkeypatch)
+        return ElevenLabsRealtimeProvider(
+            ElevenLabsRealtimeConfig(api_key="xi-test-key", agent_id="agent-123")
+        )
+
+    async def connect(self, provider: RealtimeVoiceProvider, session: VoiceSession) -> None:
+        """The SDK's conversation opens its socket once started: its audio
+        bridge starts once through the gate."""
+        count = len(_FakeAsyncConversation.instances)
+        connecting = asyncio.create_task(provider.connect(session))
+        try:
+            await until(lambda: len(_FakeAsyncConversation.instances) > count)
+            conversation = _FakeAsyncConversation.instances[count]
+            self.opened.append(conversation)
+            await conversation.started.wait()
+            await self._through_gate()
+            await conversation.audio_interface.start(AsyncMock())
+            await connecting
+        except BaseException:
+            connecting.cancel()
+            raise
+
+    def closed(self, index: int) -> bool:
+        return self.opened[index].ended.is_set()
+
+    async def lose(self, index: int) -> None:
+        """The service ends the conversation, which the SDK reports."""
+        self.opened[index].ended.set()
+        await self.opened[index].callback_end_session()
+
+
+class _DeepgramWire(_Wire):
+    def provider(self) -> RealtimeVoiceProvider:
+        provider = DeepgramAgentProvider(DeepgramAgentConfig(api_key=SecretStr("dg-key")))
+        provider._import_websockets = lambda: SimpleNamespace(connect=self._open)
+        return provider
+
+    async def _open(self, *args: Any, **kwargs: Any) -> _DeepgramFakeWS:
+        await self._through_gate()
+        self.opened.append(_DeepgramFakeWS())
+        return self.opened[-1]
+
+    async def lose(self, index: int) -> None:
+        self.opened[index].finish()
+
+
+class _AnamSession:
+    """An Anam session: its audio frames are queued by the test; it shows
+    no video."""
+
+    def __init__(self) -> None:
+        self.closed = False
+        self.audio: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def _frames(self) -> Any:
+        while (frame := await self.audio.get()) is not _ENDED:
+            if isinstance(frame, BaseException):
+                raise frame
+            yield frame
+
+    async def _nothing(self) -> Any:
+        await asyncio.Event().wait()
+        yield None
+
+    def audio_frames(self) -> Any:
+        return self._frames()
+
+    def video_frames(self) -> Any:
+        return self._nothing()
+
+
+class _AnamContext:
+    def __init__(self, wire: _AnamWire) -> None:
+        self.wire = wire
+        self.session: _AnamSession | None = None
+
+    async def __aenter__(self) -> _AnamSession:
+        await self.wire._through_gate()
+        self.session = _AnamSession()
+        self.wire.opened.append(self.session)
+        return self.session
+
+    async def __aexit__(self, *exc: Any) -> None:
+        assert self.session is not None
+        self.session.closed = True
+        self.session.audio.put_nowait(_ENDED)
+
+
+class _AnamWire(_Wire):
+    def provider(self) -> RealtimeVoiceProvider:
+        client = SimpleNamespace(connect=lambda: _AnamContext(self))
+        anam = SimpleNamespace(
+            AnamClient=lambda **kwargs: client,
+            PersonaConfig=lambda **kwargs: SimpleNamespace(**kwargs),
+        )
+        self.monkeypatch.setattr(anam_realtime, "_anam_mod", anam)
+        return anam_realtime.AnamRealtimeProvider(AnamConfig(api_key="ak-test", persona_id="p1"))
+
+    async def lose(self, index: int) -> None:
+        self.opened[index].audio.put_nowait(ConnectionError("WebRTC connection lost"))
+
+    def respond(self, index: int) -> None:
+        """The avatar starts to speak: a frame the provider cannot decode
+        still opens its response."""
+        self.opened[index].audio.put_nowait(SimpleNamespace())
+
+    def provoke(self, index: int) -> None:
+        """Connection *index* runs a callback: it opens a response."""
+        self.respond(index)
+
+
+class _AnamTrackEndedWire(_AnamWire):
+    async def lose(self, index: int) -> None:
+        """The audio track ends: the SDK ends the stream of its frames."""
+        self.opened[index].audio.put_nowait(_ENDED)
+
+
+class _PersonaPlexSocket:
+    """A PersonaPlex server that shakes hands, then says what the test queues."""
+
+    def __init__(self) -> None:
+        self.closed = False
+        self.said: asyncio.Queue[Any] = asyncio.Queue()
+
+    async def recv(self) -> bytes:
+        return b"\x00"
+
+    async def send(self, data: bytes) -> None:
+        pass
+
+    async def close(self) -> None:
+        self.closed = True
+        self.said.put_nowait(_ENDED)
+
+    def __aiter__(self) -> _PersonaPlexSocket:
+        return self
+
+    async def __anext__(self) -> bytes:
+        message = await self.said.get()
+        if message is _ENDED:
+            raise StopAsyncIteration
+        if isinstance(message, BaseException):
+            raise message
+        return message
+
+
+class _PersonaPlexWire(_Wire):
+    def provider(self) -> RealtimeVoiceProvider:
+        opus = SimpleNamespace(
+            OpusStreamWriter=lambda rate: SimpleNamespace(),
+            OpusStreamReader=lambda rate: SimpleNamespace(),
+        )
+        self.monkeypatch.setitem(sys.modules, "sphn", opus)
+        self.monkeypatch.setattr("websockets.connect", self._open)
+        return PersonaPlexRealtimeProvider(server_url="ws://localhost:1/api/chat")
+
+    async def _open(self, *args: Any, **kwargs: Any) -> _PersonaPlexSocket:
+        await self._through_gate()
+        self.opened.append(_PersonaPlexSocket())
+        return self.opened[-1]
+
+    async def lose(self, index: int) -> None:
+        self.opened[index].said.put_nowait(ConnectionError("connection reset"))
+
+    def respond(self, index: int) -> None:
+        """The model starts to say a word."""
+        self.opened[index].said.put_nowait(b"\x02Hello")
+
+    def provoke(self, index: int) -> None:
+        """Connection *index* runs a callback: it reports a server error."""
+        self.opened[index].said.put_nowait(b"\x05overloaded")
+
+
+class _PersonaPlexClosedWire(_PersonaPlexWire):
+    async def lose(self, index: int) -> None:
+        """The server closes the socket cleanly."""
+        self.opened[index].said.put_nowait(_ENDED)
+
+
+class _MockWire(_Wire):
+    """The mock connects at once: it has no connecting state to refuse."""
+
+    def provider(self) -> RealtimeVoiceProvider:
+        return MockRealtimeProvider()
+
+    async def connect(self, provider: RealtimeVoiceProvider, session: VoiceSession) -> None:
+        await provider.connect(session)
+        self.opened.append(session)
+
+    def closed(self, index: int) -> bool:
+        return self.opened[index].state == VoiceSessionState.ENDED
+
+
+_CONNECTING = [
+    pytest.param(_OpenAIWire, id="openai"),
+    pytest.param(_XAIWire, id="xai"),
+    pytest.param(_OpenAILiveWire, id="openai-live"),
+    pytest.param(_GeminiWire, id="gemini"),
+    pytest.param(_ElevenLabsWire, id="elevenlabs"),
+    pytest.param(_DeepgramWire, id="deepgram"),
+    pytest.param(_AnamWire, id="anam"),
+    pytest.param(_PersonaPlexWire, id="personaplex"),
+]
+
+
+async def _refused(provider: RealtimeVoiceProvider, session: VoiceSession, wire: _Wire) -> None:
+    """Connect *session*, which the provider refuses at once."""
+    with pytest.raises(RuntimeError, match=_REFUSED) as refused:
+        await asyncio.wait_for(provider.connect(session, **wire.kwargs), timeout=1.0)
+    assert isinstance(refused.value, ValueError)
+    assert isinstance(refused.value, RoomKitError)
+    assert refused.value.args[0].startswith(f"{provider.name}: session id 's1' ")
+
+
+@pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+@pytest.mark.parametrize("make", [*_CONNECTING, pytest.param(_MockWire, id="mock")])
+async def test_a_connect_of_a_connected_session_id_is_refused(
+    make: type[_Wire], same_session: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    first = _session()
+    await wire.connect(provider, first)
+
+    await _refused(provider, first if same_session else _session(), wire)
+
+    assert len(wire.opened) == 1 and not wire.closed(0)
+    assert first.state == VoiceSessionState.ACTIVE
+    await provider.disconnect(first)
+    # The connection's teardown frees the id.
+    second = _session()
+    await wire.connect(provider, second)
+    assert second.state == VoiceSessionState.ACTIVE and len(wire.opened) == 2
+    await provider.disconnect(second)
+
+
+@pytest.mark.parametrize("outcome", ["connects", "is-cancelled"])
+@pytest.mark.parametrize("make", _CONNECTING)
+async def test_a_connect_of_a_connecting_session_id_is_refused(
+    make: type[_Wire], outcome: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    wire.gate.clear()
+    first = _session()
+    connecting = asyncio.create_task(wire.connect(provider, first))
+    await until(lambda: wire.waiting == 1)
+
+    await _refused(provider, _session(), wire)
+
+    if outcome == "connects":
+        wire.gate.set()
+        await connecting
+        assert first.state == VoiceSessionState.ACTIVE
+        await provider.disconnect(first)
+    else:
+        connecting.cancel()
+        await asyncio.wait([connecting])
+        wire.gate.set()
+    assert wire.waiting == 1, "the refused connect opened a connection"
+    # A connect that ended, connected or cancelled, frees the id.
+    second = _session()
+    await wire.connect(provider, second)
+    assert second.state == VoiceSessionState.ACTIVE
+    await provider.disconnect(second)
+
+
+@pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+@pytest.mark.parametrize(
+    "make",
+    [
+        *_CONNECTING,
+        pytest.param(_AnamTrackEndedWire, id="anam-track-ended"),
+        pytest.param(_PersonaPlexClosedWire, id="personaplex-closed-cleanly"),
+    ],
+)
+async def test_a_connect_after_a_loss_is_accepted(
+    make: type[_Wire], same_session: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The application hears of a loss with the session ended and its id
+    free: its error callback connects the session again."""
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    lost = _session()
+    await wire.connect(provider, lost)
+    again = lost if same_session else _session()
+    heard: list[tuple[VoiceSession, VoiceSessionState]] = []
+    connected: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+    async def connect_again(session: VoiceSession, code: str, message: str) -> None:
+        heard.append((session, session.state))
+        if same_session:
+            session.renegotiate()
+        try:
+            await wire.connect(provider, again)
+        except Exception as exc:
+            connected.set_exception(exc)
+        else:
+            connected.set_result(None)
+
+    provider.on_error(connect_again)
+    await wire.lose(0)
+    await asyncio.wait_for(connected, timeout=1.0)
+
+    assert heard == [(lost, VoiceSessionState.ENDED)]
+    assert again.state == VoiceSessionState.ACTIVE
+    assert len(wire.opened) == 2 and wire.closed(0) and not wire.closed(1)
+    await provider.disconnect(again)
+    assert wire.closed(1)
+
+
+@pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+@pytest.mark.parametrize(
+    "make",
+    [pytest.param(_AnamWire, id="anam"), pytest.param(_PersonaPlexWire, id="personaplex")],
+)
+async def test_a_session_connected_again_as_its_lost_connection_ends_is_kept(
+    make: type[_AnamWire | _PersonaPlexWire],
+    same_session: bool,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The loss of a connection ends its open response, whose callback may
+    connect the session again: the teardown then leaves that session
+    connected, and reports no loss for it."""
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    lost = _session()
+    await wire.connect(provider, lost)
+    again = lost if same_session else _session()
+    started = asyncio.Event()
+    provider.on_response_start(lambda session: started.set())
+    errors: list[VoiceSession] = []
+    provider.on_error(lambda session, code, message: errors.append(session))
+    teardown: list[asyncio.Task[Any] | None] = []
+
+    async def connect_again(session: VoiceSession) -> None:
+        teardown.append(asyncio.current_task())
+        await wire.connect(provider, again)
+
+    provider.on_response_end(connect_again)
+    wire.respond(0)
+    await started.wait()
+    await wire.lose(0)
+    await until(lambda: bool(teardown))
+    [task] = teardown
+    assert task is not None
+    await asyncio.wait([task])
+
+    assert again.state == VoiceSessionState.ACTIVE
+    assert len(wire.opened) == 2 and wire.closed(0) and not wire.closed(1)
+    if same_session:
+        assert errors == []
+    else:
+        assert errors == [lost] and lost.state == VoiceSessionState.ENDED
+    await provider.disconnect(again)
+    assert wire.closed(1)
+
+
+@pytest.mark.parametrize(
+    "make",
+    [pytest.param(_AnamWire, id="anam"), pytest.param(_PersonaPlexWire, id="personaplex")],
+)
+async def test_a_connection_disconnected_from_its_own_callback_is_not_lost(
+    make: type[_AnamWire | _PersonaPlexWire], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The application hangs up from a callback the connection runs, then
+    connects the session again under its id. The old connection's stream
+    ends once closed: that is no loss to report, and the id stays the new
+    connection's."""
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    old, new = _session(), _session()
+    await wire.connect(provider, old)
+    teardown: list[asyncio.Task[Any] | None] = []
+    heard_after: list[tuple[Any, ...]] = []
+
+    async def hang_up_and_call_again(session: VoiceSession, *heard: Any) -> None:
+        if teardown:
+            heard_after.append((session, *heard))
+            return
+        teardown.append(asyncio.current_task())
+        await provider.disconnect(session)
+        await wire.connect(provider, new)
+
+    provider.on_response_start(hang_up_and_call_again)
+    provider.on_error(hang_up_and_call_again)
+    wire.provoke(0)
+    await until(lambda: bool(teardown))
+    [task] = teardown
+    assert task is not None
+    await asyncio.wait([task])
+
+    assert heard_after == []
+    assert old.state == VoiceSessionState.ENDED and new.state == VoiceSessionState.ACTIVE
+    assert wire.closed(0) and not wire.closed(1)
+    await _refused(provider, _session(), wire)
+    await provider.disconnect(new)

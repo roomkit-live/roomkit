@@ -1849,8 +1849,10 @@ class TestRealtimeAVBridgeSessionInUse:
         await asyncio.wait_for(bridge.connect(_call()), 1)
 
         for _ in range(2):
-            with pytest.raises(RuntimeError, match="session id 'call-1' is in use"):
+            with pytest.raises(RuntimeError, match="session id 'call-1' is in use") as refused:
                 await asyncio.wait_for(bridge.connect(_call()), 1)
+            # The providers' refusal, which is a ValueError too (RMK-2501).
+            assert isinstance(refused.value, ValueError)
         await backend.simulate_audio_received(_call(), AudioFrame(data=b"\x00\x00"))
         await asyncio.sleep(0)
         await backend.simulate_client_disconnected(_call())

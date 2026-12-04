@@ -240,7 +240,8 @@ async def test_receive_text_fires_transcription(provider, mock_ws: MockWebSocket
 
 
 async def test_receive_error_fires_callback(provider, mock_ws: MockWebSocket) -> None:
-    """Receiving error (0x05) fires on_error callback."""
+    """Receiving error (0x05) fires on_error callback; the server's close
+    that follows is the end of the connection."""
     mock_ws.push(bytes([_MSG_HANDSHAKE]))
 
     errors: list[tuple[str, str]] = []
@@ -252,10 +253,13 @@ async def test_receive_error_fires_callback(provider, mock_ws: MockWebSocket) ->
     mock_ws.push(bytes([_MSG_ERROR]) + b"something broke")
     mock_ws.push_close()
 
-    await _until(lambda: errors)
+    await _until(lambda: len(errors) == 2)
 
-    assert len(errors) == 1
-    assert errors[0] == ("server_error", "something broke")
+    assert errors == [
+        ("server_error", "something broke"),
+        ("connection_closed", "WebSocket closed"),
+    ]
+    assert session.state == VoiceSessionState.ENDED
     await provider.disconnect(session)
 
 

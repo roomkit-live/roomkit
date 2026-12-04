@@ -152,6 +152,7 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._sessions)
         if input_sample_rate != 16_000 or output_sample_rate != 16_000:
             raise ValueError(
                 "ElevenLabs Conversational AI requires 16000 Hz input and output; "
@@ -725,11 +726,12 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
     ) -> None:
         """Report *session* lost with *conversation*, exactly once.
 
-        Only while *conversation* is the one under the session id: the
-        application's callbacks may await while a new connection of the id
-        registers, whose records are then under it (RMK-2494). The session
-        is ended, and its loss reported, unless it connected again
-        meanwhile."""
+        Only while *conversation* is the one under the session id. Its
+        records go before the first await, which frees the id: the
+        application's callbacks told below may await while the session
+        connects again under it, whose records are then the new connection's
+        (RMK-2494, RMK-2501). The session is ended, and its loss reported,
+        unless it connected again meanwhile."""
         if (
             self._sessions.get(session.id) is not session
             or self._conversations.get(session.id) is not conversation
@@ -740,11 +742,12 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         ready = self._readiness.get(session.id)
         if ready is not None and not ready.done():
             ready.set_exception(RuntimeError(message))
-        await self._end_response(session)
-        if self._conversations.get(session.id) is conversation:
-            abandoned = self._reject_pending_tools(session, message)
-            self._forget_session(session.id)
-            await self._abandon_tool_calls(session, abandoned)
+        responding = session.id in self._responding
+        abandoned = self._reject_pending_tools(session, message)
+        self._forget_session(session.id)
+        if responding:
+            await self._fire(self._response_end_callbacks, session, label="response_end")
+        await self._abandon_tool_calls(session, abandoned)
         if self._sessions.get(session.id) is session:
             return
 

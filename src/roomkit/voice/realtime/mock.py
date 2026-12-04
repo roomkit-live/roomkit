@@ -110,6 +110,7 @@ class MockRealtimeProvider(RealtimeVoiceProvider):
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._sessions)
         session.state = VoiceSessionState.ACTIVE
         session.provider_session_id = f"mock-{session.id}"
         self._sessions[session.id] = session

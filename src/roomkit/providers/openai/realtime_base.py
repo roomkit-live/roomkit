@@ -188,6 +188,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._sessions)
         websockets = self._import_websockets()
         pc = provider_config or {}
 
@@ -203,28 +204,29 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
             pc=pc,
         )
 
-        formats = session_config.get("audio", {})
-        codecs: list[_G711Codec | None] = []
-        for direction in ("input", "output"):
-            audio_type = formats.get(direction, {}).get("format", {}).get("type")
-            if audio_type in {"audio/pcmu", "audio/pcma"}:
-                # Build lookup tables off the event loop, before opening a
-                # socket or receiving the first audio frame.
-                law = "mulaw" if audio_type == "audio/pcmu" else "alaw"
-                codecs.append(await asyncio.to_thread(_get_codec, law))
-            else:
-                codecs.append(None)
+        with self._connecting_session_id(session):
+            formats = session_config.get("audio", {})
+            codecs: list[_G711Codec | None] = []
+            for direction in ("input", "output"):
+                audio_type = formats.get(direction, {}).get("format", {}).get("type")
+                if audio_type in {"audio/pcmu", "audio/pcma"}:
+                    # Build lookup tables off the event loop, before opening a
+                    # socket or receiving the first audio frame.
+                    law = "mulaw" if audio_type == "audio/pcmu" else "alaw"
+                    codecs.append(await asyncio.to_thread(_get_codec, law))
+                else:
+                    codecs.append(None)
 
-        ws = await asyncio.wait_for(
-            masking_url_refusal_async(
-                lambda: websockets.connect(
-                    self._connect_url(), additional_headers=self._auth_headers()
-                )
-            ),
-            timeout=_CONNECT_TIMEOUT,
-        )
+            ws = await asyncio.wait_for(
+                masking_url_refusal_async(
+                    lambda: websockets.connect(
+                        self._connect_url(), additional_headers=self._auth_headers()
+                    )
+                ),
+                timeout=_CONNECT_TIMEOUT,
+            )
 
-        await self._abandon_previous_connection(session)
+            await self._abandon_previous_connection(session)
         self._connections[session.id] = ws
         self._sessions[session.id] = session
         self._provider_configs[session.id] = pc

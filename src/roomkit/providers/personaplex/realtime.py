@@ -169,6 +169,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._states)
         import websockets  # lazy import
 
         self._ensure_deps()
@@ -187,19 +188,20 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         url = self._build_url(voice_prompt, text_prompt, seed)
         ssl_ctx = self._build_ssl_context(url)
 
-        ws = await asyncio.wait_for(
-            masking_url_refusal_async(
-                lambda: websockets.connect(url, ssl=ssl_ctx, max_size=2**20)
-            ),
-            timeout=30.0,
-        )
+        with self._connecting_session_id(session):
+            ws = await asyncio.wait_for(
+                masking_url_refusal_async(
+                    lambda: websockets.connect(url, ssl=ssl_ctx, max_size=2**20)
+                ),
+                timeout=30.0,
+            )
 
-        # Wait for server handshake (byte 0x00)
-        handshake = await asyncio.wait_for(ws.recv(), timeout=60.0)
-        if not isinstance(handshake, bytes) or not handshake or handshake[0] != _MSG_HANDSHAKE:
-            await ws.close()
-            msg = "PersonaPlex server did not send handshake"
-            raise ConnectionError(msg)
+            # Wait for server handshake (byte 0x00)
+            handshake = await asyncio.wait_for(ws.recv(), timeout=60.0)
+            if not isinstance(handshake, bytes) or not handshake or handshake[0] != _MSG_HANDSHAKE:
+                await ws.close()
+                msg = "PersonaPlex server did not send handshake"
+                raise ConnectionError(msg)
 
         import sphn  # lazy import
 
@@ -280,6 +282,15 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         state = self._states.pop(session.id, None)
         if state is None:
             return
+        await self._retire(state)
+        session.state = VoiceSessionState.ENDED
+        logger.info("PersonaPlex session disconnected: %s", session.id)
+
+    async def _retire(self, state: _SessionState) -> None:
+        """Close *state*'s connection, its records already off the session
+        id: stop its receive loop, close its socket, tell its open response
+        and its last words."""
+        session = state.session
         if state.response_end_task is not None:
             state.response_end_task.cancel()
         await cancel_and_wait(state.receive_task, log_errors_to=logger)
@@ -299,8 +310,23 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
                 True,
                 label="transcription",
             )
+
+    async def _end_lost_connection(self, state: _SessionState, code: str, message: str) -> None:
+        """End the session of *state*, whose connection was lost, and report
+        it as *code*. Its records go first, which frees the session id: a
+        callback told of the loss can connect the session again (RMK-2501),
+        which is then neither ended nor reported lost."""
+        session = state.session
+        if self._states.get(session.id) is not state:
+            return
+        logger.warning("WebSocket closed unexpectedly (session %s)", session.id)
+        del self._states[session.id]
+        await self._retire(state)
+        current = self._states.get(session.id)
+        if current is not None and current.session is session:
+            return
         session.state = VoiceSessionState.ENDED
-        logger.info("PersonaPlex session disconnected: %s", session.id)
+        await self._fire(self._error_callbacks, session, code, message, label="error")
 
     async def close(self) -> None:
         for sid in list(self._states):
@@ -358,7 +384,6 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         state = self._states.get(session_id)
         if state is None or state.ws is None:
             return
-        session = state.session
         try:
             async for raw in state.ws:
                 if not isinstance(raw, bytes) or not raw:
@@ -370,16 +395,8 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         except asyncio.CancelledError:
             raise
         except Exception:
-            if session.state == VoiceSessionState.ACTIVE:
-                logger.warning("WebSocket closed unexpectedly (session %s)", session_id)
-                session.state = VoiceSessionState.ENDED
-                await self._fire(
-                    self._error_callbacks,
-                    session,
-                    "connection_closed",
-                    "WebSocket closed",
-                    label="error",
-                )
+            logger.debug("PersonaPlex socket failed (session %s)", session_id, exc_info=True)
+        await self._end_lost_connection(state, "connection_closed", "WebSocket closed")
 
     async def _handle_message(self, session_id: str, msg_type: int, payload: bytes) -> None:
         state = self._states.get(session_id)

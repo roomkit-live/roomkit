@@ -228,6 +228,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         server_vad: bool = True,
         provider_config: dict[str, Any] | None = None,
     ) -> None:
+        self._refuse_session_id_in_use(session, held=session.id in self._states)
         websockets = self._import_websockets()
         pc = provider_config or {}
 
@@ -281,25 +282,26 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         self._warn_prompt_over_limit(session.id, think, max_prompt_chars)
         self._warn_voice_ignored(session.id, voice, speak_provider)
 
-        ws = await asyncio.wait_for(
-            masking_url_refusal_async(
-                lambda: websockets.connect(
-                    self._config.base_url, additional_headers=self._auth_headers()
-                )
-            ),
-            timeout=_CONNECT_TIMEOUT,
-        )
+        with self._connecting_session_id(session):
+            ws = await asyncio.wait_for(
+                masking_url_refusal_async(
+                    lambda: websockets.connect(
+                        self._config.base_url, additional_headers=self._auth_headers()
+                    )
+                ),
+                timeout=_CONNECT_TIMEOUT,
+            )
 
-        # Mirror what was actually sent (escape hatch included) so mid-session
-        # updates patch the live configuration rather than a stale copy.
-        state = _SessionState(
-            session=session,
-            ws=ws,
-            think=think,
-            speak=speak,
-            max_prompt_chars=max_prompt_chars,
-        )
-        await self._abandon_previous_connection(session)
+            # Mirror what was actually sent (escape hatch included) so mid-session
+            # updates patch the live configuration rather than a stale copy.
+            state = _SessionState(
+                session=session,
+                ws=ws,
+                think=think,
+                speak=speak,
+                max_prompt_chars=max_prompt_chars,
+            )
+            await self._abandon_previous_connection(session)
         self._states[session.id] = state
 
         try:
@@ -393,20 +395,12 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
             raise
         except Exception as exc:
             logger.warning("Deepgram receive loop failed (session %s): %s", session_id, exc)
-            state.session.state = VoiceSessionState.ENDED
-            await self._fire(
-                self._error_callbacks, state.session, "connection_error", str(exc), label="error"
-            )
+            await self._end_lost_connection(state, "connection_error", str(exc))
         else:
             logger.info("Deepgram closed the connection (session %s)", session_id)
             if self._states.get(session_id) is state:
-                state.session.state = VoiceSessionState.ENDED
-                await self._fire(
-                    self._error_callbacks,
-                    state.session,
-                    "connection_closed",
-                    "Deepgram closed the connection unexpectedly",
-                    label="error",
+                await self._end_lost_connection(
+                    state, "connection_closed", "Deepgram closed the connection unexpectedly"
                 )
         finally:
             await self._finalize_session(session_id, state)
@@ -425,11 +419,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
             raise
         except Exception as exc:
             logger.warning("Deepgram keepalive failed (session %s): %s", session_id, exc)
-            state.session.state = VoiceSessionState.ENDED
-            await self._fire(
-                self._error_callbacks, state.session, "connection_error", str(exc), label="error"
-            )
-            await self._finalize_session(session_id, state)
+            await self._end_lost_connection(state, "connection_error", str(exc))
 
     # -- Inbound dispatch ----------------------------------------------------
 
@@ -544,14 +534,15 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         description = str(event.get("description") or "")
         log = logger.error if etype == "Error" else logger.warning
         log("Deepgram %s [%s] (session %s): %s", etype, code, state.session.id, description)
-        if etype == "Error":
-            state.session.state = VoiceSessionState.ENDED
-        await self._fire(self._error_callbacks, state.session, code, description, label="error")
         # Deepgram defines Error as fatal and Warning as non-fatal. Handshake
         # errors are finalized by connect(); live errors must stop both worker
         # tasks here instead of leaving an apparently active dead session.
         if etype == "Error" and state.receive_task is not None:
-            await self._finalize_session(state.session.id, state)
+            await self._end_lost_connection(state, code, description)
+            return
+        if etype == "Error":
+            state.session.state = VoiceSessionState.ENDED
+        await self._fire(self._error_callbacks, state.session, code, description, label="error")
 
     async def _on_conversation_text(self, state: _SessionState, event: dict[str, Any]) -> None:
         """Emit transcripts, translating Deepgram's cadence to the contract.
@@ -854,6 +845,19 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         if state is None:
             return
         await state.ws.send(json.dumps(event))
+
+    async def _end_lost_connection(self, state: _SessionState, code: str, message: str) -> None:
+        """Retire *state*, its connection lost, then report the loss as
+        *code*, unless its session connected again meanwhile. Retired first,
+        the state frees the session id before the application hears of the
+        loss: a connect of the id from its callback is not refused as one of
+        a connection still held (RMK-2501)."""
+        session = state.session
+        await self._finalize_session(session.id, state)
+        current = self._states.get(session.id)
+        if current is not None and current.session is session:
+            return
+        await self._fire(self._error_callbacks, session, code, message, label="error")
 
     async def _finalize_session(self, session_id: str, state: _SessionState) -> None:
         """Retire one state and all resources it owns, once.

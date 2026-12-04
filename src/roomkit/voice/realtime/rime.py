@@ -107,8 +107,9 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
     ) -> None:
         if session.state == VoiceSessionState.ENDED:
             raise ValueError("Cannot connect an ended voice session")
-        if session.id in self._sessions or session.id in self._connecting:
-            raise ValueError("This voice session is already connected or connecting")
+        self._refuse_session_id_in_use(
+            session, held=session.id in self._sessions or session.id in self._connecting
+        )
         if (input_sample_rate, output_sample_rate) != (16000, 24000):
             raise ValueError("Prism requires 16000 Hz input and 24000 Hz output")
         if not server_vad:
