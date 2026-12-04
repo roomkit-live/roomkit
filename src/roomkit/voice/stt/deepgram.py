@@ -333,14 +333,13 @@ class DeepgramSTTProvider(STTProvider):
         """
         from deepgram.core.events import EventType
 
-        # Read first chunk to detect sample rate
-        first_chunk: AudioChunk | None = None
-        async for chunk in audio_stream:
-            first_chunk = chunk
-            break
-
-        if first_chunk is None:
-            logger.debug("Deepgram stream: no audio chunks received")
+        # Empty boundary markers carry no samples from which to infer a format.
+        async for first_chunk in audio_stream:
+            if first_chunk.data:
+                break
+            if first_chunk.is_final:
+                return
+        else:
             return
 
         sample_rate, channels = pcm_format(first_chunk)
@@ -352,10 +351,9 @@ class DeepgramSTTProvider(STTProvider):
 
         opts = self._build_connect_options(sample_rate, language, channels=channels)
         logger.info(
-            "Deepgram stream: connecting with model=%s, sample_rate=%s, opts=%s",
-            opts.get("model"),
-            opts.get("sample_rate"),
-            {k: v for k, v in opts.items() if k not in ("model", "sample_rate", "encoding")},
+            "Deepgram stream: connecting with sample_rate=%d, channels=%d",
+            sample_rate,
+            channels,
         )
 
         # Fresh client per stream to avoid stale SDK state
@@ -428,7 +426,7 @@ class DeepgramSTTProvider(STTProvider):
                     if first_chunk.is_final:
                         return
                     async for chunk in audio_stream:
-                        if pcm_format(chunk) != (sample_rate, channels):
+                        if chunk.data and pcm_format(chunk) != (sample_rate, channels):
                             raise ValueError(
                                 "Deepgram STT requires a fixed sample format per stream"
                             )

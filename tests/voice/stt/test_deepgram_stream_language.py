@@ -25,12 +25,14 @@ class _Connection:
 
     def __init__(self, message: Any) -> None:
         self._message = message
+        self._input_closed = asyncio.Event()
         self._handlers: dict[Any, Any] = {}
 
     def on(self, event: Any, handler: Any) -> None:
         self._handlers[event] = handler
 
     async def start_listening(self) -> None:
+        await self._input_closed.wait()
         self._handlers[EventType.MESSAGE](self._message)
         self._handlers[EventType.CLOSE](None)
 
@@ -38,7 +40,7 @@ class _Connection:
         return None
 
     async def send_close_stream(self) -> None:
-        return None
+        self._input_closed.set()
 
     async def __aenter__(self) -> _Connection:
         return self
@@ -118,3 +120,28 @@ async def test_stream_without_override_uses_the_config() -> None:
 
     assert module.connect_opts[-1]["language"] == "multi"
     assert results[0].language is None
+
+
+async def test_empty_markers_preserve_the_sample_format_and_drain_stereo() -> None:
+    prov, module = _provider(_results_message("bonjour", "fr"))
+
+    async def audio() -> Any:
+        yield AudioChunk(data=b"")
+        yield AudioChunk(data=bytes(8), channels=2, sample_rate=24000)
+        yield AudioChunk(data=b"", is_final=True)
+
+    async with asyncio.timeout(2):
+        results = [r async for r in prov.transcribe_stream(audio())]
+    assert module.connect_opts[-1]["channels"] == "2"
+    assert module.connect_opts[-1]["sample_rate"] == "24000"
+    assert [r.text for r in results] == ["bonjour"]
+
+
+async def test_connection_log_omits_customer_metadata(caplog: pytest.LogCaptureFixture) -> None:
+    prov, module = _provider(_results_message("bonjour", "fr"))
+    prov._config.extra = ["account:private-fixture"]
+    with caplog.at_level("INFO", logger="roomkit.voice.stt.deepgram"):
+        await asyncio.wait_for(_collect(prov), timeout=2)
+    assert module.connect_opts[-1]["extra"] == ["account:private-fixture"]
+    assert "connecting" in caplog.text
+    assert "private-fixture" not in caplog.text
