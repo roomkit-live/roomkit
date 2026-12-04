@@ -30,7 +30,7 @@ import logging
 import math
 import threading
 import time
-from collections.abc import Awaitable, Callable, Coroutine
+from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
@@ -115,7 +115,7 @@ _PROVIDER_DISCONNECT = "the provider's disconnect"
 _RELEASE_GRACE_S = 5.0
 
 
-@dataclass
+@dataclass(eq=False)
 class _CallState:
     backend_session: VoiceSession
     provider_session: VoiceSession
@@ -124,6 +124,16 @@ class _CallState:
     frame_seq: int = 0
     closed: bool = False
     encode_lock: threading.Lock = field(default_factory=threading.Lock)
+
+
+@dataclass
+class _ConnectTurn:
+    """The connects of one session id, which run one at a time: the lock
+    the connect under way holds, and the calls waiting for it, oldest
+    first."""
+
+    lock: asyncio.Lock = field(default_factory=asyncio.Lock)
+    waiting: list[_CallState] = field(default_factory=list)
 
 
 # ---------------------------------------------------------------------------
@@ -184,7 +194,8 @@ class RealtimeAVBridge:
         video_fps: Frames per second for RTP timestamp calculation.
         on_call: Callback when a new call is connected. A call the backend
             answers and the bridge refuses (closed, or its connect failed)
-            is hung up and never handed to it.
+            is hung up and never handed to it; nor is a call hung up before
+            it connected, whose end ``on_call_ended`` has reported.
         on_call_ended: Callback ``(session_id, video_frames, audio_chunks)``.
         on_transcription: Callback ``(role, text, is_final)``.
         on_video_detection: Callback ``(event)`` for each detection a filter
@@ -224,6 +235,9 @@ class RealtimeAVBridge:
         self._voice = voice
         self._video_fps = video_fps
         self._calls: dict[str, _CallState] = {}
+        # The session ids with a connect under way, and the calls waiting
+        # for it: one connect of a session id at a time (RMK-2449).
+        self._turns: dict[str, _ConnectTurn] = {}
         # Set at the start of close(): a closed bridge connects no call.
         self._closed = False
         # Held while the avatar starts or closes, so that two calls start
@@ -312,12 +326,20 @@ class RealtimeAVBridge:
         which a provider whose close chains several waits (OpenAI Live's)
         can outlast.
 
+        The connects of one session id run one at a time, as a provider
+        keys a session by its id: a connect waits until the one under way
+        on its session id has ended, connected, failed, cancelled, or hung
+        up and its provider session disconnected. A call hung up while it
+        waits is never connected: its provider session is returned as it
+        was built. A cancellation ends the wait at once.
+
         Returns:
             The provider-side VoiceSession.
 
         Raises:
             RuntimeError: The bridge is closed, or closed before the call
-                connected; the call is dropped and the avatar left as
+                connected, or while it waited for another connect of its
+                session id; the call is dropped and the avatar left as
                 ``close()`` leaves it, stopped.
             Exception: The avatar's start failed: its error. Or the bridge
                 closed during a start that returned, and the avatar's stop
@@ -342,13 +364,43 @@ class RealtimeAVBridge:
             backend_session=backend_session,
             provider_session=provider_session,
         )
-        self._calls[backend_session.id] = state
-        try:
-            await self._connect_call(state, caller)
-        except BaseException:
-            self._drop_call(state)
-            raise
+        async with self._turn(state):
+            if self._closed:
+                raise RuntimeError("RealtimeAVBridge closed while the call connected")
+            if state.closed:
+                return provider_session
+            self._calls[backend_session.id] = state
+            try:
+                await self._connect_call(state, caller)
+            except BaseException:
+                self._drop_call(state)
+                raise
         return provider_session
+
+    @contextlib.asynccontextmanager
+    async def _turn(self, state: _CallState) -> AsyncIterator[None]:
+        """Hold the connect turn of *state*'s session id, once the connect
+        under way on that id, if any, has ended (RMK-2449). Two connects of
+        one id at once raced: a provider keys a session by its id, so the
+        later handshake to end took the other call's place, and the
+        connection it replaced stayed open. While it waits, *state* is the
+        call a hang-up of its session id ends (:meth:`_end_waiting_call`)."""
+        session_id = state.backend_session.id
+        turn = self._turns.setdefault(session_id, _ConnectTurn())
+        turn.waiting.append(state)
+        try:
+            try:
+                await turn.lock.acquire()
+            finally:
+                turn.waiting.remove(state)
+            try:
+                yield
+            finally:
+                turn.lock.release()
+        finally:
+            # A call woken but not yet run is still waiting: the turn stays.
+            if not turn.waiting and not turn.lock.locked():
+                del self._turns[session_id]
 
     async def _connect_call(self, state: _CallState, caller: str) -> None:
         """Start the avatar, then connect *state*'s call to the provider."""
@@ -376,7 +428,7 @@ class RealtimeAVBridge:
         # the provider immediately to stop its consume loops. The call is
         # forgotten: cut midway, the disconnect would leave the session
         # open until close() closes the provider (RMK-2446).
-        if backend_session.id not in self._calls:
+        if self._calls.get(backend_session.id) is not state:
             logger.info(
                 "Backend session ended during provider negotiation, disconnecting",
             )
@@ -421,7 +473,7 @@ class RealtimeAVBridge:
         caller's audio would reach the provider, the avatar's video its
         caller, and its hang-up would call ``on_call_ended``. Whether it was
         still this call's to forget: not when a hang-up or close() forgot it
-        first, nor when a new call of the same session took its place."""
+        first."""
         session_id = state.backend_session.id
         if self._calls.get(session_id) is not state:
             return False
@@ -573,14 +625,17 @@ class RealtimeAVBridge:
         """Handle incoming call from SIP's backend: connect it, then hand
         it to ``on_call``. The backend answered the call before this runs:
         one the bridge refuses, closed or its connect failed, is declined
-        (RMK-2412)."""
+        (RMK-2412); one hung up as it connected is not handed on."""
         caller = sip_session.metadata.get("caller", "unknown")
         logger.info("Incoming call from %s", caller)
 
         try:
-            await self.connect(sip_session, participant_id=caller)
+            provider_session = await self.connect(sip_session, participant_id=caller)
         except Exception as exc:
             await self._decline(sip_session, caller, exc)
+            return
+        if not self._is_up(provider_session):
+            logger.info("Call ended as it connected: %s", sip_session.id[:8])
             return
 
         if self._on_call is not None:
@@ -603,12 +658,19 @@ class RealtimeAVBridge:
                 exc_info=True,
             )
 
+    def _is_up(self, provider_session: VoiceSession) -> bool:
+        """Whether the call of *provider_session* is still the bridge's: not
+        hung up, nor disconnected, while it connected."""
+        state = self._calls.get(provider_session.id)
+        return state is not None and state.provider_session is provider_session
+
     def _on_backend_disconnect(self, session: object) -> None:
         sid = getattr(session, "id", None)
         if sid is None:
             return
         state = self._calls.pop(sid, None)
         if state is None:
+            self._end_waiting_call(sid)
             return
         state.closed = True
         self._forget_video(state)
@@ -619,10 +681,29 @@ class RealtimeAVBridge:
             state.audio_out_count,
         )
         self._safe_create_task(self._provider.disconnect(state.provider_session))
+        self._report_end(state)
 
+    def _end_waiting_call(self, session_id: str) -> None:
+        """End the oldest call of *session_id* waiting for the connect under
+        way on its id: a hang-up that finds no call of its id connected or
+        connecting is that call's. Its connect then returns without
+        connecting it, and ``on_call_ended`` reports its end, as for a call
+        hung up while the provider connected it."""
+        turn = self._turns.get(session_id)
+        if turn is None:
+            return
+        state = next((waiting for waiting in turn.waiting if not waiting.closed), None)
+        if state is None:
+            return
+        state.closed = True
+        logger.info("Call ended while it waited to connect: %s", session_id[:8])
+        self._report_end(state)
+
+    def _report_end(self, state: _CallState) -> None:
+        """Hand the end of *state*'s call to ``on_call_ended``."""
         if self._on_call_ended is not None:
             result = self._on_call_ended(
-                sid,
+                state.backend_session.id,
                 state.frame_count,
                 state.audio_out_count,
             )
