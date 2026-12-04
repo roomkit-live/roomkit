@@ -365,6 +365,8 @@ class TestMessengerRefusals:
             (401, _error_response(190, "Invalid OAuth access token"), False),
             (403, _error_response(10, "Permission denied"), False),
             (400, _error_response(551, "This person isn't available right now"), False),
+            # JSON's true is no Graph code, though Python reads it as 1.
+            (400, {"error": {"message": "Try later", "code": True}}, False),
             (502, _error_response(100, "Bad gateway"), True),
             (503, "Service Unavailable", True),
             (429, "Too Many Requests", True),
@@ -372,7 +374,8 @@ class TestMessengerRefusals:
         ],
         ids=[
             *[f"graph-{code}" for code in _TRANSIENT_GRAPH_CODES],
-            *["graph-100", "graph-190", "graph-10", "graph-551", "graph-100-under-502"],
+            *["graph-100", "graph-190", "graph-10", "graph-551", "graph-code-true"],
+            "graph-100-under-502",
             *["http-503", "http-429", "http-400"],
         ],
     )
