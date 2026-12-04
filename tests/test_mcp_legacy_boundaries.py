@@ -59,6 +59,7 @@ async def test_legacy_sse_follows_a_same_origin_redirect_that_keeps_the_method(
     assert peer.problems == []
 
 
+@pytest.mark.wallclock
 @pytest.mark.parametrize(("verb", "status"), [("GET", 307), ("POST", 307), ("POST", 302)])
 async def test_legacy_sse_does_not_forward_a_redirect_outside_its_origin_or_change_a_post(
     verb: str, status: int
@@ -66,13 +67,20 @@ async def test_legacy_sse_does_not_forward_a_redirect_outside_its_origin_or_chan
     async with LegacySSEPeer({"replies": []}) as outside:
         peer = RedirectPeer(verb, status, outside=outside.url if status == 307 else None)
         async with peer:
+            # A POST's refused redirect leaves the handshake unanswered: the
+            # bound ends it, and must leave the peer the time to see the GET
+            # and the POST first, which took over 50 ms under CI load
+            # (RMK-1790).
             provider = MCPToolProvider(
-                peer.url, transport="sse", discover=False, connect_timeout=0.05
+                peer.url, transport="sse", discover=False, connect_timeout=0.25
             )
             with pytest.raises(
-                httpx2.HTTPStatusError if verb == "GET" else TimeoutError
+                httpx2.HTTPStatusError if verb == "GET" else TimeoutError,
+                match=None if verb == "GET" else "within 0.25 s",
             ) as raised:
-                await provider.__aenter__()
+                # Bounded here too: a bound that never fires fails the match
+                # in 5 s rather than hanging.
+                await asyncio.wait_for(provider.__aenter__(), 5)
             if verb == "GET":
                 assert isinstance(raised.value, httpx2.HTTPStatusError)
                 assert raised.value.response.status_code == status
@@ -104,25 +112,28 @@ class EndpointPeer(LegacySSEPeer):
         return absolute
 
 
+@pytest.mark.wallclock
 @pytest.mark.parametrize("kind", ["relative", "absolute", "host-case", "userinfo"])
 async def test_legacy_endpoint_announcement_compares_the_configured_raw_netloc(kind: str) -> None:
     peer = EndpointPeer(kind)
     async with peer:
         if kind == "host-case":
             peer.url = peer.url.replace("127.0.0.1", "localhost")
+        # A refused announcement leaves the handshake unsent: the bound ends
+        # it, and must leave the peer the time to see the GET first (RMK-1790).
         provider = MCPToolProvider(
             peer.url,
             transport="sse",
             discover=False,
-            connect_timeout=0.05 if kind in {"host-case", "userinfo"} else 3,
+            connect_timeout=0.25 if kind in {"host-case", "userinfo"} else 3,
         )
         if kind in {"relative", "absolute"}:
             async with provider:
                 assert provider.connected
             assert peer.requests == [{"method": "initialize"}]
         else:
-            with pytest.raises(TimeoutError, match="within 0.05 s"):
-                await provider.__aenter__()
+            with pytest.raises(TimeoutError, match="within 0.25 s"):
+                await asyncio.wait_for(provider.__aenter__(), 5)
             assert peer.targets == [("GET", "/mcp")]
             assert peer.requests == []
         assert not provider.connected
