@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Streaming Deepgram recognition exposes a detected end of speech as `TranscriptionResult.is_speech_end`, including a pause reported after the last words.
+
 - Standalone ElevenLabs TTS now defaults to Eleven v4 Turbo for low-latency speech. Set `ElevenLabsConfig(api_key=key, model_id="eleven_multilingual_v2")` to keep using the previous model.
 
 - **BREAKING — `WebhookHTTPProvider(transport=)` takes an `httpx2.AsyncBaseTransport`** (RMK-2376): the provider builds its client on httpx2, and a transport built on httpx raises `TypeError` when the provider is built, naming its class. An httpx2 client handed an httpx transport sends the POST through it, then fails on the answer with a bare `AssertionError`. Migration: build the transport on `httpx2.AsyncBaseTransport` (`httpx2.MockTransport` in a test).

@@ -145,3 +145,18 @@ async def test_connection_log_omits_customer_metadata(caplog: pytest.LogCaptureF
     assert module.connect_opts[-1]["extra"] == ["account:private-fixture"]
     assert "connecting" in caplog.text
     assert "private-fixture" not in caplog.text
+
+
+@pytest.mark.parametrize(
+    ("text", "final", "end"),
+    [("one part", True, False), ("last part", True, True), ("", False, True), ("", True, False)],
+)
+async def test_speech_end_is_independent_of_final_words(text: str, final: bool, end: bool) -> None:
+    message = _results_message(text, None)
+    message.is_final = final
+    message.speech_final = end
+    provider, _ = _provider(message)
+    results = await asyncio.wait_for(_collect(provider), timeout=5)
+    assert [(r.text, r.is_final, r.is_speech_end) for r in results] == (
+        [(text, final, end)] if text or end else []
+    )

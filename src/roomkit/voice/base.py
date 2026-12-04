@@ -269,6 +269,9 @@ class TranscriptionResult:
     provider attributes nothing; always given on a final by a provider that
     reports ``supports_diarization``."""
 
+    is_speech_end: bool = False
+    """The provider detected the end of an utterance, possibly without new words."""
+
     @property
     def speaker(self) -> str | None:
         """The label every segment shares, ``None`` when there is not exactly one."""

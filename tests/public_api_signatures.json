@@ -7149,7 +7149,7 @@
     "__init__": ["def", "session", "text", "language=None", "timestamp=<factory>", "speaker=None", "speaker_epoch=None", "sender_name=None", "participant_id=None"]
   },
   "roomkit.voice.TranscriptionResult": {
-    "__init__": ["def", "text", "is_final=True", "confidence=None", "language=None", "words=<factory>", "is_speech_start=False", "segments=<factory>"],
+    "__init__": ["def", "text", "is_final=True", "confidence=None", "language=None", "words=<factory>", "is_speech_start=False", "segments=<factory>", "is_speech_end=False"],
     "speaker": ["property"]
   },
   "roomkit.voice.TurnCompleteEvent": {

@@ -373,7 +373,8 @@ class DeepgramSTTProvider(STTProvider):
                     return
                 alt = message.channel.alternatives[0]
                 transcript = alt.transcript
-                if not transcript:
+                speech_end = getattr(message, "speech_final", False) is True
+                if not transcript and not speech_end:
                     return
                 is_final = getattr(message, "is_final", False)
                 confidence = getattr(alt, "confidence", None)
@@ -387,6 +388,7 @@ class DeepgramSTTProvider(STTProvider):
                     TranscriptionResult(
                         text=transcript,
                         is_final=is_final,
+                        is_speech_end=speech_end,
                         confidence=confidence,
                         language=_reported_language(alt),
                         words=words,
