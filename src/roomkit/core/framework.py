@@ -16,6 +16,7 @@ from uuid import uuid4
 if TYPE_CHECKING:
     from roomkit.channels._author_images import AttachedMedia, MediaResolver
     from roomkit.core.lanes import DeliveryCascade
+    from roomkit.core.mixins.source_ops import _ConnectionAnnouncer
     from roomkit.delivery.base import DeliveryBackend
     from roomkit.models.pending_input import PendingInputEvent
     from roomkit.models.steering import SteeringDirective
@@ -556,6 +557,7 @@ class RoomKit(
         # Event-driven sources
         self._sources: dict[str, SourceProvider] = {}
         self._source_tasks: dict[str, asyncio.Task[None]] = {}
+        self._source_announcers: dict[str, _ConnectionAnnouncer] = {}
         # Voice support
         self._stt = stt
         self._tts = tts

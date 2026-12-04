@@ -25,6 +25,8 @@ class SourceOpsHost(Protocol):
     Attributes provided by the host's ``__init__``:
         _sources: Registry of attached source providers, keyed by channel ID.
         _source_tasks: Background tasks running each source's event loop.
+        _source_announcers: The announcer of each attached source's news and
+            end (:class:`_ConnectionAnnouncer`).
         _shutdown_callers: The callers of the kit's ``close()``: a source's
             news waits for no news a ``close()`` is called from under.
 
@@ -34,6 +36,7 @@ class SourceOpsHost(Protocol):
 
     _sources: dict[str, SourceProvider]
     _source_tasks: dict[str, asyncio.Task[None]]
+    _source_announcers: dict[str, _ConnectionAnnouncer]
     _shutdown_callers: Callers
     _closed: bool
 
@@ -55,6 +58,7 @@ class SourceOpsMixin(HelpersMixin):
 
     _sources: dict[str, SourceProvider]
     _source_tasks: dict[str, asyncio.Task[None]]
+    _source_announcers: dict[str, _ConnectionAnnouncer]
     _shutdown_callers: Callers
     _closed: bool
 
@@ -98,7 +102,9 @@ class SourceOpsMixin(HelpersMixin):
         when the restarts are spent. A detach, the kit's close included,
         ends the source, and so does a ``start()`` that returns on its own,
         which the kit lets go: ``source_disconnected``, if owed, then
-        ``source_detached``, told after the news of the source being told.
+        ``source_detached``, told after the news of the source being told,
+        and, whatever the source, after ``source_attached`` reached every
+        handler, unless the kit's ``close()`` is called from one of them.
 
         Args:
             channel_id: The channel ID to associate with this source.
@@ -164,8 +170,9 @@ class SourceOpsMixin(HelpersMixin):
         )
 
         # ``source_connected`` and ``source_disconnected`` follow as the
-        # source connects and its connection ends (:class:`_ConnectionAnnouncer`),
-        # never before this has reached every handler.
+        # source connects and its connection ends, and ``source_detached``
+        # as it ends (:class:`_ConnectionAnnouncer`), never before this has
+        # reached every handler.
         try:
             await self._emit_framework_event(
                 "source_attached",
@@ -173,33 +180,33 @@ class SourceOpsMixin(HelpersMixin):
                 data={"source_name": source.name},
             )
         finally:
-            if announcer is not None:
-                announcer.attached.set()
+            announcer.attachment_told()
 
     def _announce_connections(
         self, channel_id: str, source: SourceProvider
-    ) -> _ConnectionAnnouncer | None:
-        """Emit ``source_connected`` and ``source_disconnected`` as *source*,
-        attached to *channel_id*, connects and its connection ends (RFC
-        §8.2): a :class:`~roomkit.sources.base.BaseSourceProvider` tells its
-        statuses through ``_set_status``. A source on the bare interface
-        tells none, and is announced neither way."""
-        if not isinstance(source, BaseSourceProvider):
-            return None
+    ) -> _ConnectionAnnouncer:
+        """The announcer of *source*, attached to *channel_id* by the
+        current task: it emits ``source_connected`` and
+        ``source_disconnected`` as the source connects and its connection
+        ends (RFC §8.2), which a
+        :class:`~roomkit.sources.base.BaseSourceProvider` tells through
+        ``_set_status``. A source on the bare interface tells none, and is
+        announced neither way; its end waits for its attachment all the
+        same."""
         announcer = _ConnectionAnnouncer(self, channel_id, source)
-        source._watch_status(announcer)
+        self._source_announcers[channel_id] = announcer
+        if isinstance(source, BaseSourceProvider):
+            source._watch_status(announcer)
         return announcer
 
-    def _stop_announcing(self, source: SourceProvider) -> _ConnectionAnnouncer | None:
-        """Stop listening to *source*, which left this kit, unless a kit it
-        was attached to since listens to it now; the listener stopped, if any."""
-        if not isinstance(source, BaseSourceProvider):
-            return None
-        listener = source._status_listener
-        if not (isinstance(listener, _ConnectionAnnouncer) and listener.kit is self):
-            return None
-        source._watch_status(None)
-        return listener
+    def _stop_announcing(self, channel_id: str, source: SourceProvider) -> _ConnectionAnnouncer:
+        """Stop listening to *source*, which left *channel_id*, unless a kit
+        it was attached to since listens to it now; its announcer, which
+        tells its end."""
+        announcer = self._source_announcers.pop(channel_id)
+        if isinstance(source, BaseSourceProvider) and source._status_listener is announcer:
+            source._watch_status(None)
+        return announcer
 
     async def detach_source(self, channel_id: str) -> None:
         """Detach and stop an event-driven source.
@@ -226,9 +233,8 @@ class SourceOpsMixin(HelpersMixin):
         task = self._source_tasks.pop(channel_id, None)
         if source is None:
             raise SourceNotFoundError(f"No source attached to channel {channel_id}")
-        announcer = self._stop_announcing(source)
-        if announcer is not None:
-            announcer.drop()
+        announcer = self._stop_announcing(channel_id, source)
+        announcer.drop()
         try:
             await self._stop_source(channel_id, source, task)
         finally:
@@ -261,7 +267,7 @@ class SourceOpsMixin(HelpersMixin):
         channel_id: str,
         source: SourceProvider,
         emit: Callable[[InboundMessage], Awaitable[InboundResult]],
-        announcer: _ConnectionAnnouncer | None,
+        announcer: _ConnectionAnnouncer,
         auto_restart: bool,
         restarts: _Restarts,
         logger: logging.Logger,
@@ -271,7 +277,7 @@ class SourceOpsMixin(HelpersMixin):
         returns ends the source. A failure is announced after the end of
         the connection it cut, if one was announced (RFC §8.2)."""
         while True:
-            connections = announcer.connections if announcer is not None else 0
+            connections = announcer.connections
             reports = _status_reports(source)
             try:
                 logger.info("Starting source %s for channel %s", source.name, channel_id)
@@ -286,9 +292,8 @@ class SourceOpsMixin(HelpersMixin):
                     logger.debug("Source %s ended as the kit closes: %s", source.name, e)
                     return
                 _list_failed_run(source, e, reports)
-                if announcer is not None:
-                    await announcer.run_ended()
-                connected = announcer is not None and announcer.connections > connections
+                await announcer.run_ended()
+                connected = announcer.connections > connections
                 attempt = restarts.failed(connected=connected)
                 logger.exception("Source %s failed (attempt %d): %s", source.name, attempt, e)
                 await self._emit_framework_event(
@@ -342,10 +347,10 @@ class SourceOpsMixin(HelpersMixin):
             return
         del self._sources[channel_id]
         self._source_tasks.pop(channel_id, None)
-        self._tell_end(channel_id, source, self._stop_announcing(source))
+        self._tell_end(channel_id, source, self._stop_announcing(channel_id, source))
 
     def _tell_end(
-        self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer | None
+        self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer
     ) -> None:
         """Tell the end of *source*, out of the kit's sources, from a task
         of its own (:meth:`_announce_end`): the kit's running work, which
@@ -358,13 +363,12 @@ class SourceOpsMixin(HelpersMixin):
         self._pending_hook_tasks.add(task)
 
     async def _announce_end(
-        self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer | None
+        self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer
     ) -> None:
         """Emit ``source_disconnected`` after the news of *source*'s
         statuses, if a connection is announced, then ``source_detached``
         (RFC §8.2): the source is out of the kit's sources."""
-        if announcer is not None:
-            await announcer.run_ended(left=True)
+        await announcer.run_ended(left=True)
         await self._emit_framework_event(
             "source_detached",
             channel_id=channel_id,
@@ -454,13 +458,19 @@ class _ConnectionAnnouncer:
     source told them, once the attachment's ``source_attached`` has
     reached every handler. Every ``source_connected`` is followed by one
     ``source_disconnected``, told here, at the end of a run of the source
-    or as it leaves the kit, on its own or detached (:meth:`run_ended`)."""
+    or as it leaves the kit, on its own or detached (:meth:`run_ended`). A
+    source on the bare interface tells no status: its runs' and its own
+    ends wait for its attachment all the same."""
 
     def __init__(self, kit: SourceOpsMixin, channel_id: str, source: SourceProvider) -> None:
         self.kit = kit
-        self.attached = asyncio.Event()
-        """Set once ``source_attached`` was emitted, or the source dropped:
-        the news waits for it."""
+        self._loop = asyncio.get_running_loop()
+        self._attached: asyncio.Future[None] = self._loop.create_future()
+        """Done once ``source_attached`` was emitted: the news waits for it."""
+        self._attacher: asyncio.Task[object] | None = asyncio.current_task()
+        """The task that emits ``source_attached``, whose handlers run in
+        it, until it did: a ``close()`` called from under it lets the news
+        go on (:meth:`_after_attachment`)."""
         self.dropped = False
         """Set by a detach, the close's included (:meth:`drop`): news not
         told yet is none then, but the source's end."""
@@ -474,7 +484,6 @@ class _ConnectionAnnouncer:
         self._last: asyncio.Task[None] | None = None
         self._channel_id = channel_id
         self._source = source
-        self._loop = asyncio.get_running_loop()
 
     def __call__(self, status: SourceStatus) -> None:
         """The source told *status*. It may tell it from a thread of its
@@ -490,12 +499,18 @@ class _ConnectionAnnouncer:
         with contextlib.suppress(RuntimeError):  # the kit's loop has closed
             self._loop.call_soon_threadsafe(self._schedule, status)
 
+    def attachment_told(self) -> None:
+        """``source_attached`` reached every handler, or its emission was
+        cut: the news and the end waiting for it go on."""
+        self._attacher = None
+        if not self._attached.done():
+            self._attached.set_result(None)
+
     def drop(self) -> None:
-        """A detach took the source back: news not told yet is none, and
-        stops waiting for the attachment, whose handler may be the
-        detacher. Its end follows (:meth:`run_ended`)."""
+        """A detach took the source back: news not told yet is none. Its
+        end follows (:meth:`run_ended`), after the attachment, which a
+        detacher in one of its handlers does not wait for."""
         self.dropped = True
-        self.attached.set()
 
     def _schedule(
         self, status: SourceStatus | None, *, end: bool = False
@@ -526,7 +541,7 @@ class _ConnectionAnnouncer:
         a detach dropped is none, but the source's *end*."""
         if previous is not None:
             await self._after(previous)
-        await self.attached.wait()
+        await self._after_attachment()
         if (
             (self.dropped and not end)
             or connected == self.connected
@@ -541,6 +556,20 @@ class _ConnectionAnnouncer:
             channel_id=self._channel_id,
             data={"source_name": self._source.name},
         )
+
+    async def _after_attachment(self) -> None:
+        """Wait until ``source_attached`` reached every handler, unless a
+        ``close()`` of the kit is called from under it (a handler of it, on
+        the attacher's task): the news is then told during it, as
+        :meth:`_after` tells it (RFC §12.10.4)."""
+        callers = self.kit._shutdown_callers
+        while not self._attached.done() and self._attacher not in {
+            *callers.acting,
+            *callers.under,
+        }:
+            await asyncio.wait(
+                {self._attached, callers.joined()}, return_when=asyncio.FIRST_COMPLETED
+            )
 
     async def _after(self, news: asyncio.Task[None]) -> None:
         """Wait until *news* was told, unless a ``close()`` of the kit is

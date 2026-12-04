@@ -288,6 +288,32 @@ class _ToldFromAThread(BaseSourceProvider):
         telling.join()
 
 
+class _BareReturns(SourceProvider):
+    """A source on the bare interface, which tells the kit no status:
+    start() returns at once, or once stopped if it ``waits``. ``started``
+    and ``returned`` are set as start() begins and returns."""
+
+    def __init__(self, *, waits: bool = False) -> None:
+        self.waits = waits
+        self.started, self.returned = asyncio.Event(), asyncio.Event()
+        self._stopped = asyncio.Event()
+
+    @property
+    def name(self) -> str:
+        return "bare"
+
+    async def start(self, emit: EmitCallback) -> None:
+        self.started.set()
+        try:
+            if self.waits:
+                await self._stopped.wait()
+        finally:
+            self.returned.set()
+
+    async def stop(self) -> None:
+        self._stopped.set()
+
+
 class _Burst(BaseSourceProvider):
     """Emits *count* messages at once, then waits to be stopped."""
 
@@ -823,27 +849,35 @@ class TestSourceFrameworkEvents:
         ("story", "told"),
         [
             # The close's detach tells the end of a source still attached.
-            ("connects", ["attached: end", "connected", "disconnected"]),
-            ("connects-and-ends", ["attached: end", "connected", "disconnected"]),
-            ("ends-unconnected", ["attached: end"]),
-            # A connection the detach cut short is no news, nor its end.
-            ("connects-then-detached", ["attached: end"]),
+            ("connects", ["attached: end", "connected", "disconnected", "detached"]),
+            ("connects-and-ends", ["attached: end", "connected", "disconnected", "detached"]),
+            ("ends-unconnected", ["attached: end", "detached"]),
+            # A connection the detach cut short is no news; its end is.
+            ("connects-then-detached", ["attached: end", "detached"]),
+            # A source on the bare interface tells no connection.
+            ("bare-ends", ["attached: end", "detached"]),
+            ("bare-then-detached", ["attached: end", "detached"]),
         ],
-        ids=["connects", "connects-and-ends", "ends-unconnected", "connects-then-detached"],
     )
     async def test_a_source_s_news_waits_for_the_attachment_s_handlers(
         self, story: str, told: list[str]
     ) -> None:
         # The source connects, connects and ends, ends without having
-        # connected, or connects and is detached (RMK-2395), while a
-        # source_attached handler is suspended: its news reaches the
-        # handlers once the attachment has, a disconnection after its
-        # connection, and only for a source that was announced connected.
+        # connected, or connects and is detached from another task
+        # (RMK-2395), while a source_attached handler is suspended: its
+        # news and its end reach the handlers once the attachment has, a
+        # disconnection after its connection, and only for a source that
+        # was announced connected. A source on the bare interface, which
+        # tells no connection, ends after its attachment all the same.
         kit = RoomKit()
-        source = _GatedSource(connects=story != "ends-unconnected")
-        source.gate.set()
-        if story in ("connects-and-ends", "ends-unconnected"):
-            source.end()
+        source: _GatedSource | _BareReturns
+        if story.startswith("bare"):
+            source = _BareReturns(waits=story == "bare-then-detached")
+        else:
+            source = _GatedSource(connects=story != "ends-unconnected")
+            source.gate.set()
+            if story in ("connects-and-ends", "ends-unconnected"):
+                source.end()
         handler_may_end = asyncio.Event()
         events: list[str] = []
 
@@ -853,7 +887,7 @@ class TestSourceFrameworkEvents:
             await handler_may_end.wait()
             events.append("attached: end")
 
-        for name in ("source_connected", "source_disconnected"):
+        for name in ("source_connected", "source_disconnected", "source_detached"):
 
             @kit.on(name)
             async def record(event) -> None:
@@ -861,18 +895,22 @@ class TestSourceFrameworkEvents:
 
         try:
             attaching = asyncio.create_task(kit.attach_source("ch1", source))
-            if source.connects:
+            if story.startswith("connects"):
                 await until(lambda: source.status is SourceStatus.CONNECTED)
+            elif isinstance(source, _BareReturns) and source.waits:
+                await asyncio.wait_for(source.started.wait(), 1)
             else:
                 await asyncio.wait_for(source.returned.wait(), 1)
             await asyncio.sleep(0)
             assert events == ["attached: begin"]
-            if story == "connects-then-detached":
+            if story.endswith("then-detached"):
                 await kit.detach_source("ch1")
+            # An end that did not wait for the attachment is told meanwhile.
+            for _ in range(20):
+                await asyncio.sleep(0)
             handler_may_end.set()
             await attaching
-            if "connected" in told:
-                await until(lambda: "connected" in events)
+            await until(lambda: ("connected" if story == "connects" else "detached") in events)
             # News still waiting runs before the close, whose own guard
             # would hide a connection the detach failed to drop.
             for _ in range(5):
@@ -881,6 +919,40 @@ class TestSourceFrameworkEvents:
             await kit.close()
 
         assert events == ["attached: begin", *told]
+
+    @pytest.mark.parametrize("kind", ["base", "bare"])
+    async def test_a_close_from_the_attachment_s_handler_tells_the_end(self, kind: str) -> None:
+        # A source whose start() returns at once ends while a
+        # source_attached handler closes the kit: its end, which waits for
+        # the attachment's handlers, waits for none the close is called
+        # from, and the close does not wait out its grace for it (RMK-2195).
+        kit = RoomKit(close_grace=5.0)
+        source: _GatedSource | _BareReturns
+        if kind == "bare":
+            source = _BareReturns()
+        else:
+            source = _GatedSource()
+            source.gate.set()
+            source.end()
+        events: list[str] = []
+
+        @kit.on("source_attached")
+        async def close_it(event) -> None:
+            await asyncio.wait_for(source.returned.wait(), 1)
+            # An end that did not wait for the attachment is told meanwhile.
+            for _ in range(20):
+                await asyncio.sleep(0)
+            events.append("attached")
+            await kit.close()
+            events.append("closed")
+
+        @kit.on("source_detached")
+        async def detached(event) -> None:
+            events.append("detached")
+
+        await asyncio.wait_for(kit.attach_source("ch1", source), 1)
+
+        assert events == ["attached", "detached", "closed"]
 
     @pytest.mark.parametrize("held", ["nothing", "the-app-s-lock"])
     async def test_a_detach_tells_its_end_after_the_connection_being_told(self, held: str) -> None:
