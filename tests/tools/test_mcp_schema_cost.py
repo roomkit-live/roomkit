@@ -406,68 +406,134 @@ def test_a_schema_referencing_cannot_crawl_is_read_in_one_crawl(
     assert len(crawls) == 1
 
 
-# Under a Draft 7 root with an $id whose dependencies referencing cannot
-# crawl: a meta-schema walking the dynamic scope, and nested gatherers
-# looking up, or declaring, the meta-schema's anchor.
-_UNCRAWLED = {
-    "a-meta-schema-walking-the-scope": {"$ref": _D2020},
-    "a-gatherer-looking-up-the-meta-anchor": {
-        "$schema": _D2020,
-        "$dynamicRef": _D2020 + "#meta",
-        "unevaluatedProperties": False,
-    },
-    "a-gatherer-declaring-the-meta-anchor": {
-        "$schema": _D2020,
-        "$id": "https://schemas.invalid/n",
-        "$dynamicAnchor": "meta",
-        "$ref": _D2020,
-        "unevaluatedProperties": False,
-    },
+# Results holding subschemas, so that the meta-schema walks the scope, one
+# with a member a subschema declaring the meta-schema's anchor refuses.
+_ANY_SUBSCHEMA = [
+    {"properties": {"p": {"type": "string"}}},
+    {"properties": {"p": {"type": 5}}},
+    {"properties": {"p": {}}, "x": 1},
+    {"properties": {"p": {"x": 1}}},
+    {"items": {"minimum": "a"}},
+]
+
+# Under a Draft 7 root with an $id whose dependencies hold a schema before an
+# array, which referencing cannot crawl: s, the subschema a result's member
+# is checked against, the definitions beside it, and the results.
+_UNCRAWLABLE: dict[str, tuple[dict[str, Any], dict[str, Any], list[Any]]] = {
+    "a-meta-schema-walking-the-scope": ({"$ref": _D2020}, {}, _ANY_SUBSCHEMA),
+    "a-gatherer-looking-up-the-meta-anchor": (
+        {"$schema": _D2020, "$dynamicRef": _D2020 + "#meta", "unevaluatedProperties": False},
+        {},
+        _ANY_SUBSCHEMA,
+    ),
+    # Its $ref in an allOf: beside a $ref, Draft 7's descent leaves its $id.
+    "a-document-declaring-the-meta-anchor": (
+        {
+            "$schema": _D2020,
+            "$id": "https://schemas.invalid/n",
+            "$dynamicAnchor": "meta",
+            "allOf": [{"$ref": _D2020}],
+            "unevaluatedProperties": False,
+        },
+        {},
+        _ANY_SUBSCHEMA,
+    ),
+    "a-subschema-declaring-the-meta-anchor": (
+        {
+            "$schema": _D2020,
+            "$dynamicAnchor": "meta",
+            "$ref": _D2020,
+            "unevaluatedProperties": False,
+        },
+        {},
+        _ANY_SUBSCHEMA,
+    ),
+    "a-document-in-the-scope-the-meta-schema-walks": (
+        {"$schema": _D2020, "$id": "https://schemas.invalid/n", "allOf": [{"$ref": _D2020}]},
+        {},
+        [*_ANY_SUBSCHEMA, 5],
+    ),
+    "a-ref-to-a-document": (
+        {"$ref": "e"},
+        {"e": {"$id": "https://schemas.invalid/e", "type": "string"}},
+        ["a", 1],
+    ),
+    "a-ref-to-a-draft-7-anchor": (
+        {"$ref": "#f"},
+        {"f": {"$id": "#f", "type": "string"}},
+        ["a", 1],
+    ),
+    "a-ref-to-an-anchor": (
+        {"$ref": "#f"},
+        {"f": {"$schema": _D2020, "$anchor": "f", "type": "string"}},
+        ["a", 1],
+    ),
+    "a-recursive-ref-through-a-document": (
+        {"$ref": "r"},
+        {
+            "r": {
+                "$schema": _D2019,
+                "$id": "https://schemas.invalid/r",
+                "$recursiveAnchor": True,
+                "properties": {"k": {"$recursiveRef": "#"}},
+                "unevaluatedProperties": False,
+            }
+        },
+        [{"k": {"k": {}}}, {"k": {"k": {"x": 1}}}],
+    ),
 }
 
 
-def _with_dependencies(nested: dict[str, Any], dependencies: dict[str, Any]) -> dict[str, Any]:
+def _with_dependencies(
+    nested: dict[str, Any], definitions: dict[str, Any], dependencies: dict[str, Any]
+) -> dict[str, Any]:
     return {
         "$schema": _D7,
         "$id": "https://schemas.invalid/tool",
         "dependencies": dependencies,
+        "definitions": definitions,
         "properties": {"s": nested},
     }
 
 
-# Results holding subschemas, so that the meta-schema walks the scope.
-_SUBSCHEMAS = {
-    "a-subschema": {"properties": {"p": {"type": "string"}}},
-    "a-subschema-not-a-schema": {"properties": {"p": {"type": 5}}},
-    "a-subschema-and-an-unknown-member": {"properties": {"p": {}}, "x": 1},
-    "an-items-subschema-not-a-schema": {"items": {"minimum": "a"}},
-}
+def _verdict(schema: dict[str, Any], result: Any) -> str:
+    """What a call answering *result* gets under *schema*."""
+    try:
+        check_structured_content("count", schema, SimpleNamespace(structured_content=result))
+    except RuntimeError as error:
+        return str(error)
+    return "valid"
 
 
-@pytest.mark.parametrize("content", _SUBSCHEMAS.values(), ids=_SUBSCHEMAS)
-@pytest.mark.parametrize("nested", _UNCRAWLED.values(), ids=_UNCRAWLED)
-def test_a_schema_referencing_cannot_crawl_is_checked_as_one_it_can(
-    nested: dict[str, Any], content: dict[str, Any]
-) -> None:
-    # A schema before an array in dependencies: referencing's crawl from the
-    # root fails there, and jsonschema with it, at each anchor the dynamic
-    # scope misses at the root. Checked in a registry holding the root as
-    # crawled, it has the verdict jsonschema gives the same dependencies
-    # written the other way round, which referencing crawls.
-    schema = _with_dependencies(nested, {"c": {"properties": {}}, "a": ["b"]})
-    twin = _with_dependencies(nested, {"a": ["b"], "c": {"properties": {}}})
-    result = {"s": content}
+@pytest.mark.parametrize("case", _UNCRAWLABLE)
+def test_a_schema_referencing_cannot_crawl_reads_and_checks_as_the_one_it_can(case: str) -> None:
+    # Its twin writes the array first, which referencing crawls: the
+    # documents the schema embeds, and the anchors it declares, are found
+    # all the same, each result has the same verdict, the reading the same
+    # count.
+    nested, definitions, results = _UNCRAWLABLE[case]
+    schema = _with_dependencies(nested, definitions, {"c": {"properties": {}}, "a": ["b"]})
+    twin = _with_dependencies(nested, definitions, {"a": ["b"], "c": {"properties": {}}})
+    _, specification = _dialect("count", schema)
+    base = "https://schemas.invalid/tool"
     with pytest.raises(AttributeError):
-        jsonschema.Draft7Validator(schema).is_valid(result)
-    errors = jsonschema.Draft7Validator(twin).iter_errors(result)
-    expected = jsonschema.exceptions.best_match(errors)
-    checked = SimpleNamespace(structured_content=result)
-    if expected is None:
-        check_structured_content("count", schema, checked)
-        return
-    with pytest.raises(RuntimeError) as raised:
-        check_structured_content("count", schema, checked)
-    assert str(raised.value) == f"Invalid structured content returned by tool count: {expected}"
+        referencing.Registry().with_resource(base, specification.create_resource(schema)).crawl()
+    assert _counted(schema) == _counted(twin)
+    verdicts = [_verdict(twin, {"s": result}) for result in results]
+    assert not any(verdict.startswith("Invalid schema") for verdict in verdicts)
+    assert [_verdict(schema, {"s": result}) for result in results] == verdicts
+
+
+def test_a_document_a_schema_dependency_embeds_is_found_beside_an_array() -> None:
+    # Read whatever the kind of the dependencies beside it, as referencing
+    # reads it when the array is written as the schema it stands for.
+    dependency = {"$id": "https://schemas.invalid/d", "type": "string"}
+    schema = _with_dependencies({"$ref": "d"}, {}, {"c": dependency, "a": ["b"]})
+    twin = _with_dependencies({"$ref": "d"}, {}, {"c": dependency, "a": {"required": ["b"]}})
+    verdicts = [_verdict(twin, {"s": result}) for result in ("a", 1)]
+    assert verdicts[0] == "valid"
+    assert verdicts[1].startswith("Invalid structured content")
+    assert [_verdict(schema, {"s": result}) for result in ("a", 1)] == verdicts
 
 
 def _too_costly(schema: dict[str, Any]) -> str | None:

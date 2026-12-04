@@ -35,7 +35,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
@@ -148,28 +148,61 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
         _check_written(subschema, keywords)
     resource = specification.create_resource(schema)
     base = resource.id() or ""
-    own = Registry().with_resource(base, resource)
-    held = None
-    # Anchors found once, not at each lookup.
     try:
-        own = own.crawl()
-    except (AttributeError, TypeError):
-        # referencing cannot crawl a Draft 4-7 schema whose dependencies hold
-        # a schema before an array: each anchor or document a lookup misses
-        # raises, after a crawl from the root. The schema is read and checked
-        # in a registry holding the root as crawled, where each misses at
-        # once; its references are resolved here as jsonschema would.
-        held = Registry(resources={base: resource})
-    try:
+        # Anchors found once, not at each lookup.
+        try:
+            own = Registry().with_resource(base, resource).crawl()
+        except (AttributeError, TypeError):
+            own = _crawled(specification, base, schema)
         resolver = REGISTRY.combine(own).resolver(base_uri=base)
         _resolve_applied(specification, keywords, resolver, schema)
     except Unresolvable as error:
         raise _UnreadError(f"a reference names nothing ({_shown(error)})") from error
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
-    if held is None:
-        return own, resolver
-    return held, REGISTRY.combine(held).resolver(base_uri=base)
+    return own, resolver
+
+
+def _crawled(specification: Any, base: str, schema: Any) -> Any:
+    """The registry ``referencing``'s crawl builds, for a schema that crawl
+    fails on: Draft 4-7 ``dependencies`` holding a schema before an array.
+    Every document a subschema embeds is registered at its ``$id``, and
+    every anchor at the document declaring it, as that crawl does, the
+    schemas of ``dependencies`` read whatever the kind of the values beside
+    them."""
+    import attrs
+    from referencing import Registry
+    from rpds import HashTrieMap
+
+    resources = {base: specification.create_resource(schema)}
+    anchors: dict[tuple[str, str], Any] = {}
+    pending: list[tuple[str, Any, Any]] = [(base, specification, schema)]
+    while pending:
+        uri, dialect, contents = pending.pop()
+        resource = dialect.create_resource(contents)
+        identifier = resource.id()
+        if identifier is not None:
+            uri = urljoin(uri, identifier)
+            resources[uri] = resource
+        for anchor in resource.anchors():
+            anchors[uri, anchor.name] = anchor
+        for each in _written_in(dialect, contents):
+            pending.append((uri, dialect.detect(each), each))
+    # As referencing's crawl builds its registry.
+    return attrs.evolve(Registry(), resources=HashTrieMap(resources), anchors=HashTrieMap(anchors))
+
+
+def _written_in(dialect: Any, contents: Any) -> Iterator[Any]:
+    """The subschemas *contents* writes in *dialect*, as ``referencing``
+    finds them, the object values of Draft 4-7 ``dependencies`` all
+    included."""
+    dependencies = contents.get("dependencies") if isinstance(contents, dict) else None
+    if dialect.name not in _REF_ALONE or not isinstance(dependencies, dict):
+        yield from dialect.subresources_of(contents)
+        return
+    written = {key: value for key, value in contents.items() if key != "dependencies"}
+    yield from dialect.subresources_of(written)
+    yield from (value for value in dependencies.values() if isinstance(value, dict))
 
 
 def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None:

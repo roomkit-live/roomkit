@@ -35,6 +35,10 @@ _RESULT_TEXT_LIMIT = 100_000
 _MODEL_IMAGES_MAX = 4
 _MODEL_IMAGE_BYTES_MAX = 5 * 1024 * 1024
 
+_ENGINE_FAILURES = (KeyError, AttributeError, TypeError)
+"""What ``jsonschema`` or ``referencing`` raise applying a schema they cannot
+apply to a result, past what its reading foresaw."""
+
 
 def _text_of(content: Any) -> str:
     """One content of a result as text: its words, a text resource's text, or
@@ -200,8 +204,19 @@ def check_structured_content(
             raise RuntimeError(f"Invalid schema for tool {name}: {e}") from e
         except (RecursionError, re.error) as e:
             raise RuntimeError(f"Invalid schema for tool {name}: {type(e).__name__}") from e
-    if error is not None:
-        raise RuntimeError(
-            f"Invalid structured content returned by tool {name}:"
-            f" {shown(error, result.structured_content)}"
-        )
+        except _ENGINE_FAILURES as e:
+            raise _cannot_apply(name, e) from e
+    if error is None:
+        return
+    try:
+        text = shown(error, result.structured_content)
+    except _ENGINE_FAILURES as e:
+        raise _cannot_apply(name, e) from e
+    raise RuntimeError(f"Invalid structured content returned by tool {name}: {text}")
+
+
+def _cannot_apply(name: str, error: Exception) -> RuntimeError:
+    """The failure of a check the engine could not run, logged with its
+    trace."""
+    logger.warning("MCP tool %s's output schema cannot be applied", name, exc_info=error)
+    return RuntimeError(f"Invalid schema for tool {name}: {type(error).__name__}")

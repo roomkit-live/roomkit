@@ -29,7 +29,7 @@ import mcp.types as mt
 import pytest
 
 from roomkit.core.exceptions import UnservedToolCallError
-from roomkit.tools import _mcp_check_thread
+from roomkit.tools import _mcp_check_thread, _mcp_result
 from roomkit.tools._mcp_output_schema import read_schema
 from roomkit.tools._mcp_result import check_structured_content
 from roomkit.tools.mcp import _MAX_LIST_PAGES, MCPToolProvider, _definition, _list_tools
@@ -580,6 +580,26 @@ def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema(
     result = SimpleNamespace(structured_content={})
     with pytest.raises(RuntimeError, match="Invalid schema for tool deep: it nests too deep"):
         check_structured_content("deep", {"type": "object"}, result)
+
+
+@pytest.mark.parametrize("failure", [KeyError, AttributeError, TypeError])
+@pytest.mark.parametrize("place", ["checking", "writing"])
+def test_an_engine_failing_on_a_result_fails_as_an_invalid_schema(
+    monkeypatch: pytest.MonkeyPatch, failure: type[Exception], place: str
+) -> None:
+    # What the reading did not foresee jsonschema or referencing failing on,
+    # checking the result or writing its error: never their own exception.
+    def failing(*_args: Any, **_kwargs: Any) -> None:
+        raise failure("engine")
+
+    if place == "checking":
+        monkeypatch.setattr(jsonschema.exceptions, "best_match", failing)
+    else:
+        monkeypatch.setattr(_mcp_result, "shown", failing)
+    result = SimpleNamespace(structured_content={"n": "one"})
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("engine", {"properties": {"n": {"type": "integer"}}}, result)
+    assert str(raised.value) == f"Invalid schema for tool engine: {failure.__name__}"
 
 
 def test_an_unknown_dialect_is_read_once_with_a_warning_not_a_deprecation(

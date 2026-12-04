@@ -103,6 +103,21 @@ def _scope_walk(item: dict[str, Any]) -> dict[str, Any]:
     return {**_SCOPE_WALK, "properties": properties}
 
 
+def _recursive_gathering(levels: int) -> dict[str, Any]:
+    """:data:`_RECURSIVE_SCOPE_WALK`, each item reaching *levels* gatherers
+    down a chain of $ref to one $recursiveRef: each gathering walks the
+    dynamic scope there."""
+    chain: dict[str, Any] = {"u0": {"$recursiveRef": "#"}}
+    for level in range(1, levels + 1):
+        chain[f"u{level}"] = {"$ref": f"#/$defs/u{level - 1}", "unevaluatedProperties": False}
+    properties = {
+        **_RECURSIVE_SCOPE_WALK["properties"],
+        "items": {"items": {"$ref": f"#/$defs/u{levels}"}},
+    }
+    defs = {**_RECURSIVE_SCOPE_WALK["$defs"], **chain}
+    return {**_RECURSIVE_SCOPE_WALK, "properties": properties, "$defs": defs}
+
+
 def _scope_result(depth: int, items: int) -> dict[str, Any]:
     """*items* items, *depth* resources deep."""
     result: dict[str, Any] = {"items": [{} for _ in range(items)]}
@@ -246,6 +261,11 @@ _PAST_ITS_BUDGET = {
     "a-gathering-walking-the-dynamic-scope-at-each-item": (
         _scope_walk({"$dynamicRef": "#n", "unevaluatedProperties": False}),
         _scope_result(20, 10),
+    ),
+    # 4 522 steps, 1 795 without the walks the gatherings take, of 2 550.
+    "a-gathering-following-a-recursive-ref-at-each-item": (
+        _recursive_gathering(3),
+        _scope_result(50, 3),
     ),
     # A $ref to a $dynamicAnchor's name walks the dynamic scope as well.
     "a-ref-to-a-dynamic-anchor-walking-the-scope-at-each-item": (

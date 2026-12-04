@@ -45,8 +45,9 @@ _VISIT_ENTRIES = frozenset(
 """What a gathering walks entry by entry, at a subschema writing it."""
 
 _VISIT_LOOKED_UP = ("$ref", "$dynamicRef")
-"""The references a gathering looks up, at a subschema writing them: not
-``$recursiveRef``, which neither of ``jsonschema``'s gatherings follows."""
+"""The references a gathering looks up by their value, at a subschema
+writing them; a ``$recursiveRef``, which the 2019-09 gatherings follow, walks
+the dynamic scope whatever its value."""
 
 
 def own_keywords(validator: type) -> dict[str, Keyword]:
@@ -103,6 +104,8 @@ def _visited(validator: Any, schema: dict[str, Any], width: int) -> int:
         reference = schema.get(keyword)
         if isinstance(reference, str):
             steps += looked_up(validator, reference)
+    if "$recursiveRef" in schema:
+        steps += LOOKUP + SCOPED * scope(validator)
     return steps
 
 
