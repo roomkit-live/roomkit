@@ -24,13 +24,15 @@ from tests.environment_proxies import set_proxy_environment
 class _Waits:
     """The WebSocket module's asyncio with each wait before a reconnect, a
     wait on the source's stop, recorded: ended at once, or left to the stop
-    when *endless*. The source is stopped at the *stop_at*-th."""
+    when *endless*. The source is stopped at the *stop_at*-th; *waiting* is
+    set once a wait has begun."""
 
     def __init__(self, *, stop_at: int | None = None, endless: bool = False) -> None:
         self.seconds: list[float] = []
         self.stop_at = stop_at
         self.endless = endless
         self.source: WebSocketSource | None = None
+        self.waiting = asyncio.Event()
 
     def __getattr__(self, name: str) -> object:
         return getattr(asyncio, name)
@@ -39,6 +41,7 @@ class _Waits:
         if getattr(waited, "__qualname__", "") != "Event.wait":
             return await asyncio.wait_for(waited, timeout)  # a read, not a wait
         self.seconds.append(timeout)
+        self.waiting.set()
         if len(self.seconds) == self.stop_at and self.source is not None:
             await self.source.stop()
         return await asyncio.wait_for(waited, None if self.endless else 0)
@@ -428,7 +431,8 @@ class TestWebSocketSourceWithMock:
         """With reconnect, the wait before each new attempt doubles from a
         second, or from the cap when it is less, up to the cap (RMK-2389).
         An accepted connection starts the waits over, however it ends; a stop
-        during a wait ends start() there, with no other attempt (RMK-2408)."""
+        during a wait ends start() there, with no other attempt, the source
+        stopped and its error gone (RMK-2408)."""
         waits = _Waits(stop_at=len(expected))
         monkeypatch.setattr(ws_module, "asyncio", waits)
         openings = iter([_Refused(), _Refused(), _Refused(), _ClosedCleanly(), _Refused()])
@@ -445,18 +449,25 @@ class TestWebSocketSourceWithMock:
 
         assert waits.seconds == expected
         assert source.status is SourceStatus.STOPPED
+        assert (await source.healthcheck()).error is None  # the refusals' error went
         assert next(openings, None) is None
 
+    @pytest.mark.parametrize("opening", ["opened", "failed"])
     async def test_a_stop_while_the_connection_opens_leaves_the_source_stopped(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, opening: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        """A stop that comes while the connection opens ends start() once it
-        is open, with the status STOPPED, not CONNECTED (RMK-2408)."""
-        source = WebSocketSource("ws://example.com/ws", "ws", reconnect=True)
+        """A stop that comes while the connection opens ends start() with
+        the status STOPPED: not CONNECTED once it is open, and with no error
+        when the opening then fails, without reconnect too (RMK-2408)."""
+        source = WebSocketSource("ws://example.com/ws", "ws")
+        seen: list[SourceStatus] = []
+        source._watch_status(seen.append)
 
         class _StoppedWhileOpening(_ClosedCleanly):
             async def __aenter__(self) -> _ClosedCleanly:
                 await source.stop()
+                if opening == "failed":
+                    raise TimeoutError("timed out during opening handshake")
                 return self
 
         monkeypatch.setattr(ws_module.websockets, "connect", lambda **_: _StoppedWhileOpening())
@@ -467,6 +478,7 @@ class TestWebSocketSourceWithMock:
         await asyncio.wait_for(source.start(emit), 1)
 
         assert source.status is SourceStatus.STOPPED
+        assert SourceStatus.CONNECTED not in seen
 
     async def test_send_method(self, mock_websockets) -> None:
         from roomkit.sources.websocket import WebSocketSource
@@ -576,42 +588,42 @@ class TestWebSocketSourceIntegration:
         self, end: str, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         """A stop of an attached source, its detach or the kit's close while
-        it waits to connect again ends it there, stopped: no other attempt,
-        and a stop is no failure for the kit to restart (RMK-2408)."""
+        it waits to connect again ends it there, at once and stopped: no
+        other attempt, and a stop is no failure for the kit to restart
+        (RMK-2408)."""
         waits = _Waits(endless=True)
         monkeypatch.setattr(ws_module, "asyncio", waits)
         attempts: list[int] = []
-        refused = asyncio.Event()
 
-        def connect(**_: object) -> _Refused:
+        def connect(**_: object) -> _ClosedCleanly:
             attempts.append(len(attempts) + 1)
-            refused.set()
-            return _Refused()
+            return _ClosedCleanly()
 
         monkeypatch.setattr(ws_module.websockets, "connect", connect)
         kit = RoomKit()
         failures: list[object] = []
-        ended = asyncio.Event()
+        disconnected = asyncio.Event()
 
         @kit.on("source_error")
         async def on_error(event) -> None:
             failures.append(event)
-            ended.set()
+
+        @kit.on("source_disconnected")
+        async def on_disconnected(event) -> None:
+            disconnected.set()
 
         source = WebSocketSource("ws://example.com/ws", "ws", reconnect=True)
         try:
             await kit.attach_source("ws", source, restart_delay=0.01)
-            runner = kit._source_tasks["ws"]
-            runner.add_done_callback(lambda _: ended.set())
-            # The refusal and the wait it starts are one step of the source.
-            await asyncio.wait_for(refused.wait(), 1)
+            # The server closes the connection: the source waits to connect again.
+            await asyncio.wait_for(waits.waiting.wait(), 1)
             if end == "stop":
                 await source.stop()
-                await asyncio.wait_for(ended.wait(), 5)
             elif end == "detach":
                 await kit.detach_source("ws")
             else:
                 await kit.close()
+            await asyncio.wait_for(disconnected.wait(), 0.5)
         finally:
             await kit.close()
 
@@ -699,6 +711,7 @@ class TestWebSocketSourceOnTheWire:
                 await asyncio.wait_for(source.start(_emit_nothing), 1)
 
         assert source.status is SourceStatus.ERROR
+        assert asyncio.all_tasks() == {asyncio.current_task()}  # nothing left running
 
     @pytest.mark.parametrize("stops", [1, 2], ids=["one-stop", "a-second-stop"])
     async def test_a_stop_while_the_connection_opens_ends_it_at_once(self, stops: int) -> None:

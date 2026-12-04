@@ -246,7 +246,7 @@ class WebSocketSource(BaseSourceProvider):
                     raise
                 backoff = await self._wait_to_reconnect(e, backoff)
 
-        # A stop may have raced the connection's own CONNECTED.
+        # stop() set STOPPED alone: the error of a failure before it goes.
         self._set_status(SourceStatus.STOPPED)
 
     async def _open(
