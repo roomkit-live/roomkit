@@ -30,15 +30,20 @@ _AUTHORITY_END = re.compile(r"[/?#]")
 _REPR = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
 # A URL parser's refusals that repeat, as repr() writes it, the piece of the
 # URL they cannot read, up to that piece: urllib's port that is no number,
-# http.client's (a proxy's, urllib's opener connecting through it), and
-# httpx's 0.27 to 0.29 (``httpx._urlparse``: a port, a host, a non-printable
-# character).
+# http.client's (a proxy's, urllib's opener connecting through it: its port,
+# or its host where a sign of it is a control character), and httpx's 0.27 to
+# 0.29 (``httpx._urlparse``: a port, a host, a non-printable character).
 _REFUSED_URL_PIECE = re.compile(
     r"(Port could not be cast to integer value as |nonnumeric port: |Invalid port: "
+    r"|URL can't contain control characters\. "
     r"|Invalid IPv[46] address: |Invalid IDNA hostname: "
     r"|Invalid non-printable ASCII character in URL(?: \w+ component)?, )"
     rf"(?:{_REPR})"
 )
+# urllib's refusal of a host in brackets in which no address reads, which
+# ipaddress words: the host as repr() writes it, then these words. An
+# unencoded "@" and "[" in a password leave its tail there.
+_NOT_AN_ADDRESS = re.compile(rf"(?:{_REPR})( does not appear to be an IPv4 or IPv6 address)")
 # urllib's refusal of an authority NFKC turns a character of into a delimiter,
 # which writes the authority between bare quotes, whatever it holds (a quote,
 # a closing backslash): up to the words that end it.
@@ -74,9 +79,13 @@ def without_refused_url_pieces(text: str) -> str:
     An unencoded ``/``, ``?``, ``#`` or ``@`` in a password moves where the
     parser cuts the URL, and the piece it then refuses (``Invalid port:
     's3cr'``) may be part of the password; a proxy written with no host has
-    its password read as the port, and a character NFKC turns into a
-    delimiter (a fullwidth at sign, U+FF20) makes urllib name the whole
-    authority. Every such refusal is masked, whatever URL it names: nothing
+    its password read as the port, a character NFKC turns into a delimiter
+    (a fullwidth at sign, U+FF20) makes urllib name the whole authority, and
+    credentials in brackets, or a password's tail after an unencoded ``@``
+    and ``[``, read as a host in brackets, which urllib repeats when no
+    address reads in it (``'user:s3cret' does not appear to be an IPv4 or
+    IPv6 address``) and http.client when a sign of it is a control
+    character. Every such refusal is masked, whatever URL it names: nothing
     is guessed about what is a secret. A proxy whose scheme httpx refuses is
     named without its user information.
 
@@ -85,6 +94,7 @@ def without_refused_url_pieces(text: str) -> str:
     would leave the password's head before it.
     """
     text = _REFUSED_URL_PIECE.sub(r"\1'***'", text)
+    text = _NOT_AN_ADDRESS.sub(r"'***'\1", text)
     text = _NFKC_REFUSED_NETLOC.sub(f"netloc '***'{_NFKC_REFUSED}", text)
     return _UNKNOWN_PROXY_SCHEME.sub(_proxy_without_user_information, text)
 

@@ -153,6 +153,24 @@ _UNREADABLE_PROXIES: dict[str, tuple[str, str, type[Exception]]] = {
         "http://*** isn't a valid proxy: path is meaningless",
         InvalidProxy,
     ),
+    # Credentials in brackets, or a password's tail after an unencoded "@"
+    # and "[", read as a host, which urllib repeats when no address reads in
+    # it (RMK-2484), in either quote repr() picks.
+    "bracketed-credentials": (
+        "http://[user:s3cret]",
+        "'***' does not appear to be an IPv4 or IPv6 address",
+        ValueError,
+    ),
+    "password-with-an-at-and-a-bracket": (
+        "http://user:p@[ss:s3cret]",
+        "'***' does not appear to be an IPv4 or IPv6 address",
+        ValueError,
+    ),
+    "bracketed-credentials-with-a-quote": (
+        "http://[user:s3c'ret]",
+        "'***' does not appear to be an IPv4 or IPv6 address",
+        ValueError,
+    ),
 }
 
 _PCM = b"\x00\x01" * 8

@@ -1032,6 +1032,20 @@ class TestBuzzRelaySourceLifecycle:
                 InvalidURI("ws://[::1]:7777/relay#f", "fragment identifier is meaningless"),
                 "ws://*** isn't a valid URI: fragment identifier is meaningless",
             ),
+            (
+                _urllib_refusal("http://[user:secret]"),
+                "'***' does not appear to be an IPv4 or IPv6 address",
+            ),
+            (
+                _urllib_refusal("wss://user:se@[c:secret]/"),
+                "'***' does not appear to be an IPv4 or IPv6 address",
+            ),
+            (
+                RuntimeError(
+                    "relay refused: 'c:secret' does not appear to be an IPv4 or IPv6 address"
+                ),
+                "relay refused: '***' does not appear to be an IPv4 or IPv6 address",
+            ),
         ],
         ids=[
             "an_unanswered_auth",
@@ -1061,6 +1075,9 @@ class TestBuzzRelaySourceLifecycle:
             "a_relay_whose_authority_ends_in_a_backslash",
             "a_relay_at_an_ipv6_address_with_a_fragment",
             "a_relay_at_an_ipv6_address_and_a_port_with_a_fragment",
+            "a_proxy_whose_credentials_are_in_brackets",
+            "a_relay_with_an_at_and_a_bracket_in_its_password",
+            "a_failure_whose_words_name_a_host_as_no_address",
         ],
     )
     async def test_a_failure_is_named_in_the_health_and_the_log(

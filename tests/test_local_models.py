@@ -233,13 +233,26 @@ class TestDownload:
 
         assert list(tmp_path.iterdir()) == []
 
+    @pytest.mark.parametrize(
+        ("proxy", "refusal"),
+        [
+            # Written with no host, the proxy's password reads as its port,
+            # which http.client repeats (RMK-2384): "nonnumeric port: 's3cret'".
+            ("http://user:s3cret", "nonnumeric port: '***'"),
+            # Credentials in brackets read as the host, which http.client
+            # repeats where a sign of it is a control character (RMK-2484).
+            (
+                "http://[user:s3c ret]",
+                "URL can't contain control characters. '***' (found at least ' ')",
+            ),
+        ],
+        ids=["port", "bracketed-host"],
+    )
     def test_a_proxy_urllib_cannot_read_is_a_download_error_without_its_password(
-        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, proxy: str, refusal: str
     ) -> None:
-        # Written with no host, the proxy's password reads as its port, which
-        # http.client repeats (RMK-2384): "nonnumeric port: 's3cret'".
         set_proxy_environment(monkeypatch)
-        monkeypatch.setenv("HTTPS_PROXY", "http://user:s3cret")
+        monkeypatch.setenv("HTTPS_PROXY", proxy)
         # urlopen's opener reads the proxy variables once, when first built.
         monkeypatch.setattr(urllib.request, "_opener", None)
         url = f"{BASE}/weights.onnx"
@@ -255,11 +268,11 @@ class TestDownload:
         with pytest.raises(ModelDownloadError) as refused:
             download_local_model(model, tmp_path)
 
-        assert str(refused.value) == f"cannot download {url}: nonnumeric port: '***'"
+        assert str(refused.value) == f"cannot download {url}: {refusal}"
         # Nor does the refusal it is raised from, nor what that one was raised in.
         cause = refused.value.__cause__
         assert isinstance(cause, http.client.InvalidURL)
-        assert str(cause) == "nonnumeric port: '***'"
+        assert str(cause) == refusal
         assert cause.__context__ is None
         assert "s3c" not in "".join(traceback.format_exception(refused.value))
         assert list(tmp_path.iterdir()) == []
