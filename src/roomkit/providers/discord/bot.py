@@ -193,11 +193,7 @@ class DiscordBotProvider(DiscordProvider):
         """Send media: http(s) URLs ride in content (Discord auto-embeds),
         after the caption cut to what the URL leaves of it; ``data:`` URIs
         are decoded and uploaded as a file."""
-        file = (
-            _decode_data_uri(content.url, content.filename)
-            if content.url.startswith("data:")
-            else None
-        )
+        file = _decode_data_uri(content) if content.url.startswith("data:") else None
         if file is not None:
             kwargs: dict[str, Any] = {"file": file}
             if content.caption:
@@ -298,20 +294,17 @@ def _fitted_caption(caption: str, url: str) -> str:
     return _cut(caption, room) if room > 0 else ""
 
 
-def _decode_data_uri(uri: str, filename: str | None) -> Any:
-    """Decode a ``data:`` URI into a ``discord.File``."""
+def _decode_data_uri(media: MediaContent) -> Any:
+    """Decode *media*'s ``data:`` URI into a ``discord.File``, under the
+    name it has or ``attachment.<subtype>``: the subtype of the URI's own
+    media type, else of the media's ``mime_type``, else ``image/png``'s, as
+    :func:`parse_data_uri` types it and Messenger names it."""
     import discord
 
-    raw = _data_uri_bytes(uri)
-    if raw is None:
+    try:
+        mime_type, raw = parse_data_uri(media.url, fallback_mime=media.mime_type)
+    except ValueError:
         logger.debug("Failed to decode data URI for Discord upload")
         return None
-    name = filename or _default_filename(uri.partition(",")[0])
+    name = media.filename or f"attachment.{mime_type.partition('/')[2] or 'bin'}"
     return discord.File(io.BytesIO(raw), filename=name)
-
-
-def _default_filename(header: str) -> str:
-    """Derive a filename from a data-URI header (``data:image/png;base64``)."""
-    mime = header[5:].split(";", 1)[0] if header.startswith("data:") else ""
-    ext = mime.split("/", 1)[1] if "/" in mime else "bin"
-    return f"attachment.{ext}"

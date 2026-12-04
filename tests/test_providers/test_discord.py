@@ -637,6 +637,41 @@ class TestDiscordBotProvider:
         file = channel.send.call_args.kwargs["file"]
         assert (file.filename, file.fp.read()) == ("note.txt", "café au lait".encode())
 
+    @pytest.mark.parametrize(
+        ("url", "mime_type", "name"),
+        [
+            ("data:,caf%C3%A9", "image/jpeg", "attachment.jpeg"),
+            ("data:;base64,QUJD", "application/pdf", "attachment.pdf"),
+            ("data:text/plain,caf%C3%A9", "image/jpeg", "attachment.plain"),
+            ("data:,caf%C3%A9", "", "attachment.png"),
+            ("data:image;base64,QUJD", "image/jpeg", "attachment.bin"),
+        ],
+        ids=[
+            "the-media-s-type",
+            "the-media-s-type-base64",
+            "the-uri-s-own-type",
+            "neither",
+            "a-type-without-a-subtype",
+        ],
+    )
+    async def test_a_data_uri_s_file_is_named_from_its_media_type(
+        self, url: str, mime_type: str, name: str
+    ) -> None:
+        """A ``data:`` URI's file without a name is ``attachment.<subtype>``:
+        the subtype of the URI's own media type, else of the media's
+        ``mime_type``, else of ``image/png``, as Messenger names it;
+        ``bin`` for a type without a subtype. A URI that declared no type
+        was named ``attachment.bin``."""
+        channel = _make_channel_mock()
+        provider = DiscordBotProvider(_make_source(channel=channel))
+
+        result = await provider.send(
+            _make_event(MediaContent(url=url, mime_type=mime_type)), to="999"
+        )
+
+        assert result.success
+        assert _sent(channel) == [{"file": name}]
+
     async def test_reply_sets_reference(self) -> None:
         source = _make_source()
         provider = DiscordBotProvider(source)
