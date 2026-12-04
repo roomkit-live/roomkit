@@ -310,10 +310,10 @@ def _diamonds(levels: int) -> dict[str, Any]:
 
 
 # d applies itself twice at each member it steps into: by its pointer, and
-# through an anchor.
+# through an anchor. A result it holds stays valid.
 _TWICE_PER_MEMBER = {
     "$defs": {
-        "d": {"patternProperties": {"^x": {"oneOf": [{"$ref": "#/$defs/d"}, {"$ref": "#twice"}]}}},
+        "d": {"patternProperties": {"^x": {"allOf": [{"$ref": "#/$defs/d"}, {"$ref": "#twice"}]}}},
         "a": {"$anchor": "twice", "$ref": "#/$defs/d"},
     },
     "$ref": "#/$defs/d",
@@ -520,14 +520,19 @@ _READINGS = {
         {},
         None,
     ),
-    # What a check costs is counted before the engine runs (RMK-2336).
+    # Exponential shapes fail far past any engine's budget, ordinary large
+    # results pass; gatherers reaching a cycle fail as read (RMK-2336).
     "each-level-applying-the-next-twice": (_diamonds(16), {}, _TOO_COSTLY_RESULT),
     "a-recursion-applying-itself-twice-per-member": (
         _TWICE_PER_MEMBER,
         _nested(16, {}),
         _TOO_COSTLY_RESULT,
     ),
-    "gatherers-in-a-cycle": (_gathering_cycle(10), {"p": 1}, _TOO_COSTLY_SCHEMA),
+    "gatherers-in-a-cycle": (
+        {"properties": {"q": _gathering_cycle(10)}},
+        {"p": 1},
+        _TOO_COSTLY_SCHEMA,
+    ),
     "an-ordinary-large-result": (
         _RECORDS,
         {"records": [{"id": i, "name": "n", "tags": ["a", "b"]} for i in range(1000)]},

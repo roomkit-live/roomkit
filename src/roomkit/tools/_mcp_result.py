@@ -10,6 +10,7 @@ from typing import Any
 
 from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.utils import parse_data_uri
+from roomkit.tools._mcp_check_budget import TooCostlyError, check_budget
 from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
 from roomkit.tools.compose import ToolResult
 from roomkit.tools.result import cut_result
@@ -170,9 +171,9 @@ def check_structured_content(
     ``RuntimeError`` messages, the schema read by the rule roomkit-rs keeps
     too (:mod:`~roomkit.tools._mcp_output_schema`), a ``$ref`` resolved within
     the schema and the dialects' meta-schemas only, never fetched, and a
-    result whose check would cost past its bound refused before the engine
-    runs. *reading* is the schema as the provider read it once; without one it
-    is read here.
+    check stopped at once past its budget
+    (:mod:`~roomkit.tools._mcp_check_budget`). *reading* is the schema as the
+    provider read it once; without one it is read here.
     """
     from jsonschema.exceptions import best_match
     from referencing.exceptions import Unresolvable
@@ -185,16 +186,18 @@ def check_structured_content(
         reading = read_schema(name, schema)
     if reading.invalid is not None:
         raise RuntimeError(f"Invalid schema for tool {name}: {reading.invalid}")
-    if reading.cost is not None:
-        too_costly = reading.cost.checked(result.structured_content)
-        if too_costly is not None:
-            raise RuntimeError(f"Invalid schema for tool {name}: {too_costly}")
-    try:
-        error = best_match(reading.validator.iter_errors(result.structured_content))
-    except Unresolvable as e:
-        # A whole document the host does not hold, which this result reaches.
-        raise RuntimeError(f"Invalid schema for tool {name}: {e}") from e
-    except (RecursionError, re.error) as e:
-        raise RuntimeError(f"Invalid schema for tool {name}: {type(e).__name__}") from e
+    with check_budget(result.structured_content) as budget:
+        try:
+            error = best_match(reading.validator.iter_errors(result.structured_content))
+        except TooCostlyError as e:
+            raise RuntimeError(
+                f"Invalid schema for tool {name}: checking this result is too costly"
+                f" (more than {budget} validation steps)"
+            ) from e
+        except Unresolvable as e:
+            # A whole document the host does not hold, which this result reaches.
+            raise RuntimeError(f"Invalid schema for tool {name}: {e}") from e
+        except (RecursionError, re.error) as e:
+            raise RuntimeError(f"Invalid schema for tool {name}: {type(e).__name__}") from e
     if error is not None:
         raise RuntimeError(f"Invalid structured content returned by tool {name}: {error}")

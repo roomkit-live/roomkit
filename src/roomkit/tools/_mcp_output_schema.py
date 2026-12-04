@@ -18,8 +18,10 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   that is no URI reference invalidates the schema wherever a subschema writes
   it. One naming a whole document not held fails only where a result reaches
   it;
-- a schema, or a result, whose check would cost past its bound is refused
-  before the engine runs (:mod:`~roomkit.tools._mcp_schema_cost`).
+- a schema whose gatherings of what was evaluated would cost past a bound
+  is refused as it is read (:mod:`~roomkit.tools._mcp_schema_cost`); a
+  result whose check runs past its budget fails, the check stopped there
+  (:mod:`~roomkit.tools._mcp_check_budget`).
 
 A provider reads each tool's schema once per listing (:func:`read_schema`),
 then checks each result against that reading. ``jsonschema`` and
@@ -36,7 +38,8 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
 
-from roomkit.tools._mcp_schema_cost import SchemaCost, schema_cost
+from roomkit.tools._mcp_counted_validator import counted
+from roomkit.tools._mcp_schema_cost import too_costly_to_read
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
@@ -80,13 +83,11 @@ class _UnreadError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class SchemaReading:
-    """An output schema as read: the validator a result is checked with and
-    what a check costs, or why the schema is invalid (``Invalid schema for
-    tool …``); one too costly to check keeps its cost, to be measured."""
+    """An output schema as read: the validator a result is checked with, or
+    why the schema is invalid (``Invalid schema for tool …``)."""
 
     validator: Any = None
     invalid: str | None = None
-    cost: SchemaCost | None = None
 
 
 def read_schema(name: str, schema: Any) -> SchemaReading:
@@ -97,10 +98,10 @@ def read_schema(name: str, schema: Any) -> SchemaReading:
         validator, specification = _dialect(name, schema)
         validator.check_schema(schema, format_checker=None)
         registry, resolver = _check_references(schema, specification)
-        cost = schema_cost(specification, resolver, schema)
-        if cost is not None and (too_costly := cost.unread()) is not None:
-            return SchemaReading(invalid=too_costly, cost=cost)
-        return SchemaReading(validator=validator(schema, registry=registry), cost=cost)
+        too_costly = too_costly_to_read(specification, resolver, schema)
+        if too_costly is not None:
+            return SchemaReading(invalid=too_costly)
+        return SchemaReading(validator=counted(validator)(schema, registry=registry))
     except SchemaError as error:
         return SchemaReading(invalid=error.message[:_SHOWN])
     except _UnreadError as error:
