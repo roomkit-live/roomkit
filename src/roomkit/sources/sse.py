@@ -195,8 +195,8 @@ class SSESource(BaseSourceProvider):
         """Connect and start receiving SSE events.
 
         Returns when the stream ends and ``reconnect`` is off, or once
-        :meth:`stop` has closed the connection: a stop is no error, leaves
-        the status ``STOPPED`` and is never followed by a reconnection.
+        :meth:`stop` has closed the connection, with the status ``STOPPED``:
+        a stop is no error and is never followed by a reconnection.
         """
         self._reset_stop()
         self._set_status(SourceStatus.CONNECTING)
@@ -221,10 +221,8 @@ class SSESource(BaseSourceProvider):
                         backoff = 1.0  # Reset once a stream is accepted
 
                         await self._receive_loop(event_source, emit)
-                        if self._should_stop():
+                        if self._should_stop() or not self._reconnect:
                             break
-                        if not self._reconnect:
-                            return
 
             except asyncio.CancelledError:
                 raise
@@ -239,7 +237,8 @@ class SSESource(BaseSourceProvider):
             finally:
                 self._client = None
 
-        # A stop may have raced the connection's own CONNECTED.
+        # A stop may have raced the connection's own CONNECTED; a stream
+        # that ended without reconnect is no longer connected either.
         self._set_status(SourceStatus.STOPPED)
 
     def _connection_client(self) -> httpx2.AsyncClient:

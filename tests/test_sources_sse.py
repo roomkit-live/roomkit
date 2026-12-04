@@ -547,6 +547,15 @@ class TestSSESourceOnTheWire:
         assert stream.last_event_ids == ["e0", "e1"]
         assert source.last_event_id == "e2"
 
+    async def test_a_stream_that_ends_leaves_the_source_stopped(self) -> None:
+        """Without reconnect, start() returns once the stream ends: the
+        source is no longer connected (RMK-2389)."""
+        async with _event_stream(_event("e1", "hi")) as stream:
+            source = SSESource(stream.url, "sse")
+            await asyncio.wait_for(source.start(_emit), 1)
+
+        assert source.status is SourceStatus.STOPPED
+
     async def test_comments_retry_and_multi_line_data(self) -> None:
         seen: list[tuple[str, str, str | None]] = []
 
