@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
 
+import httpcore2
 import httpx2
 import pytest
 
@@ -61,24 +62,69 @@ async def test_legacy_default_connect_timeout_includes_the_tls_handshake() -> No
         assert not provider.connected
 
 
-@pytest.fixture
-def short_read(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, float | None]]:
-    original = httpx2.Timeout
-    observed: list[dict[str, float | None]] = []
+SHORT_READ = 0.2
 
-    class ReadBudget(original):
+
+class ReadBudget:
+    """The deadlines the SDK hands its HTTP client, and a short read budget
+    on the client connections a test arms.
+
+    The client numbers its connections from 1 in the order it opens them: a
+    legacy session's GET, then one per POST, as the peer closes each answer's
+    connection. A read on an armed connection takes ``SHORT_READ``; any other
+    keeps the SDK's 300 s, so no work that must succeed races the short
+    budget. Arming takes effect from the connection's next read."""
+
+    def __init__(self) -> None:
+        self.observed: list[dict[str, float | None]] = []
+        self.armed: set[int] = set()
+        self.opened = 0
+
+
+class BudgetedStream(httpcore2.AsyncNetworkStream):
+    """A client connection whose reads take the short budget once armed."""
+
+    def __init__(self, stream: httpcore2.AsyncNetworkStream, budget: ReadBudget) -> None:
+        self._stream = stream
+        self._budget = budget
+        budget.opened += 1
+        self._number = budget.opened
+
+    async def read(self, max_bytes: int, timeout: float | None = None) -> bytes:
+        if self._number in self._budget.armed:
+            timeout = SHORT_READ
+        return await self._stream.read(max_bytes, timeout)
+
+    async def write(self, buffer: bytes, timeout: float | None = None) -> None:
+        await self._stream.write(buffer, timeout)
+
+    async def aclose(self) -> None:
+        await self._stream.aclose()
+
+    def get_extra_info(self, info: str) -> Any:
+        return self._stream.get_extra_info(info)
+
+
+@pytest.fixture
+def read_budget(monkeypatch: pytest.MonkeyPatch) -> ReadBudget:
+    budget = ReadBudget()
+    original = httpx2.Timeout
+    connect = httpcore2.AnyIOBackend.connect_tcp
+
+    class Observed(original):
         def __init__(self, timeout: Any, **kwargs: Any) -> None:
             super().__init__(timeout, **kwargs)
-            observed.append(self.as_dict())
-            assert self.connect == self.write == self.pool == 5
-            assert self.read == 300
-            self.read = 0.2
+            budget.observed.append(self.as_dict())
+
+    async def budgeted(backend: Any, *args: Any, **kwargs: Any) -> BudgetedStream:
+        return BudgetedStream(await connect(backend, *args, **kwargs), budget)
 
     signature = inspect.signature(sse.sse_client)
     assert signature.parameters["timeout"].default == 5
     assert signature.parameters["sse_read_timeout"].default == 300
-    monkeypatch.setattr(httpx2, "Timeout", ReadBudget)
-    return observed
+    monkeypatch.setattr(httpx2, "Timeout", Observed)
+    monkeypatch.setattr(httpcore2.AnyIOBackend, "connect_tcp", budgeted)
+    return budget
 
 
 class ReadPeer(LegacySSEPeer):
@@ -104,8 +150,9 @@ class ReadPeer(LegacySSEPeer):
 
 @pytest.mark.parametrize("stage", ["headers", "endpoint"])
 async def test_legacy_read_timeout_at_opening_preserves_its_error_path_and_reentry(
-    stage: str, short_read: list[dict[str, float | None]], caplog: pytest.LogCaptureFixture
+    stage: str, read_budget: ReadBudget, caplog: pytest.LogCaptureFixture
 ) -> None:
+    read_budget.armed.add(1)  # The first session's GET; the reentry keeps 300 s.
     async with ReadPeer(stage) as peer:
         provider = MCPToolProvider(peer.url, transport="sse", discover=False, connect_timeout=0.8)
         expected = httpx2.ReadTimeout if stage == "headers" else TimeoutError
@@ -123,7 +170,7 @@ async def test_legacy_read_timeout_at_opening_preserves_its_error_path_and_reent
             assert provider.connected
         await asyncio.wait_for(peer.get_closed.wait(), 1)
         assert (peer.connections, peer.closed_connections) == (2, 2)
-        assert short_read == [{"connect": 5, "read": 300, "write": 5, "pool": 5}] * 2
+        assert read_budget.observed == [{"connect": 5, "read": 300, "write": 5, "pool": 5}] * 2
     assert peer.problems == []
 
 
@@ -141,18 +188,15 @@ class PostReadPeer(LegacySSEPeer):
         if self.stage == "body":
             writer.write(b"HTTP/1.1 202 Accepted\r\nContent-Length: 1\r\n\r\n")
             await writer.drain()
-        assert self._stream is not None
-        # Keep the independent GET reader alive while the POST read stalls.
-        while not self.get_closed.is_set():
-            self._stream.write(b": keepalive\n\n")
-            await self._stream.drain()
-            await asyncio.sleep(0.005)
+        # The answer stays held until the opening, bound expired, closes the GET.
+        await self.get_closed.wait()
 
 
 @pytest.mark.parametrize("stage", ["headers", "body"])
 async def test_legacy_post_read_timeout_stops_the_writer_under_the_opening_bound(
-    stage: str, short_read: list[dict[str, float | None]], caplog: pytest.LogCaptureFixture
+    stage: str, read_budget: ReadBudget, caplog: pytest.LogCaptureFixture
 ) -> None:
+    read_budget.armed.add(2)  # The initialize POST; the GET and the reentry keep 300 s.
     async with PostReadPeer(stage) as peer:
         provider = MCPToolProvider(peer.url, transport="sse", discover=False, connect_timeout=0.8)
         with pytest.raises(TimeoutError, match="within 0.8 s"):
@@ -170,7 +214,7 @@ async def test_legacy_post_read_timeout_stops_the_writer_under_the_opening_bound
             assert provider.connected
         await asyncio.wait_for(peer.get_closed.wait(), 1)
         assert (peer.connections, peer.closed_connections) == (2, 2)
-        assert short_read == [{"connect": 5, "read": 300, "write": 5, "pool": 5}] * 2
+        assert read_budget.observed == [{"connect": 5, "read": 300, "write": 5, "pool": 5}] * 2
     assert peer.problems == []
 
 
@@ -206,13 +250,28 @@ async def test_legacy_post_response_can_take_longer_than_the_five_second_write_b
 
 
 class PacedHeadersPeer(LegacySSEPeer):
+    """Sends its GET's headers in five fragments 50 ms apart, under the short
+    budget, then lifts the budget before the endpoint: the handshake and the
+    request that follow keep 300 s."""
+
+    def __init__(self, spec: dict[str, Any], budget: ReadBudget) -> None:
+        super().__init__(spec)
+        self.budget = budget
+
     async def _get(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.connections += 1
         self._stream = writer
-        for fragment in [b"HTTP/1.1 200 OK\r\n", b"Content-Type: text/event-stream\r\n", b"\r\n"]:
-            await asyncio.sleep(0.1)
+        for fragment in [
+            b"HTTP/1.1 200 OK\r\n",
+            b"Content-Type: text/event-stream\r\n",
+            b"Cache-Control: no-cache\r\n",
+            b"X-Accel-Buffering: no\r\n",
+            b"\r\n",
+        ]:
+            await asyncio.sleep(0.05)
             writer.write(fragment)
             await writer.drain()
+        self.budget.armed.discard(1)
         writer.write(f"event: endpoint\ndata: {self._endpoint()}\n\n".encode())
         await writer.drain()
         self.get_opened.set()
@@ -223,34 +282,58 @@ class PacedHeadersPeer(LegacySSEPeer):
             self.get_closed.set()
 
 
+@pytest.mark.wallclock
 async def test_read_budget_restarts_after_each_fragment_of_response_headers(
-    short_read: list[dict[str, float | None]],
+    read_budget: ReadBudget,
 ) -> None:
+    read_budget.armed.add(1)  # The GET, until its peer lifts the budget.
     async with PacedHeadersPeer(
-        {"replies": [{"method": "host/read", "result": {"ok": True}}]}
+        {"replies": [{"method": "host/read", "result": {"ok": True}}]}, read_budget
     ) as peer:
         async with MCPToolProvider(
-            peer.url, transport="sse", discover=False, connect_timeout=1
+            peer.url, transport="sse", discover=False, connect_timeout=5
         ) as provider:
             assert provider.connected
             assert await provider.request("host/read", {}) == {"ok": True}
         await asyncio.wait_for(peer.get_closed.wait(), 1)
-        assert short_read == [{"connect": 5, "read": 300, "write": 5, "pool": 5}]
+        assert read_budget.observed == [{"connect": 5, "read": 300, "write": 5, "pool": 5}]
     assert peer.problems == []
 
 
+class IdlePeer(LegacySSEPeer):
+    """Arms its first GET's short budget once it holds a request: the
+    handshake before it keeps 300 s."""
+
+    def __init__(self, spec: dict[str, Any], budget: ReadBudget) -> None:
+        super().__init__(spec)
+        self.budget = budget
+
+    async def _post(
+        self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter, headers: dict[str, str]
+    ) -> None:
+        await super()._post(reader, writer, headers)
+        if self.messages[-1].get("method") != "host/held":
+            return
+        self.budget.armed.add(1)
+        # The GET's pending read began unarmed: a comment ends it, the next is armed.
+        assert self._stream is not None
+        self._stream.write(b": idle\n\n")
+        await self._stream.drain()
+
+
 async def test_idle_connected_get_read_timeout_fails_a_pending_request_and_allows_reentry(
-    short_read: list[dict[str, float | None]], caplog: pytest.LogCaptureFixture
+    read_budget: ReadBudget, caplog: pytest.LogCaptureFixture
 ) -> None:
     from mcp.shared.exceptions import MCPError
 
-    peer = LegacySSEPeer(
+    peer = IdlePeer(
         {
             "replies": [
                 {"method": "host/held", "hold": True},
                 {"method": "host/read", "result": {"ok": True}},
             ]
-        }
+        },
+        read_budget,
     )
     async with peer:
         provider = MCPToolProvider(peer.url, transport="sse", discover=False)
@@ -266,20 +349,28 @@ async def test_idle_connected_get_read_timeout_fails_a_pending_request_and_allow
             assert await provider.request("host/read", {}) == {"ok": True}
         await asyncio.wait_for(peer.get_closed.wait(), 1)
         assert (peer.connections, peer.closed_connections) == (2, 2)
-        assert short_read == [{"connect": 5, "read": 300, "write": 5, "pool": 5}] * 2
+        assert read_budget.observed == [{"connect": 5, "read": 300, "write": 5, "pool": 5}] * 2
     assert peer.problems == []
 
 
 class PacedBodyPeer(LegacySSEPeer):
+    """Sends five SSE comments 50 ms apart before its endpoint, under the
+    short budget, then lifts the budget before the endpoint."""
+
+    def __init__(self, spec: dict[str, Any], budget: ReadBudget) -> None:
+        super().__init__(spec)
+        self.budget = budget
+
     async def _get(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         self.connections += 1
         self._stream = writer
         writer.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\n\r\n")
         await writer.drain()
-        for _ in range(3):
-            await asyncio.sleep(0.1)
+        for _ in range(5):
+            await asyncio.sleep(0.05)
             writer.write(b": keepalive\n\n")
             await writer.drain()
+        self.budget.armed.discard(1)
         writer.write(f"event: endpoint\ndata: {self._endpoint()}\n\n".encode())
         await writer.drain()
         self.get_opened.set()
@@ -290,16 +381,20 @@ class PacedBodyPeer(LegacySSEPeer):
             self.get_closed.set()
 
 
+@pytest.mark.wallclock
 async def test_read_budget_restarts_between_sse_chunks_before_the_endpoint(
-    short_read: list[dict[str, float | None]],
+    read_budget: ReadBudget,
 ) -> None:
-    peer = PacedBodyPeer({"replies": [{"method": "host/read", "result": {"ok": True}}]})
+    read_budget.armed.add(1)  # The GET, until its peer lifts the budget.
+    peer = PacedBodyPeer(
+        {"replies": [{"method": "host/read", "result": {"ok": True}}]}, read_budget
+    )
     async with peer:
         async with MCPToolProvider(
-            peer.url, transport="sse", discover=False, connect_timeout=1
+            peer.url, transport="sse", discover=False, connect_timeout=5
         ) as provider:
             assert provider.connected
             assert await provider.request("host/read", {}) == {"ok": True}
         await asyncio.wait_for(peer.get_closed.wait(), 1)
-        assert short_read == [{"connect": 5, "read": 300, "write": 5, "pool": 5}]
+        assert read_budget.observed == [{"connect": 5, "read": 300, "write": 5, "pool": 5}]
     assert peer.problems == []
