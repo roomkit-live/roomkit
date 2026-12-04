@@ -148,6 +148,8 @@ class TestSendGridProvider:
 
     @pytest.mark.asyncio
     async def test_send_rich_content_as_html(self) -> None:
+        """A rich text that gives no plain text is sent as HTML alone: none
+        is derived from its HTML (RMK-2415)."""
         transport = _MockTransport()
         provider = SendGridProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
@@ -365,6 +367,35 @@ class TestSendGridMedia:
                 {"content": _bodies("Look:\nhere", None)},
                 id="composite-of-texts",
             ),
+            # A rich text's plain text is its line of the plain-text body,
+            # the HTML's alternative, alone and in a composite (RMK-2415).
+            pytest.param(
+                RichContent(body="<p>Hi</p>", format="html", plain_text="Hi"),
+                {"content": _bodies("Hi", "<p>Hi</p>")},
+                id="rich-text-with-its-plain-text",
+            ),
+            pytest.param(
+                CompositeContent(
+                    parts=[
+                        RichContent(body="<p>Hi</p>", format="html", plain_text="Hi"),
+                        MediaContent(
+                            url=f"data:application/pdf;base64,{_PDF}", mime_type="application/pdf"
+                        ),
+                    ]
+                ),
+                {
+                    "content": _bodies("Hi\nattachment.pdf", "<p>Hi</p>\n<p>attachment.pdf</p>"),
+                    "attachments": [
+                        {
+                            "content": _PDF,
+                            "type": "application/pdf",
+                            "filename": "attachment.pdf",
+                            "disposition": "attachment",
+                        }
+                    ],
+                },
+                id="rich-text-with-its-plain-text-and-a-document",
+            ),
         ],
     )
     async def test_an_email_carries_every_part_in_order(
@@ -417,10 +448,11 @@ class TestSendGridMedia:
         assert transport.requests == []
 
     async def test_a_composite_reaches_sendgrid_through_the_kit(self) -> None:
-        """Through the kit, as an integrator sends it: a text, a picture
-        given as a ``data:`` URI and a document's link reach SendGrid as one
-        email, in order, and the delivery succeeds, where it failed with
-        ``empty_message``."""
+        """Through the kit, as an integrator sends it: a rich text, a
+        picture given as a ``data:`` URI and a document's link reach
+        SendGrid as one email, in order, the rich text's plain text its line
+        of the plain-text body, and the delivery succeeds, where it failed
+        with ``empty_message``."""
         transport = _MockTransport("msg-kit")
         provider = SendGridProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
@@ -435,7 +467,9 @@ class TestSendGridMedia:
         )
         content = CompositeContent(
             parts=[
-                TextContent(body="Your receipt"),
+                RichContent(
+                    body="<p><b>Your receipt</b></p>", format="html", plain_text="Your receipt"
+                ),
                 MediaContent(url=f"data:image/png;base64,{_PNG}", mime_type="image/png"),
                 MediaContent(url=_REPORT, mime_type="application/pdf", filename="report.pdf"),
             ]
@@ -449,7 +483,7 @@ class TestSendGridMedia:
         assert body["personalizations"] == [{"to": [{"email": "alice@example.com"}]}]
         assert body["content"] == _bodies(
             f"Your receipt\nattachment.png\n{_REPORT}",
-            "<p>Your receipt</p>\n"
+            "<p><b>Your receipt</b></p>\n"
             '<p><img src="cid:image-1" alt=""></p>\n'
             f'<p><a href="{_REPORT}">report.pdf</a></p>',
         )

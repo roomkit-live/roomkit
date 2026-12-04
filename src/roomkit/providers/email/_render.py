@@ -57,7 +57,9 @@ def render_email(content: EventContent, *, inline_pictures: bool = True) -> Emai
 
     A text, a system message or a template is a line of the plain text and
     a paragraph of the HTML; a rich text is its body in the HTML, as it is
-    sent alone; a media is written as the module says, after its caption. A
+    sent alone, and its ``plain_text``, when it gives one, its line of the
+    plain text, the HTML's alternative (none is derived from its HTML); a
+    media is written as the module says, after its caption. A
     composite's parts are written in order, its own composites' included,
     one line or one HTML block each. The HTML body is written only when a
     part needs it (a rich text, a link, a picture shown inline): text alone
@@ -101,9 +103,7 @@ class _Writer:
         if isinstance(part, MediaContent):
             self._media(part)
         elif isinstance(part, RichContent):
-            if part.body:
-                self._html.append(part.body)
-                self._html_needed = True
+            self._rich(part)
         elif isinstance(part, _TEXTUAL) and part.body:
             self._text.append(part.body)
             self._html.append(f"<p>{_escaped(part.body)}</p>")
@@ -114,6 +114,13 @@ class _Writer:
             html="\n".join(self._html) if self._html_needed else "",
             files=self._files,
         )
+
+    def _rich(self, rich: RichContent) -> None:
+        if rich.plain_text:
+            self._text.append(rich.plain_text)
+        if rich.body:
+            self._html.append(rich.body)
+            self._html_needed = True
 
     def _media(self, media: MediaContent) -> None:
         if is_link(media.url):

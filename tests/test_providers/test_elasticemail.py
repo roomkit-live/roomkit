@@ -140,6 +140,8 @@ class TestElasticEmailProvider:
 
     @pytest.mark.asyncio
     async def test_send_rich_content_as_html(self) -> None:
+        """A rich text that gives no plain text is sent as HTML alone: none
+        is derived from its HTML (RMK-2415)."""
         transport = _MockTransport(_success_response())
         provider = ElasticEmailProvider(_config())
         provider._client = httpx2.AsyncClient(transport=transport)
@@ -154,8 +156,8 @@ class TestElasticEmailProvider:
         result = await provider.send(event, to="user@example.com")
 
         assert result.success is True
-        body = transport.requests[0].content.decode()
-        assert "bodyHtml" in body
+        fields, _ = _form(transport.requests[0])
+        assert (fields["bodyText"], fields["bodyHtml"]) == ("", "<h1>Hello</h1>")
 
     @pytest.mark.asyncio
     async def test_send_overrides_from_address(self) -> None:
@@ -284,6 +286,29 @@ class TestElasticEmailMedia:
                 [],
                 id="composite-of-texts",
             ),
+            # A rich text's plain text is its line of the plain-text body,
+            # the HTML's alternative, alone and in a composite (RMK-2415).
+            pytest.param(
+                RichContent(body="<p>Hi</p>", format="html", plain_text="Hi"),
+                "Hi",
+                "<p>Hi</p>",
+                [],
+                id="rich-text-with-its-plain-text",
+            ),
+            pytest.param(
+                CompositeContent(
+                    parts=[
+                        RichContent(body="<p>Hi</p>", format="html", plain_text="Hi"),
+                        MediaContent(
+                            url=f"data:application/pdf;base64,{_PDF}", mime_type="application/pdf"
+                        ),
+                    ]
+                ),
+                "Hi\nattachment.pdf",
+                "<p>Hi</p>\n<p>attachment.pdf</p>",
+                [("filefoobarname", "attachment.pdf", "application/pdf", _PDF_BYTES)],
+                id="rich-text-with-its-plain-text-and-a-document",
+            ),
         ],
     )
     async def test_an_email_carries_every_part_in_order(
@@ -329,9 +354,10 @@ class TestElasticEmailMedia:
         assert transport.requests == []
 
     async def test_a_composite_reaches_elastic_email_through_the_kit(self) -> None:
-        """Through the kit, as an integrator sends it: a text, a document
-        given as a ``data:`` URI and a picture's link reach Elastic Email as
-        one email, in order, and the delivery succeeds, where it failed with
+        """Through the kit, as an integrator sends it: a rich text, a
+        document given as a ``data:`` URI and a picture's link reach Elastic
+        Email as one email, in order, the rich text's plain text its line of
+        the plain-text body, and the delivery succeeds, where it failed with
         ``empty_message``."""
         transport = _MockTransport(_success_response("txn-kit"))
         provider = ElasticEmailProvider(_config())
@@ -347,7 +373,9 @@ class TestElasticEmailMedia:
         )
         content = CompositeContent(
             parts=[
-                TextContent(body="Your receipt"),
+                RichContent(
+                    body="<p><b>Your receipt</b></p>", format="html", plain_text="Your receipt"
+                ),
                 MediaContent(
                     url=f"data:application/pdf;base64,{_PDF}",
                     mime_type="application/pdf",
@@ -365,7 +393,7 @@ class TestElasticEmailMedia:
         assert fields["to"] == "alice@example.com"
         assert fields["bodyText"] == f"Your receipt\nreceipt.pdf\n{_PICTURE}"
         assert fields["bodyHtml"] == (
-            "<p>Your receipt</p>\n"
+            "<p><b>Your receipt</b></p>\n"
             "<p>receipt.pdf</p>\n"
             '<p><img src="https://cdn.example.com/a.png?w=1&amp;h=2" alt=""></p>'
         )

@@ -6863,7 +6863,7 @@ email = EmailChannel("email-sg", provider=SendGridProvider(SendGridConfig(
 
 Both providers send an event the same way:
 
-- An event is one email, a composite's parts in order, one line of the plain text and one block of the HTML each. A text alone is sent as plain text, a rich text alone as HTML.
+- An event is one email, a composite's parts in order, one line of the plain text and one block of the HTML each. A text alone is sent as plain text. A rich text is its body in the HTML and its `plain_text`, when given, its line of the plain text, the HTML's alternative; a rich text without one is sent as HTML alone, none derived from its HTML.
 - A media given by an http(s) link is written in the bodies, never downloaded: its URL in the text and, in the HTML, a picture shown by `<img src>` or another file linked. A `data:` URI's bytes are attached; a file without a name is attached as `attachment.<subtype>`. A caption goes before its media.
 - SendGrid shows a `data:` picture in the HTML by its `cid:` (`disposition` `inline`, `content_id` `image-1`, ...). Elastic Email attaches it as any other file, since it documents no way to place an attached file in the HTML; a request that carries a file is sent as `multipart/form-data`.
 - A reference (RFC §6.4) or a `data:` URI that does not decode is refused with `invalid_media`, and an event with nothing to send with `empty_message`, final, before any request.
