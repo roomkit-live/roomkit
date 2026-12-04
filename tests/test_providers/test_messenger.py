@@ -44,11 +44,6 @@ class _MockTransport(httpx2.AsyncBaseTransport):
         return httpx2.Response(self._status, json=self._data, request=request)
 
 
-class _TimeoutTransport(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ReadTimeout("timed out")
-
-
 class TestMessengerConfig:
     def test_defaults(self) -> None:
         cfg = _config()
@@ -114,17 +109,6 @@ class TestFacebookMessengerProvider:
         assert result.success is False
         assert result.error == "graph_190"
         assert result.metadata["message"] == "Invalid token"
-
-    @pytest.mark.asyncio
-    async def test_send_timeout(self) -> None:
-        provider = FacebookMessengerProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
-
-        event = make_event(body="timeout")
-        result = await provider.send(event, to="user-1")
-
-        assert result.success is False
-        assert result.error == "timeout"
 
 
 class TestParseMessengerWebhook:

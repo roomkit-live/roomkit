@@ -204,18 +204,6 @@ class TestWebhookHTTPProvider:
         assert result.success is False
         assert result.error == "empty_message"
 
-    async def test_send_timeout(self) -> None:
-        config = HTTPProviderConfig(webhook_url="https://example.com/hook")
-        provider = WebhookHTTPProvider(config)
-
-        provider._client = AsyncMock()
-        provider._client.post = AsyncMock(side_effect=httpx2.TimeoutException("timeout"))
-
-        result = await provider.send(_make_event(), to="user-123")
-
-        assert result.success is False
-        assert result.error == "timeout"
-
     async def test_send_http_error(self) -> None:
         config = HTTPProviderConfig(webhook_url="https://example.com/hook")
         provider = WebhookHTTPProvider(config)

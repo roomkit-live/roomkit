@@ -66,11 +66,6 @@ class _MockTransport(httpx2.AsyncBaseTransport):
         return httpx2.Response(200, json=data, request=request)
 
 
-class _TimeoutTransport(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ReadTimeout("timed out")
-
-
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
@@ -172,18 +167,6 @@ class TestVoiceMeUpSMSProvider:
 
         assert result.success is False
         assert result.error == "permission_refused"
-
-    @pytest.mark.asyncio
-    async def test_send_sms_network_error(self) -> None:
-        cfg = _config()
-        provider = VoiceMeUpSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
-
-        event = make_event(body="timeout")
-        result = await provider.send(event, to="+15145559999")
-
-        assert result.success is False
-        assert result.error == "timeout"
 
     @pytest.mark.asyncio
     async def test_send_mms_with_caption(self) -> None:

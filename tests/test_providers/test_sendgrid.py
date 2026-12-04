@@ -62,11 +62,6 @@ class _RateLimitTransport(httpx2.AsyncBaseTransport):
         return httpx2.Response(429, request=request)
 
 
-class _TimeoutTransport(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ReadTimeout("timed out")
-
-
 class TestSendGridConfig:
     def test_defaults(self) -> None:
         cfg = _config()
@@ -181,17 +176,6 @@ class TestSendGridProvider:
 
         assert result.success is False
         assert result.error == "rate_limit"
-
-    @pytest.mark.asyncio
-    async def test_send_timeout(self) -> None:
-        provider = SendGridProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
-
-        event = make_event(body="timeout")
-        result = await provider.send(event, to="user@example.com")
-
-        assert result.success is False
-        assert result.error == "timeout"
 
     @pytest.mark.asyncio
     async def test_send_http_status_error(self) -> None:

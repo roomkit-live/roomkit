@@ -115,22 +115,6 @@ class TestTelnyxRCSProvider:
         assert result.channel_used == "sms"
         assert result.fallback is True
 
-    async def test_send_timeout(self, config: TelnyxRCSConfig) -> None:
-        """Timeout returns error."""
-
-        def raise_timeout(req: httpx2.Request) -> httpx2.Response:
-            raise httpx2.TimeoutException("timeout")
-
-        transport = httpx2.MockTransport(raise_timeout)
-        provider = TelnyxRCSProvider(config)
-        provider._client = httpx2.AsyncClient(transport=transport)
-
-        event = make_event(body="Hello")
-        result = await provider.send(event, to="+15145551234")
-
-        assert result.success is False
-        assert result.error == "timeout"
-
     async def test_send_auth_error(self, config: TelnyxRCSConfig) -> None:
         """401 returns auth_error."""
         transport = httpx2.MockTransport(

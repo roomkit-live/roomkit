@@ -19,34 +19,16 @@ from __future__ import annotations
 
 import json
 from collections.abc import Awaitable, Callable
-from typing import Any
 
 import pytest
 
 from roomkit.providers.ai.base import AIContext, AIMessage
-from roomkit.providers.elasticemail import ElasticEmailConfig, ElasticEmailProvider
-from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
-from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
-from roomkit.providers.sendgrid import SendGridConfig, SendGridProvider
-from roomkit.providers.sinch import SinchConfig, SinchSMSProvider
-from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
-from roomkit.providers.telnyx import (
-    TelnyxConfig,
-    TelnyxRCSConfig,
-    TelnyxRCSProvider,
-    TelnyxSMSProvider,
-)
-from roomkit.providers.twilio import (
-    TwilioConfig,
-    TwilioRCSConfig,
-    TwilioRCSProvider,
-    TwilioSMSProvider,
-)
-from roomkit.providers.voicemeup import VoiceMeUpConfig, VoiceMeUpSMSProvider
+from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
 from tests.conftest import make_event
 from tests.environment_proxies import set_proxy_environment, vendor_and_proxy
+from tests.messaging_providers import MESSAGING_PROVIDERS, NUMBER
 
 # An IPv4 range for the vendor, and an IPv6 one beside it, as a host's list
 # holds both: httpx 0.28 refuses the second outright.
@@ -69,9 +51,6 @@ _COMPLETION = json.dumps(
 ).encode()
 
 
-_NUMBER = "+15550001111"
-
-
 async def _openai_generates(vendor: str) -> None:
     provider = OpenAIAIProvider(OpenAIConfig(api_key="k", model="m", base_url=f"{vendor}/v1"))
     try:
@@ -82,11 +61,11 @@ async def _openai_generates(vendor: str) -> None:
 
 async def _twilio_sends(vendor: str) -> None:
     config = TwilioConfig(
-        account_sid="AC1", auth_token="t", from_number=_NUMBER, api_base_url=vendor
+        account_sid="AC1", auth_token="t", from_number=NUMBER, api_base_url=vendor
     )
     provider = TwilioSMSProvider(config)
     try:
-        result = await provider.send(make_event(body="hi"), to=_NUMBER)
+        result = await provider.send(make_event(body="hi"), to=NUMBER)
     finally:
         await provider.close()
     assert result.success, result.error
@@ -113,41 +92,12 @@ async def test_an_address_in_a_no_proxy_range_is_reached_directly(
     assert vendor.requests == [request_line]
 
 
-# Every provider whose HTTP client RoomKit builds on httpx2, as an integrator
-# builds it. Each builds its client when it is built.
-_PROVIDERS: dict[str, Callable[[], Any]] = {
-    "twilio-sms": lambda: TwilioSMSProvider(
-        TwilioConfig(account_sid="AC1", auth_token="t", from_number=_NUMBER)
-    ),
-    "twilio-rcs": lambda: TwilioRCSProvider(
-        TwilioRCSConfig(account_sid="AC1", auth_token="t", messaging_service_sid="MG1")
-    ),
-    "telnyx-sms": lambda: TelnyxSMSProvider(TelnyxConfig(api_key="k", from_number=_NUMBER)),
-    "telnyx-rcs": lambda: TelnyxRCSProvider(TelnyxRCSConfig(api_key="k", agent_id="agent")),
-    "sinch-sms": lambda: SinchSMSProvider(
-        SinchConfig(service_plan_id="sp", api_token="t", from_number=_NUMBER)
-    ),
-    "voicemeup-sms": lambda: VoiceMeUpSMSProvider(
-        VoiceMeUpConfig(username="u", auth_token="t", from_number=_NUMBER)
-    ),
-    "sendgrid": lambda: SendGridProvider(SendGridConfig(api_key="k", from_email="a@example.com")),
-    "elasticemail": lambda: ElasticEmailProvider(
-        ElasticEmailConfig(api_key="k", from_email="a@example.com")
-    ),
-    "messenger": lambda: FacebookMessengerProvider(MessengerConfig(page_access_token="t")),
-    "telegram": lambda: TelegramBotProvider(TelegramConfig(bot_token="t")),
-    "webhook-http": lambda: WebhookHTTPProvider(
-        HTTPProviderConfig(webhook_url="https://93.184.215.14/hook")
-    ),
-}
-
-
-@pytest.mark.parametrize("case", list(_PROVIDERS))
+@pytest.mark.parametrize("case", list(MESSAGING_PROVIDERS))
 async def test_a_provider_builds_under_an_ipv6_range_in_no_proxy(
     case: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_proxy_environment(monkeypatch, no_proxy="fd00::/8")
 
-    provider = _PROVIDERS[case]()
+    provider = MESSAGING_PROVIDERS[case]()
 
     await provider.close()

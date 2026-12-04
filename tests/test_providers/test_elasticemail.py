@@ -41,11 +41,6 @@ class _MockTransport(httpx2.AsyncBaseTransport):
         return httpx2.Response(200, json=self._data, request=request)
 
 
-class _TimeoutTransport(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ReadTimeout("timed out")
-
-
 class _StatusErrorTransport(httpx2.AsyncBaseTransport):
     def __init__(self, status_code: int = 500) -> None:
         self._status_code = status_code
@@ -115,17 +110,6 @@ class TestElasticEmailProvider:
 
         assert result.success is False
         assert result.error == "Invalid API key"
-
-    @pytest.mark.asyncio
-    async def test_send_timeout(self) -> None:
-        provider = ElasticEmailProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
-
-        event = make_event(body="timeout")
-        result = await provider.send(event, to="user@example.com")
-
-        assert result.success is False
-        assert result.error == "timeout"
 
     @pytest.mark.asyncio
     async def test_send_http_status_error(self) -> None:

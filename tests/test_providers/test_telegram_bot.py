@@ -51,11 +51,6 @@ class _MockTransport(httpx2.AsyncBaseTransport):
         return httpx2.Response(self._status, json=self._data, request=request)
 
 
-class _TimeoutTransport(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ReadTimeout("timed out")
-
-
 class _BytesTransport(httpx2.AsyncBaseTransport):
     """Serves raw bytes — the shape of a Telegram file download, not JSON."""
 
@@ -237,17 +232,6 @@ class TestTelegramBotProvider:
         assert result.metadata["description"] == "Unauthorized"
 
     @pytest.mark.asyncio
-    async def test_send_timeout(self) -> None:
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
-
-        event = make_event(body="timeout")
-        result = await provider.send(event, to="12345")
-
-        assert result.success is False
-        assert result.error == "timeout"
-
-    @pytest.mark.asyncio
     async def test_close(self) -> None:
         provider = TelegramBotProvider(_config())
         await provider.close()
@@ -290,13 +274,6 @@ class TestTelegramInboundFiles:
         provider._client = httpx2.AsyncClient(transport=transport)
 
         assert await provider.get_file("huge_file_id") is None
-
-    @pytest.mark.asyncio
-    async def test_get_file_timeout_returns_none(self) -> None:
-        provider = TelegramBotProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
-
-        assert await provider.get_file("some_file_id") is None
 
     @pytest.mark.asyncio
     async def test_get_file_missing_path_returns_none(self) -> None:

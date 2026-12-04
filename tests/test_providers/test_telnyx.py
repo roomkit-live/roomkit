@@ -68,11 +68,6 @@ class _MockTransport(httpx2.AsyncBaseTransport):
         )
 
 
-class _TimeoutTransport(httpx2.AsyncBaseTransport):
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        raise httpx2.ReadTimeout("timed out")
-
-
 # ---------------------------------------------------------------------------
 # Tests
 # ---------------------------------------------------------------------------
@@ -168,18 +163,6 @@ class TestTelnyxSMSProvider:
         assert result.success is False
         assert result.error == "telnyx_40003"
         assert result.metadata.get("message") == "Invalid phone number"
-
-    @pytest.mark.asyncio
-    async def test_send_sms_timeout(self) -> None:
-        cfg = _config()
-        provider = TelnyxSMSProvider(cfg)
-        provider._client = httpx2.AsyncClient(transport=_TimeoutTransport())
-
-        event = make_event(body="timeout")
-        result = await provider.send(event, to="+15145559999")
-
-        assert result.success is False
-        assert result.error == "timeout"
 
     @pytest.mark.asyncio
     async def test_from_number_override(self) -> None:
