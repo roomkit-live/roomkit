@@ -8,8 +8,6 @@ lazily only where its types are needed (embeds, file uploads, replies).
 
 from __future__ import annotations
 
-import base64
-import binascii
 import io
 import logging
 import time
@@ -26,7 +24,7 @@ from roomkit.models.event import (
 )
 from roomkit.providers.discord.base import DiscordProvider
 from roomkit.providers.http_errors import final_refusal, partly_sent, refused_with_status
-from roomkit.providers.utils import exception_text
+from roomkit.providers.utils import exception_text, parse_data_uri
 from roomkit.sources.base import SourceStatus
 from roomkit.telemetry.noop import NoopTelemetryProvider
 
@@ -261,12 +259,11 @@ def _discord_id(value: str) -> int:
 
 
 def _data_uri_bytes(uri: str) -> bytes | None:
-    """The bytes a ``data:<mime>;base64,<payload>`` URI holds, or None
-    when its payload does not decode."""
-    _, _, payload = uri.partition(",")
+    """The bytes a ``data:`` URI holds, read as every provider reads one
+    (:func:`parse_data_uri`), or None when it does not read."""
     try:
-        return base64.b64decode(payload)
-    except (binascii.Error, ValueError):
+        return parse_data_uri(uri)[1]
+    except ValueError:
         return None
 
 
@@ -297,7 +294,7 @@ def _fitted_caption(caption: str, url: str) -> str:
 
 
 def _decode_data_uri(uri: str, filename: str | None) -> Any:
-    """Decode a ``data:<mime>;base64,<payload>`` URI into a ``discord.File``."""
+    """Decode a ``data:`` URI into a ``discord.File``."""
     import discord
 
     raw = _data_uri_bytes(uri)

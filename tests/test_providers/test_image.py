@@ -366,6 +366,25 @@ def test_parse_data_uri_repairs_missing_padding() -> None:
     assert parse_data_uri("data:image/png;base64,QUJDMQ==") == ("image/png", b"ABC1")
 
 
+@pytest.mark.parametrize(
+    ("url", "data"),
+    [
+        ("data:text/plain,abcd", b"abcd"),  # base64 would read 3 other bytes
+        ("data:text/plain;charset=utf-8,caf%C3%A9%20au%20lait", "café au lait".encode()),
+        ("data:image/png,%89PNG%0D%0A%1A%0A", b"\x89PNG\r\n\x1a\n"),
+        ("data:text/plain,not*base64", b"not*base64"),
+        ("data:text/plain,100%", b"100%"),  # an escape that is none stays
+        ("data:text/plain;base64;charset=utf-8,QUJD", b"QUJD"),  # the marker comes last
+        ("data:image/png;BASE64,QUJD", b"ABC"),
+        ("data:image/png; base64 ,QUJD", b"ABC"),
+    ],
+)
+def test_parse_data_uri_reads_base64_only_where_the_header_says_so(url: str, data: bytes) -> None:
+    """RFC 2397: a payload is base64 under ``;base64``, percent-encoded
+    octets otherwise."""
+    assert parse_data_uri(url)[1] == data
+
+
 def test_parse_data_uri_takes_the_media_type_from_the_header_then_the_fallback() -> None:
     assert (
         parse_data_uri("data:image/jpeg;base64,QUJD", fallback_mime="image/png")[0] == "image/jpeg"
@@ -380,6 +399,9 @@ def test_parse_data_uri_takes_the_media_type_from_the_header_then_the_fallback()
         ("https://example.com/a.png", "expected a data: URI"),
         ("data:image/png;base64,", "no payload"),
         ("data:image/png;base64,  \n ", "no payload"),
+        ("data:image/png;base64", "no payload"),
+        ("data:text/plain,", "no payload"),
+        ("data:text/plain", "no payload"),
         ("data:image/png;base64,not*base64", "not valid base64"),
         ("data:image/png;base64,QUJDM", "not valid base64"),  # a length no padding completes
         ("data:image/png;base64,QUJD-_==", "not valid base64"),  # the URL-safe alphabet

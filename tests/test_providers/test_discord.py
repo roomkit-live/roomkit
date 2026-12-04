@@ -570,7 +570,7 @@ class TestDiscordBotProvider:
         source = _make_source()
         content: Any = TextContent(body="hi")
         if refusal == "invalid_media":
-            content = MediaContent(url="data:image/png;base64,abc", mime_type="image/png")
+            content = MediaContent(url="data:image/png;base64,QUJDM", mime_type="image/png")
         else:
             source.client.get_channel = MagicMock(return_value=None)
             source.client.fetch_channel = AsyncMock(
@@ -605,6 +605,35 @@ class TestDiscordBotProvider:
         assert stored is not None
         failed = stored.delivery_results["discord-main"]
         assert (failed["error"]["code"], failed["error"]["retryable"]) == (refusal, False)
+
+    async def test_a_text_data_uri_reaches_discord_as_its_bytes_through_the_kit(self) -> None:
+        """Through the kit, as an integrator sends it: a ``data:`` URI not
+        marked ``;base64`` is percent-encoded text (RFC 2397), uploaded as
+        its bytes, where it was read as base64 and refused or garbled."""
+        channel = _make_channel_mock()
+        discord_channel = DiscordChannel(
+            "discord-main", provider=DiscordBotProvider(_make_source(channel=channel))
+        )
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(discord_channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1", "discord-main", metadata={discord_channel.recipient_key: "999"}
+        )
+        content = MediaContent(
+            url="data:text/plain;charset=utf-8,caf%C3%A9%20au%20lait",
+            mime_type="text/plain",
+            filename="note.txt",
+        )
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+        assert stored is not None
+        assert stored.delivery_results == {}
+        file = channel.send.call_args.kwargs["file"]
+        assert (file.filename, file.fp.read()) == ("note.txt", "café au lait".encode())
 
     async def test_reply_sets_reference(self) -> None:
         source = _make_source()
@@ -719,16 +748,25 @@ class TestDiscordBotProvider:
         assert "retryable" not in result.metadata
 
     @pytest.mark.parametrize("in_composite", [False, True])
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            "QUJD!!MTIz",  # outside the alphabet: was uploaded, the "!!" skipped
+            "QU=JD",  # padding inside: was uploaded cut at it
+            "",  # was uploaded as an empty file
+            "QUJDM",  # a length no padding completes
+        ],
+    )
     async def test_data_uri_that_does_not_decode_is_invalid_media(
-        self, in_composite: bool
+        self, payload: str, in_composite: bool
     ) -> None:
-        """A ``data:`` URI whose payload does not decode is refused before
-        Discord is asked, where its text was sent as the message; a
-        composite's part alike, after a media that decodes, in a composite of
-        its own included, before any part is sent."""
+        """A ``data:`` URI whose payload does not decode, as every provider
+        reads one, is refused before Discord is asked; a composite's part
+        alike, after a media that decodes, in a composite of its own
+        included, before any part is sent."""
         source = _make_source()
         provider = DiscordBotProvider(source)
-        media = MediaContent(url="data:image/png;base64,abc", mime_type="image/png")
+        media = MediaContent(url=f"data:image/png;base64,{payload}", mime_type="image/png")
         nested = CompositeContent(parts=[media])
         decodes = MediaContent(url=PNG_URI, mime_type="image/png")
         content: EventContent = (

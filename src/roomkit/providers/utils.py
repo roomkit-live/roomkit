@@ -6,6 +6,7 @@ import base64
 import binascii
 import sys
 from typing import TYPE_CHECKING, Any, Protocol
+from urllib.parse import unquote_to_bytes
 
 import httpx2
 from pydantic import ConfigDict
@@ -75,7 +76,10 @@ def parse_data_uri(url: str, *, fallback_mime: str | None = None) -> tuple[str, 
     malformed bytes to a vendor and reporting the rejection as a provider
     failure rather than a caller error.
 
-    Whitespace — an encoder that wrapped its lines — and missing padding are
+    A payload is base64 when the header's last parameter says so
+    (``;base64``, in any case), and otherwise percent-encoded octets, decoded
+    as such (RFC 2397): ``data:text/plain,a%20b`` holds ``b"a b"``. In base64,
+    whitespace — an encoder that wrapped its lines — and missing padding are
     repaired, so the bytes, and anything re-encoded from them, are canonical
     whatever the caller's URI carried. Anything else is refused: a character
     outside the alphabet, a length no padding can complete.
@@ -90,21 +94,31 @@ def parse_data_uri(url: str, *, fallback_mime: str | None = None) -> tuple[str, 
 
     Raises:
         ValueError: If *url* is not a ``data:`` URI, carries no payload, or
-            its payload is not base64.
+            its base64 payload does not decode.
     """
     if not url.startswith("data:"):
         raise ValueError(f"expected a data: URI, got a {url.split(':', 1)[0]} URL")
-    header, separator, payload = url.partition(",")
-    compact = "".join(payload.split())
-    if not separator or not compact:
+    header, _, payload = url.partition(",")
+    kind, *parameters = header[len("data:") :].split(";")
+    mime_type = kind or fallback_mime or "image/png"
+    if parameters and parameters[-1].strip().lower() == "base64":
+        return mime_type, _base64_payload(payload)
+    if not payload:
         raise ValueError("data URI carries no payload")
-    mime_type = header[len("data:") :].split(";", 1)[0] or fallback_mime or "image/png"
+    return mime_type, unquote_to_bytes(payload)
+
+
+def _base64_payload(payload: str) -> bytes:
+    """The bytes of a ``data:`` URI's base64 *payload*, whitespace and
+    missing padding repaired."""
+    compact = "".join(payload.split())
+    if not compact:
+        raise ValueError("data URI carries no payload")
     compact += "=" * (-len(compact) % 4)
     try:
-        data = base64.b64decode(compact, validate=True)
+        return base64.b64decode(compact, validate=True)
     except (binascii.Error, ValueError) as exc:
         raise ValueError("data URI payload is not valid base64") from exc
-    return mime_type, data
 
 
 def import_openai(owner: str, extra: str) -> Any:
