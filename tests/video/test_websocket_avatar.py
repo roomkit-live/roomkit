@@ -240,17 +240,20 @@ async def _avatar_service() -> AsyncIterator[_Service]:
         await server.wait_closed()
 
 
+@pytest.mark.parametrize("starts", [1, 2], ids=["started-once", "started-twice"])
 async def test_an_idle_frame_is_read_and_stop_closes_every_connection(
-    monkeypatch: pytest.MonkeyPatch,
+    starts: int, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     set_proxy_environment(monkeypatch)
     async with _avatar_service() as service:
         avatar = WebSocketAvatarProvider(service.url)
-        await avatar.start(b"png")
-        # Held here, so that only the sync client's close(), not the
-        # collector, can end the connection it keeps alive.
-        kept = avatar._http
-        frame = await asyncio.to_thread(avatar.get_idle_frame)
+        kept = []
+        for _ in range(starts):
+            await avatar.start(b"png")
+            # Held here, so that only the sync client's close(), not the
+            # collector, can end the connection it keeps alive.
+            kept.append(avatar._http)
+            frame = await asyncio.to_thread(avatar.get_idle_frame)
         assert service.open == 1
 
         await avatar.stop()

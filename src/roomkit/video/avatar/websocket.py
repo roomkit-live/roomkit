@@ -143,8 +143,11 @@ class WebSocketAvatarProvider(AvatarProvider):
                 self._base_url,
             )
 
-        # Sync client for thread-pool operations (get_idle_frame, _try_restart)
-        self._http = masking_url_refusal(lambda: httpx2.Client(timeout=self._http_timeout()))
+        # Sync client for thread-pool operations (get_idle_frame, _try_restart).
+        # A second start keeps the first one, which a thread may be using:
+        # stop() closes it.
+        if self._http is None:
+            self._http = masking_url_refusal(lambda: httpx2.Client(timeout=self._http_timeout()))
         self._started = True
         self._idle_frame_cache = None
         self._idle_error_logged = False
