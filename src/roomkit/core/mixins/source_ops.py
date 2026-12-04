@@ -181,7 +181,6 @@ class SourceOpsMixin(HelpersMixin):
         if not (isinstance(listener, _ConnectionAnnouncer) and listener.kit is self):
             return None
         source._watch_status(None)
-        listener.listening = False
         return listener
 
     async def detach_source(self, channel_id: str) -> None:
@@ -381,12 +380,9 @@ class _ConnectionAnnouncer:
         self.kit = kit
         self.attached = asyncio.Event()
         """Set once ``source_attached`` was emitted: a connection waits for it."""
-        self.listening = True
-        """False once the source left the kit: a connection it told from a
-        thread, not scheduled yet, is no news."""
         self.dropped = False
-        """Set by a detach or the close, which tell the end: a connection not
-        announced yet is no news then."""
+        """Set once the source's end is told, by a detach, the close or the
+        source's own end: a connection not announced yet is no news then."""
         self._announced = False
         self._pending: set[asyncio.Task[None]] = set()
         self._channel_id = channel_id
@@ -395,7 +391,8 @@ class _ConnectionAnnouncer:
 
     def __call__(self, status: SourceStatus) -> None:
         """The source's status became *status*. A source may tell it from
-        a thread of its own: the announcement goes back to the kit's loop."""
+        a thread of its own: the announcement goes back to the kit's loop,
+        news if it reaches the loop before the source's end is told."""
         if status is not SourceStatus.CONNECTED:
             return
         try:
@@ -411,8 +408,6 @@ class _ConnectionAnnouncer:
     def _schedule(self) -> None:
         """Start this connection's announcement, held as the kit's running
         work, which its close waits for or cuts (RFC §12.10.4)."""
-        if not self.listening:
-            return
         task = self._loop.create_task(
             self._announce(), name=f"roomkit-source-connected-{self._channel_id}"
         )
@@ -435,7 +430,9 @@ class _ConnectionAnnouncer:
     async def told(self) -> bool:
         """Wait for the connections not announced yet; whether one was. A
         source that ended on its own is announced disconnected after them,
-        and only then."""
+        and only then: a connection that reaches the loop later, told from
+        a thread as the source ended or after, is no news."""
         if self._pending:
             await asyncio.wait(set(self._pending))
+        self.dropped = True
         return self._announced

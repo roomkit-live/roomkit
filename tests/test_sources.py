@@ -229,6 +229,20 @@ class _GatedSource(BaseSourceProvider):
         self._stop_event.set()
 
 
+class _ToldFromAThread(BaseSourceProvider):
+    """Tells its connection from a thread of its own, then returns from
+    start() before the kit's loop has run that news."""
+
+    @property
+    def name(self) -> str:
+        return "threaded"
+
+    async def start(self, emit: EmitCallback) -> None:
+        telling = threading.Thread(target=self._set_status, args=(SourceStatus.CONNECTED,))
+        telling.start()
+        telling.join()
+
+
 class _Burst(BaseSourceProvider):
     """Emits *count* messages at once, then waits to be stopped."""
 
@@ -727,15 +741,50 @@ class TestSourceFrameworkEvents:
 
         assert events == ["attached: begin", *told]
 
-    async def test_a_connection_a_thread_tells_after_the_source_ended_is_no_news(
-        self,
+    @pytest.mark.parametrize(
+        ("when", "told"),
+        [("as-it-ends", ["connected", "disconnected"]), ("after-it-left", [])],
+    )
+    async def test_a_connection_a_thread_tells_is_news_until_the_source_left(
+        self, when: str, told: list[str]
     ) -> None:
         # A source may tell its status from a thread, whose news reaches the
-        # kit's loop later: once the source has ended on its own and left the
-        # kit, a connection told that late is no news (RMK-2395).
+        # kit's loop later (RMK-2395): a connection told as start() returns
+        # is announced, then the end; once the source has ended on its own
+        # and left the kit, a connection told that late is no news.
         kit = RoomKit()
-        source = _GatedSource(connects=False)
-        source.gate.set()
+        events: list[str] = []
+        for name in ("source_connected", "source_disconnected"):
+
+            @kit.on(name)
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        try:
+            if when == "as-it-ends":
+                await kit.attach_source("ch1", _ToldFromAThread())
+                await until(lambda: len(events) == 2)
+            else:
+                source = _GatedSource(connects=False)
+                source.gate.set()
+                await kit.attach_source("ch1", source)
+                listener = source._status_listener
+                assert listener is not None
+                source.end()
+                await asyncio.wait_for(source.returned.wait(), 1)
+                await until(lambda: kit.list_sources() == {})
+                await asyncio.to_thread(listener, SourceStatus.CONNECTED)
+        finally:
+            await kit.close()
+
+        assert events == told
+
+    async def test_a_source_on_the_bare_interface_is_announced_neither_way(self) -> None:
+        # The kit hears no status of a source on the bare SourceProvider
+        # interface: one that connects and ends on its own is announced
+        # neither connected nor disconnected (RMK-2395).
+        kit = RoomKit()
+        source = MockSource()
         events: list[str] = []
         for name in ("source_connected", "source_disconnected"):
 
@@ -745,12 +794,9 @@ class TestSourceFrameworkEvents:
 
         try:
             await kit.attach_source("ch1", source)
-            listener = source._status_listener
-            assert listener is not None
-            source.end()
-            await asyncio.wait_for(source.returned.wait(), 1)
+            await until(lambda: source.status is SourceStatus.CONNECTED)
+            source._stop_event.set()
             await until(lambda: kit.list_sources() == {})
-            await asyncio.to_thread(listener, SourceStatus.CONNECTED)
         finally:
             await kit.close()
 
