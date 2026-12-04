@@ -109,6 +109,52 @@ def _speaker_segments(words: Any, text: str) -> list[SpeakerSegment]:
     return [SpeakerSegment(label, " ".join(tokens), a, b) for label, tokens, a, b in runs]
 
 
+class _StreamTranscripts:
+    """Match Deepgram's optional word-gap event to an open finalized segment."""
+
+    def __init__(self) -> None:
+        self.pending_word_end: float | None = None
+
+    def read(self, message: Any, diarize: bool) -> TranscriptionResult | None:
+        kind = getattr(message, "type", None)
+        if kind == "SpeechStarted":
+            return TranscriptionResult(text="", is_final=False, is_speech_start=True)
+        if kind == "UtteranceEnd":
+            end = getattr(message, "last_word_end", None)
+            if (
+                self.pending_word_end is not None
+                and isinstance(end, (int, float))
+                and end >= 0
+                and abs(end - self.pending_word_end) < 0.001
+            ):
+                self.pending_word_end = None
+                return TranscriptionResult(text="", is_final=False, is_speech_end=True)
+            return None
+        if not hasattr(message, "channel"):
+            return None
+        alt = message.channel.alternatives[0]
+        transcript = alt.transcript
+        speech_end = getattr(message, "speech_final", False) is True
+        if not transcript and not speech_end:
+            return None
+        is_final = getattr(message, "is_final", False)
+        words = getattr(alt, "words", [])
+        if speech_end:
+            self.pending_word_end = None
+        elif is_final:
+            end = _word_field(words[-1], "end") if words else None
+            self.pending_word_end = end if isinstance(end, (int, float)) else None
+        return TranscriptionResult(
+            text=transcript,
+            is_final=is_final,
+            is_speech_end=speech_end,
+            confidence=getattr(alt, "confidence", None),
+            language=_reported_language(alt),
+            words=words,
+            segments=_speaker_segments(words, transcript) if is_final and diarize else [],
+        )
+
+
 @dataclass
 class DeepgramConfig:
     """Configuration for Deepgram STT provider.
@@ -366,42 +412,15 @@ class DeepgramSTTProvider(STTProvider):
         # failed (and reconnects) instead of seeing a clean, empty end.
         stream_error: list[Any] = []
 
+        transcripts = _StreamTranscripts()
+
         def on_message(message: Any) -> None:
-            """Handle transcription results from the SDK."""
             try:
-                if getattr(message, "type", None) == "SpeechStarted":
-                    result_queue.put_nowait(
-                        TranscriptionResult(text="", is_final=False, is_speech_start=True)
-                    )
-                    return
-                if not hasattr(message, "channel"):
-                    return
-                alt = message.channel.alternatives[0]
-                transcript = alt.transcript
-                speech_end = getattr(message, "speech_final", False) is True
-                if not transcript and not speech_end:
-                    return
-                is_final = getattr(message, "is_final", False)
-                confidence = getattr(alt, "confidence", None)
-                words = getattr(alt, "words", [])
-                segments = (
-                    _speaker_segments(words, transcript)
-                    if is_final and self.supports_diarization
-                    else []
-                )
-                result_queue.put_nowait(
-                    TranscriptionResult(
-                        text=transcript,
-                        is_final=is_final,
-                        is_speech_end=speech_end,
-                        confidence=confidence,
-                        language=_reported_language(alt),
-                        words=words,
-                        segments=segments,
-                    )
-                )
+                result = transcripts.read(message, self.supports_diarization)
             except (AttributeError, IndexError):
-                pass
+                return
+            if result is not None:
+                result_queue.put_nowait(result)
 
         def on_error(error: Any) -> None:
             logger.error("Deepgram stream error: %s", error)

@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- Deepgram streaming reports the start of speech before the first transcript.
+- Deepgram streaming reports the start of speech before the first transcript and honors `utterance_end_ms` when a gap follows finalized words.
 
 - Streaming Deepgram recognition exposes a detected end of speech as `TranscriptionResult.is_speech_end`, including a pause reported after the last words.
 

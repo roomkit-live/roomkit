@@ -33,7 +33,8 @@ class _Connection:
 
     async def start_listening(self) -> None:
         await self._input_closed.wait()
-        self._handlers[EventType.MESSAGE](self._message)
+        for message in self._message if isinstance(self._message, list) else [self._message]:
+            self._handlers[EventType.MESSAGE](message)
         self._handlers[EventType.CLOSE](None)
 
     async def send_media(self, _data: bytes) -> None:
@@ -167,4 +168,25 @@ async def test_speech_started_is_an_empty_nonfinal_result() -> None:
     results = await asyncio.wait_for(_collect(provider), timeout=5)
     assert [(r.text, r.is_final, r.is_speech_start, r.is_speech_end) for r in results] == [
         ("", False, True, False)
+    ]
+
+
+async def test_word_gap_ends_only_its_pending_final_segment_once() -> None:
+    def words(end: float, speech_final: bool) -> SimpleNamespace:
+        event = _results_message("hello", "en")
+        event.channel.alternatives[0].words[0].end = end
+        event.speech_final = speech_final
+        return event
+
+    def gap(end: float) -> SimpleNamespace:
+        return SimpleNamespace(type="UtteranceEnd", last_word_end=end)
+
+    provider, _ = _provider(
+        [words(1.5, True), gap(1.5), words(3.5, False), gap(-1), gap(1.5), gap(3.5), gap(3.5)]
+    )
+    results = await asyncio.wait_for(_collect(provider), timeout=5)
+    assert [(r.text, r.is_final, r.is_speech_end) for r in results] == [
+        ("hello", True, True),
+        ("hello", True, False),
+        ("", False, True),
     ]
