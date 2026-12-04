@@ -301,7 +301,6 @@ CASES: dict[str, Builder] = {
 # every request with ``TypeError``; its client then holds the whole httpx2
 # Timeout as its connect, which the checks below catch.
 ON_HTTPX = {
-    "webhook-http",
     "openrouter-image",
     "ollama",
     "polargrid-pinned",

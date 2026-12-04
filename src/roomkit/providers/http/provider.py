@@ -6,29 +6,29 @@ import hashlib
 import hmac
 import json
 import time
-from typing import TYPE_CHECKING, Any
+from typing import Any
+
+import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers.http.base import HTTPProvider
 from roomkit.providers.http.config import HTTPProviderConfig
 from roomkit.providers.utils import extract_event_text as _extract_event_text
-from roomkit.providers.utils import httpx_timeout
-
-if TYPE_CHECKING:
-    import httpx
+from roomkit.providers.utils import http_timeout, refuse_httpx_transport
 
 
 class WebhookHTTPProvider(HTTPProvider):
     """HTTP provider that POSTs JSON payloads to a webhook URL.
 
-    ``transport`` is handed to the provider's ``httpx.AsyncClient`` as it is.
+    ``transport`` is handed to the provider's ``httpx2.AsyncClient`` as it is.
     The config validates ``webhook_url`` once, when it is built, and the client
     resolves the name again at every send; a caller whose outbound policy must
     judge the address actually dialled (pin-on-connect, see
     :mod:`roomkit.providers.url_safety`) puts that policy here, and a test puts
-    a ``MockTransport`` here instead of behind the network. ``None`` leaves
-    httpx to build its default transport.
+    an ``httpx2.MockTransport`` here instead of behind the network. ``None``
+    leaves httpx2 to build its default transport. A transport built on
+    ``httpx`` raises ``TypeError``: the client is an httpx2 one.
 
     A subclass shapes what is sent by overriding :meth:`build_payload` (the
     JSON body: a Slack or Teams rendering, say) and :meth:`build_headers` (a
@@ -40,19 +40,12 @@ class WebhookHTTPProvider(HTTPProvider):
         self,
         config: HTTPProviderConfig,
         *,
-        transport: httpx.AsyncBaseTransport | None = None,
+        transport: httpx2.AsyncBaseTransport | None = None,
     ) -> None:
-        try:
-            import httpx as _httpx
-        except ImportError as exc:
-            raise ImportError(
-                "httpx is required for WebhookHTTPProvider. "
-                "Install it with: pip install roomkit[httpx]"
-            ) from exc
+        refuse_httpx_transport(transport, type(self).__name__)
         self._config = config
-        self._httpx = _httpx
-        self._client: httpx.AsyncClient = _httpx.AsyncClient(
-            timeout=httpx_timeout(config),
+        self._client: httpx2.AsyncClient = httpx2.AsyncClient(
+            timeout=http_timeout(config),
             transport=transport,
         )
 
@@ -94,13 +87,13 @@ class WebhookHTTPProvider(HTTPProvider):
                 attributes={"provider": "WebhookHTTPProvider"},
             )
         except (
-            self._httpx.TimeoutException,
-            self._httpx.HTTPStatusError,
-            self._httpx.HTTPError,
+            httpx2.TimeoutException,
+            httpx2.HTTPStatusError,
+            httpx2.HTTPError,
         ) as exc:
             from roomkit.providers.http_errors import handle_http_error
 
-            return handle_http_error(exc, self._httpx)
+            return handle_http_error(exc, httpx2)
 
         return self._parse_response(data)
 

@@ -9,6 +9,7 @@ from typing import Any
 from unittest.mock import AsyncMock
 
 import httpx
+import httpx2
 import pytest
 
 from roomkit.models.enums import ChannelType
@@ -31,10 +32,10 @@ class TestWebhookHTTPProvider:
         config = HTTPProviderConfig(webhook_url="https://example.com/hook")
         provider = WebhookHTTPProvider(config)
 
-        mock_response = httpx.Response(
+        mock_response = httpx2.Response(
             200,
             json={"success": True, "message_id": "msg-001"},
-            request=httpx.Request("POST", "https://example.com/hook"),
+            request=httpx2.Request("POST", "https://example.com/hook"),
         )
         provider._client = AsyncMock()
         provider._client.post = AsyncMock(return_value=mock_response)
@@ -54,14 +55,14 @@ class TestWebhookHTTPProvider:
 
     async def test_send_goes_through_the_transport_handed_in(self) -> None:
         """The caller's transport carries the POST: the seam for an outbound policy."""
-        seen: list[httpx.Request] = []
+        seen: list[httpx2.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             seen.append(request)
-            return httpx.Response(200, json={"message_id": "msg-002"})
+            return httpx2.Response(200, json={"message_id": "msg-002"})
 
         config = HTTPProviderConfig(webhook_url="https://example.com/hook")
-        provider = WebhookHTTPProvider(config, transport=httpx.MockTransport(handler))
+        provider = WebhookHTTPProvider(config, transport=httpx2.MockTransport(handler))
         try:
             result = await provider.send(_make_event(), to="user-123")
         finally:
@@ -71,6 +72,15 @@ class TestWebhookHTTPProvider:
         assert result.provider_message_id == "msg-002"
         assert [str(request.url) for request in seen] == ["https://example.com/hook"]
         assert json.loads(seen[0].content)["content"]["body"] == "hello"
+
+    def test_an_httpx_transport_is_refused_naming_the_provider(self) -> None:
+        """The client is an httpx2 one: an httpx transport would let the POST
+        out, then fail on the answer with a bare ``AssertionError``."""
+        never = httpx.MockTransport(lambda _: pytest.fail("a refused transport sends nothing"))
+        config = HTTPProviderConfig(webhook_url="https://example.com/hook")
+
+        with pytest.raises(TypeError, match="WebhookHTTPProvider runs on httpx2"):
+            WebhookHTTPProvider(config, transport=never)
 
     @pytest.mark.parametrize(
         ("answer", "message_id"),
@@ -94,7 +104,7 @@ class TestWebhookHTTPProvider:
         """A 2xx answer means the webhook took the message: its body only names
         the id, a number as its text, and gives none when it is not an object
         or the id is neither text nor a number."""
-        transport = httpx.MockTransport(lambda _: httpx.Response(200, content=answer))
+        transport = httpx2.MockTransport(lambda _: httpx2.Response(200, content=answer))
         config = HTTPProviderConfig(webhook_url="https://example.com/hook")
         provider = WebhookHTTPProvider(config, transport=transport)
         try:
@@ -108,11 +118,11 @@ class TestWebhookHTTPProvider:
     async def test_a_subclass_shapes_the_body_and_headers_send_posts(self) -> None:
         """``build_payload`` and ``build_headers`` are the extension points:
         ``send()`` posts what a subclass returns, signed as it signs."""
-        seen: list[httpx.Request] = []
+        seen: list[httpx2.Request] = []
 
-        def handler(request: httpx.Request) -> httpx.Response:
+        def handler(request: httpx2.Request) -> httpx2.Response:
             seen.append(request)
-            return httpx.Response(200, json={})
+            return httpx2.Response(200, json={})
 
         class SlackLike(WebhookHTTPProvider):
             def build_payload(self, event: RoomEvent, to: str, text: str) -> dict[str, Any]:
@@ -122,7 +132,7 @@ class TestWebhookHTTPProvider:
                 return {**super().build_headers(body), "X-Signed-By": self.config.headers["Id"]}
 
         config = HTTPProviderConfig(webhook_url="https://example.com/hook", headers={"Id": "a1"})
-        provider = SlackLike(config, transport=httpx.MockTransport(handler))
+        provider = SlackLike(config, transport=httpx2.MockTransport(handler))
         try:
             await provider.send(_make_event("hi"), to="user-123")
         finally:
@@ -140,10 +150,10 @@ class TestWebhookHTTPProvider:
         )
         provider = WebhookHTTPProvider(config)
 
-        mock_response = httpx.Response(
+        mock_response = httpx2.Response(
             200,
             json={"success": True},
-            request=httpx.Request("POST", "https://example.com/hook"),
+            request=httpx2.Request("POST", "https://example.com/hook"),
         )
         provider._client = AsyncMock()
         provider._client.post = AsyncMock(return_value=mock_response)
@@ -163,10 +173,10 @@ class TestWebhookHTTPProvider:
         )
         provider = WebhookHTTPProvider(config)
 
-        mock_response = httpx.Response(
+        mock_response = httpx2.Response(
             200,
             json={"success": True},
-            request=httpx.Request("POST", "https://example.com/hook"),
+            request=httpx2.Request("POST", "https://example.com/hook"),
         )
         provider._client = AsyncMock()
         provider._client.post = AsyncMock(return_value=mock_response)
@@ -199,7 +209,7 @@ class TestWebhookHTTPProvider:
         provider = WebhookHTTPProvider(config)
 
         provider._client = AsyncMock()
-        provider._client.post = AsyncMock(side_effect=httpx.TimeoutException("timeout"))
+        provider._client.post = AsyncMock(side_effect=httpx2.TimeoutException("timeout"))
 
         result = await provider.send(_make_event(), to="user-123")
 
@@ -210,13 +220,13 @@ class TestWebhookHTTPProvider:
         config = HTTPProviderConfig(webhook_url="https://example.com/hook")
         provider = WebhookHTTPProvider(config)
 
-        mock_response = httpx.Response(
+        mock_response = httpx2.Response(
             500,
-            request=httpx.Request("POST", "https://example.com/hook"),
+            request=httpx2.Request("POST", "https://example.com/hook"),
         )
         provider._client = AsyncMock()
         provider._client.post = AsyncMock(
-            side_effect=httpx.HTTPStatusError(
+            side_effect=httpx2.HTTPStatusError(
                 "Server Error", request=mock_response.request, response=mock_response
             )
         )
