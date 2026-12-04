@@ -243,21 +243,31 @@ class TestFacebookMessengerProvider:
         assert _messages(transport) == [_attachment("image", PICTURE)]
 
     @pytest.mark.parametrize("more", [False, True], ids=["captioned-media", "composite"])
+    @pytest.mark.parametrize(
+        ("answer", "error", "said"),
+        [
+            ((400, _error_response(100, "Bad")), "graph_100", {"message": "Bad"}),
+            ((200, ["not", "an", "object"]), "invalid_response", {}),
+        ],
+        ids=["refused", "unreadable"],
+    )
     async def test_a_message_refused_after_another_went_out_ends_the_send_final(
-        self, more: bool
+        self, answer: tuple[int, Any], error: str, said: dict[str, Any], more: bool
     ) -> None:
-        """A message the Send API refuses ends the send, no message after it
-        sent. Once one went out its failure is final, naming the ones sent: a
-        retry sends the whole event again (RMK-2404)."""
-        transport = _Graph((200, _success_response()), (400, _error_response(100, "Bad")))
+        """A message the Send API refuses, or answers unreadably, ends the
+        send, no message after it sent. Once one went out its failure is
+        final, naming the ones sent: a retry sends the whole event again
+        (RMK-2404). An unreadable answer raised out of send(), retried with
+        the messages before it (RMK-2416)."""
+        transport = _Graph((200, _success_response()), answer)
         media = MediaContent(url=PICTURE, mime_type="image/jpeg", caption="Look")
         content = CompositeContent(parts=[media, TextContent(body="And more")]) if more else media
         result = await _provider(transport).send(_event(content), to="user-1")
         assert result.success is False
-        assert result.error == "graph_100"
+        assert result.error == error
         assert result.provider_message_id == "mid.123"
         assert result.metadata == {
-            "message": "Bad",
+            **said,
             "retryable": False,
             "sent_message_ids": ["mid.123"],
         }
