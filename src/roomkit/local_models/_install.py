@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import http.client
 import logging
 import tarfile
 import tempfile
@@ -11,6 +12,8 @@ import zipfile
 from collections.abc import Sequence
 from pathlib import Path
 from typing import TYPE_CHECKING
+
+from roomkit.providers.utils import masking_url_refusal
 
 if TYPE_CHECKING:
     from roomkit.local_models._model import LocalModel, ModelFile
@@ -78,15 +81,20 @@ def _fetch(file: ModelFile, dest: Path) -> None:
     digest = hashlib.sha256()
     request = urllib.request.Request(file.url, headers={"User-Agent": _USER_AGENT})
     try:
-        # ModelFile refuses any URL that is not https://.
+        # ModelFile refuses any URL that is not https://. A proxy variable
+        # urllib cannot read is refused by http.client, which may repeat the
+        # proxy's password (HTTPS_PROXY=http://user:s3cret: "nonnumeric port:
+        # 's3cret'"): masked, and a download that could not start.
         with (
-            urllib.request.urlopen(request, timeout=60) as response,  # nosec B310
+            masking_url_refusal(
+                lambda: urllib.request.urlopen(request, timeout=60)  # nosec B310
+            ) as response,
             dest.open("wb") as out,
         ):
             while chunk := response.read(_CHUNK_SIZE):
                 digest.update(chunk)
                 out.write(chunk)
-    except OSError as exc:
+    except (OSError, http.client.InvalidURL) as exc:
         dest.unlink(missing_ok=True)
         raise ModelDownloadError(f"cannot download {file.url}: {exc}") from exc
     if digest.hexdigest() != file.sha256:

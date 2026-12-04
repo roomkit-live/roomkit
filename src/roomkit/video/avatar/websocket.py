@@ -125,9 +125,7 @@ class WebSocketAvatarProvider(AvatarProvider):
 
         payload = self._build_start_payload()
         try:
-            async with masking_url_refusal(
-                lambda: httpx2.AsyncClient(timeout=self._http_timeout())
-            ) as client:
+            async with httpx2.AsyncClient(timeout=self._http_timeout()) as client:
                 resp = await client.post(f"{self._base_url}/start", json=payload)
             resp.raise_for_status()
             self._fps = resp.json().get("fps", self._fps)
@@ -312,9 +310,7 @@ class WebSocketAvatarProvider(AvatarProvider):
         self._close_ws()
         if self._http is not None:
             with contextlib.suppress(Exception):
-                async with masking_url_refusal(
-                    lambda: httpx2.AsyncClient(timeout=self._http_timeout())
-                ) as client:
+                async with httpx2.AsyncClient(timeout=self._http_timeout()) as client:
                     await client.post(f"{self._base_url}/stop")
             self._http.close()
             self._http = None

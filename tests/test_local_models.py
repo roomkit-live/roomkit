@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import http.client
 import io
 import tarfile
+import traceback
 import urllib.error
+import urllib.request
 import zipfile
 from pathlib import Path
 
@@ -39,6 +42,7 @@ from roomkit.voice.pipeline.turn.smart_turn import SmartTurnConfig
 from roomkit.voice.pipeline.vad.sherpa_onnx import SherpaOnnxVADConfig
 from roomkit.voice.stt.sherpa_onnx import SherpaOnnxSTTConfig
 from roomkit.voice.tts.sherpa_onnx import SherpaOnnxTTSConfig
+from tests.environment_proxies import set_proxy_environment
 
 CONFIG_OF_KIND = {
     SHERPA_ONNX_STT: SherpaOnnxSTTConfig,
@@ -227,6 +231,37 @@ class TestDownload:
         with pytest.raises(ModelDownloadError, match="cannot download"):
             download_local_model(model, tmp_path)
 
+        assert list(tmp_path.iterdir()) == []
+
+    def test_a_proxy_urllib_cannot_read_is_a_download_error_without_its_password(
+        self, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+    ) -> None:
+        # Written with no host, the proxy's password reads as its port, which
+        # http.client repeats (RMK-2384): "nonnumeric port: 's3cret'".
+        set_proxy_environment(monkeypatch)
+        monkeypatch.setenv("HTTPS_PROXY", "http://user:s3cret")
+        # urlopen's opener reads the proxy variables once, when first built.
+        monkeypatch.setattr(urllib.request, "_opener", None)
+        url = f"{BASE}/weights.onnx"
+        model = LocalModel(
+            name="demo",
+            kind=SHERPA_ONNX_VAD,
+            description="demo",
+            size_mb=1,
+            files=(ModelFile(url, _sha(b"weights")),),
+            paths={"model": "weights.onnx"},
+        )
+
+        with pytest.raises(ModelDownloadError) as refused:
+            download_local_model(model, tmp_path)
+
+        assert str(refused.value) == f"cannot download {url}: nonnumeric port: '***'"
+        # Nor does the refusal it is raised from, nor what that one was raised in.
+        cause = refused.value.__cause__
+        assert isinstance(cause, http.client.InvalidURL)
+        assert str(cause) == "nonnumeric port: '***'"
+        assert cause.__context__ is None
+        assert "s3c" not in "".join(traceback.format_exception(refused.value))
         assert list(tmp_path.iterdir()) == []
 
     def test_a_zip_member_escaping_the_directory_is_refused(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import http.client
 import re
 import sys
 from collections.abc import Callable
@@ -47,11 +48,12 @@ _URL_USER_INFORMATION = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@")
 # A string as repr() writes it, in either quote.
 _REPR = r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*\""""
 # A URL parser's refusals that repeat, as repr() writes it, the piece of the
-# URL they cannot read, up to that piece: urllib's port that is no number, and
+# URL they cannot read, up to that piece: urllib's port that is no number,
+# http.client's (a proxy's, urllib's opener connecting through it), and
 # httpx's 0.27 to 0.29 (``httpx._urlparse``: a port, a host, a non-printable
 # character).
 _REFUSED_URL_PIECE = re.compile(
-    r"(Port could not be cast to integer value as |Invalid port: "
+    r"(Port could not be cast to integer value as |nonnumeric port: |Invalid port: "
     r"|Invalid IPv[46] address: |Invalid IDNA hostname: "
     r"|Invalid non-printable ASCII character in URL(?: \w+ component)?, )"
     rf"(?:{_REPR})"
@@ -85,8 +87,8 @@ def without_urls_user_information(text: str) -> str:
 
 
 def without_refused_url_pieces(text: str) -> str:
-    """*text* with the piece of a URL that urllib or httpx repeats when it
-    cannot read it written ``'***'``, their words kept.
+    """*text* with the piece of a URL that urllib, http.client or httpx
+    repeats when it cannot read it written ``'***'``, their words kept.
 
     An unencoded ``/``, ``?``, ``#`` or ``@`` in a password moves where the
     parser cuts the URL, and the piece it then refuses (``Invalid port:
@@ -113,39 +115,53 @@ def _proxy_without_user_information(refusal: re.Match[str]) -> str:
 
 def masking_url_refusal[T](read: Callable[[], T]) -> T:
     """``read()``, a URL parser's refusal that repeats a piece of the URL
-    raised again, of its class, with :func:`without_refused_url_pieces`
-    applied: urllib's ``ValueError``, and the ``InvalidURL`` of httpx2 or
-    httpx, or httpx2's ``ValueError`` for a proxy's scheme, which building
-    an HTTP client raises for a proxy variable it cannot read
+    raised again as :func:`masked_url_refusal` copies it: building an HTTP
+    client raises one for a proxy variable it cannot read
     (``ALL_PROXY=http://user:s3cr/et@proxy:8080`` gives ``Invalid port:
     's3cr'``, the head of the password). RoomKit builds its HTTP clients
     through it, and has the SDKs build theirs through it.
 
-    The new refusal is raised once the old one is no longer handled, so
-    neither its ``__cause__`` nor its ``__context__`` holds it, nor its
+    The copy is raised once the refusal is no longer handled, so neither its
+    ``__cause__`` nor its ``__context__`` holds the refusal, nor its
     traceback the parser's frames. Any other exception, and a refusal that
     repeats no piece, is raised as it is.
     """
     try:
         return read()
     except Exception as failure:
-        refusal = type(failure)
-        if refusal not in _url_refusals():
+        masked = masked_url_refusal(failure)
+        if masked is None:
             raise
-        masked = without_refused_url_pieces(str(failure))
-        if masked == str(failure):
-            raise
-    raise refusal(masked)
+    raise masked
+
+
+def masked_url_refusal(failure: Exception) -> Exception | None:
+    """A copy of *failure*, of its class, with :func:`without_refused_url_pieces`
+    applied, when it is a URL parser's refusal that repeats a piece of the
+    URL: urllib's ``ValueError``, http.client's ``InvalidURL``, the
+    ``InvalidURL`` of httpx2 or httpx, or httpx2's ``ValueError`` for a
+    proxy's scheme. ``None`` for any other exception, and for a refusal that
+    repeats no piece.
+
+    For a code path that catches the refusal itself (PolarGrid's, which
+    reads every SDK failure as a provider error): raise the copy, or what is
+    raised from it, outside the handler of *failure*, where ``__context__``
+    would hold *failure*, as :func:`masking_url_refusal` does.
+    """
+    refusal = type(failure)
+    if refusal not in _url_refusals():
+        return None
+    masked = without_refused_url_pieces(str(failure))
+    return None if masked == str(failure) else refusal(masked)
 
 
 def _url_refusals() -> tuple[type[Exception], ...]:
-    """The classes :func:`masking_url_refusal` raises again: exactly these,
-    each built from its message alone. httpx is read only if already
-    imported: its ``InvalidURL`` cannot be raised otherwise."""
-    legacy = sys.modules.get("httpx")
-    if legacy is None:
-        return (ValueError, httpx2.InvalidURL)
-    return (ValueError, httpx2.InvalidURL, legacy.InvalidURL)
+    """The classes :func:`masked_url_refusal` copies: exactly these, each
+    built from its message alone. httpx is read only if already imported:
+    its ``InvalidURL`` cannot be raised otherwise."""
+    refusals = (ValueError, http.client.InvalidURL, httpx2.InvalidURL)
+    legacy = getattr(sys.modules.get("httpx"), "InvalidURL", None)
+    return refusals if legacy is None else (*refusals, legacy)
 
 
 def exception_text(exc: BaseException) -> str:

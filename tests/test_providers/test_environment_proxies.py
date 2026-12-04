@@ -18,8 +18,9 @@ source and the WebSocket avatar with them.
 
 A proxy variable the client cannot read is refused when the client is built,
 in words that repeat the piece of the URL refused, which can be a password's
-(RMK-2384). Each class that builds an HTTP client, or has an SDK build one,
-is built under one and refused without it.
+(RMK-2384). Each place an HTTP client is built, by RoomKit or by the SDK a
+class is built on, is reached under one and refused without it; PolarGrid's
+SDK builds one for every request.
 """
 
 from __future__ import annotations
@@ -30,7 +31,7 @@ import logging
 import sys
 import tempfile
 import traceback
-from collections.abc import Awaitable, Callable, Iterator
+from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -40,7 +41,7 @@ import pytest
 
 from roomkit.classifiers import JevClassifier, OpenAIClassifier, SystemOneClassifier
 from roomkit.models.delivery import InboundMessage, InboundResult
-from roomkit.providers.ai.base import AIContext, AIMessage
+from roomkit.providers.ai.base import AIContext, AIMessage, ProviderError
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.providers.azure import (
     AzureAIConfig,
@@ -65,15 +66,17 @@ from roomkit.providers.openrouter import (
     OpenRouterImageConfig,
     OpenRouterImageProvider,
 )
+from roomkit.providers.polargrid import PolarGridAIProvider, PolarGridConfig
 from roomkit.providers.twilio import TwilioConfig, TwilioSMSProvider
 from roomkit.providers.xai import XAIImageConfig, XAIImageProvider
 from roomkit.sources.sse import SSESource
 from roomkit.tools import MCPToolProvider
 from roomkit.video.vision import OpenAIVisionConfig, OpenAIVisionProvider
+from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
 from roomkit.voice.stt import DeepgramConfig, DeepgramSTTProvider
 from roomkit.voice.tts import ElevenLabsConfig, ElevenLabsTTSProvider
 from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
-from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL
+from tests.ai_image_providers import AI_IMAGE_PROVIDERS, LLAMA_MODEL, llama_config
 from tests.conftest import make_event
 from tests.environment_proxies import (
     PROXY_HOST,
@@ -270,6 +273,23 @@ async def _elevenlabs_lists_voices() -> Any:
     return provider
 
 
+async def _elevenlabs_connects() -> Any:
+    provider = ElevenLabsRealtimeProvider(ElevenLabsRealtimeConfig(api_key="k", agent_id="a"))
+    session = VoiceSession(
+        id="s", room_id="r", participant_id="p", channel_id="v", state=VoiceSessionState.CONNECTING
+    )
+    await provider.connect(session)
+    return provider
+
+
+async def _ollama_built_on_its_first_import() -> Any:
+    """Built while the SDK is not imported yet, as a process's first Ollama
+    provider is: the SDK builds a client of its own when imported."""
+    with pytest.MonkeyPatch.context() as patch:
+        patch.delitem(sys.modules, "ollama", raising=False)
+        return OllamaAIProvider(OllamaConfig(model="m"))
+
+
 async def _deepgram_built() -> Any:
     pytest.importorskip("deepgram", reason="roomkit[deepgram] is not installed")
     return DeepgramSTTProvider(DeepgramConfig(api_key="k"))
@@ -308,10 +328,11 @@ _SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
     "mcp-sse": lambda: _mcp_connects("sse"),
     "jev-classifier": lambda: _built(JevClassifier("k")),
     "system-one-classifier": lambda: _built(SystemOneClassifier("https://s1.example", model="m")),
-    "ollama": lambda: _built(OllamaAIProvider(OllamaConfig(model="m"))),
+    "ollama": _ollama_built_on_its_first_import,
     "gemini-live": lambda: _built(GeminiLiveProvider(api_key="k")),
     "elevenlabs-tts": lambda: _first_use(ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k"))),
     "elevenlabs-realtime": _elevenlabs_lists_voices,
+    "elevenlabs-realtime-connect": _elevenlabs_connects,
     "deepgram-stt": _deepgram_built,
     "llamacpp-download": _llama_cpp_downloads_its_build,
 }
@@ -342,21 +363,15 @@ async def test_a_provider_builds_under_an_ipv6_range_in_no_proxy(
     await provider.close()
 
 
-# A proxy variable the client cannot read, in each variable a client reads,
-# and how it is refused. "s3c" is the password's head.
+# A proxy variable the client cannot read, and how it is refused. "s3c" is
+# the password's head.
 _UNREADABLE_PROXIES: dict[str, tuple[str, str, str, tuple[type[Exception], ...]]] = {
     # An unencoded "/" in the password cuts the authority, and its head
-    # reads as the port.
+    # reads as the port. Written with no host (http://user:s3cret), the
+    # whole password does: the same refusal, by the same parser.
     "password-cut": (
         "HTTPS_PROXY",
         "http://user:s3cr/et@proxy.example:8080",
-        "Invalid port: '***'",
-        (httpx2.InvalidURL, httpx.InvalidURL),
-    ),
-    # Written with no host: the password reads as the port.
-    "no-host": (
-        "HTTP_PROXY",
-        "http://user:s3cret",
         "Invalid port: '***'",
         (httpx2.InvalidURL, httpx.InvalidURL),
     ),
@@ -370,35 +385,79 @@ _UNREADABLE_PROXIES: dict[str, tuple[str, str, str, tuple[type[Exception], ...]]
     ),
 }
 
+# Classes that build their client where another case's class does: the
+# Gemini classes where GeminiAIProvider does, llama.cpp's classifier where
+# LlamaCppAIProvider does.
+_SAME_BUILD = {
+    "gemini-image",
+    "gemini-vertex",
+    "gemini-classifier",
+    "gemini-tts",
+    "gemini-voice-library",
+    "gemini-stt",
+    "gemini-transcribe",
+    "gemini-vision",
+    "llamacpp-classifier",
+}
 
-def _chained(exc: BaseException | None) -> Iterator[BaseException]:
-    while exc is not None:
-        yield exc
-        exc = exc.__cause__ or exc.__context__
-
-
-# anthropic's client, half built when its proxy is refused, fails in its own
-# __del__ (``is_closed`` reads a state httpx2 had not set yet), which Python
-# prints as an exception ignored: the SDK's, with nothing of the proxy in it.
-_HALF_BUILT_CLIENT_FAILS_TO_DELETE = pytest.mark.filterwarnings(
-    "ignore::pytest.PytestUnraisableExceptionWarning"
-)
-
-
-@pytest.mark.parametrize("proxy", list(_UNREADABLE_PROXIES))
-@pytest.mark.parametrize(
-    "case",
-    [
-        pytest.param(case, marks=_HALF_BUILT_CLIENT_FAILS_TO_DELETE)
-        if case == "anthropic"
-        else case
+# Each place a client is built under a password cut short; each refusal the
+# masking reads, at one of them.
+_REFUSALS = [
+    *(
+        (case, "password-cut")
         for case in (
             *MESSAGING_PROVIDERS,
             *AI_IMAGE_PROVIDERS,
             *VOICE_VIDEO_SOURCE_PROVIDERS,
             *_SDK_CLIENTS,
         )
-    ],
+        if case not in _SAME_BUILD
+    ),
+    ("twilio-sms", "refused-scheme"),
+]
+
+
+def _chained(exc: BaseException | None) -> Iterator[BaseException]:
+    """*exc*, and each exception its ``__cause__`` and ``__context__`` hold,
+    which code reading it can reach."""
+    if exc is None:
+        return
+    yield exc
+    yield from _chained(exc.__cause__)
+    if exc.__context__ is not exc.__cause__:
+        yield from _chained(exc.__context__)
+
+
+def _assert_no_password(refused: BaseException, caplog: pytest.LogCaptureFixture) -> None:
+    assert "s3c" not in "".join(traceback.format_exception(refused))
+    assert not [exc for exc in _chained(refused) if "s3c" in str(exc)]
+    assert "s3c" not in caplog.text
+
+
+# anthropic's client, half built when its proxy is refused, fails in its own
+# __del__ (``is_closed`` reads a state httpx2 had not set yet), which Python
+# prints as an exception ignored: the SDK's, with nothing of the proxy in it.
+_HALF_BUILT_CLIENT_FAILS_TO_DELETE = pytest.mark.filterwarnings(
+    "ignore:Exception ignored in.*AsyncHttpxClientWrapper.__del__"
+    ":pytest.PytestUnraisableExceptionWarning"
+)
+
+
+# The ElevenLabs SDK's conversation module, imported by connect(), imports
+# websockets' legacy client, which websockets deprecates.
+_SDK_READS_A_DEPRECATED_NAME = pytest.mark.filterwarnings(
+    "ignore:websockets.legacy is deprecated:DeprecationWarning",
+    "ignore:websockets.WebSocketClientProtocol is deprecated:DeprecationWarning",
+)
+_CASE_MARKS = {
+    "anthropic": _HALF_BUILT_CLIENT_FAILS_TO_DELETE,
+    "elevenlabs-realtime-connect": _SDK_READS_A_DEPRECATED_NAME,
+}
+
+
+@pytest.mark.parametrize(
+    ("case", "proxy"),
+    [pytest.param(case, proxy, marks=_CASE_MARKS.get(case, ())) for case, proxy in _REFUSALS],
 )
 async def test_an_unreadable_proxy_is_refused_without_its_password(
     case: str, proxy: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
@@ -414,6 +473,87 @@ async def test_an_unreadable_proxy_is_refused_without_its_password(
     # Of its class still, which a caller may catch.
     assert type(refused.value) in classes
     assert str(refused.value) == refusal
-    assert "s3c" not in "".join(traceback.format_exception(refused.value))
-    assert not [exc for exc in _chained(refused.value) if "s3c" in str(exc)]
-    assert "s3c" not in caplog.text
+    _assert_no_password(refused.value, caplog)
+
+
+_CONTEXT = AIContext(messages=[AIMessage(role="user", content="hi")])
+
+
+async def _drained(stream: AsyncIterator[Any]) -> None:
+    async for _ in stream:
+        pass
+
+
+async def _one_chunk() -> AsyncIterator[AudioChunk]:
+    yield AudioChunk(data=_PCM)
+
+
+# Places a client is built once its class is: when llama.cpp's server
+# starts, for each Deepgram stream, and for each Ollama provider once the
+# SDK is imported. Each is reached by a proxy variable that turns unreadable
+# after the class was built, a host setting it later.
+_LATER_BUILDS: dict[str, tuple[Callable[[], Awaitable[Any]], Callable[[Any], Awaitable[Any]]]] = {
+    "llamacpp-start": (
+        lambda: _built(LlamaCppAIProvider(llama_config())),
+        lambda provider: provider.start(),
+    ),
+    "deepgram-stream": (
+        _deepgram_built,
+        lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
+    ),
+    "ollama-next-provider": (
+        lambda: _built(OllamaAIProvider(OllamaConfig(model="m"))),
+        lambda _: _built(OllamaAIProvider(OllamaConfig(model="m"))),
+    ),
+}
+
+
+@pytest.mark.parametrize("case", list(_LATER_BUILDS))
+async def test_a_proxy_unreadable_once_built_is_refused_without_its_password(
+    case: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    build, use = _LATER_BUILDS[case]
+    variable, url, refusal, classes = _UNREADABLE_PROXIES["password-cut"]
+    set_proxy_environment(monkeypatch)
+    provider = await build()
+    monkeypatch.setenv(variable, url)
+    caplog.set_level(logging.DEBUG)
+
+    try:
+        with pytest.raises(classes) as refused:
+            await use(provider)
+    finally:
+        await provider.close()
+
+    assert str(refused.value) == refusal
+    _assert_no_password(refused.value, caplog)
+
+
+_POLARGRID_CALLS: dict[str, Callable[[PolarGridAIProvider], Awaitable[Any]]] = {
+    "generate": lambda provider: provider.generate(_CONTEXT),
+    "stream": lambda provider: _drained(provider.generate_structured_stream(_CONTEXT)),
+    "list-models": lambda provider: provider.list_models(),
+}
+
+
+@pytest.mark.parametrize("call", list(_POLARGRID_CALLS))
+async def test_polargrid_refuses_an_unreadable_proxy_without_its_password(
+    call: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    # Its SDK builds an HTTP client for every request: each call is refused,
+    # in the provider error every SDK failure reads as.
+    variable, url, refusal, _ = _UNREADABLE_PROXIES["password-cut"]
+    set_proxy_environment(monkeypatch)
+    monkeypatch.setenv(variable, url)
+    caplog.set_level(logging.DEBUG)
+    provider = PolarGridAIProvider(PolarGridConfig(api_key="pg_fake", region="toronto"))
+
+    try:
+        with pytest.raises(ProviderError) as refused:
+            await _POLARGRID_CALLS[call](provider)
+    finally:
+        await provider.close()
+
+    assert str(refused.value) == f"polargrid: {refusal}"
+    assert isinstance(refused.value.__cause__, httpx.InvalidURL)
+    _assert_no_password(refused.value, caplog)

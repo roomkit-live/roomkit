@@ -86,7 +86,7 @@ from roomkit.providers.polargrid.models import (
     REGIONS,
     PolarGridRegion,
 )
-from roomkit.providers.utils import _aclose_stream, httpx_timeout
+from roomkit.providers.utils import _aclose_stream, httpx_timeout, masked_url_refusal
 
 logger = logging.getLogger("roomkit.providers.polargrid")
 
@@ -195,10 +195,12 @@ class PolarGridAIProvider(AIProvider):
         except ProviderError:
             raise
         except Exception as exc:
-            raise self._wrap_error(exc) from exc
-        data = getattr(response, "data", None) or []
-        live = [self._parse_model(m) for m in data]
-        return self._listing(live)
+            cause = self._masked(exc)
+        else:
+            data = getattr(response, "data", None) or []
+            live = [self._parse_model(m) for m in data]
+            return self._listing(live)
+        raise self._wrap_error(cause) from cause
 
     @classmethod
     def _parse_model(cls, model: Any) -> ModelInfo:
@@ -388,6 +390,15 @@ class PolarGridAIProvider(AIProvider):
                 return code
         return None
 
+    @staticmethod
+    def _masked(exc: Exception) -> Exception:
+        """*exc*, or its copy without the piece of a URL it repeats: the SDK
+        builds an HTTP client for every request, and refuses a proxy variable
+        it cannot read with a piece that may be the proxy's password
+        (:func:`masked_url_refusal`). The provider error is raised from it
+        outside the handler of *exc*, so that no ``__context__`` holds *exc*."""
+        return masked_url_refusal(exc) or exc
+
     def _wrap_error(self, exc: BaseException) -> ProviderError:
         """The provider error an SDK failure reads as (:func:`provider_error`),
         at the status the SDK's class stands for when it carries none."""
@@ -416,10 +427,11 @@ class PolarGridAIProvider(AIProvider):
         except ProviderError:
             raise
         except Exception as exc:
-            raise self._wrap_error(exc) from exc
-
-        self._record_ttfb(t0)
-        return self._response_of(response, context)
+            cause = self._masked(exc)
+        else:
+            self._record_ttfb(t0)
+            return self._response_of(response, context)
+        raise self._wrap_error(cause) from cause
 
     def _response_of(self, response: Any, context: AIContext) -> AIResponse:
         """What the loop reads of a response that is not streamed: its usage,
@@ -560,13 +572,15 @@ class PolarGridAIProvider(AIProvider):
                 yield event
 
             yield stream_done(ended, usage, model, self._config.model)
+            return
         except ProviderError:
             raise
         except Exception as exc:
-            raise self._wrap_error(exc) from exc
+            cause = self._masked(exc)
         finally:
             # A turn closed early releases the HTTP stream now, not at GC.
             await _aclose_stream(stream)
+        raise self._wrap_error(cause) from cause
 
     # -- Helpers ------------------------------------------------------------
 
