@@ -28,7 +28,7 @@ The classifier is chosen by ``CLASSIFIER``:
   a llama-server or vLLM (``pip install roomkit[typesafe]``, ``SYSTEM_ONE_URL``
   and ``SYSTEM_ONE_MODEL``, and ``SYSTEM_ONE_API_KEY`` when the server needs one);
 - ``llamacpp``: a decision model RoomKit runs itself through llama.cpp, LiquidAI
-  d1 by default (``pip install roomkit[typesafe,llamacpp]``; ``LLAMACPP_MODEL`` for
+  d1 by default (``pip install roomkit[typesafe]``; ``LLAMACPP_MODEL`` for
   another; the first run downloads llama.cpp and the model).
 
 Run with:

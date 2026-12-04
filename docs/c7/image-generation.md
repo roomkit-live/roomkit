@@ -32,7 +32,7 @@ another geometry.
 | `OpenAIImageProvider` | `roomkit.providers.openai` | `roomkit[openai]` | `/v1/images`; `gpt-image-2` takes near-arbitrary sizes, older models a fixed menu — the vendor judges |
 | `GeminiImageProvider` | `roomkit.providers.gemini` | `roomkit[gemini]` | Interactions API; size translated to aspect ratio + tier (`512`/`1K`/`2K`/`4K`); the default `gemini-nano-banana-2.1` has no `512` tier and returns JPEG only |
 | `XAIImageProvider` | `roomkit.providers.xai` | `roomkit[xai]` | Grok Imagine; size translated to ratio + `1k`/`2k`; edits go as JSON to `/v1/images/edits` |
-| `OpenRouterImageProvider` | `roomkit.providers.openrouter` | `roomkit[openrouter]` | OpenRouter's Image API — 40+ aggregated models (Seedream, FLUX, Recraft, ...); billed cost surfaces as `usage["cost"]` |
+| `OpenRouterImageProvider` | `roomkit.providers.openrouter` | none | OpenRouter's Image API — 40+ aggregated models (Seedream, FLUX, Recraft, ...); billed cost surfaces as `usage["cost"]` |
 | `AzureImageProvider` | `roomkit.providers.azure` | `roomkit[azure]` | Azure OpenAI deployment; `model` is the deployment name |
 | `MockImageProvider` | `roomkit.providers.image` | none | Draws a real 1×1 PNG; records `calls`; whole path testable offline |
 
@@ -43,15 +43,14 @@ vendor knobs — OpenAI's `quality`/`background`/`output_format`, Gemini's
 `azure_endpoint`/`api_version`. The `generate()` call is identical everywhere.
 
 The OpenAI, Azure, xAI and Meta providers run on the `openai` SDK and take
-`transport=` (an `httpx2.AsyncBaseTransport`: openai 3.x runs on httpx2, and
-an httpx transport raises `TypeError`) as the OpenAI AI provider does;
-`OpenRouterImageProvider`, on httpx alone, takes an
-`httpx.AsyncBaseTransport`. Every request, an edit's included, goes through
-it, the seam for a policy that judges the address dialled when users name
-`base_url` (`examples/openai_outbound_policy.py`). A policy that refuses by
-raising its client's `ConnectError` (`httpx2.ConnectError`, or
-`httpx.ConnectError` on OpenRouter) or a subclass is read as a request that
-never left:
+`transport=` as the OpenAI AI provider does; `OpenRouterImageProvider`, whose
+client RoomKit builds itself, takes it too. Each is an
+`httpx2.AsyncBaseTransport`: the clients run on httpx2, and an httpx transport
+raises `TypeError` when the provider is built. Every request, an edit's
+included, goes through it, the seam for a policy that judges the address
+dialled when users name `base_url` (`examples/openai_outbound_policy.py`). A
+policy that refuses by raising `httpx2.ConnectError` or a subclass is read as
+a request that never left:
 OpenAI's and Azure's attempt is `failed`, not `unknown` (possibly billed),
 and xAI's, Meta's and OpenRouter's error is retryable, as for any connect
 failure. Any other exception reads as a request that may have left. No

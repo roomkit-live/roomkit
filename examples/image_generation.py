@@ -24,7 +24,7 @@ Requires:
     pip install roomkit[gemini]    # GEMINI_API_KEY
     pip install roomkit[xai]       # XAI_API_KEY
     pip install roomkit[meta]      # META_API_KEY
-    pip install roomkit[openrouter]  # OPENROUTER_API_KEY
+    pip install roomkit            # OPENROUTER_API_KEY, no extra
     pip install roomkit[azure]     # AZURE_OPENAI_API_KEY + AZURE_OPENAI_ENDPOINT
 
 Environment variables (first configured provider wins):
