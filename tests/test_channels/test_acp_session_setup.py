@@ -735,6 +735,48 @@ class TestACancelReachesATurnWhileItsSessionOpens:
             answered.set()
             await channel.close()
 
+    @pytest.mark.parametrize("stopped", ["timeout", "cancel", "cancel-with-it"])
+    async def test_a_cancelled_turns_consumer_stopped_meanwhile_is_still_stopped(
+        self, tmp_path: Any, stopped: str
+    ) -> None:
+        # The turn ends interrupted on the public cancel's CancelledError, not
+        # on one cancelling the task that reads it: that one goes on at once,
+        # though it landed with the public cancel, before the setup's runner
+        # woke, which took both as one CancelledError (RMK-2512).
+        channel, connection, _, _ = _setup(tmp_path, session_config={"mode": "default"})
+        reached, closing, answered = (asyncio.Event() for _ in range(3))
+        close = connection.close_session
+
+        async def holds(session_id: str) -> None:
+            closing.set()
+            await answered.wait()
+            await close(session_id)
+
+        connection.close_session = holds  # type: ignore[method-assign]
+        self._hang(connection, "set_config_option", reached)
+        output = await channel.on_event(_request(standalone=True), _binding(), _context())
+        assert output.response_stream is not None
+        drain = asyncio.create_task(_drain(output.response_stream))
+        try:
+            await reached.wait()
+            assert await channel.cancel(ROOM) is True
+            if stopped == "cancel-with-it":
+                drain.cancel()
+            await asyncio.wait_for(closing.wait(), 1)  # the cut close is sent
+            if stopped == "timeout":
+                with pytest.raises(TimeoutError):
+                    await asyncio.wait_for(drain, 0.01)
+            else:
+                if stopped == "cancel":
+                    drain.cancel()
+                # Bounded: a lost cancel leaves the reader on the held close.
+                done, _ = await asyncio.wait({drain}, timeout=1)
+                assert drain in done and drain.cancelled()
+            assert channel._turns == {} and channel.active_turns == 0
+        finally:
+            answered.set()
+            await channel.close()
+
     @pytest.mark.parametrize(
         ("rebuilt", "cut", "log"),
         [

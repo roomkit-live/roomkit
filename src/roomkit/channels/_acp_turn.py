@@ -44,7 +44,7 @@ from roomkit.channels._acp_usage import (
 from roomkit.channels._speaker import labels_of, people_taking_part
 from roomkit.channels._turn_notes import without_header_copies
 from roomkit.channels.acp_transport import ACPSessionInvalidatedError
-from roomkit.core.task_utils import log_task_exception
+from roomkit.core.task_utils import cancels_current_task, log_task_exception
 from roomkit.models.context import RoomContext
 from roomkit.models.event import RoomEvent
 from roomkit.models.response_metadata import ResponseMetadata, recorded_turn_end
@@ -244,10 +244,11 @@ class ACPTurnMixin:
         failed, and wait for the close until the turn is cancelled again.
 
         The close runs in a task of its own: a further cancel ends this wait,
-        never the close. That cancel is read from the turn, not from the task
-        that waits: two cancels the setup's runner took as one
-        ``CancelledError``, or a second one once the runner had finished,
-        still end it (RFC §6.4 item 7).
+        never the close. A public cancel is read from the turn, and any other
+        from the cancel requests of the task that waits: two cancels the
+        setup's runner took as one ``CancelledError``, a public one and its
+        reader's included, or a second public one once the runner had
+        finished, still end it (RFC §6.4 item 7).
         """
         closing = asyncio.get_running_loop().create_task(
             self._close_turn_session(room_id, session_id, connection),
@@ -256,6 +257,11 @@ class ACPTurnMixin:
         self._closings.add(closing)
         closing.add_done_callback(self._closings.discard)
         closing.add_done_callback(log_task_exception)
+        waiter = asyncio.current_task()
+        if waiter is not None and waiter.cancelling() > 1:
+            # A cancel beyond the one that cut the setup, which the runner
+            # took with it: its reader's, a timeout's, that no turn counts.
+            return
         turn = self._turns.get(_opening_key(room_id))
         if turn is None:
             await asyncio.wait({closing})
@@ -284,7 +290,8 @@ class ACPTurnMixin:
         Registered under *key* in the turn registry, so :meth:`ACPChannel.cancel`
         stops the runner: no prompt is out yet for the agent to cancel.
         Returns None once the turn is cancelled or the channel closed; a
-        result that came too late is handed to *discard*.
+        result that came too late is handed to *discard*. A cancellation of
+        the task that awaits it, its caller's or a timeout's, is raised.
         """
         turn = _TurnState(room_id=room_id, preparing=True)
         turn.runner = asyncio.create_task(preparation)
@@ -297,8 +304,11 @@ class ACPTurnMixin:
             if discard is not None:
                 await discard(result)
             return None
-        except asyncio.CancelledError:
-            if not turn.cancel_requested:
+        except asyncio.CancelledError as error:
+            # The public cancel stopped the runner, whose CancelledError ends
+            # the turn here; one aimed at this task goes on, whatever public
+            # cancel came with it.
+            if not turn.cancel_requested or cancels_current_task(error):
                 raise
             return None
         finally:
