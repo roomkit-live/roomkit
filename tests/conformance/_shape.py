@@ -1575,7 +1575,8 @@ def _reaction(
             _members(item, INJECTED, f"{path}.result.injected_events[{index}]", found)
     for member in ("do", "after_turn", "on_cut"):
         for index, action in enumerate(reaction.get(member, [])):
-            _call(action, {"as", "expect", "own_task"}, f"{path}.{member}[{index}]", found)
+            extra = {"as", "expect", "own_task", "kit"}
+            _call(action, extra, f"{path}.{member}[{index}]", found)
 
 
 def _provider_result(output: Mapping[str, Any], path: str, found: list[str]) -> None:

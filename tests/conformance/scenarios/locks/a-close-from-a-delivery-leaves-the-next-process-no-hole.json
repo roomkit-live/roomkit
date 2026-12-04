@@ -1,0 +1,134 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "locks/a-close-from-a-delivery-leaves-the-next-process-no-hole",
+  "title": "A process whose delivery closes it has moved the room's delivery cursor past that delivery once its close returned: another process sharing the store delivers the room's next message at once, with no delivery_skipped",
+  "rules": [
+    "§12.10.4",
+    "§13.5 Delivery lanes across processes",
+    "§8.2"
+  ],
+  "requirements": [
+    "RK-12.10.4-077",
+    "RK-12.10.4-227",
+    "RK-13.5-028",
+    "RK-13.5-035",
+    "RK-13.5-041"
+  ],
+  "notes": "RMK-2422. p2's ws send closes p2 from its delivery lane, which the close spares: the set's cursor write, made after the store is released, was refused, and the run's kit waited gap_timeout on that index, then skipped it. The run's kit's gap timeout is short so that a runner that leaves the hole fails on delivery_skipped, not on its wait.",
+  "setup": {
+    "kit": {
+      "delivery_gap_timeout_ms": 20
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "deliver": [
+          {
+            "when": {
+              "text": "Bye."
+            },
+            "do": [
+              {
+                "call": "close",
+                "kit": "p2",
+                "as": "closed"
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "processes": [
+      {
+        "id": "p2"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "kit": "p2",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Bye."
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "After."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "ws": [
+          {
+            "content": {
+              "body": "Bye."
+            }
+          },
+          {
+            "content": {
+              "body": "After."
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "delivery_succeeded",
+          "channel_id": "ws"
+        },
+        "event_processed"
+      ]
+    },
+    "actions": {
+      "closed": [
+        {
+          "result": null
+        }
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "latest_index": 1,
+        "delivered_index": 1
+      }
+    }
+  }
+}
