@@ -2,15 +2,34 @@
 
 from __future__ import annotations
 
+import base64
 import json
 from typing import Any
 
 import httpx2
 import pytest
 
-from roomkit.models.event import EventSource, RichContent, RoomEvent
+from roomkit import RoomKit
+from roomkit.channels import EmailChannel, WebSocketChannel
+from roomkit.models.event import (
+    CompositeContent,
+    EventContent,
+    EventSource,
+    MediaContent,
+    RichContent,
+    RoomEvent,
+    TemplateContent,
+    TextContent,
+    ToolCallContent,
+)
 from roomkit.providers.sendgrid import SendGridConfig, SendGridProvider
 from tests.conftest import make_event
+
+_PICTURE = "https://cdn.example.com/a.png?w=1&h=2"
+_REPORT = "https://cdn.example.com/report.pdf"
+_PNG_BYTES = b"\x89PNG\r\n\x1a\n"
+_PNG = base64.b64encode(_PNG_BYTES).decode()
+_PDF = base64.b64encode(b"%PDF-1.7").decode()
 
 
 def _config(**overrides: Any) -> SendGridConfig:
@@ -189,3 +208,252 @@ class TestSendGridProvider:
 
         assert result.success is False
         assert result.error == "http_503"
+
+
+def _sent(content: EventContent) -> tuple[RoomEvent, _MockTransport, SendGridProvider]:
+    transport = _MockTransport()
+    provider = SendGridProvider(_config())
+    provider._client = httpx2.AsyncClient(transport=transport)
+    event = RoomEvent(
+        room_id="r1",
+        source=EventSource(channel_id="ch1", channel_type="email"),
+        content=content,
+    )
+    return event, transport, provider
+
+
+def _mail(transport: _MockTransport) -> dict[str, Any]:
+    """What SendGrid was sent of the email: its bodies and its files."""
+    body = json.loads(transport.requests[0].content.decode())
+    return {key: body[key] for key in ("content", "attachments") if key in body}
+
+
+def _bodies(text: str | None, html: str | None) -> list[dict[str, str]]:
+    bodies = [("text/plain", text), ("text/html", html)]
+    return [{"type": kind, "value": value} for kind, value in bodies if value is not None]
+
+
+class TestSendGridMedia:
+    """An email carries every media, every part of a composite in its place,
+    in order: a link written in the bodies, a ``data:`` URI's bytes attached,
+    a picture among them shown by its ``cid:``; RoomKit downloads nothing
+    (RMK-2415). Each failed with ``empty_message``."""
+
+    @pytest.mark.parametrize(
+        ("content", "mail"),
+        [
+            pytest.param(
+                MediaContent(url=_PICTURE, mime_type="image/png", caption="Look <here>"),
+                {
+                    "content": _bodies(
+                        f"Look <here>\n{_PICTURE}",
+                        '<p>Look &lt;here&gt;<br><img src="https://cdn.example.com/a.png'
+                        '?w=1&amp;h=2" alt=""></p>',
+                    )
+                },
+                id="linked-picture",
+            ),
+            pytest.param(
+                MediaContent(url=_REPORT, mime_type="application/pdf", filename="report.pdf"),
+                {"content": _bodies(_REPORT, f'<p><a href="{_REPORT}">report.pdf</a></p>')},
+                id="linked-document",
+            ),
+            pytest.param(
+                MediaContent(url=f"data:image/png;base64,{_PNG}", mime_type="image/png"),
+                {
+                    "content": _bodies("attachment.png", '<p><img src="cid:image-1" alt=""></p>'),
+                    "attachments": [
+                        {
+                            "content": _PNG,
+                            "type": "image/png",
+                            "filename": "attachment.png",
+                            "disposition": "inline",
+                            "content_id": "image-1",
+                        }
+                    ],
+                },
+                id="data-picture-inline",
+            ),
+            pytest.param(
+                # A type written with a space before it is a picture all the same.
+                MediaContent(url=f"data: image/png;base64,{_PNG}", mime_type="image/png"),
+                {
+                    "content": _bodies("attachment.png", '<p><img src="cid:image-1" alt=""></p>'),
+                    "attachments": [
+                        {
+                            "content": _PNG,
+                            "type": " image/png",
+                            "filename": "attachment.png",
+                            "disposition": "inline",
+                            "content_id": "image-1",
+                        }
+                    ],
+                },
+                id="data-picture-of-a-spaced-type",
+            ),
+            pytest.param(
+                MediaContent(
+                    url=f"data:application/pdf;base64,{_PDF}",
+                    mime_type="application/pdf",
+                    filename="report.pdf",
+                    caption="Your report",
+                ),
+                {
+                    "content": _bodies("Your report", None),
+                    "attachments": [
+                        {
+                            "content": _PDF,
+                            "type": "application/pdf",
+                            "filename": "report.pdf",
+                            "disposition": "attachment",
+                        }
+                    ],
+                },
+                id="data-document-attached",
+            ),
+            pytest.param(
+                CompositeContent(
+                    parts=[
+                        TextContent(body="Here it is:\nall of it"),
+                        MediaContent(url=f"data:image/png;base64,{_PNG}", mime_type="image/png"),
+                        ToolCallContent(tool_name="lookup", tool_id="t1"),
+                        CompositeContent(
+                            parts=[
+                                MediaContent(
+                                    url=_PICTURE, mime_type="image/png", filename="b.png"
+                                ),
+                                MediaContent(
+                                    url=f"data:image/png;base64,{_PNG}",
+                                    mime_type="image/png",
+                                    filename="c.png",
+                                ),
+                            ]
+                        ),
+                        RichContent(body="<b>Thanks</b>", format="html"),
+                        TemplateContent(template_id="bye", body="Bye"),
+                    ]
+                ),
+                {
+                    "content": _bodies(
+                        f"Here it is:\nall of it\nattachment.png\n{_PICTURE}\nc.png\nBye",
+                        "<p>Here it is:<br>all of it</p>\n"
+                        '<p><img src="cid:image-1" alt=""></p>\n'
+                        '<p><img src="https://cdn.example.com/a.png?w=1&amp;h=2" alt="b.png">'
+                        "</p>\n"
+                        '<p><img src="cid:image-2" alt="c.png"></p>\n'
+                        "<b>Thanks</b>\n"
+                        "<p>Bye</p>",
+                    ),
+                    "attachments": [
+                        {
+                            "content": _PNG,
+                            "type": "image/png",
+                            "filename": name,
+                            "disposition": "inline",
+                            "content_id": content_id,
+                        }
+                        for name, content_id in (
+                            ("attachment.png", "image-1"),
+                            ("c.png", "image-2"),
+                        )
+                    ],
+                },
+                id="composite-in-order",
+            ),
+            pytest.param(
+                CompositeContent(parts=[TextContent(body="Look:"), TextContent(body="here")]),
+                {"content": _bodies("Look:\nhere", None)},
+                id="composite-of-texts",
+            ),
+        ],
+    )
+    async def test_an_email_carries_every_part_in_order(
+        self, content: EventContent, mail: dict[str, Any]
+    ) -> None:
+        event, transport, provider = _sent(content)
+        result = await provider.send(event, to="user@example.com")
+        assert result.success is True
+        assert _mail(transport) == mail
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            # A reference (RFC §6.4) only the application resolves.
+            MediaContent(url="media-store://pictures/0", mime_type="image/png"),
+            CompositeContent(
+                parts=[
+                    TextContent(body="Here it is"),
+                    MediaContent(url="data:image/png;base64,@@", mime_type="image/png"),
+                ]
+            ),
+        ],
+        ids=["reference", "corrupt-data-uri-in-a-composite"],
+    )
+    async def test_a_media_no_email_can_carry_is_refused_before_any_request(
+        self, content: EventContent
+    ) -> None:
+        event, transport, provider = _sent(content)
+        result = await provider.send(event, to="user@example.com")
+        assert (result.success, result.error) == (False, "invalid_media")
+        assert result.metadata == {"retryable": False}
+        assert transport.requests == []
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            TemplateContent(template_id="code"),
+            CompositeContent(parts=[ToolCallContent(tool_name="t", tool_id="1")]),
+        ],
+        ids=["template-without-a-body", "tool-call-alone"],
+    )
+    async def test_nothing_to_send_is_refused_before_any_request(
+        self, content: EventContent
+    ) -> None:
+        """A part without text is left out, as every transport leaves it:
+        a template without a body is no longer sent as the text ``None``."""
+        event, transport, provider = _sent(content)
+        result = await provider.send(event, to="user@example.com")
+        assert (result.success, result.error) == (False, "empty_message")
+        assert transport.requests == []
+
+    async def test_a_composite_reaches_sendgrid_through_the_kit(self) -> None:
+        """Through the kit, as an integrator sends it: a text, a picture
+        given as a ``data:`` URI and a document's link reach SendGrid as one
+        email, in order, and the delivery succeeds, where it failed with
+        ``empty_message``."""
+        transport = _MockTransport("msg-kit")
+        provider = SendGridProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        channel = EmailChannel("email", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1", "email", metadata={channel.recipient_key: "alice@example.com"}
+        )
+        content = CompositeContent(
+            parts=[
+                TextContent(body="Your receipt"),
+                MediaContent(url=f"data:image/png;base64,{_PNG}", mime_type="image/png"),
+                MediaContent(url=_REPORT, mime_type="application/pdf", filename="report.pdf"),
+            ]
+        )
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+        assert stored is not None
+        assert stored.delivery_results == {}
+        body = json.loads(transport.requests[0].content.decode())
+        assert body["personalizations"] == [{"to": [{"email": "alice@example.com"}]}]
+        assert body["content"] == _bodies(
+            f"Your receipt\nattachment.png\n{_REPORT}",
+            "<p>Your receipt</p>\n"
+            '<p><img src="cid:image-1" alt=""></p>\n'
+            f'<p><a href="{_REPORT}">report.pdf</a></p>',
+        )
+        assert [
+            (a["filename"], a["disposition"], a.get("content_id")) for a in body["attachments"]
+        ] == [("attachment.png", "inline", "image-1")]
+        assert base64.b64decode(body["attachments"][0]["content"]) == _PNG_BYTES

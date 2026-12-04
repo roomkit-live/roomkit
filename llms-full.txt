@@ -6840,6 +6840,10 @@ email = EmailChannel("email-sg", provider=SendGridProvider(SendGridConfig(
 )))
 ```
 
+- An event is one email, a composite's parts in order, one line of the plain text and one block of the HTML each. A text alone is sent as plain text, a rich text alone as HTML.
+- A media given by an http(s) link is written in the bodies, never downloaded: its URL in the text and, in the HTML, a picture shown by `<img src>` or another file linked. A `data:` URI's bytes are attached, a picture among them shown in the HTML by its `cid:` (`disposition` `inline`, `content_id` `image-1`, ...); a file without a name is attached as `attachment.<subtype>`. A caption goes before its media.
+- A reference (RFC §6.4) or a `data:` URI that does not decode is refused with `invalid_media`, and an event with nothing to send with `empty_message`, final, before any request.
+
 ## WhatsApp
 
 ### Business API (Cloud)

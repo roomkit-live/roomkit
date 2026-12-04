@@ -2,14 +2,16 @@
 
 from __future__ import annotations
 
+import base64
 import time
 from typing import Any
 
 import httpx2
 
 from roomkit.models.delivery import ProviderResult
-from roomkit.models.event import RichContent, RoomEvent, TextContent
+from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
+from roomkit.providers.email._render import EmailFile, render_email
 from roomkit.providers.email.base import EmailProvider
 from roomkit.providers.http_errors import final_refusal, handle_http_error, parse_sendgrid_error
 from roomkit.providers.sendgrid.config import SendGridConfig
@@ -32,8 +34,22 @@ class SendGridProvider(EmailProvider):
         from_: str | None = None,
         subject: str | None = None,
     ) -> ProviderResult:
-        body_text, body_html = self._extract_body(event)
-        if not body_text and not body_html:
+        """Send *event* as one email, every part of a composite in its
+        place, in order: a media given by a link written in the bodies, a
+        ``data:`` URI's bytes attached, a picture among them shown in the
+        HTML by its ``cid:`` (RMK-2415).
+
+        Returns:
+            A final refusal before any request: ``empty_message`` for an
+            event with nothing to send, ``invalid_media`` for a media no
+            email can carry (a reference, RFC §6.4, or a ``data:`` URI that
+            does not decode).
+        """
+        try:
+            body = render_email(event.content)
+        except ValueError:
+            return final_refusal("invalid_media", result_cls=ProviderResult)
+        if not body.text and not body.html:
             return final_refusal("empty_message", result_cls=ProviderResult)
 
         from_email = from_ or self._config.from_email
@@ -42,10 +58,10 @@ class SendGridProvider(EmailProvider):
             from_obj["name"] = self._config.from_name
 
         content: list[dict[str, str]] = []
-        if body_text:
-            content.append({"type": "text/plain", "value": body_text})
-        if body_html:
-            content.append({"type": "text/html", "value": body_html})
+        if body.text:
+            content.append({"type": "text/plain", "value": body.text})
+        if body.html:
+            content.append({"type": "text/html", "value": body.html})
 
         payload: dict[str, Any] = {
             "personalizations": [{"to": [{"email": to}]}],
@@ -53,6 +69,8 @@ class SendGridProvider(EmailProvider):
             "subject": subject or "",
             "content": content,
         }
+        if body.files:
+            payload["attachments"] = [_attachment(file) for file in body.files]
 
         headers = {
             "Authorization": f"Bearer {self._config.api_key.get_secret_value()}",
@@ -89,17 +107,19 @@ class SendGridProvider(EmailProvider):
         message_id = resp.headers.get("X-Message-Id")
         return ProviderResult(success=True, provider_message_id=message_id)
 
-    @staticmethod
-    def _extract_body(event: RoomEvent) -> tuple[str, str]:
-        """Return ``(body_text, body_html)`` from the event content."""
-        content = event.content
-        if isinstance(content, RichContent):
-            return "", content.body
-        if isinstance(content, TextContent):
-            return content.body, ""
-        if hasattr(content, "body"):
-            return str(content.body), ""
-        return "", ""
-
     async def close(self) -> None:
         await self._client.aclose()
+
+
+def _attachment(file: EmailFile) -> dict[str, str]:
+    """*file* as SendGrid takes an attachment: a picture the HTML shows by
+    its ``cid:`` placed ``inline`` under that id."""
+    attachment = {
+        "content": base64.b64encode(file.data).decode("ascii"),
+        "type": file.mime_type,
+        "filename": file.filename,
+        "disposition": "inline" if file.content_id else "attachment",
+    }
+    if file.content_id:
+        attachment["content_id"] = file.content_id
+    return attachment
