@@ -298,8 +298,9 @@ class MetaSTTProvider(STTProvider):
         Raises:
             MetaSTTError: The service refused the stream, closed it
                 abnormally, or sent a frame that is no JSON object, a
-                transcript that is no text or a speaker that is no label;
-                ``retryable`` says whether a new stream may work.
+                transcript that is no text, a speaker that is no label or an
+                offset that is no whole number; ``retryable`` says whether a
+                new stream may work.
         """
         first = await _first_audio(audio_stream)
         if first is None:

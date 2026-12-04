@@ -125,6 +125,17 @@ _PCM_16K = b"\x01\x00" * 1600  # 100 ms of 16 kHz mono
 # has no code. Rendered within bounds, it is _DEEP_RENDERED.
 _DEEP = "[" * 58_000 + "]" * 58_000
 _DEEP_RENDERED = "[[[[[[[...]]]]]]]"
+
+
+def _nested(depth: int) -> list[Any]:
+    """A list nested *depth* deep, built without the parser, which on Python
+    3.14 reads one 65,000 deep off the wire."""
+    value: list[Any] = []
+    for _ in range(depth):
+        value = [value]
+    return value
+
+
 # A diarized REST answer with the one turn given.
 _ONE_TURN = b'{"transcript": "A", "turns": [%s]}'
 
@@ -283,19 +294,36 @@ class TestEventMapping:
         assert result is not None
         assert result.segments == [SpeakerSegment(None, "Oui.", 1000, None)]
 
-    @pytest.mark.parametrize("label", [["A"], True, "deep"], ids=["list", "bool", "nested-deep"])
-    def test_a_speaker_that_is_no_label_raises_the_provider_error(self, label: Any) -> None:
-        """A speaker that is neither text nor a whole number breaks the
-        protocol: the provider's error, not retryable (RMK-2431). It became its
-        str() ("['A']"), and nested deep raised RecursionError."""
-        if label == "deep":
-            label = []
-            for _ in range(58_000):
-                label = [label]
+    @pytest.mark.parametrize(
+        "event",
+        [
+            {"type": "speaker", "label": ["A"]},
+            {"type": "speaker", "label": True},
+            {"type": "speaker", "label": _nested(58_000)},
+            {"type": "speechStart", "audioProcessedMs": "1000", "turnId": 1},
+            {"type": "speechEnd", "audioProcessedMs": True, "turnId": 0},
+            {"type": "speechEnd", "audioProcessedMs": 900.5, "turnId": 0},
+        ],
+        ids=[
+            "speaker-list",
+            "speaker-bool",
+            "speaker-deep",
+            "start-text",
+            "end-bool",
+            "end-float",
+        ],
+    )
+    def test_a_turn_mark_of_another_kind_raises_the_provider_error(
+        self, event: dict[str, Any]
+    ) -> None:
+        """A speaker that is neither text nor a whole number, or an offset that
+        is no whole number, breaks the protocol: the provider's error, not
+        retryable (RMK-2431). A speaker became its str() ("['A']"), nested deep
+        it raised RecursionError, and an offset reached the segment as it came."""
         turns = Turns()
         to_result({"type": "speechStart", "audioProcessedMs": 0, "turnId": 0}, turns)
         with pytest.raises(MetaSTTError) as info:
-            to_result({"type": "speaker", "label": label}, turns)
+            to_result(event, turns)
 
         assert info.value.retryable is False
         assert len(str(info.value)) < 300

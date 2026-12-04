@@ -104,7 +104,9 @@ class Turns:
     def observe(self, event: dict[str, Any]) -> None:
         kind = event.get("type")
         if kind == "speechStart":
-            self._turns[event.get("turnId")] = _TurnMarks(start_ms=event.get("audioProcessedMs"))
+            self._turns[event.get("turnId")] = _TurnMarks(
+                start_ms=_offset(event.get("audioProcessedMs"))
+            )
         elif kind == "speaker":
             open_turn = next((t for t in self._turns.values() if not t.ended), None)
             if open_turn is not None:
@@ -112,7 +114,7 @@ class Turns:
         elif kind == "speechEnd":
             marks = self._turns.get(event.get("turnId"))
             if marks is not None:
-                marks.end_ms, marks.ended = event.get("audioProcessedMs"), True
+                marks.end_ms, marks.ended = _offset(event.get("audioProcessedMs")), True
 
     def close(self, event: dict[str, Any], text: str) -> SpeakerSegment:
         """The turn ``event`` completes, as a segment; its marks are dropped.
@@ -140,8 +142,8 @@ def to_result(event: dict[str, Any], turns: Turns | None = None) -> Transcriptio
     and each final then carries its turn as its one speaker segment.
 
     Raises:
-        MetaSTTError: The event is an error, its transcript is no text, or its
-            speaker no label.
+        MetaSTTError: The event is an error, its transcript is no text, its
+            speaker no label, or its offset no whole number.
     """
     kind = event.get("type")
     if kind == "error":
