@@ -15,8 +15,8 @@ work:
   its own it walks (``allOf``'s branches, ``properties``' names, ``required``),
   each member or item of the value it walks (``items``, ``contains``,
   ``propertyNames``, ``additionalProperties``, ``patternProperties`` once per
-  pattern), a reference's lookup and, for a dynamic one, each entry of the
-  dynamic scope it walks, the values ``enum`` and ``const`` compare, the
+  pattern), a reference's lookup and, to an anchor's name, each entry of
+  the dynamic scope it walks, the values ``enum`` and ``const`` compare, the
   comparisons ``uniqueItems`` makes, and each error it writes, by the length
   of its message;
 - each pattern a check searches, compiled once per check;
@@ -71,6 +71,10 @@ SHOWN = 8
 """Of the size of what an error shows, written in one step."""
 WRITTEN = 4
 """The steps an error takes to be written, then passed up to the check."""
+MESSAGE = 256
+"""Characters of an error's message written in one step: past the 4 MiB a
+message may hold, a single error's stays under :data:`BASE`, so a result
+that fails once never fails on its message's length."""
 APPLIED = 2
 """The steps a subschema applied to a value takes, its validator built."""
 LOOKUP = 3

@@ -223,7 +223,10 @@ class _Reading:
     def _find_anchors(self, resolver: Any, schema: dict[str, Any]) -> None:
         """Find where a dynamic reference may land: every subschema the
         schema writes declaring a ``$dynamicAnchor``, or
-        ``$recursiveAnchor: true``, with its resolver."""
+        ``$recursiveAnchor: true``, with its resolver. Searched where some
+        dialect writes subschemas, and under ``$defs``, ``definitions`` and
+        ``contentSchema``: not under a keyword no dialect knows, where
+        ``referencing`` does not look either."""
         pending: list[tuple[dict[str, Any], Any]] = [(schema, resolver)]
         while pending:
             contents, at = pending.pop()

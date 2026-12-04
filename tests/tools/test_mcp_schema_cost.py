@@ -14,7 +14,7 @@ import pytest
 
 from roomkit.tools._mcp_output_schema import _check_references, _dialect, read_schema
 from roomkit.tools._mcp_result import check_structured_content
-from roomkit.tools._mcp_schema_cost import BASE, PER, _gathered
+from roomkit.tools._mcp_schema_cost import BASE, PER, _gathered, too_costly_to_read
 from roomkit.tools._mcp_schema_graph import read_nodes
 
 jsonschema = pytest.importorskip("jsonschema")
@@ -81,6 +81,21 @@ _COUNTS = {
             "properties": {"c": {"$dynamicRef": "#n", "unevaluatedProperties": False}},
         },
         5,
+    ),
+    # t, under a keyword no dialect knows, is no declarer: 1 + 1, not 5.
+    "a-declarer-under-an-unknown-keyword-unsearched": (
+        {
+            "$dynamicAnchor": "n",
+            "x-hidden": {
+                "t": {
+                    "$id": "https://schemas.invalid/t",
+                    "$dynamicAnchor": "n",
+                    "allOf": [{}, {}, {}],
+                }
+            },
+            "properties": {"c": {"$dynamicRef": "#n", "unevaluatedProperties": False}},
+        },
+        2,
     ),
     "a-ref-to-an-anchor-its-target-only": (
         {
@@ -298,6 +313,22 @@ _ASPECTS: dict[str, tuple[list[Any], dict[str, Any], dict[str, Any], int, int]] 
         0,
         0,
     ),
+    # The same, $schema only a member of enum's data.
+    "a-dialect-in-data": (
+        [],
+        {"data": {"enum": [{"$schema": "data"}]}},
+        {"$schema": _D7},
+        0,
+        0,
+    ),
+    # The same, $schema only the name of a property.
+    "a-property-named-schema": (
+        [],
+        {"named": {"properties": {"$schema": {"type": "string"}}}},
+        {"$schema": _D7},
+        0,
+        0,
+    ),
     # The subschema alone: its then and else, without an if, unread.
     "then-and-else-without-an-if": (
         [{"then": {"anyOf": [True] * 50}, "else": {"anyOf": [True] * 50}}],
@@ -305,6 +336,23 @@ _ASPECTS: dict[str, tuple[list[Any], dict[str, Any], dict[str, Any], int, int]] 
         {},
         1,
         1,
+    ),
+    # The reference and o, its target: t, under a keyword no dialect knows,
+    # is no declarer, as referencing does not look there: 1 + 1, not 52.
+    "a-declarer-under-an-unknown-keyword": (
+        [{"$dynamicRef": "https://schemas.invalid/o#n"}],
+        {"o": {"$id": "https://schemas.invalid/o", "$dynamicAnchor": "n"}},
+        {
+            "x-hidden": {
+                "t": {
+                    "$id": "https://schemas.invalid/t",
+                    "$dynamicAnchor": "n",
+                    "anyOf": [True] * 50,
+                }
+            }
+        },
+        2,
+        2,
     ),
 }
 
@@ -315,18 +363,21 @@ def test_a_reading_at_its_bound_passes_and_one_past_it_fails_the_call(
     past: bool, aspect: str | None
 ) -> None:
     schema = _read_pair(past, aspect)
-    read = 94 + (_ASPECTS[aspect][3] if aspect else 0)
-    assert _counted(schema) == BASE + PER * read + past
+    bound = BASE + PER * (94 + (_ASPECTS[aspect][3] if aspect else 0))
+    assert _counted(schema) == bound + past
+    refused = f"it is too costly to check (more than {bound} subschema applications)"
+    if aspect is not None:
+        # The reading alone: checking ~900 subschemas against the 2020-12
+        # meta-schema, as a call does first, takes jsonschema 0.1 s.
+        assert _too_costly(schema) == (refused if past else None)
+        return
     checked = SimpleNamespace(structured_content={})
     if not past:
         check_structured_content("count", schema, checked)
         return
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, checked)
-    assert str(raised.value) == (
-        "Invalid schema for tool count: it is too costly to check"
-        f" (more than {BASE + PER * read} subschema applications)"
-    )
+    assert str(raised.value) == f"Invalid schema for tool count: {refused}"
 
 
 def test_a_schema_referencing_cannot_crawl_is_read_in_one_crawl(
@@ -372,47 +423,62 @@ _UNCRAWLED = {
         "$ref": _D2020,
         "unevaluatedProperties": False,
     },
-    "a-recursive-gatherer": {
-        "$schema": _D2019,
-        "$recursiveAnchor": True,
-        "$ref": _D2019,
-        "unevaluatedProperties": False,
-    },
 }
 
 
-@pytest.mark.parametrize(
-    "content",
-    [{"type": "string"}, {"type": 5}, {"x": 1}],
-    ids=["a-schema", "not-a-schema", "an-unknown-member"],
-)
-@pytest.mark.parametrize("nested", _UNCRAWLED.values(), ids=_UNCRAWLED)
-def test_a_schema_referencing_cannot_crawl_has_the_plain_engine_s_verdict(
-    nested: dict[str, Any], content: dict[str, Any]
-) -> None:
-    # Read in a registry holding its root as crawled, a dynamic reference
-    # goes on past the root where a crawl failed: the verdict stays
-    # jsonschema's own.
-    schema = {
+def _with_dependencies(nested: dict[str, Any], dependencies: dict[str, Any]) -> dict[str, Any]:
+    return {
         "$schema": _D7,
         "$id": "https://schemas.invalid/tool",
-        "dependencies": {"a": ["b"], "c": {"properties": {}}},
+        "dependencies": dependencies,
         "properties": {"s": nested},
     }
+
+
+# Results holding subschemas, so that the meta-schema walks the scope.
+_SUBSCHEMAS = {
+    "a-subschema": {"properties": {"p": {"type": "string"}}},
+    "a-subschema-not-a-schema": {"properties": {"p": {"type": 5}}},
+    "a-subschema-and-an-unknown-member": {"properties": {"p": {}}, "x": 1},
+    "an-items-subschema-not-a-schema": {"items": {"minimum": "a"}},
+}
+
+
+@pytest.mark.parametrize("content", _SUBSCHEMAS.values(), ids=_SUBSCHEMAS)
+@pytest.mark.parametrize("nested", _UNCRAWLED.values(), ids=_UNCRAWLED)
+def test_a_schema_referencing_cannot_crawl_is_checked_as_one_it_can(
+    nested: dict[str, Any], content: dict[str, Any]
+) -> None:
+    # A schema before an array in dependencies: referencing's crawl from the
+    # root fails there, and jsonschema with it, at each anchor the dynamic
+    # scope misses at the root. Checked in a registry holding the root as
+    # crawled, it has the verdict jsonschema gives the same dependencies
+    # written the other way round, which referencing crawls.
+    schema = _with_dependencies(nested, {"c": {"properties": {}}, "a": ["b"]})
+    twin = _with_dependencies(nested, {"a": ["b"], "c": {"properties": {}}})
     result = {"s": content}
-    errors = jsonschema.Draft7Validator(schema).iter_errors(result)
-    plain = jsonschema.exceptions.best_match(errors)
+    with pytest.raises(AttributeError):
+        jsonschema.Draft7Validator(schema).is_valid(result)
+    errors = jsonschema.Draft7Validator(twin).iter_errors(result)
+    expected = jsonschema.exceptions.best_match(errors)
     checked = SimpleNamespace(structured_content=result)
-    if plain is None:
+    if expected is None:
         check_structured_content("count", schema, checked)
         return
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, checked)
-    assert str(raised.value) == f"Invalid structured content returned by tool count: {plain}"
+    assert str(raised.value) == f"Invalid structured content returned by tool count: {expected}"
+
+
+def _too_costly(schema: dict[str, Any]) -> str | None:
+    """Why reading *schema* finds it too costly to check, if it does."""
+    _, specification = _dialect("count", schema)
+    _, reading = _check_references(schema, specification)
+    return too_costly_to_read(specification, reading, schema)
 
 
 def _counted(schema: dict[str, Any]) -> int | None:
     """What reading *schema* counts, unbounded."""
     _, specification = _dialect("count", schema)
-    _, _, reading = _check_references(schema, specification)
+    _, reading = _check_references(schema, specification)
     return _gathered(read_nodes(specification, reading, schema), 1 << 62)

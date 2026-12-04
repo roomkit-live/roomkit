@@ -96,8 +96,8 @@ def read_schema(name: str, schema: Any) -> SchemaReading:
     try:
         validator, specification = _dialect(name, schema)
         validator.check_schema(schema, format_checker=None)
-        registry, resolver, reading = _check_references(schema, specification)
-        too_costly = too_costly_to_read(specification, reading, schema)
+        registry, resolver = _check_references(schema, specification)
+        too_costly = too_costly_to_read(specification, resolver, schema)
         if too_costly is not None:
             return SchemaReading(invalid=too_costly)
         # The resolver of the root in the registry crawled once: built from
@@ -135,11 +135,10 @@ def _dialect(name: str, schema: Any) -> tuple[Any, Any]:
     return getattr(jsonschema, validator), specification_with(uri)
 
 
-def _check_references(schema: Any, specification: Any) -> tuple[Any, Any, Any]:
+def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     """Check what every subschema writes, then resolve the references where
-    *schema* is applied to a result; the registry, crawled once, a validator
-    resolves its references in, the resolver of the schema's root, and the
-    one its reading resolves in."""
+    *schema* is applied to a result; the registry, crawled once, its reading
+    and its check resolve references in, and the resolver of its root."""
     from jsonschema_specifications import REGISTRY
     from referencing import Registry
     from referencing.exceptions import Unresolvable
@@ -150,16 +149,17 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any, Any]:
     resource = specification.create_resource(schema)
     base = resource.id() or ""
     own = Registry().with_resource(base, resource)
-    reading = None
+    held = None
     # Anchors found once, not at each lookup.
     try:
         own = own.crawl()
     except (AttributeError, TypeError):
-        # referencing cannot crawl a Draft 4-7 schema whose dependencies mix
-        # arrays and schemas: each anchor or document a lookup misses fails,
-        # after a crawl from the root. The reading resolves in a registry
-        # holding the root as crawled, where each fails at once.
-        reading = REGISTRY.combine(Registry(resources={base: resource}))
+        # referencing cannot crawl a Draft 4-7 schema whose dependencies hold
+        # a schema before an array: each anchor or document a lookup misses
+        # raises, after a crawl from the root. The schema is read and checked
+        # in a registry holding the root as crawled, where each misses at
+        # once; its references are resolved here as jsonschema would.
+        held = Registry(resources={base: resource})
     try:
         resolver = REGISTRY.combine(own).resolver(base_uri=base)
         _resolve_applied(specification, keywords, resolver, schema)
@@ -167,7 +167,9 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any, Any]:
         raise _UnreadError(f"a reference names nothing ({_shown(error)})") from error
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
-    return own, resolver, resolver if reading is None else reading.resolver(base_uri=base)
+    if held is None:
+        return own, resolver
+    return held, REGISTRY.combine(held).resolver(base_uri=base)
 
 
 def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None:

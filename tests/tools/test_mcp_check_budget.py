@@ -97,6 +97,12 @@ def _nested_list(depth: int) -> Any:
     return value
 
 
+def _scope_walk(item: dict[str, Any]) -> dict[str, Any]:
+    """:data:`_SCOPE_WALK`, each item checked against *item*."""
+    properties = {**_SCOPE_WALK["properties"], "items": {"items": item}}
+    return {**_SCOPE_WALK, "properties": properties}
+
+
 def _scope_result(depth: int, items: int) -> dict[str, Any]:
     """*items* items, *depth* resources deep."""
     result: dict[str, Any] = {"items": [{} for _ in range(items)]}
@@ -199,7 +205,7 @@ _PAST_ITS_BUDGET = {
     ),
     "errors-written-by-the-length-of-their-message": (
         {"$schema": _D7, "items": {"anyOf": [{"type": "string"}] * 100}},
-        [["x" * 40] * 100],
+        [["x" * 200] * 100],
     ),
     "a-false-subschema-showing-the-value-at-each-branch": (
         {"$schema": _D7, "anyOf": [False] * 100},
@@ -238,14 +244,22 @@ _PAST_ITS_BUDGET = {
         [{} for _ in range(10)],
     ),
     "a-gathering-walking-the-dynamic-scope-at-each-item": (
-        {
-            **_SCOPE_WALK,
-            "properties": {
-                **_SCOPE_WALK["properties"],
-                "items": {"items": {"$dynamicRef": "#n", "unevaluatedProperties": False}},
-            },
-        },
+        _scope_walk({"$dynamicRef": "#n", "unevaluatedProperties": False}),
         _scope_result(20, 10),
+    ),
+    # A $ref to a $dynamicAnchor's name walks the dynamic scope as well.
+    "a-ref-to-a-dynamic-anchor-walking-the-scope-at-each-item": (
+        _scope_walk({"$ref": "#n"}),
+        _scope_result(20, 100),
+    ),
+    "a-gathering-looking-up-a-dynamic-anchor-by-ref-at-each-item": (
+        _scope_walk({"$ref": "#n", "unevaluatedProperties": False}),
+        _scope_result(20, 10),
+    ),
+    # Subschemas with nothing to check, each applied: a validator built.
+    "empty-subschemas-applied-at-each-item": (
+        {"$schema": _D7, "items": {"allOf": [{}] * 200}},
+        [0] * 10,
     ),
     # More patterns than re keeps: each is compiled once per check, counted.
     "more-patterns-than-re-keeps": (
@@ -324,9 +338,9 @@ def test_an_error_whose_text_runs_past_its_budget_shows_its_message_alone(
 
 
 def test_a_long_string_failing_its_type_fails_as_invalid() -> None:
-    # Its text, about 1 MB, takes more than the 50 200 steps of a result of
-    # two values to write: the result is invalid all the same.
-    long = "x" * 1_000_000
+    # Its message, about 4 MB, and its text, take more than the 50 200 steps
+    # of a result of two values to write: the result is invalid all the same.
+    long = "x" * 4_000_000
     with pytest.raises(RuntimeError) as raised:
         check_structured_content(
             "count",

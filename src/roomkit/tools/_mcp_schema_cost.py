@@ -14,7 +14,9 @@ roomkit-rs keeps too:
   ``dependentSchemas``, and the target of a reference; a dynamic reference
   (``$dynamicRef`` with an anchor's name, ``$recursiveRef``) the costliest
   of its target and the subschemas declaring that anchor (as
-  ``$dynamicAnchor``, or ``$recursiveAnchor: true``). A boolean, or a
+  ``$dynamicAnchor``, or ``$recursiveAnchor: true``) where some dialect
+  writes subschemas, or under ``$defs``, ``definitions`` and
+  ``contentSchema``, not under a keyword no dialect knows. A boolean, or a
   document other than the schema, counts one; ``not`` is not followed, nor
   ``dependencies``, which no gathering follows in either engine;
 - the subschemas read are the objects the root applies, in its dialect, and

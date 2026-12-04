@@ -44,9 +44,9 @@ _VISIT_ENTRIES = frozenset(
 )
 """What a gathering walks entry by entry, at a subschema writing it."""
 
-_VISIT_SCOPED = frozenset({"$dynamicRef", "$recursiveRef"})
-"""The references a gathering looks up walking the dynamic scope, a lookup
-at each entry, at a subschema writing them."""
+_VISIT_LOOKED_UP = ("$ref", "$dynamicRef")
+"""The references a gathering looks up, at a subschema writing them: not
+``$recursiveRef``, which neither of ``jsonschema``'s gatherings follows."""
 
 
 def own_keywords(validator: type) -> dict[str, Keyword]:
@@ -99,12 +99,21 @@ def _visited(validator: Any, schema: dict[str, Any], width: int) -> int:
     patterns = schema.get("patternProperties")
     if isinstance(patterns, dict):
         steps += width * len(patterns) // MATCHED
-    reference = schema.get("$ref")
-    if isinstance(reference, str):
-        steps += LOOKUP * (1 + reference.partition("#")[2].count("/"))
-    if any(keyword in schema for keyword in _VISIT_SCOPED):
-        steps += LOOKUP + SCOPED * scope(validator)
+    for keyword in _VISIT_LOOKED_UP:
+        reference = schema.get(keyword)
+        if isinstance(reference, str):
+            steps += looked_up(validator, reference)
     return steps
+
+
+def looked_up(validator: Any, reference: str) -> int:
+    """What looking *reference* up takes: each step of the JSON pointer it
+    follows or, to an anchor's name, each entry of the dynamic scope, which
+    ``referencing`` walks for a ``$dynamicAnchor`` whatever the keyword."""
+    fragment = reference.partition("#")[2]
+    if not fragment or fragment.startswith("/"):
+        return LOOKUP * (1 + fragment.count("/"))
+    return LOOKUP + SCOPED * scope(validator)
 
 
 def scope(validator: Any) -> int:

@@ -17,9 +17,9 @@ from typing import Any
 
 from roomkit.tools._mcp_check_budget import (
     APPLIED,
-    CHARS,
     LOOKUP,
     MATCHED,
+    MESSAGE,
     SCANNED,
     SCOPED,
     WALKED,
@@ -30,7 +30,7 @@ from roomkit.tools._mcp_check_budget import (
     current,
 )
 from roomkit.tools._mcp_check_patterns import searching_once
-from roomkit.tools._mcp_check_unevaluated import Keyword, own_keywords, scope
+from roomkit.tools._mcp_check_unevaluated import Keyword, looked_up, own_keywords, scope
 
 _PASSED_UP = frozenset(
     {
@@ -152,7 +152,7 @@ def _written(errors: Iterator[Any], budget: Budget) -> Iterator[Any]:
     it is applied."""
     for error in errors:
         if not isinstance(error.validator, str) and error.validator is not None:
-            budget.charge(WRITTEN + len(error.message) // CHARS)
+            budget.charge(WRITTEN + len(error.message) // MESSAGE)
         yield error
 
 
@@ -205,21 +205,9 @@ def _matched(
 def _looked_up(
     validator: Any, value: Any, instance: Any, schema: dict[str, Any], budget: Budget
 ) -> int:
-    """A reference's lookup, and each step of the JSON pointer it follows."""
-    pointer = value.partition("#")[2] if isinstance(value, str) else ""
-    return LOOKUP * (1 + pointer.count("/"))
-
-
-def _dynamically_looked_up(
-    validator: Any, value: Any, instance: Any, schema: dict[str, Any], budget: Budget
-) -> int:
-    """``$dynamicRef``: to an anchor's name, its lookup walks the dynamic
-    scope, a lookup at each entry."""
-    looked_up = _looked_up(validator, value, instance, schema, budget)
-    fragment = value.partition("#")[2] if isinstance(value, str) else ""
-    if not fragment or fragment.startswith("/"):
-        return looked_up
-    return looked_up + SCOPED * scope(validator)
+    """``$ref`` and ``$dynamicRef``: a JSON pointer step by step, an anchor's
+    name through the dynamic scope."""
+    return looked_up(validator, value) if isinstance(value, str) else LOOKUP
 
 
 def _recursively_looked_up(
@@ -273,7 +261,7 @@ def _pairs_compared(
 
 
 _COSTS: dict[str, _Cost] = {
-    "$dynamicRef": _dynamically_looked_up,
+    "$dynamicRef": _looked_up,
     "$recursiveRef": _recursively_looked_up,
     "$ref": _looked_up,
     "additionalItems": _items,
