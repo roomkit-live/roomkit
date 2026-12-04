@@ -201,12 +201,18 @@ class TestResumingBeforeTheResponseIsHeard:
             await _until(lambda: len(ai.contexts) == 1)
             await clock.advance(150)  # 350 ms from the onset, 150 from the routing
             await _frame(backend, session)  # speech ends: MORE
+            # MORE reaches the model once the first turn is superseded: released
+            # only then, its model had not answered it.
+            await _until(lambda: len(ai.contexts) == 2)
             ai.release.set()
             await _until(lambda: len(_said(backend)) == 1)
 
             assert _said(backend) == [_audio("Tu as 3 boards et 42 cartes.")]
-            (cancelled, _answered) = await _ai_rows(kit, room_id)
-            assert cancelled.metadata["cancellation_reason"] == SUPERSEDED
+            # Cut before its reader was handed any text, the first turn left
+            # no row (RFC §12.2 step 13s): the merged answer is the only one.
+            (answered,) = await _ai_rows(kit, room_id)
+            assert isinstance(answered.content, TextContent)
+            assert answered.content.body == "Tu as 3 boards et 42 cartes. "
             await kit.close()
 
     async def test_a_cough_releases_the_held_response(self) -> None:
