@@ -169,8 +169,10 @@ def check_structured_content(
     call never lists the server's tools to find a schema (RFC §21.2): the same
     ``RuntimeError`` messages, the schema read by the rule roomkit-rs keeps
     too (:mod:`~roomkit.tools._mcp_output_schema`), a ``$ref`` resolved within
-    the schema and the dialects' meta-schemas only, never fetched. *reading*
-    is the schema as the provider read it once; without one it is read here.
+    the schema and the dialects' meta-schemas only, never fetched, and a
+    result whose check would cost past its bound refused before the engine
+    runs. *reading* is the schema as the provider read it once; without one it
+    is read here.
     """
     from jsonschema.exceptions import best_match
     from referencing.exceptions import Unresolvable
@@ -183,6 +185,10 @@ def check_structured_content(
         reading = read_schema(name, schema)
     if reading.invalid is not None:
         raise RuntimeError(f"Invalid schema for tool {name}: {reading.invalid}")
+    if reading.cost is not None:
+        too_costly = reading.cost.checked(result.structured_content)
+        if too_costly is not None:
+            raise RuntimeError(f"Invalid schema for tool {name}: {too_costly}")
     try:
         error = best_match(reading.validator.iter_errors(result.structured_content))
     except Unresolvable as e:

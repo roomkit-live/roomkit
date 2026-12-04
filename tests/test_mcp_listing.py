@@ -299,6 +299,93 @@ def _chain(length: int) -> dict[str, Any]:
     return {"$defs": defs, "properties": {"n": {"$ref": "#/$defs/d0"}}}
 
 
+def _diamonds(levels: int) -> dict[str, Any]:
+    """Each level applying the next twice: 2 ** (levels + 2) - 2 applications."""
+    defs: dict[str, Any] = {
+        f"l{i}": {"allOf": [{"$ref": f"#/$defs/l{i + 1}"}, {"$ref": f"#/$defs/l{i + 1}"}]}
+        for i in range(levels)
+    }
+    defs[f"l{levels}"] = {"type": "object"}
+    return {"$defs": defs, "$ref": "#/$defs/l0"}
+
+
+# d applies itself twice at each member it steps into: by its pointer, and
+# through an anchor.
+_TWICE_PER_MEMBER = {
+    "$defs": {
+        "d": {"patternProperties": {"^x": {"oneOf": [{"$ref": "#/$defs/d"}, {"$ref": "#twice"}]}}},
+        "a": {"$anchor": "twice", "$ref": "#/$defs/d"},
+    },
+    "$ref": "#/$defs/d",
+}
+
+
+def _nested(depth: int, inner: Any) -> Any:
+    for _ in range(depth):
+        inner = {"x": inner}
+    return inner
+
+
+def _gathering_cycle(levels: int) -> dict[str, Any]:
+    """Gatherers nested *levels* deep, the innermost applying them all again."""
+    inner: dict[str, Any] = {
+        "$anchor": f"a{levels}",
+        "unevaluatedProperties": False,
+        "allOf": [{"$ref": f"#a{i}"} for i in range(1, levels + 1)],
+    }
+    for i in range(levels - 1, 0, -1):
+        inner = {"$anchor": f"a{i}", "unevaluatedProperties": False, "allOf": [inner]}
+    return inner
+
+
+# A strict extensible tree (2020-12): its nodes reached by $dynamicRef.
+_STRICT_TREE = {
+    "$id": "https://schemas.invalid/strict-tree",
+    "$dynamicAnchor": "node",
+    "$ref": "tree",
+    "unevaluatedProperties": False,
+    "$defs": {
+        "tree": {
+            "$id": "tree",
+            "$dynamicAnchor": "node",
+            "type": "object",
+            "properties": {
+                "data": True,
+                "children": {"type": "array", "items": {"$dynamicRef": "#node"}},
+            },
+        }
+    },
+}
+
+
+def _tree(depth: int) -> dict[str, Any]:
+    node: dict[str, Any] = {"data": 1, "children": []}
+    for _ in range(depth):
+        node = {"data": 1, "children": [node]}
+    return node
+
+
+_RECORDS = {
+    "type": "object",
+    "properties": {
+        "records": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "id": {"type": "integer"},
+                    "name": {"type": "string"},
+                    "tags": {"type": "array", "items": {"type": "string"}},
+                },
+                "required": ["id", "name"],
+            },
+        }
+    },
+}
+_TOO_COSTLY_RESULT = "Invalid schema for tool count: checking this result is too costly"
+_TOO_COSTLY_SCHEMA = "Invalid schema for tool count: it is too costly to check"
+
+
 _D7 = "http://json-schema.org/draft-07/schema#"
 _ABSENT = {"$ref": "#/$defs/absent"}
 _INVALID = "Invalid schema"
@@ -431,6 +518,28 @@ _READINGS = {
             "properties": {"n": {"$ref": "#/definitions/i", "items": _ABSENT}},
         },
         {},
+        None,
+    ),
+    # What a check costs is counted before the engine runs (RMK-2336).
+    "each-level-applying-the-next-twice": (_diamonds(16), {}, _TOO_COSTLY_RESULT),
+    "a-recursion-applying-itself-twice-per-member": (
+        _TWICE_PER_MEMBER,
+        _nested(16, {}),
+        _TOO_COSTLY_RESULT,
+    ),
+    "gatherers-in-a-cycle": (_gathering_cycle(10), {"p": 1}, _TOO_COSTLY_SCHEMA),
+    "an-ordinary-large-result": (
+        _RECORDS,
+        {"records": [{"id": i, "name": "n", "tags": ["a", "b"]} for i in range(1000)]},
+        None,
+    ),
+    "a-strict-dynamic-ref-tree-30-deep": (_STRICT_TREE, _tree(30), None),
+    "a-cycle-an-if-keeps-the-result-out-of": (
+        {
+            "$defs": {"a": {"if": {"type": "string"}, "then": {"$ref": "#/$defs/a"}}},
+            "properties": {"x": {"$ref": "#/$defs/a"}},
+        },
+        {"x": 1},
         None,
     ),
 }

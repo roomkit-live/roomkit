@@ -17,7 +17,9 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   before 2019-09, ``contentSchema``, an example or an annotation. A reference
   that is no URI reference invalidates the schema wherever a subschema writes
   it. One naming a whole document not held fails only where a result reaches
-  it.
+  it;
+- a schema, or a result, whose check would cost past its bound is refused
+  before the engine runs (:mod:`~roomkit.tools._mcp_schema_cost`).
 
 A provider reads each tool's schema once per listing (:func:`read_schema`),
 then checks each result against that reading. ``jsonschema`` and
@@ -33,6 +35,8 @@ from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urlsplit
+
+from roomkit.tools._mcp_schema_cost import SchemaCost, schema_cost
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
@@ -76,11 +80,13 @@ class _UnreadError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class SchemaReading:
-    """An output schema as read: the validator a result is checked with, or
-    why the schema is invalid (``Invalid schema for tool …``)."""
+    """An output schema as read: the validator a result is checked with and
+    what a check costs, or why the schema is invalid (``Invalid schema for
+    tool …``); one too costly to check keeps its cost, to be measured."""
 
     validator: Any = None
     invalid: str | None = None
+    cost: SchemaCost | None = None
 
 
 def read_schema(name: str, schema: Any) -> SchemaReading:
@@ -90,8 +96,11 @@ def read_schema(name: str, schema: Any) -> SchemaReading:
     try:
         validator, specification = _dialect(name, schema)
         validator.check_schema(schema, format_checker=None)
-        registry = _check_references(schema, specification)
-        return SchemaReading(validator=validator(schema, registry=registry))
+        registry, resolver = _check_references(schema, specification)
+        cost = schema_cost(specification, resolver, schema)
+        if cost is not None and (too_costly := cost.unread()) is not None:
+            return SchemaReading(invalid=too_costly, cost=cost)
+        return SchemaReading(validator=validator(schema, registry=registry), cost=cost)
     except SchemaError as error:
         return SchemaReading(invalid=error.message[:_SHOWN])
     except _UnreadError as error:
@@ -122,10 +131,10 @@ def _dialect(name: str, schema: Any) -> tuple[Any, Any]:
     return getattr(jsonschema, validator), specification_with(uri)
 
 
-def _check_references(schema: Any, specification: Any) -> Any:
+def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     """Check what every subschema writes, then resolve the references where
     *schema* is applied to a result; the registry, crawled once, a validator
-    resolves its references in."""
+    resolves its references in, and the resolver of the schema's root."""
     from jsonschema_specifications import REGISTRY
     from referencing import Registry
     from referencing.exceptions import Unresolvable
@@ -147,7 +156,7 @@ def _check_references(schema: Any, specification: Any) -> Any:
         raise _UnreadError(f"a reference names nothing ({_shown(error)})") from error
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
-    return own
+    return own, resolver
 
 
 def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None:
