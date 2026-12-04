@@ -11,10 +11,7 @@ discarding it.
 from __future__ import annotations
 
 import asyncio
-import time
 from datetime import UTC, datetime, timedelta
-
-import pytest
 
 from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, _clock
 from roomkit.channels.voice import TTSPlaybackState
@@ -97,9 +94,7 @@ class TestConfirmedStrategyInterrupts:
         clock, and the speech it measures has lasted that long: it confirms."""
         # A start at which 300 ms measured off float seconds comes out short of
         # 300: 3000.301234567 - 3000.001234567 is 299.9999999997 ms (RMK-2411).
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(time, "monotonic_ns", lambda: 3_000_001_234_567)
-            clock = VirtualClock()
+        clock = VirtualClock(start_ns=3_000_001_234_567)
         with _clock.installed(clock):
             kit, channel, session = await _voice_room(
                 InterruptionConfig(strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300)

@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import struct
-import time
 from collections.abc import Iterator
 
 import numpy as np
@@ -744,9 +743,7 @@ def mixing_clock() -> Iterator[VirtualClock]:
     Started at 8,400,000 s, where a float second no longer resolves a
     nanosecond: window deadlines counted in float seconds fell due a
     nanosecond past their window there, the third one first (RMK-2411)."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(time, "monotonic_ns", lambda: 8_400_000_000_000_000)
-        clock = VirtualClock()
+    clock = VirtualClock(start_ns=8_400_000_000_000_000)
     with _clock.installed(clock):
         yield clock
 

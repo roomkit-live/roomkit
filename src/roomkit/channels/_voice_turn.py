@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 import dataclasses
 import logging
+import math
 import threading
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
@@ -340,6 +341,9 @@ class VoiceTurnMixin:
         it continues it. Its evaluation then completes the turn or arms a new
         wait; one that is lost holds it no longer than ``_TRANSCRIPT_WAIT_MAX_S``.
         """
+        if not math.isfinite(wait_s):
+            await _wait_no_silence_measures(wait_s)
+            return
         # In nanoseconds: in float seconds, what is left once the silence has
         # lasted wait_s can come out an ulp above zero, and waiting that ulp
         # outlasts the wait (RMK-2411).
@@ -571,3 +575,12 @@ class VoiceTurnMixin:
                 await self._framework.update_event(event.room_id, event.id, metadata=metadata)
             except Exception:
                 logger.exception("Could not mark superseded response %s", event.id)
+
+
+async def _wait_no_silence_measures(wait_s: float) -> None:
+    """A turn's wait that is no number of seconds (``turn_incomplete_wait_ms``
+    and ``suggested_wait_ms`` are floats): an endless one holds the turn until
+    its wait is called off, when the user speaks again or the session ends; a
+    NaN one is over at once."""
+    if math.isinf(wait_s):
+        await asyncio.Event().wait()

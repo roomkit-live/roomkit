@@ -12,7 +12,7 @@ import time
 from collections.abc import AsyncIterator
 from typing import Any
 
-from roomkit import AIChannel, RoomKit, VoiceChannel
+from roomkit import AIChannel, RoomKit, VoiceChannel, _clock
 from roomkit.channels._voice_unheard import UnheardTurns
 from roomkit.channels.voice import TTSPlaybackState
 from roomkit.models.delivery import SUPERSEDED
@@ -27,6 +27,7 @@ from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.base import TTSProvider
+from tests.conformance._clock import VirtualClock
 
 FIRST = "Combien j'ai de bord"
 MORE = "Et de cartes"
@@ -80,6 +81,21 @@ class _SentenceTTS(TTSProvider):
             yield AudioChunk(data=_audio(sentence), sample_rate=16000)
 
 
+class _HeldSTT(MockSTTProvider):
+    """Holds its first transcription until ``release`` is set."""
+
+    def __init__(self, transcripts: list[str]) -> None:
+        super().__init__(transcripts)
+        self.release = asyncio.Event()
+
+    async def transcribe(self, audio: Any, *, language: str | None = None) -> Any:
+        first = not self.calls
+        result = await super().transcribe(audio, language=language)
+        if first:
+            await self.release.wait()
+        return result
+
+
 def _audio(sentence: str) -> bytes:
     """The sentence as its own PCM, so the transport shows which answer was said."""
     data = sentence.strip().encode()
@@ -94,13 +110,13 @@ def _speech(audio: bytes) -> list[VADEvent | None]:
 
 
 async def _setup(
-    transcripts: list[str], *, min_speech_ms: int = 300
+    transcripts: list[str], *, min_speech_ms: int = 300, stt: MockSTTProvider | None = None
 ) -> tuple[RoomKit, MockVoiceBackend, _ThinkingAI, str, VoiceSession]:
     backend, ai = MockVoiceBackend(), _ThinkingAI()
     vad = MockVADProvider(events=_speech(b"\x01\x00" * 4) + _speech(b"\x02\x00" * 4))
     voice = VoiceChannel(
         "voice-1",
-        stt=MockSTTProvider(transcripts),
+        stt=stt if stt is not None else MockSTTProvider(transcripts),
         tts=_SentenceTTS(),
         backend=backend,
         pipeline=AudioPipelineConfig(vad=vad),
@@ -166,6 +182,30 @@ class TestResumingBeforeTheResponseIsHeard:
         assert isinstance(answered.content, TextContent)
         assert answered.content.body == "Tu as 3 boards et 42 cartes. "
         await kit.close()
+
+    async def test_speech_under_way_when_the_turn_is_routed_holds_it_from_its_onset(
+        self,
+    ) -> None:
+        """The user speaks again before their turn is routed: the response is
+        held from that speech's onset on the media clock, and the speech
+        supersedes the turn once it has lasted ``min_speech_ms``."""
+        stt, clock = _HeldSTT([FIRST, MORE]), VirtualClock()
+        with _clock.installed(clock):
+            kit, backend, ai, room_id, session = await _setup([FIRST, MORE], stt=stt)
+            await _frame(backend, session)  # speech starts
+            await _frame(backend, session)  # speech ends: FIRST is being transcribed
+            await _frame(backend, session)  # the user speaks again
+            stt.release.set()  # FIRST is routed while they speak
+            await _until(lambda: len(ai.contexts) == 1)
+            await clock.advance(400)  # past min_speech_ms, from the speech's onset
+            await _frame(backend, session)  # speech ends: MORE
+            ai.release.set()
+            await _until(lambda: len(_said(backend)) == 1)
+
+            assert _said(backend) == [_audio("Tu as 3 boards et 42 cartes.")]
+            (cancelled, _answered) = await _ai_rows(kit, room_id)
+            assert cancelled.metadata["cancellation_reason"] == SUPERSEDED
+            await kit.close()
 
     async def test_a_cough_releases_the_held_response(self) -> None:
         kit, backend, ai, room_id, session = await _setup([FIRST, ""])

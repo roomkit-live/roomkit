@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import threading
-import time
 
 import pytest
 
@@ -429,9 +429,7 @@ class TestIncompleteTurnWait:
         # A start at which a deadline taken in float seconds outlasts the wait:
         # 3000.001234567 + 0.8 rounds one ulp above 3000.801234567, the
         # clock's reading once the 800 ms have passed (RMK-2411).
-        with pytest.MonkeyPatch.context() as patch:
-            patch.setattr(time, "monotonic_ns", lambda: 3_000_001_234_567)
-            clock = VirtualClock()
+        clock = VirtualClock(start_ns=3_000_001_234_567)
         with _clock.installed(clock):
             channel, backend, session, fw = _wired_channel(
                 MockTurnDetector(decisions=[_INCOMPLETE]),
@@ -471,10 +469,43 @@ class TestIncompleteTurnWait:
         await backend.simulate_audio(session, AudioFrame(data=b"\x02\x00"))  # speech ends
         await _routed(fw, ["Combien de boards je vois, et lequel a le plus de cartes ?"])
 
-    async def test_the_detectors_suggested_wait_wins_over_the_default(self):
+    async def test_an_endless_wait_holds_the_turn_for_the_users_next_words(self):
+        """A wait of ``inf`` ms is no deadline: the turn is routed with the
+        user's next words, and the wait waits on, never failing, until the
+        session ends it (the review of RMK-2411)."""
         channel, backend, session, fw = _wired_channel(
             MockTurnDetector(
-                decisions=[TurnDecision(is_complete=False, confidence=0.3, suggested_wait_ms=50)]
+                decisions=[_INCOMPLETE, TurnDecision(is_complete=True, confidence=0.9)]
+            ),
+            [
+                VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio1"),
+                VADEvent(type=VADEventType.SPEECH_START),
+                VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio2"),
+            ],
+            ["Combien de boards je vois,", "et lequel a le plus de cartes ?"],
+            turn_incomplete_wait_ms=math.inf,
+        )
+        await backend.simulate_audio(session, AudioFrame(data=b"\x00\x00"))
+        await _judged_incomplete(fw)
+        await _until(lambda: "s1" in channel._turn_wait_tasks)
+        wait = channel._turn_wait_tasks["s1"]
+        await backend.simulate_audio(session, AudioFrame(data=b"\x01\x00"))  # speech starts
+        await backend.simulate_audio(session, AudioFrame(data=b"\x02\x00"))  # speech ends
+        await _routed(fw, ["Combien de boards je vois, et lequel a le plus de cartes ?"])
+        assert not wait.done()
+
+        channel.unbind_session(session)
+        await asyncio.wait({wait}, timeout=1)
+        assert wait.cancelled()
+
+    # A NaN wait is no wait: the turn is routed at once (the review of RMK-2411).
+    @pytest.mark.parametrize("suggested_ms", [50, math.nan], ids=["50ms", "nan"])
+    async def test_the_detectors_suggested_wait_wins_over_the_default(self, suggested_ms):
+        channel, backend, session, fw = _wired_channel(
+            MockTurnDetector(
+                decisions=[
+                    TurnDecision(is_complete=False, confidence=0.3, suggested_wait_ms=suggested_ms)
+                ]
             ),
             [VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio1")],
             ["Et donc"],
