@@ -501,11 +501,6 @@ class RealtimeAVBridge:
         finally:
             end()
 
-    def _disconnecting(self, state: _CallState) -> Coroutine[Any, Any, None]:
-        """The provider's disconnect of *state*'s call, counted from now
-        (:meth:`_count_disconnect`), for its caller to await."""
-        return self._disconnect_counted(state, self._count_disconnect(state))
-
     def _disconnect_on_a_task(self, state: _CallState) -> None:
         """Run the provider's disconnect of *state*'s call on a task of its
         own, counted from now (:meth:`_count_disconnect`): a hang-up's, or
@@ -658,12 +653,32 @@ class RealtimeAVBridge:
 
     async def disconnect(self, session_id: str) -> None:
         """Disconnect a bridged session. A ``connect()`` of the session id
-        connects once this disconnect has ended."""
+        connects once this disconnect has ended.
+
+        Cancelled (a timeout around it), it waits for the provider's
+        disconnect of the session 5 s at most, then raises the
+        cancellation: cut midway, that disconnect would leave the session
+        open, and a new call of the id would connect beside it (RMK-2493).
+        A provider disconnect still running then is cut and logged."""
+        await self._disconnect(session_id, shielded=True)
+
+    async def _disconnect(self, session_id: str, *, shielded: bool) -> None:
+        """Forget the call of *session_id*, then have the provider disconnect
+        its session, counted in the id's turn (:meth:`_count_disconnect`):
+        *shielded* from the caller's cancellation as :meth:`disconnect`
+        says, or cut with it, for close(), whose close of the provider ends
+        every session."""
         state = self._calls.pop(session_id, None)
         if state is None:
             return
         self._forget_video(state)
-        await self._disconnecting(state)
+        since = _cancel_requests()
+        end = self._count_disconnect(state)
+        disconnect = self._disconnect_counted(state, end)
+        if shielded:
+            await _finish_release(disconnect, since, _PROVIDER_DISCONNECT, on_done=end)
+        else:
+            await disconnect
         logger.info(
             "Bridge disconnected: %s (video=%d, audio=%d)",
             session_id[:8],
@@ -698,7 +713,7 @@ class RealtimeAVBridge:
         since = _cancel_requests()
         try:
             for sid in list(self._calls):
-                await self.disconnect(sid)
+                await self._disconnect(sid, shielded=False)
         finally:
             await self._release(since)
 
@@ -1119,10 +1134,17 @@ async def _stop_after_start(avatar: AvatarProvider, since: int) -> None:
         )
 
 
-async def _finish_release(release: Coroutine[Any, Any, None], since: int, what: str) -> None:
+async def _finish_release(
+    release: Coroutine[Any, Any, None],
+    since: int,
+    what: str,
+    on_done: Callable[[asyncio.Task[None]], None] | None = None,
+) -> None:
     """Await *release*, *what* names (the avatar's stop, the provider's
     disconnect), to its end even when the task is cancelled meanwhile: cut
-    midway, a release leaves a paid session open.
+    midway, a release leaves a paid session open. *on_done*, when given, is
+    called once the release's task is done, even cancelled before its first
+    step.
 
     Its error is raised, as awaiting it raises it. A task cancelled since
     *since*, before the release or during it, waits for it
@@ -1133,6 +1155,8 @@ async def _finish_release(release: Coroutine[Any, Any, None], since: int, what: 
     """
     loop = asyncio.get_running_loop()
     task = loop.create_task(release, name="realtime_av_bridge_release")
+    if on_done is not None:
+        task.add_done_callback(on_done)
     deadline = loop.time() + _RELEASE_GRACE_S if _cancel_requests() > since else math.inf
     cancelled: asyncio.CancelledError | None = None
     while not task.done() and (left := deadline - loop.time()) > 0:
@@ -1157,14 +1181,14 @@ def _log_release_of_cancelled(task: asyncio.Task[None], what: str) -> None:
         task.cancel()
         task.add_done_callback(log_task_exception)
         logger.warning(
-            "RealtimeAVBridge: %s outlasted its %g s grace once close() or connect() was "
-            "cancelled, and was cut",
+            "RealtimeAVBridge: %s outlasted its %g s grace once close(), connect() or "
+            "disconnect() was cancelled, and was cut",
             what,
             _RELEASE_GRACE_S,
         )
     elif not task.cancelled() and (error := task.exception()) is not None:
         logger.warning(
-            "RealtimeAVBridge: %s failed as close() or connect() was cancelled",
+            "RealtimeAVBridge: %s failed as close(), connect() or disconnect() was cancelled",
             what,
             exc_info=error,
         )

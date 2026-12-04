@@ -1393,11 +1393,50 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         assert provider.connections == {"call-1": "conn2"}
         await bridge.close()
 
-    async def test_a_hang_up_s_disconnect_cancelled_before_it_ran_leaves_its_session_id_usable(
-        self,
+    @pytest.mark.parametrize("stalled", [False, True], ids=["ending", "stalled"])
+    async def test_a_cancelled_disconnect_lets_the_provider_s_disconnect_end(
+        self, stalled: bool, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """The task of a hang-up's disconnect is cancelled before its first
-        step, as a shutdown cancels every task: a new call of the session id
+        """disconnect() cancelled by its caller (a timeout around it) while
+        the provider disconnects the call's session: that disconnect runs
+        on, still in the session id's turn, a new call of the id waiting for
+        it, and the cancellation is raised once it has ended. One that
+        outlasts the grace is cut and logged, and frees the id. Before, the
+        cancellation cut it at once: the session stayed open until close(),
+        and the new call connected beside it (RMK-2493)."""
+        monkeypatch.setattr(bridge_module, "_RELEASE_GRACE_S", 0.02 if stalled else 1.0)
+        caplog.set_level(logging.WARNING, logger="roomkit.voice.realtime.bridge")
+        provider = _IdKeyedProvider()
+        bridge = RealtimeAVBridge(provider, MockVoiceBackend())
+        await asyncio.wait_for(bridge.connect(_call()), 1)
+        gate = provider.hold_disconnect()
+        disconnecting = asyncio.create_task(bridge.disconnect("call-1"))
+        await _loop_turns()
+
+        disconnecting.cancel()
+        new_call = asyncio.create_task(bridge.connect(_call()))
+        await _loop_turns()
+        handshakes_while_it_disconnects = provider.handshakes
+        if not stalled:
+            gate.set()
+        done, _ = await asyncio.wait({disconnecting}, timeout=1)
+        await asyncio.wait_for(new_call, 1)
+
+        assert handshakes_while_it_disconnects == 1
+        assert disconnecting in done
+        assert disconnecting.cancelled()
+        assert provider.closed == ([] if stalled else ["conn1"])
+        assert provider.connections == {"call-1": "conn2"}
+        assert ("the provider's disconnect outlasted" in caplog.text) is stalled
+        await bridge.close()
+
+    @pytest.mark.parametrize("ended_by", ["hang-up", "disconnect()"])
+    async def test_a_disconnect_cancelled_before_it_ran_leaves_its_session_id_usable(
+        self, ended_by: str
+    ) -> None:
+        """The task of the provider's disconnect of an ended call, a
+        hang-up's or disconnect()'s, is cancelled before its first step, as
+        a shutdown cancels every task: a new call of the session id
         connects. Before, the disconnect that never ran stayed counted, and
         the new call's connect waited for it for good."""
         provider = _IdKeyedProvider()
@@ -1406,12 +1445,20 @@ class TestRealtimeAVBridgeOneConnectPerSession:
         await asyncio.wait_for(bridge.connect(_call()), 1)
         running = asyncio.all_tasks()
 
-        await backend.simulate_client_disconnected(_call())
+        if ended_by == "hang-up":
+            await backend.simulate_client_disconnected(_call())
+        else:
+            # disconnect() makes the task of the provider's disconnect.
+            ending = asyncio.create_task(bridge.disconnect("call-1"))
+            await asyncio.sleep(0)
         for task in asyncio.all_tasks() - running:
             task.cancel()
+        await _loop_turns()
         await asyncio.wait_for(bridge.connect(_call()), 1)
 
         assert provider.connections == {"call-1": "conn2"}
+        if ended_by == "disconnect()":
+            assert ending.cancelled()
         await bridge.close()
 
     async def test_a_connect_during_close_of_a_call_it_has_not_reached_says_closed(self) -> None:
