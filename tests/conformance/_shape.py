@@ -1568,8 +1568,10 @@ def _reaction(
     _members(reaction.get("raises", {}), REACTION_RAISES, f"{path}.raises", found)
     if "raises" in reaction and reaction["raises"].get("kind") not in RAISED_KINDS:
         found.append(f"{path}.raises.kind: {reaction['raises'].get('kind')!r}")
-    if not isinstance(reaction.get("raises", {}).get("retryable", False), bool):
-        found.append(f"{path}.raises.retryable: not a boolean")
+    # A boolean, or another value, which says nothing (README, Reactions).
+    retryable = reaction.get("raises", {}).get("retryable")
+    if not isinstance(retryable, bool | int | float | str | None):
+        found.append(f"{path}.raises.retryable: not a scalar")
     if "result" in reaction:
         _members(reaction["result"], RESULT, f"{path}.result", found)
         for index, item in enumerate(reaction["result"].get("injected_events", [])):
