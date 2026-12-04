@@ -17,6 +17,7 @@ from roomkit.models.delivery import InboundResult
 from roomkit.sources import sse
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.sse import SSESource
+from tests.conference.test_conference_realtime import until
 from tests.environment_proxies import set_proxy_environment
 from tests.voice_video_source_providers import refusing_url
 
@@ -286,6 +287,7 @@ class MockSSEEvent:
         self.event = event
         self.data = data
         self.id = id
+        self.retry: int | None = None
 
 
 class TestSSESourceReceiveLoop:
@@ -538,8 +540,17 @@ class TestSSESourceOnTheWire:
 
     async def test_a_reconnect_resumes_from_the_last_event_id(self) -> None:
         received: list[str] = []
-        async with _event_stream(_event("e1", "first"), _event("e2", "second")) as stream:
-            source = SSESource(stream.url, channel_id="sse", reconnect=True, last_event_id="e0")
+        seen: list[SourceStatus] = []
+        first = b"retry: 1\n" + _event("e1", "first")
+        async with _event_stream(first, _event("e2", "second")) as stream:
+            source = SSESource(
+                stream.url,
+                channel_id="sse",
+                reconnect=True,
+                last_event_id="e0",
+                max_reconnect_backoff=0.001,
+            )
+            source._watch_status(seen.append)
 
             async def emit(message: InboundMessage) -> InboundResult:
                 received.append(message.content.body)
@@ -547,12 +558,22 @@ class TestSSESourceOnTheWire:
                     await source.stop()
                 return InboundResult()
 
-            # The first stream ends after its event: the source connects again.
+            # The first stream ends after its event: the source connects
+            # again once the millisecond its retry: asks has passed, no
+            # shorter than its first backoff, capped at a millisecond here,
+            # RECONNECTING meanwhile (RMK-2450).
             await asyncio.wait_for(source.start(emit), 1)
 
         assert received == ["first", "second"]
         assert stream.last_event_ids == ["e0", "e1"]
         assert source.last_event_id == "e2"
+        assert seen == [
+            SourceStatus.CONNECTING,
+            SourceStatus.CONNECTED,
+            SourceStatus.RECONNECTING,
+            SourceStatus.CONNECTING,
+            SourceStatus.CONNECTED,
+        ]
 
     @pytest.mark.parametrize(
         "content_type",
@@ -696,7 +717,11 @@ class TestSSESourceOnTheWire:
 
     @pytest.mark.parametrize(
         ("cap", "expected"),
-        [(30.0, [1.0, 2.0, 4.0, 1.0]), (3.0, [1.0, 2.0, 3.0, 1.0]), (0.25, [0.25] * 4)],
+        [
+            (30.0, [1.0, 2.0, 4.0, 1.0, 2.0]),
+            (3.0, [1.0, 2.0, 3.0, 1.0, 2.0]),
+            (0.25, [0.25] * 5),
+        ],
         ids=["default-cap", "cap-3s", "cap-under-1s"],
     )
     async def test_each_refused_answer_doubles_the_wait_and_is_no_connection(
@@ -704,8 +729,9 @@ class TestSSESourceOnTheWire:
     ) -> None:
         """An answer that is no event stream fails its attempt: the wait
         before the next doubles, up to ``max_reconnect_backoff`` from the
-        first, and the kit hears of no connection. An accepted stream is
-        one, and starts the waits over (RMK-2389)."""
+        first, and the kit hears of no connection (RMK-2389). An accepted
+        stream is one; an event in it starts the waits over, and its end
+        is waited too (RMK-2450)."""
         busy = _Answer(b"busy", status=b"503 Service Unavailable", content_type=b"text/plain")
         json_answer = _Answer(b"{}", content_type=b"application/json")
         texts: list[str] = []
@@ -741,8 +767,55 @@ class TestSSESourceOnTheWire:
             finally:
                 await kit.close()
 
-        assert waits.seconds == expected
+        # The second stream's end may be waited before the close, or not.
+        assert waits.seconds[:5] == expected
         assert connected == ["sse", "sse"]
+
+    async def test_a_stream_that_ends_is_waited_before_the_next(self, waits: _Waits) -> None:
+        """A stream the server ends is waited before the next request, as a
+        browser's EventSource waits: the stream's ``retry:`` once one was
+        sent, no shorter than the first backoff, else the backoff, which
+        only an event starts over; a ``retry:`` past what a float holds is
+        none. A server that ends each stream at once is not asked again in
+        a tight loop, even one asking for ``retry: 0``; each end is the end
+        of a connection to the kit (RMK-2450)."""
+        texts: list[str] = []
+        events: list[str] = []
+
+        def parser(event: str, data: str, event_id: str | None) -> InboundMessage | None:
+            texts.append(json.loads(data)["text"])
+            return None
+
+        kit = RoomKit()
+        for name in ("source_connected", "source_disconnected"):
+
+            @kit.on(name)
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        answers = (
+            b"",  # an empty stream: no event, the backoff doubles
+            b"",
+            _event("e1", "first"),  # an event: the backoff starts over
+            b"retry: 2500\n" + _event("e2", "second"),  # the server's wait from now on
+            b"",
+            b"retry: " + b"9" * 400 + b"\n" + _event("e3", "third"),  # 2.5 s still
+            b"retry: 0\n" + _event("e4", "fourth"),  # the first backoff at least
+            _event("e5", "fifth"),
+        )
+        async with _event_stream(*answers) as stream:
+            source = SSESource(stream.url, "sse", parser=parser, reconnect=True)
+            try:
+                await kit.attach_source("sse", source, auto_restart=False)
+                await until(lambda: len(texts) == 5 and events.count("connected") == 8)
+            finally:
+                await kit.close()
+
+        assert texts == ["first", "second", "third", "fourth", "fifth"]
+        # The last stream's end may be waited before the close, or not.
+        assert waits.seconds[:7] == [1.0, 2.0, 1.0, 2.5, 2.5, 2.5, 1.0]
+        assert len(stream.requests) >= 8
+        assert events == ["connected", "disconnected"] * 8
 
 
 async def _emit(message: InboundMessage) -> InboundResult:

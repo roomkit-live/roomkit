@@ -72,7 +72,7 @@ def default_json_parser(channel_id: str) -> SSEEventParser:
 def _accept(response: httpx2.Response) -> None:
     """Refuse an answer that is no event stream, as httpx2 does at the
     first read, but before the source calls itself connected: a refused
-    answer is a failed attempt, which no connection resets the backoff of.
+    answer is a failed attempt, never announced to the kit as a connection.
 
     A stream is read off a 200 alone, as a browser's EventSource does; the
     status is told first, so a 401 reads as one. The URL stays out of the
@@ -91,12 +91,50 @@ def _accept(response: httpx2.Response) -> None:
         )
 
 
+class _Reconnection:
+    """The waits of an SSE source before it connects again, as a browser's
+    EventSource waits (RMK-2450): after a stream the server ended, the
+    stream's ``retry:`` once one was sent, no shorter than the first
+    backoff; else, and after an error, a backoff that doubles from a
+    second up to the cap, and starts over when an event arrives."""
+
+    def __init__(self, cap: float) -> None:
+        # A second, or less if the cap is: the cap bounds every backoff.
+        self._first = self._next = min(1.0, cap)
+        self._cap = cap
+        self._retry: float | None = None
+
+    def heard(self, event: httpx2.ServerSentEvent) -> None:
+        """An event arrived: the backoff starts over, and the ``retry:`` it
+        carries, in milliseconds, is the wait after a stream ends; one past
+        what a float holds is none, as one that is no number."""
+        self._next = self._first
+        if event.retry is not None and event.retry >= 0:
+            with contextlib.suppress(OverflowError):
+                self._retry = event.retry / 1000
+
+    def after_error(self) -> float:
+        """The wait after an error: the backoff, which doubles for the next."""
+        wait, self._next = self._next, min(self._next * 2, self._cap)
+        return wait
+
+    def after_end(self) -> float:
+        """The wait after a stream the server ended: its ``retry:``, or the
+        backoff, as after an error. A ``retry:`` under the first backoff
+        waits the first backoff: a server asking for ``retry: 0`` is not
+        asked again in a tight loop either."""
+        if self._retry is None:
+            return self.after_error()
+        return max(self._retry, self._first)
+
+
 class SSESource(BaseSourceProvider):
     """Server-Sent Events (SSE) source for receiving messages.
 
     Connects to an SSE endpoint and emits parsed events into RoomKit.
     With ``reconnect`` it connects again itself, after an error and after
-    a stream the server ended, resuming from :attr:`last_event_id`.
+    a stream the server ended, resuming from :attr:`last_event_id`, once
+    its wait has passed, as a browser's EventSource waits.
     Without it, an error raises out of :meth:`start`, which the kit's
     ``auto_restart`` calls again (resuming the same way), and a stream the
     server ended returns from it: the source's end, never restarted.
@@ -167,10 +205,13 @@ class SSESource(BaseSourceProvider):
             connect_timeout: TCP connect timeout in seconds, apart from ``timeout``.
             last_event_id: Resume from this event ID (sent as Last-Event-ID header).
             reconnect: Connect again after an error, with exponential backoff,
-                and at once after a stream the server ended. When enabled,
+                and after a stream the server ended, once the stream's
+                ``retry:`` delay has passed, or the backoff if it sent none.
+                An event starts the backoff over. When enabled,
                 ``Last-Event-ID`` is sent on reconnection for resumption.
             max_reconnect_backoff: Maximum backoff between reconnect attempts in
-                seconds, the first one included.
+                seconds, the first one included. A stream's ``retry:`` is
+                waited as it was sent, no shorter than the first backoff.
             rate_limit: Optional rate limit to drop excess messages before emitting.
 
         Raises:
@@ -192,6 +233,7 @@ class SSESource(BaseSourceProvider):
         self._timeout = timeout
         self._connect_timeout = connect_timeout
         self._last_event_id = last_event_id
+        self._waits = _Reconnection(max_reconnect_backoff)
         self._client: httpx2.AsyncClient | None = None
         self._rate_limit = rate_limit
         if rate_limit is not None:
@@ -215,30 +257,10 @@ class SSESource(BaseSourceProvider):
         self._reset_stop()
         self._set_status(SourceStatus.CONNECTING)
 
-        # A second, or less if the cap is: the cap bounds every wait.
-        backoff = first_backoff = min(1.0, self._max_reconnect_backoff)
+        waits = self._waits = _Reconnection(self._max_reconnect_backoff)
         while not self._should_stop():
             try:
-                async with self._connection_client() as client:
-                    self._client = client
-
-                    # No bound on an event's size: httpx2's default refuses
-                    # one over 1 MiB, which httpx-sse never did.
-                    async with client.sse(
-                        self._url,
-                        headers=self._request_headers(),
-                        params=self._params,
-                        max_event_size=None,
-                    ) as event_source:
-                        _accept(event_source.response)
-                        self._set_status(SourceStatus.CONNECTED)
-                        logger.info("Connected to SSE endpoint: %s", safe_url(self._url))
-                        backoff = first_backoff  # Reset once a stream is accepted
-
-                        await self._receive_loop(event_source, emit)
-                        if self._should_stop() or not self._reconnect:
-                            break
-
+                await self._read_stream(emit)
             except asyncio.CancelledError:
                 raise
             except Exception as e:
@@ -248,13 +270,42 @@ class SSESource(BaseSourceProvider):
                 self._set_status(SourceStatus.ERROR, str(e))
                 if not self._reconnect:
                     raise
-                backoff = await self._wait_to_reconnect(e, backoff)
-            finally:
-                self._client = None
+                wait = waits.after_error()
+                logger.warning("SSE connection lost (%s), reconnecting in %.1fs", e, wait)
+            else:
+                if self._should_stop() or not self._reconnect:
+                    break
+                # The server ended the stream: a server that ends each one at
+                # once is not asked again in a tight loop (RMK-2450).
+                self._set_status(SourceStatus.RECONNECTING)
+                wait = waits.after_end()
+                logger.info("SSE stream ended, reconnecting in %.1fs", wait)
+            await self._wait_to_reconnect(wait)
 
         # A stop may have raced the connection's own CONNECTED; a stream
         # that ended without reconnect is no longer connected either.
         self._set_status(SourceStatus.STOPPED)
+
+    async def _read_stream(self, emit: EmitCallback) -> None:
+        """Open one stream and read it until it ends."""
+        try:
+            async with self._connection_client() as client:
+                self._client = client
+
+                # No bound on an event's size: httpx2's default refuses
+                # one over 1 MiB, which httpx-sse never did.
+                async with client.sse(
+                    self._url,
+                    headers=self._request_headers(),
+                    params=self._params,
+                    max_event_size=None,
+                ) as event_source:
+                    _accept(event_source.response)
+                    self._set_status(SourceStatus.CONNECTED)
+                    logger.info("Connected to SSE endpoint: %s", safe_url(self._url))
+                    await self._receive_loop(event_source, emit)
+        finally:
+            self._client = None
 
     def _connection_client(self) -> httpx2.AsyncClient:
         """The client for one connection. ``read=None`` keeps the stream open
@@ -275,15 +326,12 @@ class SSESource(BaseSourceProvider):
             headers["Last-Event-ID"] = self._last_event_id
         return headers
 
-    async def _wait_to_reconnect(self, error: Exception, backoff: float) -> float:
-        """Wait *backoff* seconds before connecting again, or until
-        :meth:`stop`, and return the next wait."""
-        logger.warning("SSE connection lost (%s), reconnecting in %.1fs", error, backoff)
+    async def _wait_to_reconnect(self, seconds: float) -> None:
+        """Wait *seconds* before connecting again, or until :meth:`stop`."""
         with contextlib.suppress(TimeoutError):
-            await asyncio.wait_for(self._stop_event.wait(), backoff)
+            await asyncio.wait_for(self._stop_event.wait(), seconds)
         if not self._should_stop():
             self._set_status(SourceStatus.CONNECTING)
-        return min(backoff * 2, self._max_reconnect_backoff)
 
     async def _receive_loop(
         self, event_source: AsyncIterable[httpx2.ServerSentEvent], emit: EmitCallback
@@ -292,6 +340,7 @@ class SSESource(BaseSourceProvider):
         async for sse in event_source:
             if self._should_stop():
                 break
+            self._waits.heard(sse)
 
             # Track last event ID for potential reconnection
             if sse.id:
