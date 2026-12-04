@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import json
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Awaitable
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 
@@ -14,6 +14,7 @@ import pytest
 
 from roomkit import InboundMessage, RoomKit, TextContent
 from roomkit.models.delivery import InboundResult
+from roomkit.sources import sse
 from roomkit.sources.base import SourceStatus
 from roomkit.sources.sse import SSESource
 from tests.environment_proxies import set_proxy_environment
@@ -24,6 +25,28 @@ from tests.voice_video_source_providers import refusing_url
 def no_proxy(monkeypatch: pytest.MonkeyPatch) -> None:
     """No proxy variable: the source reaches the loopback server itself."""
     set_proxy_environment(monkeypatch)
+
+
+class _Waits:
+    """The SSE module's asyncio with each wait before a reconnect recorded,
+    not waited out: the waits are what the backoff is."""
+
+    def __init__(self) -> None:
+        self.seconds: list[float] = []
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(asyncio, name)
+
+    async def wait_for[T](self, waited: Awaitable[T], timeout: float) -> T:
+        self.seconds.append(timeout)
+        return await asyncio.wait_for(waited, 0)
+
+
+@pytest.fixture
+def waits(monkeypatch: pytest.MonkeyPatch) -> _Waits:
+    waits = _Waits()
+    monkeypatch.setattr(sse, "asyncio", waits)
+    return waits
 
 
 # =============================================================================
@@ -375,27 +398,49 @@ class _EventStream:
         return [headers.get("last-event-id") for headers in self.requests]
 
 
+@dataclass(frozen=True)
+class _Answer:
+    """A response other than an event stream's."""
+
+    body: bytes
+    status: bytes = b"200 OK"
+    content_type: bytes = b"text/event-stream"
+
+
+def _received_headers(head: str) -> dict[str, str]:
+    """A request's headers by lowercase name; a header sent twice, in any
+    case, reads as the comma-joined list HTTP takes it for."""
+    headers: dict[str, str] = {}
+    for line in head.split("\r\n")[1:]:
+        name, _, value = line.partition(":")
+        if line:
+            key = name.strip().lower()
+            headers[key] = ", ".join(filter(None, (headers.get(key), value.strip())))
+    return headers
+
+
 @asynccontextmanager
-async def _event_stream(
-    *bodies: bytes, content_type: bytes = b"text/event-stream"
-) -> AsyncIterator[_EventStream]:
+async def _event_stream(*answers: bytes | _Answer) -> AsyncIterator[_EventStream]:
     """A server on loopback that answers its n-th request with the n-th of
-    *bodies*, as an event stream it then closes."""
+    *answers*, an event stream's body or an :class:`_Answer`, then closes.
+    A request past the last answer gets none, until the client gives up."""
     stream = _EventStream("")
-    left = list(bodies)
+    left = [item if isinstance(item, _Answer) else _Answer(item) for item in answers]
+    writers: list[asyncio.StreamWriter] = []
 
     async def answer(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writers.append(writer)
         try:
             head = (await reader.readuntil(b"\r\n\r\n")).decode("latin-1")
-            lines = (line.partition(":") for line in head.split("\r\n")[1:] if line)
-            stream.requests.append(
-                {name.strip().lower(): value.strip() for name, _, value in lines}
-            )
-            body = left.pop(0)
+            stream.requests.append(_received_headers(head))
+            if not left:
+                await reader.read()  # b"" once the client closes
+                return
+            sent = left.pop(0)
             writer.write(
-                b"HTTP/1.1 200 OK\r\nContent-Type: %s\r\n"
+                b"HTTP/1.1 %s\r\nContent-Type: %s\r\n"
                 b"Content-Length: %d\r\nConnection: close\r\n\r\n%s"
-                % (content_type, len(body), body)
+                % (sent.status, sent.content_type, len(sent.body), sent.body)
             )
             await writer.drain()
         finally:
@@ -406,6 +451,8 @@ async def _event_stream(
         stream.url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}/events"
         yield stream
     finally:
+        for writer in writers:
+            writer.close()
         server.close()
         await server.wait_closed()
 
@@ -601,6 +648,46 @@ class TestSSESourceOnTheWire:
         assert seen == [SourceStatus.CONNECTING, SourceStatus.ERROR]
         assert source.status is SourceStatus.STOPPED
 
+    async def test_each_refused_answer_doubles_the_wait_and_is_no_connection(
+        self, waits: _Waits
+    ) -> None:
+        """An answer that is no event stream fails its attempt: the wait
+        before the next doubles, and the kit hears of no connection. An
+        accepted stream is one, and starts the waits over (RMK-2389)."""
+        busy = _Answer(b"busy", status=b"503 Service Unavailable", content_type=b"text/plain")
+        json_answer = _Answer(b"{}", content_type=b"application/json")
+        texts: list[str] = []
+        connected: list[str | None] = []
+        both = asyncio.Event()
+
+        def both_streams_read() -> None:
+            if texts == ["first", "second"] and len(connected) >= 2:
+                both.set()
+
+        def parser(event: str, data: str, event_id: str | None) -> InboundMessage | None:
+            texts.append(json.loads(data)["text"])
+            both_streams_read()
+            return None
+
+        kit = RoomKit()
+
+        @kit.on("source_connected")
+        async def record(event) -> None:
+            connected.append(event.channel_id)
+            both_streams_read()
+
+        answers = (busy, json_answer, busy, _event("e1", "first"), busy, _event("e2", "second"))
+        try:
+            async with _event_stream(*answers) as stream:
+                source = SSESource(stream.url, "sse", parser=parser, reconnect=True)
+                await kit.attach_source("sse", source, auto_restart=False)
+                await asyncio.wait_for(both.wait(), 1)
+        finally:
+            await kit.close()
+
+        assert waits.seconds == [1.0, 2.0, 4.0, 1.0]
+        assert connected == ["sse", "sse"]
+
 
 async def _emit(message: InboundMessage) -> InboundResult:
     return InboundResult()
@@ -619,7 +706,7 @@ class TestSSESourceErrorHandling:
         assert source.status == SourceStatus.ERROR
 
     async def test_a_response_that_is_no_event_stream_raises_httpx2s_sse_error(self) -> None:
-        async with _event_stream(b"{}", content_type=b"application/json") as stream:
+        async with _event_stream(_Answer(b"{}", content_type=b"application/json")) as stream:
             source = SSESource(stream.url, channel_id="test")
             with pytest.raises(httpx2.SSEError, match="text/event-stream"):
                 await source.start(_emit)

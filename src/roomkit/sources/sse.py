@@ -69,6 +69,18 @@ def default_json_parser(channel_id: str) -> SSEEventParser:
     return parser
 
 
+def _accept(response: httpx2.Response) -> None:
+    """Refuse an answer that is no event stream, as httpx2 does at the
+    first read, but before the source calls itself connected: a refused
+    answer is a failed attempt, which no connection resets the backoff of."""
+    content_type = response.headers.get("content-type", "").partition(";")[0].strip()
+    if content_type.lower() != "text/event-stream":
+        raise httpx2.SSEError(
+            f"Expected response with content type 'text/event-stream', got {content_type!r}.",
+            request=response.request,
+        )
+
+
 class SSESource(BaseSourceProvider):
     """Server-Sent Events (SSE) source for receiving messages.
 
@@ -193,9 +205,10 @@ class SSESource(BaseSourceProvider):
                         params=self._params,
                         max_event_size=None,
                     ) as event_source:
+                        _accept(event_source.response)
                         self._set_status(SourceStatus.CONNECTED)
                         logger.info("Connected to SSE endpoint: %s", safe_url(self._url))
-                        backoff = 1.0  # Reset on successful connection
+                        backoff = 1.0  # Reset once a stream is accepted
 
                         await self._receive_loop(event_source, emit)
                         if self._should_stop():
