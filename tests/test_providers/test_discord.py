@@ -470,7 +470,9 @@ class TestDiscordBotProvider:
 
     async def test_a_part_discord_refuses_ends_the_send_with_its_failure(self) -> None:
         """A message Discord refuses ends the send: its failure is the
-        result, and no part after it is sent."""
+        result, and no part after it is sent. A part went out before it, so
+        the failure is final, whatever its status, and names the messages
+        sent (RMK-2404)."""
         channel = _make_channel_mock()
         refusal = discord.HTTPException(_response(500), {"code": 0, "message": "Oops"})
         channel.send = AsyncMock(side_effect=[SimpleNamespace(id=1), refusal])
@@ -485,7 +487,50 @@ class TestDiscordBotProvider:
         result = await provider.send(_make_event(content), to="999")
         assert not result.success
         assert result.error == "500 Internal Server Error (error code: 0): Oops"
+        assert result.provider_message_id == "1"
+        assert result.metadata == {"retryable": False, "sent_message_ids": ["1"]}
         assert _sent(channel) == [{"content": "Here it is"}, {"content": A_PNG}]
+
+    async def test_a_retry_policy_never_sends_a_part_twice(self) -> None:
+        """Through the kit, under a retry policy: a composite whose second
+        message Discord refuses with a 503 is not sent again, where each
+        retry sent its first part again (RMK-2404)."""
+        channel = _make_channel_mock()
+        refusal = discord.HTTPException(_response(503), {"code": 0, "message": "Busy"})
+        channel.send = AsyncMock(
+            side_effect=[SimpleNamespace(id=1), refusal, *(SimpleNamespace(id=n) for n in (2, 3))]
+        )
+        discord_channel = DiscordChannel(
+            "discord-main", provider=DiscordBotProvider(_make_source(channel=channel))
+        )
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(discord_channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1",
+            "discord-main",
+            metadata={discord_channel.recipient_key: "999"},
+            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+        )
+        content = CompositeContent(
+            parts=[
+                TextContent(body="Here it is"),
+                MediaContent(url=A_PNG, mime_type="image/png"),
+                TextContent(body="And more"),
+            ]
+        )
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert _sent(channel) == [{"content": "Here it is"}, {"content": A_PNG}]
+        assert stored is not None
+        failed = stored.delivery_results["discord-main"]
+        assert failed["status"] == "failed"
+        assert failed["error"]["retryable"] is False
+        assert failed["provider_message_id"] == "1"
 
     async def test_a_composite_with_a_picture_reaches_discord_through_the_kit(self) -> None:
         """Through the kit, as an integrator sends it: a text and a picture

@@ -7,7 +7,7 @@ policy believes (RFC §5.13, §13.2); one that declares nothing is retried.
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from typing import Any
 
 from roomkit.models.delivery import ProviderResult
@@ -88,6 +88,25 @@ def final_refusal[R: ProviderResult](
     destination."""
     return result_cls(
         success=False, error=error, metadata={**(metadata or {}), "retryable": False}
+    )
+
+
+def partly_sent[R: ProviderResult](failure: R, sent: Sequence[ProviderResult]) -> R:
+    """*failure* of a send that goes out as several messages, once the
+    messages before it went out with the results *sent*.
+
+    A retry sends the whole event again, so the chat would get those messages
+    twice: once one went out, *failure* is declared not retryable, and carries
+    what went out, the first message's id as ``provider_message_id`` and
+    every id in ``metadata["sent_message_ids"]``. With nothing sent it is
+    returned as is.
+    """
+    if not sent:
+        return failure
+    ids = [result.provider_message_id for result in sent if result.provider_message_id]
+    metadata = {**failure.metadata, "retryable": False, "sent_message_ids": ids}
+    return failure.model_copy(
+        update={"provider_message_id": ids[0] if ids else None, "metadata": metadata}
     )
 
 

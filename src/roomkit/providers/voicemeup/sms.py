@@ -16,7 +16,7 @@ from roomkit.core.task_utils import log_task_exception
 from roomkit.models.delivery import InboundMessage, ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers._url_refusal import masking_url_refusal
-from roomkit.providers.http_errors import final_refusal, handle_http_error
+from roomkit.providers.http_errors import final_refusal, handle_http_error, partly_sent
 from roomkit.providers.sms.base import SMSProvider
 from roomkit.providers.sms.meta import (
     build_inbound_content,
@@ -248,12 +248,14 @@ class VoiceMeUpSMSProvider(SMSProvider):
                 body or "", to_number, from_number, attachment=media_urls[0]
             )
 
-        *leading, last = self._split_message(body)
-        for segment in leading:
+        sent: list[ProviderResult] = []
+        for segment in self._split_message(body):
             result = await self._send_message(segment, to_number, from_number)
             if not result.success:
-                return result
-        return await self._send_message(last, to_number, from_number)
+                return partly_sent(result, sent)
+            sent.append(result)
+        # The split always gives a part; the last one's id names the send.
+        return sent[-1]
 
     async def _send_message(
         self, message: str, to: str, from_: str, *, attachment: str | None = None

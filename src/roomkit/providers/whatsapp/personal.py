@@ -24,7 +24,7 @@ from roomkit.models.event import (
     TextContent,
     VideoContent,
 )
-from roomkit.providers.http_errors import final_refusal
+from roomkit.providers.http_errors import final_refusal, partly_sent
 from roomkit.providers.utils import parse_data_uri
 from roomkit.providers.whatsapp.base import WhatsAppProvider
 from roomkit.sources.base import SourceStatus
@@ -52,6 +52,26 @@ def _build_jid(phone: str) -> Any:
     from roomkit.sources.neonize import WhatsAppPersonalSourceProvider
 
     return WhatsAppPersonalSourceProvider._parse_jid(_build_jid_str(phone))
+
+
+class _PartlySentError(Exception):
+    """A composite's media failed once the messages *sent* went out."""
+
+    def __init__(self, error: Exception, sent: list[ProviderResult]) -> None:
+        super().__init__(str(error))
+        self.sent = sent
+
+
+def _failed(exc: Exception) -> ProviderResult:
+    """A send that raised *exc*: final once a composite's first media went
+    out, as a retry would send it again."""
+    failure = ProviderResult(success=False, error=str(exc))
+    return partly_sent(failure, exc.sent) if isinstance(exc, _PartlySentError) else failure
+
+
+def _message_id(resp: Any) -> str | None:
+    """The id of the message neonize answered *resp* for, if any."""
+    return (getattr(resp, "ID", "") if resp else "") or None
 
 
 def _location_message(content: LocationContent) -> Any:
@@ -144,7 +164,7 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
                 attributes={"provider": "WhatsAppPersonalProvider"},
             )
 
-            wa_msg_id = getattr(resp, "ID", "") if resp else ""
+            wa_msg_id = _message_id(resp) or ""
             if wa_msg_id and self.on_sent:
                 try:
                     result = self.on_sent(event.id, wa_msg_id)
@@ -157,7 +177,7 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
 
         except Exception as exc:
             logger.error("Failed to send WhatsApp personal message: %s", exc)
-            return ProviderResult(success=False, error=str(exc))
+            return _failed(exc)
 
     @staticmethod
     async def _send_media(client: Any, jid: Any, content: MediaContent) -> Any:
@@ -183,22 +203,37 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
         text_parts = [p for p in content.parts if isinstance(p, TextContent)]
         media_parts = [p for p in content.parts if isinstance(p, MediaContent)]
         caption = text_parts[0].body if text_parts else ""
-        resp = None
-
         if media_parts:
-            for media in media_parts:
-                # Use text as caption on the first media part
-                if caption and not media.caption:
-                    media = MediaContent(
-                        url=media.url,
-                        mime_type=media.mime_type,
-                        caption=caption,
-                        filename=getattr(media, "filename", None),
-                    )
-                    caption = ""  # only use caption once
+            return await self._send_media_parts(client, jid, media_parts, caption)
+        if caption:
+            return await client.send_message(jid, caption)
+        return None
+
+    async def _send_media_parts(
+        self, client: Any, jid: Any, media_parts: list[MediaContent], caption: str
+    ) -> Any:
+        """One message per media, *caption* on the first without its own;
+        the last message's response. A failure once one went out raises
+        :class:`_PartlySentError`."""
+        resp = None
+        sent: list[ProviderResult] = []
+        for media in media_parts:
+            # Use text as caption on the first media part
+            if caption and not media.caption:
+                media = MediaContent(
+                    url=media.url,
+                    mime_type=media.mime_type,
+                    caption=caption,
+                    filename=getattr(media, "filename", None),
+                )
+                caption = ""  # only use caption once
+            try:
                 resp = await self._send_media(client, jid, media)
-        elif caption:
-            resp = await client.send_message(jid, caption)
+            except Exception as exc:
+                if sent:
+                    raise _PartlySentError(exc, sent) from exc
+                raise
+            sent.append(ProviderResult(success=True, provider_message_id=_message_id(resp)))
         return resp
 
     async def send_typing(self, to: str, *, is_typing: bool = True, media: str = "text") -> None:

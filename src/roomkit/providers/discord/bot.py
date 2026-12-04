@@ -25,7 +25,7 @@ from roomkit.models.event import (
     RoomEvent,
 )
 from roomkit.providers.discord.base import DiscordProvider
-from roomkit.providers.http_errors import final_refusal, refused_with_status
+from roomkit.providers.http_errors import final_refusal, partly_sent, refused_with_status
 from roomkit.providers.utils import exception_text
 from roomkit.sources.base import SourceStatus
 from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -113,21 +113,23 @@ class DiscordBotProvider(DiscordProvider):
 
     async def _send_all(self, channel: Any, messages: list[dict[str, Any]]) -> ProviderResult:
         """Send each of *messages* (``channel.send`` keyword arguments) to
-        *channel*, in order; the first Discord refuses ends the send."""
+        *channel*, in order; the first Discord refuses ends the send, final
+        once a message went out. The result names the first message."""
         import aiohttp
         import discord
 
-        anchor: str | None = None
+        sent: list[ProviderResult] = []
         for kwargs in messages:
             t0 = time.monotonic()
             try:
-                sent = await channel.send(**kwargs)
+                message = await channel.send(**kwargs)
             except (discord.DiscordException, aiohttp.ClientError, TimeoutError) as exc:
                 logger.warning("Discord send failed: %s", exc)
-                return _failed(exc, discord)
+                return partly_sent(_failed(exc, discord), sent)
             self._record_send_ms((time.monotonic() - t0) * 1000)
-            anchor = anchor or str(sent.id)
-        return ProviderResult(success=True, provider_message_id=anchor)
+            sent.append(ProviderResult(success=True, provider_message_id=str(message.id)))
+        # send() hands at least one message.
+        return sent[0]
 
     async def send_reaction(self, channel_id: str, message_id: str, emoji: str) -> None:
         """React with ``emoji`` to message ``message_id`` of channel

@@ -22,7 +22,7 @@ from roomkit.models.event import (
     RoomEvent,
     VideoContent,
 )
-from roomkit.providers.http_errors import final_refusal
+from roomkit.providers.http_errors import final_refusal, partly_sent
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.base import TelegramProvider
 from roomkit.providers.utils import extract_event_text as _extract_event_text
@@ -99,14 +99,13 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         boxes = await self._telegramify(text)
         if not boxes:
             return await self._api_call("sendMessage", {"chat_id": to, "text": text})
-        anchor = ""
-        result = ProviderResult(success=False, error="empty_message")
+        sent: list[ProviderResult] = []
         for box in boxes:
             result = await self._send_box(to, box)
             if not result.success:
-                return result
-            anchor = anchor or result.provider_message_id
-        return ProviderResult(success=True, provider_message_id=anchor)
+                return partly_sent(result, sent)
+            sent.append(result)
+        return ProviderResult(success=True, provider_message_id=_first_id(sent))
 
     async def _send_rich_message(self, to: str, text: str) -> ProviderResult | None:
         """Send via Bot API 10.1 ``sendRichMessage`` (native tables/headings).
@@ -114,8 +113,8 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         Returns ``None`` to signal the caller should fall back to entity
         formatting — when the converter is unavailable, conversion fails, or
         the very first send fails (nothing went out). If a later chunk fails
-        mid-stream the failure is surfaced instead, so the fallback never
-        re-sends content that already reached the chat.
+        mid-stream the failure is surfaced instead, final, so neither the
+        fallback nor a retry re-sends content that already reached the chat.
         """
         try:
             from telegramify_markdown import telegramify_rich
@@ -127,15 +126,15 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             return None
         if not messages:
             return None
-        anchor = ""
-        for index, message in enumerate(messages):
+        sent: list[ProviderResult] = []
+        for message in messages:
             result = await self._api_call(
                 "sendRichMessage", {"chat_id": to, "rich_message": message.to_dict()}
             )
             if not result.success:
-                return None if index == 0 else result
-            anchor = anchor or result.provider_message_id
-        return ProviderResult(success=True, provider_message_id=anchor)
+                return partly_sent(result, sent) if sent else None
+            sent.append(result)
+        return ProviderResult(success=True, provider_message_id=_first_id(sent))
 
     @staticmethod
     async def _telegramify(text: str) -> list[Any] | None:
@@ -290,3 +289,10 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
     @staticmethod
     def _extract_text(event: RoomEvent) -> str:
         return _extract_event_text(event)
+
+
+def _first_id(sent: list[ProviderResult]) -> str | None:
+    """The id a send split into *sent* answers with: its first message's."""
+    return next(
+        (result.provider_message_id for result in sent if result.provider_message_id), None
+    )

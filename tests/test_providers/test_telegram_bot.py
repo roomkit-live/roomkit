@@ -8,9 +8,13 @@ from typing import Any
 import httpx2
 import pytest
 
+from roomkit import RoomKit
+from roomkit.channels import TelegramChannel, WebSocketChannel
+from roomkit.models.channel import RetryPolicy
 from roomkit.models.event import (
     AudioContent,
     LocationContent,
+    TextContent,
     VideoContent,
 )
 from roomkit.providers.telegram import (
@@ -65,18 +69,26 @@ class _BytesTransport(httpx2.AsyncBaseTransport):
 
 
 class _MethodTransport(httpx2.AsyncBaseTransport):
-    """Succeeds for every Bot API method except those named in ``errors``."""
+    """Succeeds for every Bot API method except those named in ``errors``,
+    which fail once the first ``passes`` requests went out; the messages sent
+    are numbered from 70."""
 
-    def __init__(self, errors: dict[str, int] | None = None) -> None:
+    def __init__(self, errors: dict[str, int] | None = None, *, passes: int = 0) -> None:
         self._errors = errors or {}
+        self._passes = passes
         self.requests: list[httpx2.Request] = []
+
+    @property
+    def methods(self) -> list[str]:
+        return [request.url.path.rsplit("/", 1)[-1] for request in self.requests]
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         self.requests.append(request)
         for method, code in self._errors.items():
-            if f"/{method}" in str(request.url):
+            if f"/{method}" in str(request.url) and len(self.requests) > self._passes:
                 return httpx2.Response(code, json=_error_response(code), request=request)
-        return httpx2.Response(200, json=_ok_response(70), request=request)
+        message_id = 70 + len(self.requests) - 1
+        return httpx2.Response(200, json=_ok_response(message_id), request=request)
 
 
 class TestTelegramConfig:
@@ -514,6 +526,79 @@ class TestTelegramRichMessages:
         urls = [str(r.url) for r in transport.requests]
         assert not any("/sendRichMessage" in u for u in urls)
         assert any("/sendMessage" in u for u in urls)
+
+
+# Bodies Telegram gets as several messages: a long text in six, a text around
+# a large code block as a text, a document and a text, and with rich messages
+# a long text in two.
+_LONG = "\n\n".join(f"Paragraphe {i} " + "mot " * 40 for i in range(120))
+_CODE = "Code:\n```python\n" + "\n".join(f"line_{i} = {i}" for i in range(80)) + "\n```\nFin."
+_RICH_LONG = "\n\n".join(f"Paragraphe {i}" for i in range(600))
+
+
+class TestTelegramSplitSends:
+    """A send that goes out as several messages fails as a whole: a retry
+    re-sends every part, so once one went out the failure is final (RMK-2404)."""
+
+    @pytest.mark.parametrize(
+        ("body", "rich", "failing", "passes", "sent"),
+        [
+            (_LONG, False, "sendMessage", 0, []),
+            (_LONG, False, "sendMessage", 1, ["70"]),
+            (_LONG, False, "sendMessage", 3, ["70", "71", "72"]),
+            (_CODE, False, "sendDocument", 0, ["70"]),
+            (_RICH_LONG, True, "sendRichMessage", 1, ["70"]),
+        ],
+        ids=["first-part", "second-part", "fourth-part", "code-as-document", "rich-messages"],
+    )
+    async def test_a_failure_after_a_part_went_out_is_final_and_keeps_the_ids(
+        self, body: str, rich: bool, failing: str, passes: int, sent: list[str]
+    ) -> None:
+        transport = _MethodTransport(errors={failing: 503}, passes=passes)
+        provider = TelegramBotProvider(_config(rich_messages=rich))
+        provider._client = httpx2.AsyncClient(transport=transport)
+
+        result = await provider.send(make_event(body=body), to="9")
+        await provider.close()
+
+        assert result.success is False
+        assert len(transport.requests) == len(sent) + 1
+        if sent:
+            assert result.provider_message_id == sent[0]
+            assert result.metadata["sent_message_ids"] == sent
+            assert result.metadata["retryable"] is False
+        else:
+            # Nothing went out: the refusal as Telegram declared it.
+            assert result.provider_message_id is None
+            assert result.metadata == {"description": "Unauthorized", "retryable": True}
+
+    async def test_a_retry_policy_never_sends_a_part_twice(self) -> None:
+        transport = _MethodTransport(errors={"sendDocument": 503})
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        telegram = TelegramChannel("telegram", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(telegram)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1",
+            "telegram",
+            metadata={telegram.recipient_key: "9"},
+            retry_policy=RetryPolicy(max_retries=2, base_delay_seconds=0.001),
+        )
+
+        sent = await kit.send_event("r1", "app", TextContent(body=_CODE), participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert transport.methods == ["sendMessage", "sendDocument"]
+        assert stored is not None
+        failed = stored.delivery_results["telegram"]
+        assert failed["status"] == "failed"
+        assert failed["error"]["retryable"] is False
+        assert failed["provider_message_id"] == "70"
 
 
 class TestTelegramSignatureVerification:

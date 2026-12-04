@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
     AudioContent,
+    CompositeContent,
     EventSource,
     LocationContent,
     MediaContent,
@@ -295,6 +296,29 @@ class TestWhatsAppPersonalProvider:
 
         assert result.success is False
         assert "network error" in (result.error or "")
+
+    async def test_a_media_failing_after_another_went_out_is_final(
+        self, _mock_jid: MagicMock
+    ) -> None:
+        """A composite goes out as one message per media; a retry re-sends
+        them all, so once one went out the failure is final and names the
+        ones sent (RMK-2404)."""
+        source = _make_source()
+        first = _make_resp()
+        source.client.send_image = AsyncMock(side_effect=[first, Exception("network error")])
+        provider = WhatsAppPersonalProvider(source)
+        photos = [
+            MediaContent(url=f"https://example.com/{name}.jpg", mime_type="image/jpeg")
+            for name in ("a", "b")
+        ]
+        event = _make_event(CompositeContent(parts=[TextContent(body="Two photos"), *photos]))
+
+        result = await provider.send(event, "1234567890")
+
+        assert result.success is False
+        assert "network error" in (result.error or "")
+        assert result.provider_message_id == "msg-001"
+        assert result.metadata == {"retryable": False, "sent_message_ids": ["msg-001"]}
 
     async def test_close_is_noop(self, _mock_jid: MagicMock) -> None:
         source = _make_source()

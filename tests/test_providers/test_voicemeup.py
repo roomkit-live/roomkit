@@ -257,6 +257,27 @@ class TestVoiceMeUpSMSProvider:
         assert (result.success, result.error) == (False, "permission_refused")
         assert len(transport.requests) == 1
 
+    async def test_a_segment_refused_after_others_went_out_is_final(self) -> None:
+        """A retry re-sends every segment, so once one went out the refusal
+        is final and names the ones sent (RMK-2404)."""
+        transport = _MockTransport(
+            [_success_response("h1"), _success_response("h2"), _error_response("busy")]
+        )
+        provider = VoiceMeUpSMSProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+
+        result = await provider.send(make_event(body="A" * 2500), to="+15145559999")
+        await provider.close()
+
+        assert result.success is False
+        assert result.error == "busy"
+        assert result.provider_message_id == "h1"
+        assert result.metadata == {
+            "description": "busy",
+            "retryable": False,
+            "sent_message_ids": ["h1", "h2"],
+        }
+
     @pytest.mark.asyncio
     async def test_send_sms_error_duplicate(self) -> None:
         transport = _MockTransport(_error_response("duplicate_entry", "SMS already queued"))
