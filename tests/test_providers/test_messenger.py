@@ -139,6 +139,7 @@ class TestFacebookMessengerProvider:
 
         assert result.success is True
         assert result.provider_message_id == "mid.42"
+        assert result.metadata == {"sent_message_ids": ["mid.42"]}
 
         req = transport.requests[0]
         body = json.loads(req.content)

@@ -133,7 +133,8 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
 
         What it cannot send, nothing at all, a content of another kind
         alone or a media neonize cannot be handed, is refused before any
-        message goes out. The result names the last message.
+        message goes out. The result names the first message, and lists
+        every one (``fully_sent``).
         """
         client = self._source.client
         if client is None or self._source.status != SourceStatus.CONNECTED:
