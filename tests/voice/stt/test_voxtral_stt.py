@@ -680,6 +680,14 @@ class TestStreaming:
                 "diarized",
                 f'{{"type": "transcription.segment", "text": "Hi.", "speaker_id": {_DEEP}}}',
             ),
+            # An error event's message and code, long or nested deep (RMK-2441).
+            (
+                "turns",
+                json.dumps(
+                    {"type": "error", "error": {"message": "m" * 5000, "code": ["c" * 5000]}}
+                ),
+            ),
+            ("turns", f'{{"type": "error", "error": {{"message": {_DEEP}}}}}'),
         ],
         ids=[
             "session-list",
@@ -692,6 +700,8 @@ class TestStreaming:
             "speaker-list",
             "speaker-bool",
             "speaker-deep",
+            "error-long",
+            "error-deep",
         ],
     )
     async def test_a_frame_not_of_the_documented_shape_raises_the_provider_error(
@@ -701,7 +711,9 @@ class TestStreaming:
         speaker that is no label breaks the protocol: the provider's error, not
         retryable, its text bounded, and the socket closed (RMK-2437). It
         raised the JSON, attribute or recursion error it hit, a session that
-        is no object leaving the socket open, or came as its str() ("123")."""
+        is no object leaving the socket open, or came as its str() ("123").
+        An error event's message and code are shown within bounds (RMK-2441):
+        they came whole, and nested deep raised RecursionError on 3.14."""
         closed = asyncio.Event()
 
         async def handler(ws: ServerConnection) -> None:
@@ -729,6 +741,7 @@ class TestStreaming:
 
         assert info.value.retryable is False
         assert len(str(info.value)) < 300
+        assert len(info.value.code or "") <= 200
 
     @pytest.mark.parametrize(
         ("status", "retryable", "hint"),
@@ -1010,8 +1023,42 @@ class TestFile:
             # A gateway's body nested past the parser's recursion (RMK-2437):
             # it raised RecursionError on Python 3.12 and 3.13.
             (502, _DEEP.encode(), "", None, True),
+            # A message or a refused field's msg nested deep, as Python 3.14's
+            # parser reads it, raised RecursionError there; a msg that is no
+            # text came as its whole str(), and a long message whole; a code
+            # or a type that is no text came as its whole str() or as it was
+            # (RMK-2441). Each is now rendered within bounds, then cut.
+            (500, b'{"message": %s}' % _DEEP.encode(), "", None, True),
+            (422, b'{"detail": [{"msg": %s}]}' % _DEEP.encode(), "", None, False),
+            (
+                422,
+                {"detail": [{"msg": [0] * 2000}]},
+                r"\(422\): \[0, 0, 0, 0, \.\.\.\]$",
+                None,
+                False,
+            ),
+            (500, {"message": "m" * 5000}, "m" * 200, None, True),
+            (
+                400,
+                {"message": "m", "code": [0] * 2000, "type": ["t" * 5000]},
+                "m",
+                "[0, 0, 0, 0, ...]",
+                False,
+            ),
         ],
-        ids=["invalid-model", "invalid-key", "refused-field", "rate-limit", "unavailable", "deep"],
+        ids=[
+            "invalid-model",
+            "invalid-key",
+            "refused-field",
+            "rate-limit",
+            "unavailable",
+            "deep",
+            "message-deep",
+            "detail-deep",
+            "detail-not-text",
+            "message-long",
+            "code-type-not-text",
+        ],
     )
     async def test_error_bodies_are_mapped(
         self,
@@ -1035,6 +1082,9 @@ class TestFile:
         assert info.value.status_code == status
         assert info.value.code == code
         assert info.value.retryable is retryable
+        assert len(str(info.value)) < 300
+        assert isinstance(info.value.error_type, str | None)
+        assert len(info.value.error_type or "") <= 200
 
     @pytest.mark.parametrize(
         ("diarize", "content"),

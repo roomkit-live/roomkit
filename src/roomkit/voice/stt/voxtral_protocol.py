@@ -44,11 +44,12 @@ class VoxtralSTTError(ProviderError):
     """A request Mistral's transcription API refused or failed.
 
     Attributes:
-        code: Mistral's error ``code`` (``"1500"`` for an unknown model,
-            ``3051`` for a refused realtime setting), or the WebSocket close
-            code as a string when the service closed without an error event.
-        error_type: Mistral's error ``type`` (``"invalid_model"``), when it
-            sent one.
+        code: Mistral's error ``code`` as text (``"1500"`` for an unknown
+            model, ``"3051"`` for a refused realtime setting), or the WebSocket
+            close code as a string when the service closed without an error
+            event.
+        error_type: Mistral's error ``type`` as text (``"invalid_model"``),
+            when it sent one.
     """
 
     def __init__(
@@ -255,18 +256,24 @@ def _shown(value: Any) -> str:
     return (value if isinstance(value, str) else _BOUNDED.repr(value))[:200]
 
 
+def _cut(value: Any) -> str | None:
+    """A value the service sent, as :func:`_shown`; ``None`` as it is."""
+    return None if value is None else _shown(value)
+
+
 def event_error(event: dict[str, Any]) -> VoxtralSTTError:
     """A realtime ``error`` event, ``{"error": {"message", "code"}}``.
 
     The service sends one for a setting it refuses, then keeps the session
-    open: none of these is worth retrying unchanged.
+    open: none of these is worth retrying unchanged. Its values are shown as
+    :func:`_shown` does: a frame may be megabytes long.
     """
     raw = event.get("error")
     error: dict[str, Any] = raw if isinstance(raw, dict) else {}
     code = error.get("code")
     return VoxtralSTTError(
-        f"VoxtralSTT error: {error.get('message') or code or 'unknown error'}",
-        code=str(code) if code is not None else None,
+        f"VoxtralSTT error: {_shown(error.get('message') or code or 'unknown error')}",
+        code=_cut(code),
     )
 
 
@@ -308,19 +315,19 @@ def http_error(response: Any) -> VoxtralSTTError:
 
     Mistral answers ``{"object": "error", "message", "type", "code"}``, a
     rejected key ``{"detail": "Invalid API Key"}``, and a refused field
-    ``{"detail": [{"msg", "loc"}]}``.
+    ``{"detail": [{"msg", "loc"}]}``. Its values are shown as
+    :func:`_shown` does: a gateway's body may be megabytes long.
     """
     body = _json_object(response.content) or {}
     detail = body.get("detail")
     if isinstance(detail, list):
-        detail = "; ".join(str(item.get("msg")) for item in detail if isinstance(item, dict))
-    message = body.get("message") or detail or response.text[:200]
-    code = body.get("code")
+        detail = "; ".join(_shown(item.get("msg")) for item in detail if isinstance(item, dict))
+    message = _shown(body.get("message") or detail or response.text)
     status = response.status_code
     return VoxtralSTTError(
         f"VoxtralSTT request failed ({status}): {message}",
-        code=str(code) if code is not None else None,
-        error_type=body.get("type"),
+        code=_cut(body.get("code")),
+        error_type=_cut(body.get("type")),
         retryable=status == 429 or status >= 500,
         status_code=status,
     )
