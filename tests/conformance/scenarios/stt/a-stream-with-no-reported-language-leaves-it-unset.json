@@ -1,0 +1,32 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/a-stream-with-no-reported-language-leaves-it-unset",
+  "title": "A stream leaves its language unset when the recognizer reports none",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-059"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.transcribe_stream",
+      "language": "fr-CA",
+      "reply": {
+        "text": "Good morning"
+      },
+      "expect": {
+        "result": {
+          "languages": [
+            null
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

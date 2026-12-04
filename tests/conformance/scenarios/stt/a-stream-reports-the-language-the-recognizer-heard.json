@@ -1,0 +1,33 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "stt/a-stream-reports-the-language-the-recognizer-heard",
+  "title": "A stream reports the language the recognizer heard",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-059"
+  ],
+  "requires_features": [
+    "stt_provider"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "stt.transcribe_stream",
+      "language": "fr-CA",
+      "reply": {
+        "text": "Good morning",
+        "language": "en"
+      },
+      "expect": {
+        "result": {
+          "languages": [
+            "en"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
