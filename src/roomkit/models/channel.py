@@ -63,6 +63,12 @@ class ChannelCapabilities(BaseModel):
     supports_reactions: bool = False
     supports_edit: bool = False
     supports_delete: bool = False
+    changes_by_provider_message_id: bool = False
+    """Whether the channel changes a platform's message by the id the
+    platform gave it, rather than by the event's id (RFC §6.6): its
+    deliveries are recorded, a success included, and an edit or a delete
+    reaches it natively only for a message whose ids were recorded, else as
+    its text form."""
     supports_read_receipts: bool = False
     supports_typing: bool = False
     supports_templates: bool = False

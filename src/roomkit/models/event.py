@@ -206,21 +206,33 @@ class TemplateContent(BaseModel):
 
 
 class EditContent(BaseModel):
-    """Edit of a previously sent message."""
+    """Edit of a previously sent message.
+
+    ``target_provider_message_ids`` is set by the framework on the edit a
+    channel is handed, for a channel that changes a platform's message by the
+    id the platform gave it: the ids its delivery of the target recorded
+    (RFC §6.6). It is ``None`` anywhere else.
+    """
 
     type: Literal["edit"] = "edit"
     target_event_id: str
     new_content: EventContent
     edit_source: EditSource | None = None
+    target_provider_message_ids: list[str] | None = None
 
 
 class DeleteContent(BaseModel):
-    """Deletion of a previously sent message."""
+    """Deletion of a previously sent message.
+
+    ``target_provider_message_ids`` is set as on :class:`EditContent`: every
+    message the target's delivery to the channel left on the platform.
+    """
 
     type: Literal["delete"] = "delete"
     target_event_id: str
     delete_type: DeleteType = DeleteType.SENDER
     reason: str | None = None
+    target_provider_message_ids: list[str] | None = None
 
 
 class ToolCallContent(BaseModel):

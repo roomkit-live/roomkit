@@ -786,10 +786,16 @@ class ConversationStore(ABC):
         It is the one write of ``delivery_results``: a rewrite of the row
         keeps them (:meth:`update_event`).
 
+        The framework calls it under the room lock for a set with a failure,
+        and under the room's delivery claim, without the room lock, for the
+        ids a channel that changes a message by the platform's id needs
+        (RFC §6.6, §13.5): a store's record writes the map alone, so that it
+        never races a change's commit.
+
         The default reads the stored event and writes it back with the
         results through :meth:`update_event`, which is safe only under the
-        room lock, where the framework calls it, and works for a store whose
-        ``update_event`` writes the row as given. A store whose
+        room lock, and works for a store whose ``update_event`` writes the
+        row as given. A store whose
         ``update_event`` keeps the stored results, as its contract says,
         overrides this method: the default reads the event back, and when
         the results were not written it raises :class:`NotImplementedError`

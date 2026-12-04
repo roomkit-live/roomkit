@@ -13,12 +13,14 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import logging
+from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.core._changes import with_target
 from roomkit.core._failure_log import needs_reporting
 from roomkit.core._history_boundary import with_history_tail
+from roomkit.core._native_changes import ids_to_record, read_change_deliveries
 from roomkit.core._observed import Observed, observed_once_over
 from roomkit.core._queued_injections import QueuedInjections
 from roomkit.core._reentrance import ReentryBudget, section
@@ -808,7 +810,17 @@ class LaneExecutionMixin(HelpersMixin):
             await plan.under_lock.until_over()
         if plan.rerun and await self._refuse_closed_rerun(plan):
             return BroadcastResult()
-        return await self._get_router().execute_plan(plan, cascade=cascade)
+        await read_change_deliveries(self._store, plan)
+        result = await self._get_router().execute_plan(plan, cascade=cascade)
+        if not plan.rerun:
+            # Before the lane moves on, so that a change delivered next in
+            # the room, in any process, reads them (RFC §5.13, §6.6). Under
+            # the claim, never with the room lock (§13.5): the store's record
+            # writes the map alone (§14.1).
+            ids = ids_to_record(plan.event, _delivery_results(result), plan.targets)
+            if ids:
+                await self._write_delivery_record(plan.event, ids, under_room_lock=False)
+        return result
 
     async def _refuse_closed_rerun(self, plan: DeliveryPlan) -> bool:
         """Whether the room closed while a regeneration waited in its lane:
@@ -887,8 +899,19 @@ class LaneExecutionMixin(HelpersMixin):
         if not any(r.status == "failed" for r in results.values()):
             return
         recorded = {channel_id: r.model_dump(mode="json") for channel_id, r in results.items()}
+        await self._write_delivery_record(event, recorded, under_room_lock=True)
+
+    async def _write_delivery_record(
+        self, event: RoomEvent, recorded: dict[str, Any], *, under_room_lock: bool
+    ) -> None:
+        """Write *recorded* as *event*'s delivery outcomes, under the room
+        lock when *under_room_lock*; a write that fails is logged and
+        changes nothing the call reports (RFC §5.13)."""
+        lock: AbstractAsyncContextManager[Any] = (
+            self._lock_manager.locked(event.room_id) if under_room_lock else nullcontext()
+        )
         try:
-            async with self._lock_manager.locked(event.room_id):
+            async with lock:
                 await self._store.record_delivery_results(event.room_id, event.id, recorded)
         except Exception:
             logger.warning(
@@ -1501,6 +1524,7 @@ class LaneExecutionMixin(HelpersMixin):
             child.hook_tasks = list(ready.sync_result.tasks)
             child.hook_observations = list(ready.sync_result.observations)
             child.mutation_hook = mutation_hook
+            child.change_target = ready.edit_delete_target
             return child
 
         return factory

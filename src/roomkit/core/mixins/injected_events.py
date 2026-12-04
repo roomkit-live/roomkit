@@ -404,4 +404,5 @@ def _injected_plan(
         targets=targets,
         injected=True,
         mutation_hook=mutation_hook,
+        change_target=ready.edit_delete_target,
     )

@@ -16,6 +16,7 @@ from roomkit.core._changes import for_channels, opens_no_turn
 from roomkit.core._failure_log import log_failure
 from roomkit.core._instructions import response_metadata
 from roomkit.core._max_length import cut_content
+from roomkit.core._native_changes import changes_by_provider_ids, native_change
 from roomkit.core._reentrance import answers_past_limit, within_turn
 from roomkit.core._room_metadata import without_framework_keys
 from roomkit.core._room_turns import RoomTurns
@@ -712,7 +713,9 @@ class EventRouter:
 
             try:
                 # Transcode content if needed
-                transcoded_event = await self._maybe_transcode(event, source_binding, binding)
+                transcoded_event = await self._maybe_transcode(
+                    event, source_binding, binding, plan
+                )
                 if transcoded_event is None:
                     tr.error = "transcoding_failed"
                     logger.warning(
@@ -1177,11 +1180,24 @@ class EventRouter:
         event: RoomEvent,
         source_binding: ChannelBinding,
         target_binding: ChannelBinding,
+        plan: DeliveryPlan,
     ) -> RoomEvent | None:
         """Transcode event content if the target doesn't support it.
 
         Returns ``None`` if the content cannot be transcoded for the target.
         """
+        if isinstance(event.content, EditContent | DeleteContent) and changes_by_provider_ids(
+            target_binding
+        ):
+            # A channel that changes a message by the platform's id: natively
+            # with the ids its delivery of the target left, else as a channel
+            # that supports no change (RFC §6.6).
+            native = native_change(
+                event.content, plan.change_target, plan.change_deliveries or {}, target_binding
+            )
+            if native is not None and _declares(native, target_binding.capabilities):
+                return event.model_copy(update={"content": native})
+            target_binding = _without_changes(target_binding)
         target_types = set(target_binding.capabilities.media_types)
 
         # Check if the specific content type is already supported; a file
@@ -1226,3 +1242,19 @@ class EventRouter:
         never a template."""
         cut = cut_content(event.content, capabilities.max_length, capabilities.caption_max_length)
         return event if cut is event.content else event.model_copy(update={"content": cut})
+
+
+def _declares(change: EditContent | DeleteContent, capabilities: ChannelCapabilities) -> bool:
+    """Whether *capabilities* declare *change* natively."""
+    if isinstance(change, EditContent):
+        return capabilities.supports_edit
+    return capabilities.supports_delete
+
+
+def _without_changes(binding: ChannelBinding) -> ChannelBinding:
+    """*binding* as one whose channel supports no change: a change reaches
+    it as its text form (RFC §6.6)."""
+    capabilities = binding.capabilities.model_copy(
+        update={"supports_edit": False, "supports_delete": False}
+    )
+    return binding.model_copy(update={"capabilities": capabilities})

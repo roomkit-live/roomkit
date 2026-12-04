@@ -921,6 +921,7 @@ class InboundLockedMixin(HelpersMixin):
                 target for target in committed.addressed_to or [] if target not in reachable
             ]
             plan.mutation_hook = mutation_hook
+            plan.change_target = ready.edit_delete_target
             plan.response_visibility = committed.response_visibility
             plan.hook_tasks = list(sync_result.tasks)
             plan.hook_observations = list(sync_result.observations)
