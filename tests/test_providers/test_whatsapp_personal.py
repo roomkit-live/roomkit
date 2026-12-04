@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import re
-from unittest.mock import AsyncMock, MagicMock, patch
+from types import SimpleNamespace
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock, call, patch
 
 import pytest
 
@@ -13,12 +15,15 @@ from roomkit.models.enums import ChannelType
 from roomkit.models.event import (
     AudioContent,
     CompositeContent,
+    EventContent,
     EventSource,
     LocationContent,
     MediaContent,
+    RichContent,
     RoomEvent,
     SystemContent,
     TextContent,
+    ToolCallContent,
     VideoContent,
 )
 from roomkit.providers.whatsapp.personal import WhatsAppPersonalProvider, _build_jid_str
@@ -54,6 +59,12 @@ def _make_source(*, connected: bool = True) -> MagicMock:
     client.build_audio_message = AsyncMock(return_value=audio_msg)
     source.client = client
     return source
+
+
+_JID = "1234567890@s.whatsapp.net"
+_PNG = "https://cdn.example.com/a.png"
+_PICTURE = MediaContent(url=_PNG, mime_type="image/png")
+_REFERENCE = MediaContent(url="app-media://photo-42", mime_type="image/jpeg")
 
 
 def _make_event(content: object) -> RoomEvent:
@@ -103,10 +114,21 @@ class TestWhatsAppPersonalProvider:
         provider = WhatsAppPersonalProvider(source)
         assert provider.name == "whatsapp-personal"
 
-    async def test_send_text_content(self, _mock_jid: MagicMock) -> None:
+    @pytest.mark.parametrize(
+        "content",
+        [
+            TextContent(body="Hello"),
+            # A rich text goes as its plain text, where it was refused as an
+            # unsupported content (RMK-2415).
+            RichContent(body="**Hello**", plain_text="Hello"),
+            RichContent(body="Hello"),
+        ],
+        ids=["text", "rich", "rich-without-plain-text"],
+    )
+    async def test_send_text_content(self, _mock_jid: MagicMock, content: EventContent) -> None:
         source = _make_source()
         provider = WhatsAppPersonalProvider(source)
-        event = _make_event(TextContent(body="Hello"))
+        event = _make_event(content)
 
         result = await provider.send(event, "+1234567890")
 
@@ -137,18 +159,28 @@ class TestWhatsAppPersonalProvider:
             caption="A photo",
         )
 
-    async def test_a_media_reference_is_refused_never_opened(self, _mock_jid: MagicMock) -> None:
+    @pytest.mark.parametrize(
+        "content",
+        [_REFERENCE, CompositeContent(parts=[TextContent(body="Look"), _REFERENCE])],
+        ids=["media", "composite"],
+    )
+    async def test_a_media_reference_is_refused_never_opened(
+        self, _mock_jid: MagicMock, content: EventContent
+    ) -> None:
         # Neonize opens any string that is not a link as a local file: a
         # reference the application resolves (RFC §6.4) must not reach it.
         source = _make_source()
         provider = WhatsAppPersonalProvider(source)
-        event = _make_event(MediaContent(url="app-media://photo-42", mime_type="image/jpeg"))
+        event = _make_event(content)
 
         result = await provider.send(event, "1234567890")
 
         assert result.success is False
         assert "reference" in (result.error or "")
-        source.client.send_image.assert_not_called()
+        # Refused before any message, a composite's text included: a retry
+        # would meet the same reference (RMK-2415).
+        assert result.metadata == {"retryable": False}
+        assert source.client.mock_calls == []
 
     async def test_a_link_in_capitals_is_never_opened_as_a_file(
         self, _mock_jid: MagicMock
@@ -178,7 +210,11 @@ class TestWhatsAppPersonalProvider:
         sent = source.client.send_image.call_args.args[1]
         assert isinstance(sent, bytes) and sent.startswith(b"\x89PNG")
 
-    async def test_send_media_content_document(self, _mock_jid: MagicMock) -> None:
+    @pytest.mark.parametrize("caption", [None, "Invoice 42"], ids=["no-caption", "caption"])
+    async def test_send_media_content_document(
+        self, _mock_jid: MagicMock, caption: str | None
+    ) -> None:
+        """A document goes with its caption, which was dropped (RMK-2415)."""
         source = _make_source()
         provider = WhatsAppPersonalProvider(source)
         event = _make_event(
@@ -186,6 +222,7 @@ class TestWhatsAppPersonalProvider:
                 url="https://example.com/report.pdf",
                 mime_type="application/pdf",
                 filename="report.pdf",
+                caption=caption,
             )
         )
 
@@ -195,6 +232,7 @@ class TestWhatsAppPersonalProvider:
         source.client.send_document.assert_called_once_with(
             "1234567890@s.whatsapp.net",
             "https://example.com/report.pdf",
+            caption=caption or "",
             filename="report.pdf",
         )
 
@@ -286,9 +324,36 @@ class TestWhatsAppPersonalProvider:
         result = await provider.send(event, "1234567890")
 
         assert result.success is False
-        assert "Unsupported" in (result.error or "")
+        assert result.error == "Unsupported content type: SystemContent"
         assert result.metadata == {"retryable": False}
-        source.client.send_message.assert_not_called()
+        assert source.client.mock_calls == []
+
+    @pytest.mark.parametrize(
+        "content",
+        [
+            TextContent(body=""),
+            CompositeContent(parts=[TextContent(body=""), RichContent(body="")]),
+            CompositeContent(parts=[ToolCallContent(tool_name="lookup", tool_id="t1")]),
+        ],
+        ids=["text", "composite", "tool-call-alone-in-a-composite"],
+    )
+    async def test_nothing_to_send_is_refused_before_any_message(
+        self, _mock_jid: MagicMock, content: EventContent
+    ) -> None:
+        """As every other transport refuses it (RMK-2415): an empty text
+        reached neonize, and a composite of empty texts sent nothing and
+        answered a success."""
+        source = _make_source()
+        provider = WhatsAppPersonalProvider(source)
+
+        result = await provider.send(_make_event(content), "1234567890")
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "empty_message",
+            {"retryable": False},
+        )
+        assert source.client.mock_calls == []
 
     async def test_send_handles_exception(self, _mock_jid: MagicMock) -> None:
         source = _make_source()
@@ -422,3 +487,137 @@ class TestWhatsAppPersonalProvider:
         provider = WhatsAppPersonalProvider(source)
         # Should not raise
         await provider.close()
+
+
+@patch(
+    "roomkit.providers.whatsapp.personal._build_jid",
+    side_effect=_build_jid_str,
+)
+class TestWhatsAppPersonalComposites:
+    """A composite goes out part by part, in order, each as that part alone
+    is sent, none dropped (RMK-2415); its first text still rides as the
+    caption of its first picture or video without one, as it did."""
+
+    @pytest.mark.parametrize(
+        ("parts", "calls"),
+        [
+            (
+                [TextContent(body="Here it is"), _PICTURE, TextContent(body="And more")],
+                [
+                    call.send_image(_JID, _PNG, caption="Here it is"),
+                    call.send_message(_JID, "And more"),
+                ],
+            ),
+            (
+                [TextContent(body="Hello"), TextContent(body="And more")],
+                [call.send_message(_JID, "Hello"), call.send_message(_JID, "And more")],
+            ),
+            (
+                [
+                    MediaContent(url=_PNG, mime_type="image/png", caption="Look"),
+                    TextContent(body="And more"),
+                ],
+                [call.send_image(_JID, _PNG, caption="Look"), call.send_message(_JID, "And more")],
+            ),
+            (
+                [
+                    RichContent(body="**Pick**", plain_text="Pick"),
+                    MediaContent(url=_PNG, mime_type="image/png", caption="Look"),
+                ],
+                [call.send_message(_JID, "Pick"), call.send_image(_JID, _PNG, caption="Look")],
+            ),
+            (
+                [
+                    CompositeContent(parts=[TextContent(body="Hello"), TextContent(body="")]),
+                    VideoContent(url="https://cdn.example.com/a.mp4"),
+                ],
+                [
+                    call.send_message(_JID, "Hello"),
+                    call.send_video(_JID, "https://cdn.example.com/a.mp4"),
+                ],
+            ),
+            (
+                # A document shows no caption: the text is a message of its own.
+                [
+                    TextContent(body="The invoice"),
+                    MediaContent(url="https://cdn.example.com/a.pdf", mime_type="application/pdf"),
+                ],
+                [
+                    call.send_message(_JID, "The invoice"),
+                    call.send_document(
+                        _JID, "https://cdn.example.com/a.pdf", caption="", filename="file"
+                    ),
+                ],
+            ),
+            (
+                # A system message goes as its text, as Telegram sends it,
+                # where the composite was refused, and is never a caption: the
+                # first text is, which moves to the picture's place.
+                [
+                    SystemContent(body="Call transferred"),
+                    TextContent(body="Hi"),
+                    ToolCallContent(tool_name="lookup", tool_id="t1"),
+                    _PICTURE,
+                ],
+                [
+                    call.send_message(_JID, "Call transferred"),
+                    call.send_image(_JID, _PNG, caption="Hi"),
+                ],
+            ),
+        ],
+        ids=[
+            "caption-then-text",
+            "two-texts",
+            "captioned-picture-then-text",
+            "rich-and-captioned-picture",
+            "nested-and-video",
+            "text-and-document",
+            "system-and-tool-call",
+        ],
+    )
+    async def test_a_composite_sends_every_part_in_order(
+        self, _mock_jid: MagicMock, parts: list[EventContent], calls: list[Any]
+    ) -> None:
+        source = _make_source()
+        provider = WhatsAppPersonalProvider(source)
+
+        result = await provider.send(_make_event(CompositeContent(parts=parts)), "1234567890")
+
+        assert result.success is True
+        assert source.client.mock_calls == calls
+
+    async def test_a_composite_with_a_picture_reaches_whatsapp_through_the_kit(
+        self, _mock_jid: MagicMock
+    ) -> None:
+        """Through the kit, as an integrator sends it: the text after the
+        picture reaches the chat too, where it was dropped, and on_sent hears
+        of both messages (RMK-2414)."""
+        source = _make_source()
+        source.client.send_image.return_value = SimpleNamespace(ID="wa-1")
+        source.client.send_message.return_value = SimpleNamespace(ID="wa-2")
+        provider = WhatsAppPersonalProvider(source)
+        heard: list[str] = []
+        provider.on_sent = lambda _event_id, message_id: heard.append(message_id)
+        channel = WhatsAppPersonalChannel("wa", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel("r1", "wa", metadata={channel.recipient_key: "+1234567890"})
+        content = CompositeContent(
+            parts=[TextContent(body="Here it is"), _PICTURE, TextContent(body="And more")]
+        )
+
+        sent = await kit.send_event("r1", "app", content, participant_id="u1")
+        stored = await kit.store.get_event(sent.id)
+        await kit.close()
+
+        assert stored is not None
+        # A delivery set that all succeeded records nothing on the event.
+        assert stored.delivery_results == {}
+        assert source.client.mock_calls == [
+            call.send_image(_JID, _PNG, caption="Here it is"),
+            call.send_message(_JID, "And more"),
+        ]
+        assert heard == ["wa-1", "wa-2"]

@@ -18,8 +18,10 @@ from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import (
     AudioContent,
     CompositeContent,
+    EventContent,
     LocationContent,
     MediaContent,
+    RichContent,
     RoomEvent,
     TextContent,
     VideoContent,
@@ -55,7 +57,7 @@ def _build_jid(phone: str) -> Any:
 
 
 class _PartlySentError(Exception):
-    """A composite's media failed once the messages *sent* went out."""
+    """A composite's part failed once the messages *sent* went out."""
 
     def __init__(self, error: Exception, sent: list[ProviderResult]) -> None:
         super().__init__(str(error))
@@ -123,40 +125,34 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
         return "whatsapp-personal"
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
-        """Send a message through the neonize client.
+        """Send *event* through the neonize client, one message per content:
+        a composite part by part, in order, each as that part alone is sent,
+        its first text the caption of its first picture or video without
+        one, a system message or a template as its text, a tool call left
+        out; a rich text as its plain text.
 
-        Maps ``RoomEvent.content`` types to the appropriate neonize send
-        method.
+        What it cannot send, nothing at all, a content of another kind
+        alone or a media neonize cannot be handed, is refused before any
+        message goes out. The result names the last message.
         """
         client = self._source.client
         if client is None or self._source.status != SourceStatus.CONNECTED:
             return ProviderResult(success=False, error="WhatsApp personal source not connected")
+        if not isinstance(event.content, (*_SENDABLE, CompositeContent)):
+            return final_refusal(
+                f"Unsupported content type: {type(event.content).__name__}",
+                result_cls=ProviderResult,
+            )
 
+        parts = _captioned(_parts_of(event.content))
+        refusal = _refusal_of(parts)
+        if refusal is not None:
+            return refusal
         jid = _build_jid(to)
-        content = event.content
 
         try:
             t0 = time.monotonic()
-            sent: list[ProviderResult]
-            if isinstance(content, CompositeContent):
-                sent = await self._send_composite(client, jid, content)
-            elif isinstance(content, TextContent):
-                sent = [_sent(await client.send_message(jid, content.body))]
-            elif isinstance(content, MediaContent):
-                sent = [_sent(await self._send_media(client, jid, content))]
-            elif isinstance(content, AudioContent):
-                ptt = "ogg" in (content.mime_type or "") or "opus" in (content.mime_type or "")
-                source = _neonize_source(content.url)
-                sent = [_sent(await _send_audio(client, jid, source, ptt=ptt))]
-            elif isinstance(content, VideoContent):
-                sent = [_sent(await client.send_video(jid, _neonize_source(content.url)))]
-            elif isinstance(content, LocationContent):
-                sent = [_sent(await client.send_message(jid, _location_message(content)))]
-            else:
-                return final_refusal(
-                    f"Unsupported content type: {type(content).__name__}",
-                    result_cls=ProviderResult,
-                )
+            sent = await self._send_parts(client, jid, parts)
             send_ms = (time.monotonic() - t0) * 1000
 
             from roomkit.telemetry.noop import NoopTelemetryProvider
@@ -170,11 +166,11 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
             )
 
             await self._report_sent(event.id, sent)
-            return sent[-1] if sent else ProviderResult(success=True)
+            return sent[-1]
 
         except Exception as exc:
             logger.error("Failed to send WhatsApp personal message: %s", exc)
-            # Once a composite's first media went out the failure is final,
+            # Once a composite's first part went out the failure is final,
             # as a retry would send it again.
             sent = exc.sent if isinstance(exc, _PartlySentError) else []
             await self._report_sent(event.id, sent)
@@ -210,48 +206,44 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
             return await client.send_document(
                 jid,
                 source,
+                caption=content.caption or "",
                 filename=content.filename or "file",
             )
 
-    async def _send_composite(
-        self, client: Any, jid: Any, content: CompositeContent
+    async def _send_parts(
+        self, client: Any, jid: Any, parts: list[EventContent]
     ) -> list[ProviderResult]:
-        """Send a CompositeContent — use text as caption on media when possible.
-        The messages sent, in order."""
-        text_parts = [p for p in content.parts if isinstance(p, TextContent)]
-        media_parts = [p for p in content.parts if isinstance(p, MediaContent)]
-        caption = text_parts[0].body if text_parts else ""
-        if media_parts:
-            return await self._send_media_parts(client, jid, media_parts, caption)
-        if caption:
-            return [_sent(await client.send_message(jid, caption))]
-        return []
-
-    async def _send_media_parts(
-        self, client: Any, jid: Any, media_parts: list[MediaContent], caption: str
-    ) -> list[ProviderResult]:
-        """One message per media, *caption* on the first without its own;
-        the messages sent, in order. A failure once one went out raises
-        :class:`_PartlySentError`."""
+        """Send *parts* one message each, in order: the messages sent. A
+        failure once one went out raises :class:`_PartlySentError`."""
         sent: list[ProviderResult] = []
-        for media in media_parts:
-            # Use text as caption on the first media part
-            if caption and not media.caption:
-                media = MediaContent(
-                    url=media.url,
-                    mime_type=media.mime_type,
-                    caption=caption,
-                    filename=getattr(media, "filename", None),
-                )
-                caption = ""  # only use caption once
+        for part in parts:
             try:
-                resp = await self._send_media(client, jid, media)
+                resp = await self._send_part(client, jid, part)
             except Exception as exc:
                 if sent:
                     raise _PartlySentError(exc, sent) from exc
                 raise
             sent.append(_sent(resp))
         return sent
+
+    async def _send_part(self, client: Any, jid: Any, content: EventContent) -> Any:
+        """Send one content, of a kind :func:`_refusal_of` lets through, as a
+        message of its own: neonize's response."""
+        if isinstance(content, TextContent):
+            return await client.send_message(jid, content.body)
+        if isinstance(content, RichContent):
+            return await client.send_message(jid, content.plain_text or content.body)
+        if isinstance(content, MediaContent):
+            return await self._send_media(client, jid, content)
+        if isinstance(content, AudioContent):
+            ptt = "ogg" in (content.mime_type or "") or "opus" in (content.mime_type or "")
+            return await _send_audio(client, jid, _neonize_source(content.url), ptt=ptt)
+        if isinstance(content, VideoContent):
+            return await client.send_video(jid, _neonize_source(content.url))
+        if isinstance(content, LocationContent):
+            return await client.send_message(jid, _location_message(content))
+        # A composite's system message or template: its text.
+        return await client.send_message(jid, _body_of(content))
 
     async def send_typing(self, to: str, *, is_typing: bool = True, media: str = "text") -> None:
         """Send a typing indicator to a WhatsApp chat.
@@ -306,6 +298,74 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
 
     async def close(self) -> None:
         """No-op — the source owns the client lifecycle."""
+
+
+# The contents neonize sends, each as a message of its own.
+_SENDABLE = (TextContent, RichContent, MediaContent, AudioContent, VideoContent, LocationContent)
+
+
+def _parts_of(content: EventContent) -> list[EventContent]:
+    """The contents *content* is sent as, in order: itself, or a composite's
+    parts, its own composites' included; a text with nothing to send left
+    out. A part of another kind is sent as its text when it has one (a
+    system message, a template) and left out when not (a tool call), as
+    Telegram sends it."""
+    if isinstance(content, CompositeContent):
+        return [inner for part in content.parts for inner in _parts_of(part)]
+    if isinstance(content, RichContent):
+        return [content] if content.plain_text or content.body else []
+    if isinstance(content, TextContent) or not isinstance(content, _SENDABLE):
+        return [content] if _body_of(content) else []
+    return [content]
+
+
+def _body_of(content: EventContent) -> str:
+    """The body a text, a system message or a template carries: any other
+    content has none."""
+    body = getattr(content, "body", None)
+    return body if isinstance(body, str) else ""
+
+
+def _captioned(parts: list[EventContent]) -> list[EventContent]:
+    """*parts*, their first text the caption of their first picture or video
+    without one, rather than a message of its own. The fold stays where it
+    worked before: an audio file shows no caption, and a document's was not
+    sent, so no text is folded into either."""
+    texts = [(i, part.body) for i, part in enumerate(parts) if isinstance(part, TextContent)]
+    media = next(
+        (
+            i
+            for i, part in enumerate(parts)
+            if isinstance(part, MediaContent)
+            and not part.caption
+            and (part.mime_type or "").lower().startswith(("image/", "video/"))
+        ),
+        None,
+    )
+    if not texts or media is None:
+        return parts
+    text, caption = texts[0]
+    captioned = [
+        part.model_copy(update={"caption": caption}) if i == media else part
+        for i, part in enumerate(parts)
+    ]
+    del captioned[text]
+    return captioned
+
+
+def _refusal_of(parts: list[EventContent]) -> ProviderResult | None:
+    """Why *parts* cannot be sent, found before any message goes out, so
+    that a composite never stops halfway on it: nothing to send, or a media
+    neonize cannot be handed (a reference). A retry would meet the same."""
+    if not parts:
+        return final_refusal("empty_message", result_cls=ProviderResult)
+    for part in parts:
+        if isinstance(part, MediaContent | AudioContent | VideoContent):
+            try:
+                _neonize_source(part.url)
+            except ValueError as exc:
+                return final_refusal(str(exc), result_cls=ProviderResult)
+    return None
 
 
 def _neonize_source(url: str) -> str | bytes:
