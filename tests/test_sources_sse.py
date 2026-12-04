@@ -554,13 +554,28 @@ class TestSSESourceOnTheWire:
         assert stream.last_event_ids == ["e0", "e1"]
         assert source.last_event_id == "e2"
 
-    async def test_a_stream_that_ends_leaves_the_source_stopped(self) -> None:
-        """Without reconnect, start() returns once the stream ends: the
-        source is no longer connected (RMK-2389)."""
-        async with _event_stream(_event("e1", "hi")) as stream:
-            source = SSESource(stream.url, "sse")
-            await asyncio.wait_for(source.start(_emit), 1)
+    @pytest.mark.parametrize(
+        "content_type",
+        [b"text/event-stream", b"text/event-stream; charset=utf-8", b"Text/Event-Stream"],
+        ids=["plain", "with-charset", "mixed-case"],
+    )
+    async def test_a_stream_is_read_and_its_end_leaves_the_source_stopped(
+        self, content_type: bytes
+    ) -> None:
+        """A stream is read whatever its content type's parameters and case;
+        without reconnect, start() returns once it ends: the source is no
+        longer connected (RMK-2389)."""
+        received: list[str] = []
 
+        async def emit(message: InboundMessage) -> InboundResult:
+            received.append(message.content.body)
+            return InboundResult()
+
+        async with _event_stream(_Answer(_event("e1", "hi"), content_type=content_type)) as stream:
+            source = SSESource(stream.url, "sse")
+            await asyncio.wait_for(source.start(emit), 1)
+
+        assert received == ["hi"]
         assert source.status is SourceStatus.STOPPED
 
     async def test_comments_retry_and_multi_line_data(self) -> None:
