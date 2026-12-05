@@ -427,6 +427,32 @@ def _declared_final(exc: BaseException) -> bool:
     return getattr(exc, "retryable", None) is False
 
 
+def _refuse_its_answer(
+    tr: _TargetResult, output: ChannelOutput | None, binding: ChannelBinding, event: RoomEvent
+) -> None:
+    """Fail *tr*'s delivery when a response its channel's ``deliver()``
+    returned holds a member of another type than it takes, refused as the
+    store refuses it (RFC §5.4). The channel delivered: its circuit breaker
+    counted that success, never this refusal."""
+    if output is None:
+        return
+    try:
+        refuse_mistyped(*output.response_events)
+    except ValueError as refusal:
+        tr.error = str(refusal)
+        tr.error_exc = refusal
+        log_failure(
+            logger,
+            refusal,
+            f"Delivery to {binding.channel_id}",
+            extra={
+                "room_id": event.room_id,
+                "channel_id": binding.channel_id,
+                "event_id": event.id,
+            },
+        )
+
+
 def _refuse_without_recipient(channel: Channel, binding: ChannelBinding) -> None:
     """Refuse, before any send, a delivery whose *binding* holds no recipient
     under *channel*'s recipient key (RFC §5.7, §10.2 step 3d): no value and a
@@ -793,11 +819,6 @@ class EventRouter:
                                 delivery_output = await channel.deliver(
                                     transcoded_event, binding, context
                                 )
-                            # A response its delivery returned holding a member
-                            # of another type than it takes fails the delivery,
-                            # refused as the store refuses it (RFC §5.4).
-                            if delivery_output is not None:
-                                refuse_mistyped(*delivery_output.response_events)
                             tr.delivery_output = delivery_output
                             breaker.record_success()
                         except (Exception, asyncio.CancelledError) as exc:
@@ -819,6 +840,8 @@ class EventRouter:
                                     "event_id": event.id,
                                 },
                             )
+                        else:
+                            _refuse_its_answer(tr, delivery_output, binding, event)
 
                 # Always collect side effects (tasks, observations, metadata)
                 # regardless of mute status — RFC: "muting silences the voice,

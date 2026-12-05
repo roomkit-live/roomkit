@@ -137,3 +137,22 @@ async def test_an_answer_holding_a_mistyped_member_fails_its_channel_s_delivery(
     assert messages == [("sms1", "hi")]
     assert [getattr(event.content, "body", None) for event in peer.delivered] == delivered
     assert _SECRET not in caplog.text
+
+
+async def test_a_delivery_s_refused_answer_never_opens_its_channel_s_breaker() -> None:
+    """The channel delivered each event before its answer was refused: its
+    circuit breaker counts the deliveries, so the next ones go on failing
+    with the refusal, never with ``circuit_breaker_open``."""
+    kit, _ = await _room(SimpleChannel("sms1"), _AnswersItsDelivery("ws1"))
+
+    failures = []
+    for index in range(7):
+        message = InboundMessage(
+            channel_id="sms1", sender_id="u1", content=TextContent(body=f"m{index}")
+        )
+        result = await kit.process_inbound(message, room_id="r1")
+        error = result.delivery_results["ws1"].error
+        failures.append(None if error is None else (error.code, error.message))
+
+    await kit.close()
+    assert failures == [("ValueError", _REFUSAL)] * 7
