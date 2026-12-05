@@ -42,18 +42,25 @@ async def test_concurrent_keyed_calls_share_one_injection(strategy) -> None:
         assert all(not result.turn_complete for result in results)
 
 
-async def test_known_result_survives_session_end_and_content_conflicts_are_refused() -> None:
+# A text no UTF-8 holds (a lone surrogate) is keyed as any other: hashing it
+# raised a UnicodeEncodeError, which failed the delivery (RMK-2570).
+@pytest.mark.parametrize(
+    "original", ["original", "original" + chr(0xD800)], ids=["text", "unencodable"]
+)
+async def test_known_result_survives_session_end_and_content_conflicts_are_refused(
+    original: str,
+) -> None:
     async with voice_room(1) as (kit, channel, provider, sessions):
         args = dict(channel_id="voice", session_id=sessions[0].id, idempotency_key="key")
-        sent = await kit.deliver("r", "original", **args)
+        sent = await kit.deliver("r", original, **args)
         await channel.end_session(sessions[0])
-        replay = await kit.deliver("r", "original", **args)
+        replay = await kit.deliver("r", original, **args)
         conflict = await kit.deliver("r", "changed", **args)
         assert sent.status == replay.status == "sent"
         assert replay.duplicate
         assert conflict.status == "blocked"
         assert conflict.reason == "voice_idempotency_conflict"
-        assert provider.injected_texts == [(sessions[0].id, "original", "user")]
+        assert provider.injected_texts == [(sessions[0].id, original, "user")]
 
 
 async def test_keys_and_sessions_are_independent_and_unkeyed_calls_are_not_deduplicated() -> None:

@@ -932,12 +932,15 @@ def _code(length: int) -> str:
 async def _secret_hash(request_id: str, secret: str) -> str:
     """The stored form of a secret: scrypt, salted with its request's id.
 
-    Computed off the event loop: tens of milliseconds of CPU on purpose.
+    Computed off the event loop: tens of milliseconds of CPU on purpose. A
+    lone surrogate, which no UTF-8 holds, is hashed as it is: a secret
+    holding one is a wrong one, never a ``UnicodeEncodeError`` carrying it
+    in its arguments (RMK-2570).
     """
     digest = await asyncio.to_thread(
         hashlib.scrypt,
-        secret.encode(),
-        salt=request_id.encode(),
+        secret.encode("utf-8", "surrogatepass"),
+        salt=request_id.encode("utf-8", "surrogatepass"),
         n=_SCRYPT_N,
         r=_SCRYPT_R,
         p=_SCRYPT_P,

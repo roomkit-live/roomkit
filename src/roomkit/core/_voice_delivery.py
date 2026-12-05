@@ -99,6 +99,13 @@ def held_at_the_limit(kit: RoomKit | None, chain_depth: int) -> bool:
     return True
 
 
+def _text_bytes(text: str) -> bytes:
+    """*text* to hash, a lone surrogate as it is: no UTF-8 holds one, and
+    ``UnicodeEncodeError`` would carry the whole text in its arguments
+    (RMK-2570)."""
+    return text.encode("utf-8", "surrogatepass")
+
+
 def _record(ctx: DeliveryContext, channel_id: str, session_id: str) -> VoiceDeliveryRecord:
     assert ctx.idempotency_key is not None
     return VoiceDeliveryRecord(
@@ -106,12 +113,12 @@ def _record(ctx: DeliveryContext, channel_id: str, session_id: str) -> VoiceDeli
         channel_id=channel_id,
         session_id=session_id,
         idempotency_key=ctx.idempotency_key,
-        content_hash=hashlib.sha256(ctx.content.encode()).hexdigest(),
+        content_hash=hashlib.sha256(_text_bytes(ctx.content)).hexdigest(),
     )
 
 
 def _lock_key(record: VoiceDeliveryRecord) -> str:
-    digest = hashlib.sha256(f"{record.room_id}:{record.key_hash}".encode()).hexdigest()
+    digest = hashlib.sha256(_text_bytes(f"{record.room_id}:{record.key_hash}")).hexdigest()
     return f"voice-delivery:{digest}"
 
 

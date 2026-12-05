@@ -32,6 +32,7 @@ from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
 from roomkit.store.postgres_lock import PostgresAdvisoryLockManager
 from roomkit.store.sqlite import SQLiteStore
+from tests.store_refusals import LONE, quotes_the_value
 from tests.test_locks import SharedLockManager, a_lock_manager
 from tests.test_verification_lifecycle import VerificationClock
 
@@ -245,8 +246,11 @@ async def test_the_secret_is_returned_once_and_never_stored(store: ConversationS
     await kit.close()
 
 
+# A secret no UTF-8 holds (a lone surrogate) is a wrong one: hashing it
+# raised a UnicodeEncodeError that carried it in its arguments (RMK-2570).
+@pytest.mark.parametrize("wrong", ["wrong", LONE], ids=["text", "unencodable"])
 async def test_a_wrong_secret_counts_and_the_last_attempt_fails_the_request(
-    store: ConversationStore,
+    store: ConversationStore, wrong: str
 ) -> None:
     kit, events = _kit(store, max_attempts=2)
     room = await _room(kit)
@@ -254,7 +258,7 @@ async def test_a_wrong_secret_counts_and_the_last_attempt_fails_the_request(
     request, secret = await kit.request_verification(alice, room_id=room, channel_id="sms")
 
     with pytest.raises(VerificationRefusedError) as first:
-        await kit.complete_verification(request.id, "wrong")
+        await kit.complete_verification(request.id, wrong)
     with pytest.raises(VerificationRefusedError) as second:
         await kit.complete_verification(request.id, "wrong again")
     with pytest.raises(VerificationRefusedError) as after:
@@ -265,6 +269,7 @@ async def test_a_wrong_secret_counts_and_the_last_attempt_fails_the_request(
         "failed",
         "not_open",
     )
+    assert not quotes_the_value(first.value)
     stored = await store.get_verification_request(request.id)
     assert stored is not None and stored.status == VerificationRequestStatus.FAILED
     assert (await kit.verification_of(alice)).status == VerificationStatus.UNVERIFIED

@@ -172,8 +172,11 @@ def _voice_of(event: RoomEvent) -> list[str] | None:
 
 
 def digest(salt: str, parts: Iterable[str]) -> str:
-    """*parts* hashed with *salt* (the room's id)."""
-    return hashlib.sha256("\x1f".join([salt, *parts]).encode()).hexdigest()[:16]
+    """*parts* hashed with *salt* (the room's id). A lone surrogate, which no
+    UTF-8 holds, is hashed as it is: ``UnicodeEncodeError`` would carry a
+    sender's address, whole, in its arguments (RMK-2570)."""
+    joined = "\x1f".join([salt, *parts])
+    return hashlib.sha256(joined.encode("utf-8", "surrogatepass")).hexdigest()[:16]
 
 
 def name_keys(salt: str, name: str) -> set[str]:

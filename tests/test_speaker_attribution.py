@@ -85,10 +85,14 @@ def _user_texts(context) -> list[str]:
 
 
 class TestMultiSpeakerAttribution:
-    async def test_two_speakers_prefix_every_attributable_user_turn(self) -> None:
+    # A sender's address no UTF-8 holds (a lone surrogate) is hashed into
+    # its source as any other: hashing it raised a UnicodeEncodeError that
+    # carried the address in its arguments (RMK-2570).
+    @pytest.mark.parametrize("bob", ["u-bob", "u-bob" + chr(0xD800)], ids=["text", "unencodable"])
+    async def test_two_speakers_prefix_every_attributable_user_turn(self, bob: str) -> None:
         kit, provider = await _kit(["a1", "a2", "a3"])
         await _say(kit, "u-alice", "Alice", "Tuesday works for me.")
-        await _say(kit, "u-bob", "Bob", "I would rather ship Thursday.")
+        await _say(kit, bob, "Bob", "I would rather ship Thursday.")
         await _say(kit, "u-alice", "Alice", "Who proposed what?")
 
         last = provider.calls[-1]
