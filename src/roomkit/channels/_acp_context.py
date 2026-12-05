@@ -41,10 +41,13 @@ from roomkit.channels._speaker import (
     TurnSpeaker,
     channel_label,
     labelled_lines,
+    labels_of,
+    people_taking_part,
     several_speakers,
     turn_labels,
     turn_speakers,
 )
+from roomkit.channels._turn_notes import without_header_copies
 from roomkit.channels.base import Channel
 from roomkit.core.visibility import visible_events
 from roomkit.models.context import RoomContext
@@ -319,3 +322,55 @@ def instructions_block(instructions: str) -> str:
     """The channel's *instructions* as the agent reads them: the
     application's block, set apart from the conversation."""
     return f"{INSTRUCTIONS_MARKER}\n{fence('instructions', instructions)}"
+
+
+def turn_prompt(
+    context: RoomContext,
+    trigger: RoomEvent,
+    text: str,
+    blocks: Sequence[str],
+    *,
+    channel_id: str,
+    catch_up_after: int | None,
+    history: int,
+    session_labelled: bool,
+    instructions: str | None,
+    notes: str | None,
+) -> tuple[str, bool]:
+    """The prompt *channel_id* sends for *trigger*, and whether its request
+    opens with its sender's label: the *instructions* the session is to read,
+    the host's *blocks*, the room context the session missed past the index
+    *catch_up_after*, at most *history* turns of it, the request (RFC §6.4,
+    §19.3.2), one ranking naming each source one way in both, then a
+    discussion's *notes*. A session that reads nothing of the room, a
+    standalone turn's, has no *catch_up_after*. A copy of the notes' header
+    anywhere but the notes is replaced, so no one passes their words off as
+    the runtime's (RFC §6.4)."""
+    speakers = window_speakers(context, trigger, channel_id)
+    catch_up = (
+        ""
+        if catch_up_after is None
+        else room_context_block(
+            context,
+            channel_id,
+            after_index=catch_up_after,
+            trigger=trigger,
+            limit=history,
+            labels=labels_of(speakers),
+        )
+    )
+    request, labelled = labelled_request(
+        speakers,
+        trigger,
+        text,
+        people=people_taking_part(context, channel_id),
+        session_labelled=session_labelled,
+    )
+    head = [instructions_block(instructions)] if instructions else []
+    prompt = compose_prompt(
+        [*head, *map(without_header_copies, blocks)],
+        without_header_copies(catch_up),
+        without_header_copies(request),
+        notes,
+    )
+    return prompt, labelled

@@ -27,13 +27,7 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any
 
 from roomkit.channels._acp_client import _SDK, _TurnDone, _TurnState
-from roomkit.channels._acp_context import (
-    compose_prompt,
-    instructions_block,
-    labelled_request,
-    room_context_block,
-    window_speakers,
-)
+from roomkit.channels._acp_context import turn_prompt
 from roomkit.channels._acp_usage import (
     _apply_transport_usage,
     _report_context,
@@ -41,8 +35,6 @@ from roomkit.channels._acp_usage import (
     _usage_report,
     _usage_tokens,
 )
-from roomkit.channels._speaker import labels_of, people_taking_part
-from roomkit.channels._turn_notes import without_header_copies
 from roomkit.channels.acp_transport import ACPSessionInvalidatedError
 from roomkit.core.task_utils import cancels_current_task, log_task_exception
 from roomkit.models.context import RoomContext
@@ -344,45 +336,27 @@ class ACPTurnMixin:
         notes: str | None,
         standalone: bool,
     ) -> tuple[str, bool, bool]:
-        """The prompt for *trigger*, whether its request opens with its
-        sender's label, and whether it carries the channel's instructions:
-        the instructions on a session's first prompt, the host's blocks, the
-        room context it missed, the request (RFC §6.4, §19.3.2), one ranking
-        naming each source one way in both, then a discussion's *notes*. A
-        standalone turn reads nothing of the room: no catch-up, and its
-        session was born empty. A copy of the notes' header anywhere but the
-        notes is replaced, so no one passes their words off as the
-        runtime's (RFC §6.4)."""
-        speakers = window_speakers(context, trigger, self.channel_id)
-        catch_up = (
-            ""
-            if standalone
-            else room_context_block(
-                context,
-                self.channel_id,
-                after_index=self._prompted_index.get(room_id, _UNSEEN),
-                trigger=trigger,
-                limit=self._room_history,
-                labels=labels_of(speakers),
-            )
-        )
-        request, labelled = labelled_request(
-            speakers,
-            trigger,
-            text,
-            people=people_taking_part(context, self.channel_id),
-            session_labelled=room_id in self._labelled_rooms,
-        )
-        instructions = self._instructions
-        instructed = instructions is not None and (
+        """The prompt for *trigger* (:func:`turn_prompt`), whether its request
+        opens with its sender's label, and whether it carries the channel's
+        instructions, as the room's session stands: the instructions on its
+        first prompt, the room context it missed since the last prompt the
+        agent accepted (:meth:`_acknowledge_prompt`). A standalone turn's
+        session, born empty, reads nothing of the room, and the instructions
+        each time."""
+        instructed = self._instructions is not None and (
             standalone or room_id not in self._instructed_rooms
         )
-        head = [instructions_block(instructions)] if instructions and instructed else []
-        prompt = compose_prompt(
-            [*head, *map(without_header_copies, blocks)],
-            without_header_copies(catch_up),
-            without_header_copies(request),
-            notes,
+        prompt, labelled = turn_prompt(
+            context,
+            trigger,
+            text,
+            blocks,
+            channel_id=self.channel_id,
+            catch_up_after=None if standalone else self._prompted_index.get(room_id, _UNSEEN),
+            history=self._room_history,
+            session_labelled=room_id in self._labelled_rooms,
+            instructions=self._instructions if instructed else None,
+            notes=notes,
         )
         return prompt, labelled, instructed
 
