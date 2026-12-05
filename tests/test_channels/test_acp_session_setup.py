@@ -826,6 +826,52 @@ class TestACancelReachesATurnWhileItsSessionOpens:
             drain.cancel()
             await channel.close()
 
+    async def test_a_setup_answered_as_the_channel_closes_leaves_its_close_to_the_teardown(
+        self, tmp_path: Any
+    ) -> None:
+        # The agent answers a standalone turn's setup as the channel's close
+        # begins: the turn wakes once its setup is done, sees the channel
+        # closed and closes the session it opened, without waiting for the
+        # close the agent holds, which the close's teardown ends. Its reader
+        # returns at once, while the close still waits for the room's session
+        # to be released (RMK-2533).
+        channel, connection, _, _ = _setup(tmp_path, session_config={"mode": "default"})
+        await _turn(channel, _request())
+        room_session = channel._sessions[ROOM]
+        closes: list[str] = []
+        answered = asyncio.Event()
+
+        async def holds(session_id: str) -> None:
+            closes.append(session_id)
+            await answered.wait()
+
+        closed: list[asyncio.Task[None]] = []
+
+        async def answers_as_the_channel_closes(*args: Any, **kwargs: Any) -> None:
+            if not closed:
+                # Started before the setup returns, the close runs before the
+                # turn wakes from it.
+                closed.append(asyncio.create_task(channel.close()))
+
+        connection.close_session = holds  # type: ignore[method-assign]
+        connection.set_config_option = answers_as_the_channel_closes  # type: ignore[method-assign]
+        output = await channel.on_event(_request(standalone=True), _binding(), _context())
+        assert output.response_stream is not None
+        drain = asyncio.create_task(_drain(output.response_stream))
+        try:
+            # Bounded: waiting for the held close lasts as long as the close.
+            done, _ = await asyncio.wait({drain}, timeout=1)
+            assert drain in done and drain.exception() is None
+            assert output.response_metadata["acp"]["interrupted"] is True
+            assert not closed[0].done()  # held on the room session's release
+            assert len(closes) == 2 and room_session in closes  # the turn's sent too
+            assert _prompted_sessions(connection) == [room_session]
+        finally:
+            answered.set()
+            drain.cancel()
+            await channel.close()
+            await asyncio.gather(*closed)
+
     @pytest.mark.parametrize(
         ("rebuilt", "cut", "log"),
         [
