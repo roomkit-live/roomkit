@@ -350,7 +350,13 @@ async def test_an_agent_answers_in_a_room_whose_metadata_json_has_no_form_for() 
     kit = RoomKit()
     kit.register_channel(SimpleChannel("sms"))
     kit.register_channel(agent)
-    await kit.create_room(room_id="room", metadata={"session": _Opaque()})
+    await kit.create_room(room_id="room")
+    # A write refuses such a value (RFC §1.4, RMK-2544), but the in-memory
+    # store hands out the room it keeps: a change made in place reaches the
+    # turn all the same.
+    stored = await kit.store.get_room("room")
+    assert stored is not None
+    stored.metadata["session"] = _Opaque()
     await kit.attach_channel("room", "sms")
     await kit.attach_channel("room", "agent", category=ChannelCategory.INTELLIGENCE)
     message = InboundMessage(
