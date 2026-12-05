@@ -91,6 +91,29 @@ them, in either engine: ``dependencies`` is no keyword where a gathering is."""
 
 _GATHERING = ("unevaluatedProperties", "unevaluatedItems")
 
+_REF_ALONE = frozenset({"draft-04", "draft-06", "draft-07"})
+"""The dialects where a ``$ref``'s siblings apply nothing."""
+
+
+RECURSIVE = ""
+"""The anchor name a ``$recursiveRef`` resolves by: ``$recursiveAnchor: true``."""
+
+
+@dataclass(frozen=True, slots=True)
+class Reference:
+    """A reference as jsonschema-rs compiles it: the subschema it names, how,
+    and whether it resolves in the dynamic scope."""
+
+    target: int
+    pointer: str | None
+    """Its fragment when a JSON pointer: a target named another way is
+    another target to jsonschema-rs, compiled apart."""
+    other_document: bool
+    """Whether it names a document other than the resource it is written in."""
+    anchor: str | None
+    """The dynamic anchor it resolves by, :data:`RECURSIVE` for
+    ``$recursiveRef``; ``None`` for a reference resolved where it is written."""
+
 
 @dataclass(slots=True)
 class Node:
@@ -102,6 +125,12 @@ class Node:
     """How many of ``unevaluatedProperties`` and ``unevaluatedItems`` it writes."""
     landings: bool = False
     """Whether it stands for where a dynamic reference may land, no subschema."""
+    resource: int = -1
+    """The resource it is written in: the root, or a subschema whose ``$id``
+    starts one."""
+    steps: list[int | Reference] = field(default_factory=list)
+    """What jsonschema-rs compiles with it, in the order it does: each
+    subschema it applies, and each reference it writes."""
 
     def in_place(self) -> Iterator[int]:
         """The nodes it reaches in place."""
@@ -109,10 +138,23 @@ class Node:
             yield from (target for target in group if target != LEAF)
 
 
-def read_nodes(specification: Any, resolver: Any, schema: dict[str, Any]) -> list[Node]:
+@dataclass(slots=True)
+class Graph:
+    """The nodes a schema's reading reaches, the root first, and where its
+    dynamic references may land."""
+
+    nodes: list[Node]
+    anchors: dict[int, frozenset[str]]
+    """The dynamic anchors each resource declares, by name;
+    :data:`RECURSIVE` for ``$recursiveAnchor: true`` at its root."""
+    declarers: dict[tuple[int, str], int]
+    """The node declaring each resource's dynamic anchor of a name."""
+
+
+def read_graph(specification: Any, resolver: Any, schema: dict[str, Any]) -> Graph:
     """The nodes *schema* reaches, read in *specification* from *resolver*,
-    the root's; the root first."""
-    return _Reading(specification, resolver, schema).nodes()
+    the root's."""
+    return _Reading(specification, resolver, schema).graph()
 
 
 class _Reading:
@@ -137,19 +179,37 @@ class _Reading:
         self._dynamic: dict[str, list[tuple[Any, Any]]] = {}
         self._recursive: list[tuple[Any, Any]] = []
         self._landings: dict[str | None, int] = {}
+        self._resources: dict[int, int] = {}
+        self._resolvers: dict[int, tuple[Any, int]] = {}
+        self._unknown = -1
         self._find_anchors(resolver, schema)
         if nested:
             self._applied, self._references = _EVERY_DIALECT, _EVERY_REFERENCE
         else:
             self._applied = _APPLIED[specification.name]
             self._references = _REFERENCES[specification.name]
+        self._alone = not nested and specification.name in _REF_ALONE
         self._target(schema, resolver)
 
-    def nodes(self) -> list[Node]:
+    def graph(self) -> Graph:
         while self._pending:
             node, contents, resolver = self._pending.pop()
             self._fill(self._nodes[node], contents, resolver)
-        return self._nodes
+        anchors: dict[int, set[str]] = {}
+        declarers: dict[tuple[int, str], int] = {}
+        declared = [*self._dynamic.items(), (RECURSIVE, self._recursive)]
+        for name, held in declared:
+            for contents, at in held:
+                resource = self._resource(at)
+                if name == RECURSIVE and self._resources.get(id(contents)) != resource:
+                    # jsonschema-rs looks for $recursiveAnchor at a resource's root only.
+                    continue
+                anchors.setdefault(resource, set()).add(name)
+                node = self._index.get(id(contents))
+                if node is not None:
+                    declarers.setdefault((resource, name), node)
+        frozen = {resource: frozenset(names) for resource, names in anchors.items()}
+        return Graph(self._nodes, frozen, declarers)
 
     def _target(self, contents: Any, resolver: Any) -> int:
         """The node of *contents*, reached at *resolver*."""
@@ -158,9 +218,26 @@ class _Reading:
         node = self._index.get(id(contents))
         if node is None:
             node = self._index[id(contents)] = len(self._nodes)
-            self._nodes.append(Node())
+            self._nodes.append(Node(resource=self._resource(resolver)))
             self._pending.append((node, contents, resolver))
         return node
+
+    def _resource(self, resolver: Any) -> int:
+        """The resource *resolver* resolves in, by the object at its root; a
+        resource ``referencing`` cannot name counts apart."""
+        # Held with its resolver, so that no other one takes its id.
+        known = self._resolvers.get(id(resolver))
+        if known is not None:
+            return known[1]
+        try:
+            root = resolver.lookup("").contents
+        except self._misses:
+            self._unknown -= 1
+            resource = self._unknown
+        else:
+            resource = self._resources.setdefault(id(root), len(self._resources))
+        self._resolvers[id(resolver)] = (resolver, resource)
+        return resource
 
     def _child(self, contents: Any, resolver: Any) -> int:
         """The node of a subschema written at *resolver*."""
@@ -170,14 +247,24 @@ class _Reading:
         return self._target(contents, resolver.in_subresource(resource))
 
     def _fill(self, node: Node, contents: dict[str, Any], resolver: Any) -> None:
-        for keyword in self._references:
-            reference = contents.get(keyword)
-            if isinstance(reference, str):
-                node.groups.append(self._reference(keyword, reference, resolver))
         node.gathers = sum(
             keyword in self._applied and keyword in contents for keyword in _GATHERING
         )
+        # Drafts 4 to 7: jsonschema-rs compiles a $ref without its siblings.
+        alone = self._alone and "$ref" in contents
         for keyword, value in contents.items():
+            if keyword in self._references:
+                if isinstance(value, str):
+                    named = "#" if keyword == "$recursiveRef" else value
+                    resolved = self._lookup(resolver, named)
+                    target = LEAF
+                    if resolved is not None:
+                        target = self._target(resolved.contents, resolved.resolver)
+                    node.groups.append(self._reference(keyword, value, target))
+                    step = self._step(keyword, named, contents, resolved, target, resolver)
+                    if step is not None:
+                        node.steps.append(step)
+                continue
             shape = self._applied.get(keyword)
             if shape is None or (keyword in ("then", "else") and "if" not in contents):
                 # then and else apply only beside an if.
@@ -186,13 +273,59 @@ class _Reading:
                 target = self._child(subschema, resolver)
                 if keyword in _IN_PLACE:
                     node.groups.append((target,))
+                if target != LEAF and not alone and keyword not in ("then", "else"):
+                    node.steps.append(target)
+            if keyword == "if" and not alone:
+                # jsonschema-rs compiles then and else with their if.
+                node.steps.extend(self._branches(contents, resolver))
 
-    def _reference(self, keyword: str, reference: str, resolver: Any) -> tuple[int, ...]:
-        """Where a reference lands: its target, or for a dynamic one, the
-        costliest of its target and where it may land instead."""
+    def _branches(self, contents: dict[str, Any], resolver: Any) -> Iterator[int]:
+        for branch in ("then", "else"):
+            for subschema in _held(_Shape.ONE, contents.get(branch)):
+                target = self._child(subschema, resolver)
+                if target != LEAF:
+                    yield target
+
+    def _step(
+        self,
+        keyword: str,
+        named: str,
+        contents: dict[str, Any],
+        resolved: Any,
+        target: int,
+        resolver: Any,
+    ) -> Reference | None:
+        """The reference *contents* writes as jsonschema-rs compiles it, or
+        ``None`` where it compiles nothing: empty, naming the subschema
+        writing it, or reaching nothing the schema holds."""
+        if not named or target == LEAF or resolved.contents is contents:
+            return None
+        document, _, fragment = named.partition("#")
+        pointer = fragment if fragment.startswith("/") else None
         if keyword == "$recursiveRef":
-            return (self._reached(resolver, "#"), self._landing(None))
-        target = self._reached(resolver, reference)
+            anchor = RECURSIVE if resolved.contents.get("$recursiveAnchor") is True else None
+        elif keyword == "$dynamicRef" and fragment and pointer is None:
+            anchor = fragment if resolved.contents.get("$dynamicAnchor") == fragment else None
+        else:
+            anchor = None
+        here = self._resource(resolver)
+        other = bool(document) and self._named_resource(resolver, document) != here
+        return Reference(target, pointer, other, anchor)
+
+    def _named_resource(self, resolver: Any, document: str) -> int:
+        """The resource a reference's *document* names."""
+        try:
+            named = resolver.lookup(document)
+        except self._misses:
+            self._unknown -= 1
+            return self._unknown
+        return self._resource(named.resolver)
+
+    def _reference(self, keyword: str, reference: str, target: int) -> tuple[int, ...]:
+        """Where a reference to *target* lands: its target, or for a dynamic
+        one, the costliest of its target and where it may land instead."""
+        if keyword == "$recursiveRef":
+            return (target, self._landing(None))
         anchor = reference.partition("#")[2]
         if keyword == "$dynamicRef" and anchor and not anchor.startswith("/"):
             return (target, self._landing(anchor))
@@ -211,14 +344,13 @@ class _Reading:
             landings.groups.append(tuple(self._target(*each) for each in declared))
         return node
 
-    def _reached(self, resolver: Any, reference: str) -> int:
-        """The node *reference* resolves to, or a leaf: a document not held,
-        or a reference outside where the reading resolves them."""
+    def _lookup(self, resolver: Any, reference: str) -> Any:
+        """What *reference* resolves to, or ``None`` outside where the
+        reading resolves them; a document not held reaches no node."""
         try:
-            resolved = resolver.lookup(reference)
+            return resolver.lookup(reference)
         except self._misses:
-            return LEAF
-        return self._target(resolved.contents, resolved.resolver)
+            return None
 
     def _find_anchors(self, resolver: Any, schema: dict[str, Any]) -> None:
         """Find where a dynamic reference may land: every subschema the

@@ -14,8 +14,8 @@ import pytest
 
 from roomkit.tools._mcp_output_schema import _check_references, _dialect, read_schema
 from roomkit.tools._mcp_result import check_structured_content
-from roomkit.tools._mcp_schema_cost import BASE, PER, _gathered, too_costly_to_read
-from roomkit.tools._mcp_schema_graph import read_nodes
+from roomkit.tools._mcp_schema_cost import BASE, PER, count, too_costly_to_read
+from roomkit.tools._mcp_schema_graph import read_graph
 
 jsonschema = pytest.importorskip("jsonschema")
 referencing = pytest.importorskip("referencing")
@@ -27,11 +27,11 @@ _D2020 = "https://json-schema.org/draft/2020-12/schema"
 
 
 def _diamond(levels: int) -> dict[str, Any]:
-    """*levels* subschemas, each reaching the next twice in place."""
-    inner: dict[str, Any] = {}
-    for _ in range(levels):
-        inner = {"anyOf": [inner, dict(inner)]}
-    return inner
+    """*levels* subschemas, each reaching the next twice in place: a tree,
+    as a schema read from JSON is, no object written twice."""
+    if levels == 0:
+        return {}
+    return {"anyOf": [_diamond(levels - 1), _diamond(levels - 1)]}
 
 
 # Each schema, and what reading it counts: each subschema writing an
@@ -69,6 +69,8 @@ _COUNTS = {
     "a-document-held-one": ({"$ref": _D2020, "unevaluatedProperties": False}, 2),
     # #n resolves to the root, which declares n, or lands on t, a document
     # of its own declaring it too: the costlier, t (2 for the root alone).
+    # 1 + max(1, 1 + 3), then the walk's 2: the anchor name the root's scope
+    # binds, and the resource searched resolving the reference.
     "a-dynamic-ref-the-costliest-landing": (
         {
             "$dynamicAnchor": "n",
@@ -81,9 +83,10 @@ _COUNTS = {
             },
             "properties": {"c": {"$dynamicRef": "#n", "unevaluatedProperties": False}},
         },
-        5,
+        7,
     ),
-    # t, under a keyword no dialect knows, is no declarer: 1 + 1, not 5.
+    # t, under a keyword no dialect knows, is no declarer: 1 + 1, not 5; then
+    # the walk's 2, as above.
     "a-declarer-under-an-unknown-keyword-unsearched": (
         {
             "$dynamicAnchor": "n",
@@ -96,7 +99,7 @@ _COUNTS = {
             },
             "properties": {"c": {"$dynamicRef": "#n", "unevaluatedProperties": False}},
         },
-        2,
+        4,
     ),
     "a-ref-to-an-anchor-its-target-only": (
         {
@@ -120,7 +123,7 @@ _COUNTS = {
             "allOf": [{}, {}],
             "properties": {"c": {"$recursiveRef": "#", "unevaluatedProperties": False}},
         },
-        4,
+        5,
     ),
     # Read as draft-07, the root has no gatherer; jsonschema checks p as 2020-12.
     "a-nested-dialect-read-with-every-dialect": (
@@ -207,6 +210,138 @@ def test_a_reading_counts_what_its_gatherers_reach(
     assert _counted(schema) == count
 
 
+def _uri(name: str) -> str:
+    return f"https://schemas.invalid/{name}"
+
+
+def _resources(levels: int, gathering: bool = False) -> dict[str, Any]:
+    """Two resources at each level below the first, each applying both of
+    the next level's: jsonschema-rs compiles a resource at level i once for
+    each of the 2 ** (i - 1) scopes reaching it."""
+    defs: dict[str, Any] = {}
+    for level in range(levels + 1):
+        for side in "ab":
+            resource: dict[str, Any] = {"$id": _uri(f"{side}{level}")}
+            if level < levels:
+                resource["allOf"] = [{"$ref": f"a{level + 1}"}, {"$ref": f"b{level + 1}"}]
+            if gathering:
+                resource["unevaluatedProperties"] = False
+            defs[f"{side}{level}"] = resource
+    return {"$id": _uri("root"), "$defs": defs, "$ref": "a0"}
+
+
+def _related(*pairs: tuple[str, str]) -> dict[str, Any]:
+    """A resource for each name, each referencing those *pairs* relate it to;
+    the root references the first."""
+    names = list(dict.fromkeys(name for pair in pairs for name in pair))
+    defs = {
+        name: {
+            "$id": _uri(name),
+            "properties": {to: {"$ref": to} for of, to in pairs if of == name},
+        }
+        for name in names
+    }
+    return {"$id": _uri("root"), "$ref": names[0], "$defs": defs}
+
+
+# Each schema, and what compiling its subschemas more than once costs, as
+# jsonschema-rs does: each compile beyond a subschema's first, and what its
+# gathering counts. Without dynamic anchors, the count is jsonschema-rs'
+# own number of compiles less one for each subschema it compiles.
+_COMPILES = {
+    # a2 and b2, each compiled from a1 and from b1.
+    "a-diamond-of-resources": (_resources(2), 2),
+    "a-chain-of-resources": (
+        {
+            "$id": _uri("root"),
+            "$ref": "a",
+            "$defs": {
+                "a": {"$id": _uri("a"), "$ref": "b"},
+                "b": {"$id": _uri("b"), "$ref": "c"},
+                "c": {"$id": _uri("c")},
+            },
+        },
+        0,
+    ),
+    # Customers, their orders, and the orders' products: each scope reaching
+    # a resource again closes a cycle on it, none compiles it twice.
+    "three-resources-reaching-one-another": (
+        _related(
+            ("customer", "order"),
+            ("order", "customer"),
+            ("order", "product"),
+            ("product", "order"),
+        ),
+        0,
+    ),
+    # Each compiled once for each path without a repeat from the first.
+    "four-resources-each-reaching-the-others": (
+        _related(*((of, to) for of in "wxyz" for to in "wxyz" if of != to)),
+        48,
+    ),
+    # Named by its $id, then by a pointer from the root: two targets, t and
+    # both its properties compiled twice.
+    "one-target-named-two-ways": (
+        {
+            "$id": _uri("root"),
+            "$defs": {"t": {"$id": _uri("t"), "properties": {"a": {}, "b": {}}}},
+            "properties": {"named": {"$ref": "t"}, "pointed": {"$ref": "#/$defs/t"}},
+        },
+        3,
+    ),
+    # The gatherings' 25, then a2 and b2 compiled twice, each weighing 1
+    # and its gathering's 1: 25 + 2 x 2.
+    "a-gathering-resource-in-two-scopes": (_resources(2, gathering=True), 29),
+    # e, applied in place by the root, then referenced by it: e and up twice.
+    "a-resource-applied-in-place": (
+        {
+            "$id": _uri("root"),
+            "allOf": [{"$id": "e", "properties": {"up": {"$ref": "root"}}}],
+            "properties": {"x": {"$ref": "e"}},
+        },
+        2,
+    ),
+    # The specification's: the gathering's 4, then the anchor name the root's
+    # scope binds. jsonschema-rs compiles nothing twice.
+    "the-strict-tree": (
+        {
+            "$id": _uri("strict-tree"),
+            "$dynamicAnchor": "node",
+            "$ref": "tree",
+            "unevaluatedProperties": False,
+            "$defs": {
+                "tree": {
+                    "$id": _uri("tree"),
+                    "$dynamicAnchor": "node",
+                    "type": "object",
+                    "properties": {
+                        "data": True,
+                        "children": {"type": "array", "items": {"$dynamicRef": "#node"}},
+                    },
+                }
+            },
+        },
+        5,
+    ),
+}
+
+
+@pytest.mark.parametrize(("schema", "count"), _COMPILES.values(), ids=_COMPILES)
+def test_a_reading_counts_each_compile_beyond_a_subschemas_first(
+    schema: dict[str, Any], count: int
+) -> None:
+    assert _counted(schema) == count
+
+
+def test_resources_compiled_once_per_scope_fail_the_call_past_the_bound() -> None:
+    # 12 levels: jsonschema-rs compiles 16 382 times, no subschema gathering.
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("count", _resources(12), SimpleNamespace(structured_content={}))
+    assert str(raised.value).startswith(
+        "Invalid schema for tool count: it is too costly to check (more than "
+    )
+
+
 _CYCLE = {"$ref": "#/$defs/cycle", "unevaluatedProperties": False}
 _CYCLE_DEFS = {"cycle": {"allOf": [{"$ref": "#/$defs/cycle"}]}}
 
@@ -290,7 +425,8 @@ def _read_pair(past: bool, aspect: str | None = None) -> dict[str, Any]:
 # and at the root, then the subschemas it adds to those read, and what it
 # adds to the count.
 _ASPECTS: dict[str, tuple[list[Any], dict[str, Any], dict[str, Any], int, int]] = {
-    # The reference, o its target and t, where it may land: 1 + max(1, 1 + 50).
+    # The reference, o its target and t, where it may land: 1 + max(1, 1 + 50);
+    # then the walk's 1, the resource searched resolving the reference.
     "a-dynamic-ref-its-costliest-landing": (
         [{"$dynamicRef": "https://schemas.invalid/o#n"}],
         {
@@ -303,7 +439,7 @@ _ASPECTS: dict[str, tuple[list[Any], dict[str, Any], dict[str, Any], int, int]] 
         },
         {},
         3,
-        52,
+        53,
     ),
     # Read as draft-07, nothing would gather: a $schema below the root, in
     # a keyword no dialect knows, has the whole schema read with every one.
@@ -339,7 +475,8 @@ _ASPECTS: dict[str, tuple[list[Any], dict[str, Any], dict[str, Any], int, int]] 
         1,
     ),
     # The reference and o, its target: t, under a keyword no dialect knows,
-    # is no declarer, as referencing does not look there: 1 + 1, not 52.
+    # is no declarer, as referencing does not look there: 1 + 1, not 52; then
+    # the walk's 1, as above.
     "a-declarer-under-an-unknown-keyword": (
         [{"$dynamicRef": "https://schemas.invalid/o#n"}],
         {"o": {"$id": "https://schemas.invalid/o", "$dynamicAnchor": "n"}},
@@ -353,7 +490,7 @@ _ASPECTS: dict[str, tuple[list[Any], dict[str, Any], dict[str, Any], int, int]] 
             }
         },
         2,
-        2,
+        3,
     ),
 }
 
@@ -584,4 +721,4 @@ def _counted(schema: dict[str, Any]) -> int | None:
     """What reading *schema* counts, unbounded."""
     _, specification = _dialect("count", schema)
     _, reading = _check_references(schema, specification)
-    return _gathered(read_nodes(specification, reading, schema), 1 << 62)
+    return count(read_graph(specification, reading, schema), 1 << 62)

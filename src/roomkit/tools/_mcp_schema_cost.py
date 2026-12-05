@@ -27,11 +27,16 @@ roomkit-rs keeps too:
   ``$schema``, data included, is read whole with every dialect's keywords
   (:mod:`~roomkit.tools._mcp_schema_graph`).
 
+To that count adds what compiling subschemas more than once costs, as
+jsonschema-rs does: once for each dynamic scope reaching a reference's
+target, and once for each way of naming it
+(:mod:`~roomkit.tools._mcp_schema_walk`).
+
 The schema is too costly to check when that count passes :data:`BASE` plus
 :data:`PER` for each subschema read, or when a subschema writing either
 keyword reaches a cycle in place. Each subschema is counted once, the
-landings of one anchor once for every reference to it: the count's own work
-is linear in the subschemas read.
+landings of one anchor once for every reference to it, and the walk stops
+past the bound: the count's own work is linear in the subschemas read.
 """
 
 from __future__ import annotations
@@ -39,7 +44,8 @@ from __future__ import annotations
 from collections.abc import Iterator
 from typing import Any
 
-from roomkit.tools._mcp_schema_graph import LEAF, Node, read_nodes
+from roomkit.tools._mcp_schema_graph import LEAF, Graph, Node, read_graph
+from roomkit.tools._mcp_schema_walk import recompiles
 
 BASE = 10_000
 """What any reading may count."""
@@ -53,18 +59,29 @@ def too_costly_to_read(specification: Any, resolver: Any, schema: Any) -> str | 
     too costly to check, or ``None``."""
     if not isinstance(schema, dict):
         return None
-    nodes = read_nodes(specification, resolver, schema)
-    limit = BASE + PER * sum(not node.landings for node in nodes)
-    total = _gathered(nodes, limit)
+    graph = read_graph(specification, resolver, schema)
+    limit = BASE + PER * sum(not node.landings for node in graph.nodes)
+    total = count(graph, limit)
     if total is None or total > limit:
         return f"it is too costly to check (more than {limit} subschema applications)"
     return None
 
 
-def _gathered(nodes: list[Node], limit: int) -> int | None:
+def count(graph: Graph, limit: int) -> int | None:
+    """What reading *graph* counts: its gatherings, then what compiling its
+    subschemas again costs (:mod:`~roomkit.tools._mcp_schema_walk`);
+    ``None`` where a gathering reaches a cycle; past *limit*, any count past it."""
+    counts = _reached(graph.nodes, limit)
+    gathered = _gathered(graph.nodes, counts, limit)
+    if gathered is None or gathered > limit:
+        return gathered
+    weights = [1 + node.gathers * (counts[at] or 0) for at, node in enumerate(graph.nodes)]
+    return gathered + recompiles(graph, weights, limit - gathered)
+
+
+def _gathered(nodes: list[Node], counts: list[int | None], limit: int) -> int | None:
     """What the subschemas gathering what was evaluated count, ``None``
     where one reaches a cycle; past *limit*, any count past it."""
-    counts = _reached(nodes, limit)
     total = 0
     for node, read in enumerate(nodes):
         if not read.gathers:
