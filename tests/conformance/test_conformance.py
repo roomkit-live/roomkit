@@ -158,8 +158,10 @@ _ON_EACH_STORE = (
 # awaits, beside an ASYNC hook on the turn's trigger doing the same (§8.3, RMK-1699),
 # every scenario with other processes, whose kits each open their own store and
 # advisory lock manager there, every scenario whose steps make the store's
-# operations fail or hold (``setup.kit.store_faults``), and a voice delivery's
-# reservation, which each store keeps itself (§14.1, §22.1).
+# operations fail or hold (``setup.kit.store_faults``), a voice delivery's
+# reservation, which each store keeps itself (§14.1, §22.1), and a rewrite of an
+# event onto an index or a key another event holds, which each store refuses
+# itself (§8.1, §13.4, §14.3).
 _ON_POSTGRES = (
     "executors/a-failed-state-discard-is-retried-before-the-next-turn",
     "executors/the-kit-s-own-executor-serves-every-organization",
@@ -182,6 +184,10 @@ _ON_POSTGRES = (
     "store/link-address-links-to-an-identity-of-the-organization-it-names",
     "store/unlink-address-removes-an-address-the-identity-holds-in-its-organization",
     "store/a-voice-reservation-",
+    "store/a-rewrite-onto-an-index-another-event-holds-is-refused-nothing-written",
+    "store/a-rewrite-onto-a-key-another-event-holds-is-refused-nothing-written",
+    "store/a-change-under-the-key-its-target-takes-is-refused-nothing-written",
+    "store/a-rewrite-that-moves-its-event-s-index-keeps-the-room-s-next-index-past-it",
     "tenancy/a-deleted-room-s-",
     "discussion/a-discussion-regeneration-carries-its-selection-lock-release-error",
     "reentrancy/a-before-ai-generation-handler-",
