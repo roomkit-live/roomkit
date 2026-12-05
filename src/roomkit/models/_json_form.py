@@ -289,29 +289,41 @@ def json_formed[E: RoomEvent | None](event: E) -> E:
     )
 
 
-# How a refusal names the metadata of each record, an event aside, that a
-# store writes whole.
-_METADATA: dict[type[BaseModel], str] = {
-    Room: "a room's metadata",
-    Participant: "a participant's metadata",
-    ChannelBinding: "a binding's metadata",
-    Task: "a task's metadata",
-    Observation: "an observation's metadata",
-    Identity: "an identity's metadata",
+# The members of each record, an event aside, that a store writes whole and
+# that take any value, by their path, and how a refusal names each.
+_FREE_MAPS: dict[type[BaseModel], tuple[tuple[str, str], ...]] = {
+    Room: (("metadata", "a room's metadata"),),
+    Participant: (("metadata", "a participant's metadata"),),
+    ChannelBinding: (
+        ("metadata", "a binding's metadata"),
+        ("capabilities.custom", "a binding's capabilities' key \"custom\""),
+    ),
+    Task: (("metadata", "a task's metadata"),),
+    Observation: (("metadata", "an observation's metadata"),),
+    Identity: (("metadata", "an identity's metadata"),),
 }
 
 
 def json_formed_record[M: BaseModel](record: M) -> M:
     """*record*, any but an event, as a store writes it: its typed instants
-    in UTC (:func:`~roomkit.models._time.in_utc_times`) and its metadata in
+    in UTC (:func:`~roomkit.models._time.in_utc_times`) and each member that
+    takes any value (its metadata, a binding's capabilities' ``custom``) in
     its JSON form, refused as :func:`json_formed` refuses, nothing written
     (RFC §1.4, HITL 511eeb91)."""
     record = in_utc_times(record)
-    where = next((name for kind, name in _METADATA.items() if isinstance(record, kind)), None)
-    if where is None:
-        return record
-    metadata = _json_formed_as(record.__dict__["metadata"], where)
-    return record.model_copy(update={"metadata": metadata})
+    members = next((free for kind, free in _FREE_MAPS.items() if isinstance(record, kind)), ())
+    for path, where in members:
+        record = _with_member_formed(record, path.split("."), where)
+    return record
+
+
+def _with_member_formed[M: BaseModel](model: M, path: list[str], where: str) -> M:
+    """*model* with its member at *path* in its JSON form, which *where*
+    names in a refusal."""
+    name, *rest = path
+    value = model.__dict__[name]
+    formed = _with_member_formed(value, rest, where) if rest else _json_formed_as(value, where)
+    return model.model_copy(update={name: formed})
 
 
 def json_formed_room_metadata(patch: dict[str, Any]) -> dict[str, Any]:

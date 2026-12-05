@@ -193,9 +193,10 @@ class InMemoryStore(ConversationStore):
             return False
         if current.outcome is not None:
             return current.outcome == record.outcome
-        self._voice_deliveries[key] = current.model_copy(
-            update={"outcome": record.outcome.model_copy(deep=True)}
-        )
+        # The outcome as SQLite and Postgres write it: its inbound result,
+        # the caller's, is outside the record's form.
+        outcome = record.outcome.model_copy(update={"inbound": None}, deep=True)
+        self._voice_deliveries[key] = current.model_copy(update={"outcome": outcome})
         return True
 
     def _reserve_event_index(self, room_id: str) -> int:

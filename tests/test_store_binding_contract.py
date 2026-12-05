@@ -28,7 +28,13 @@ from roomkit.core.exceptions import (
     IdempotencyKeyTakenError,
 )
 from roomkit.core.inbound_router import DefaultInboundRoomRouter
-from roomkit.models.channel import ChannelBinding, RateLimit, RetryPolicy
+from roomkit.models.channel import (
+    ChannelBinding,
+    ChannelCapabilities,
+    RateLimit,
+    RetryPolicy,
+)
+from roomkit.models.delivery import DeliveryOutcome, InboundResult
 from roomkit.models.enums import (
     ChannelType,
     EventDirection,
@@ -2544,6 +2550,23 @@ async def _binding_metadata(
     return found
 
 
+async def _binding_capabilities(
+    store: ConversationStore, room: Room, value: object
+) -> list[_Metadata]:
+    fresh = ChannelBinding(
+        room_id=room.id,
+        channel_id="sms",
+        channel_type=ChannelType.SMS,
+        capabilities=ChannelCapabilities(custom={"v": value}),
+    )
+    found = []
+    for write in (store.add_binding, store.update_binding):
+        written = await write(fresh)
+        read = await store.get_binding(room.id, "sms")
+        found += [written.capabilities.custom, read.capabilities.custom if read else {}]
+    return found
+
+
 async def _task_metadata(store: ConversationStore, room: Room, value: object) -> list[_Metadata]:
     fresh = Task(id=uuid4().hex, room_id=room.id, title="t", metadata={"v": value})
     found = []
@@ -2572,6 +2595,7 @@ _RECORD_METADATA = {
     "room": _room_metadata,
     "participant": _participant_metadata,
     "binding": _binding_metadata,
+    "binding's capabilities": _binding_capabilities,
     "task and observation": _task_metadata,
     "identity": _identity_metadata,
 }
@@ -2628,6 +2652,17 @@ _METADATA_REFUSED = {
         ),
         "a binding's metadata",
     ),
+    "binding's capabilities": (
+        lambda store, room, m: store.add_binding(
+            ChannelBinding(
+                room_id=room.id,
+                channel_id="sms",
+                channel_type=ChannelType.SMS,
+                capabilities=ChannelCapabilities(custom=m),
+            )
+        ),
+        "a binding's capabilities' key \"custom\"",
+    ),
     "task": (
         lambda store, room, m: store.add_task(
             Task(id=uuid4().hex, room_id=room.id, title="t", metadata=m)
@@ -2652,15 +2687,16 @@ async def test_a_record_s_metadata_without_a_json_form_is_refused(
     contract_store: ConversationStore, record: str
 ) -> None:
     """RFC §1.4: metadata holding a value with no faithful JSON form (bytes
-    that are no UTF-8, an object pydantic cannot write) is refused with
+    that are no UTF-8, an object pydantic cannot write, NaN) is refused with
     ``ValueError`` by each store, naming where it sits and its type, never
     the value, and nothing is written. The in-memory store kept it, SQLite
-    refused it in pydantic's words, and Postgres with Python's TypeError."""
+    refused it in pydantic's words and wrote NaN as null, and Postgres
+    failed with Python's TypeError."""
     write, where = _METADATA_REFUSED[record]
     room = await contract_store.create_room(Room(id=uuid4().hex, metadata={"kept": 1}))
     try:
         refusals = []
-        for held in ({"blob": b"\xffs3cr3t"}, {"token": [_Secret()]}):
+        for held in ({"blob": b"\xffs3cr3t"}, {"token": [_Secret()]}, {"score": math.nan}):
             with pytest.raises(ValueError) as refused:
                 await write(contract_store, room, held)
             refusals.append(str(refused.value))
@@ -2677,6 +2713,7 @@ async def test_a_record_s_metadata_without_a_json_form_is_refused(
     assert refusals == [
         f"{where} holds a value of type bytes, which has no JSON form",
         f"{where} holds a value of type _Secret, which has no JSON form",
+        f"{where} holds a non-finite number, which has no JSON form",
     ]
     assert read is not None and read.metadata == {"kept": 1}
     assert written == [[], [], [], []]
@@ -2754,6 +2791,38 @@ async def test_an_instant_with_no_utc_form_is_refused(
 
     assert str(refused.value) == refusal
     assert events == []
+
+
+async def test_a_voice_delivery_s_outcome_is_stored_without_its_inbound_result(
+    contract_store: ConversationStore,
+) -> None:
+    """A voice delivery's outcome is stored in its record's form, which
+    leaves out the caller's inbound result: each store reads back none. The
+    in-memory store kept it, its event's metadata unformed."""
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        claimed = await contract_store.claim_voice_delivery(
+            VoiceDeliveryRecord(
+                room_id=room.id,
+                channel_id="v",
+                session_id="s",
+                idempotency_key="k",
+                content_hash="h",
+            )
+        )
+        event = make_event(room_id=room.id)
+        event.metadata = {"at": datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2)))}
+        outcome = DeliveryOutcome(status="sent", inbound=InboundResult(event=event))
+        completed = await contract_store.complete_voice_delivery(
+            claimed.model_copy(update={"outcome": outcome})
+        )
+        read = await contract_store.get_voice_delivery(room.id, claimed.key_hash)
+    finally:
+        await contract_store.delete_room(room.id)
+
+    assert completed
+    assert read is not None and read.outcome is not None
+    assert (read.outcome.status, read.outcome.inbound) == ("sent", None)
 
 
 @pytest.mark.usefixtures("local_time_not_utc")
