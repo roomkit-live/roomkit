@@ -47,6 +47,7 @@ from roomkit.store.base import (
     participant_missing,
     participant_names,
     reached_as,
+    refuse_negative,
     refuse_unkept,
     refuse_unwritable,
     room_holds,
@@ -346,6 +347,7 @@ class InMemoryStore(ConversationStore):
         return sorted(self._rooms.values(), key=_recency)
 
     async def list_rooms(self, offset: int = 0, limit: int = 50) -> list[Room]:
+        refuse_negative(limit=limit, offset=offset)
         rooms = self._rooms_in_order()
         return rooms[offset : offset + limit]
 
@@ -358,6 +360,7 @@ class InMemoryStore(ConversationStore):
         limit: int = 100,
         offset: int = 0,
     ) -> list[Room]:
+        refuse_negative(limit=limit, offset=offset)
         results: list[Room] = []
         for room in self._rooms_in_order():
             if organization_id is not None and room.organization_id != organization_id:
@@ -477,6 +480,7 @@ class InMemoryStore(ConversationStore):
         # tie-breaker: dict insertion order would be an accident of how the
         # process happened to load, and the answer has to be the same one the
         # SQL store gives (RFC §10.4).
+        refuse_negative(limit=limit)
         room_filter = room_filter or RoomFilter()
         matched: list[tuple[float, str]] = []
         for room_id, bindings in self._bindings.items():
@@ -695,6 +699,7 @@ class InMemoryStore(ConversationStore):
     ) -> list[RoomEvent]:
         if after_index is not None and before_index is not None:
             raise ValueError("after_index and before_index are mutually exclusive")
+        refuse_negative(limit=limit, offset=offset)
 
         event_ids = self._room_events.get(room_id, [])
         events = [self._events[eid] for eid in event_ids if eid in self._events]

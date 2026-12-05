@@ -153,7 +153,7 @@ from roomkit.realtime.base import (
 )
 from roomkit.realtime.memory import InMemoryRealtime
 from roomkit.sources.base import SourceProvider
-from roomkit.store.base import ConversationStore
+from roomkit.store.base import ConversationStore, refuse_negative
 from roomkit.store.memory import InMemoryStore
 from roomkit.tasks._room_tasks import RoomTaskRecord, TaskCancel
 from roomkit.tasks.background import BackgroundSetup
@@ -1522,7 +1522,11 @@ class RoomKit(
                 is supplied.
             include_blocked: Serve the rows the room refused too (status
                 ``BLOCKED``), for audit.
+
+        A negative *limit* or *offset* is refused before anything is read,
+        as every store's read refuses it (RFC §14.1).
         """
+        refuse_negative(limit=limit, offset=offset)
         await self.get_room(room_id, organization_id=organization_id)
         return await self._store.list_events(
             room_id,

@@ -551,26 +551,14 @@ class TestPersistence:
         await store.close()
 
 
-@pytest.mark.parametrize(
-    "bounds", [{"limit": -1}, {"offset": -1}], ids=["negative limit", "negative offset"]
-)
-async def test_a_filtered_page_reads_its_bounds_as_sqlite_does(
-    store: SQLiteStore, bounds: dict[str, int]
-) -> None:
-    """With a metadata filter, find_rooms pages in Python; it reads its
-    bounds as SQLite's LIMIT and OFFSET read them without one: a negative
-    limit as no limit, a negative offset as none. islice refused either
-    with its own ValueError (RMK-2581)."""
-    for name in ("a", "b"):
-        await store.create_room(Room(id=name, metadata={"team": "x"}))
-
-    unfiltered = await store.find_rooms(**bounds)
-    filtered = await store.find_rooms(metadata_filter={"team": "x"}, **bounds)
-
-    assert [room.id for room in filtered] == [room.id for room in unfiltered] == ["a", "b"]
-
-
 class TestFullTextSearch:
+    async def test_a_negative_limit_is_refused(self, store: SQLiteStore) -> None:
+        """RFC §14.1 (RMK-2582): as every read taking a limit, before
+        anything is read; SQLite's LIMIT read it as no limit."""
+        with pytest.raises(ValueError) as refused:
+            await store.search_events("hello", limit=-1)
+        assert str(refused.value) == "limit must not be negative, got -1"
+
     async def test_search_finds_by_content_words(self, store: SQLiteStore) -> None:
         await store.create_room(Room(id="r1"))
         await store.commit_event("r1", make_event(room_id="r1", body="on a parlé du projet AEC"))

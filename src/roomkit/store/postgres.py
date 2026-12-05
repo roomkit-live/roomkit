@@ -53,6 +53,7 @@ from roomkit.store.base import (
     participant_exists,
     participant_missing,
     participant_names,
+    refuse_negative,
     refuse_unkept,
     refuse_unwritable,
     room_holds,
@@ -1439,6 +1440,7 @@ class PostgresStore(ConversationStore):
         return bool(tag == "DELETE 1")
 
     async def list_rooms(self, offset: int = 0, limit: int = 50) -> list[Room]:
+        refuse_negative(limit=limit, offset=offset)
         # Room ids break ties byte by byte (COLLATE "C"), as the other stores
         # compare them, whatever collation the database was created with.
         with (
@@ -1462,6 +1464,7 @@ class PostgresStore(ConversationStore):
         limit: int = 100,
         offset: int = 0,
     ) -> list[Room]:
+        refuse_negative(limit=limit, offset=offset)
         clauses: list[str] = []
         params: list[Any] = []
         idx = 1
@@ -1623,6 +1626,7 @@ class PostgresStore(ConversationStore):
         *,
         group: bool | None = None,
     ) -> list[str]:
+        refuse_negative(limit=limit)
         with self._values_withheld("a room"):
             # ORDER BY is not decoration here: without it the planner picks the row
             # and the same stored state can route two different ways, in the same
@@ -1784,6 +1788,7 @@ class PostgresStore(ConversationStore):
     ) -> list[RoomEvent]:
         if after_index is not None and before_index is not None:
             raise ValueError("after_index and before_index are mutually exclusive")
+        refuse_negative(limit=limit, offset=offset)
 
         use_cursor = after_index is not None or before_index is not None
 

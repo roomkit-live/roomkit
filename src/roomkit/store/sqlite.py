@@ -73,6 +73,7 @@ from roomkit.store.base import (
     participant_exists,
     participant_missing,
     participant_names,
+    refuse_negative,
     refuse_unkept,
     refuse_unwritable,
     room_holds,
@@ -121,16 +122,15 @@ _REFUSED = (UnicodeEncodeError, _BindOverflowError, PydanticSerializationError)
 _SQLITE_INTEGERS = range(-(2**63), 2**63)
 
 
-def _page(limit: int, offset: int) -> tuple[int, int | None]:
+def _page(limit: int, offset: int) -> tuple[int, int]:
     """The start and stop of a page read in Python, as SQLite reads ``LIMIT``
     and ``OFFSET`` (RMK-2581): a bound past SQLite's 64 bits refused as
-    sqlite3 refuses to bind it, a negative limit as no limit, a negative
-    offset as none, and a stop past ``sys.maxsize`` as the end, where
-    ``islice`` raised its own ``ValueError``."""
+    sqlite3 refuses to bind it, and a stop past ``sys.maxsize`` as the end,
+    where ``islice`` raised its own ``ValueError``. A negative bound never
+    reaches it: the read refused it (``refuse_negative``, RMK-2582)."""
     if limit not in _SQLITE_INTEGERS or offset not in _SQLITE_INTEGERS:
         raise _BindOverflowError("Python int too large to convert to SQLite INTEGER")
-    start = max(offset, 0)
-    return start, None if limit < 0 else min(start + limit, sys.maxsize)
+    return offset, min(offset + limit, sys.maxsize)
 
 
 _SCHEMA_VERSION = 14
@@ -1454,6 +1454,7 @@ class SQLiteStore(ConversationStore):
         return existed
 
     async def list_rooms(self, offset: int = 0, limit: int = 50) -> list[Room]:
+        refuse_negative(limit=limit, offset=offset)
         with self._values_withheld("a room"):
             return await self._run(self._x_list_rooms, offset, limit)
 
@@ -1472,6 +1473,7 @@ class SQLiteStore(ConversationStore):
         limit: int = 100,
         offset: int = 0,
     ) -> list[Room]:
+        refuse_negative(limit=limit, offset=offset)
         with self._values_withheld("a room"):
             return await self._run(
                 self._x_find_rooms, organization_id, status, metadata_filter, limit, offset
@@ -1681,6 +1683,7 @@ class SQLiteStore(ConversationStore):
         *,
         group: bool | None = None,
     ) -> list[str]:
+        refuse_negative(limit=limit)
         with self._values_withheld("a room"):
             return await self._run(
                 self._x_find_room_ids_by_channel, channel_id, room_filter, limit, group
@@ -1854,6 +1857,7 @@ class SQLiteStore(ConversationStore):
     ) -> list[RoomEvent]:
         if after_index is not None and before_index is not None:
             raise ValueError("after_index and before_index are mutually exclusive")
+        refuse_negative(limit=limit, offset=offset)
         with self._values_withheld("an event"):
             return await self._run(
                 self._x_list_events,
@@ -2151,6 +2155,7 @@ class SQLiteStore(ConversationStore):
         accepted delete marked is not indexed either (RFC §10.3): its record
         keeps its text, which no search finds.
         """
+        refuse_negative(limit=limit)
         with self._values_withheld("an event"):
             return await self._run(self._x_search_events, query, room_id, limit)
 

@@ -214,6 +214,16 @@ def refuse_unkept(record: str, **members: object) -> None:
         raise ValueError(refusal)
 
 
+def refuse_negative(**counts: int) -> None:
+    """Refuse a read's negative count, its ``limit`` or its ``offset``,
+    before anything is read and whatever the pagination mode, an offset a
+    cursor ignores included (RFC §14.1, RMK-2582): the ``ValueError`` names
+    the argument, ``"limit must not be negative, got -1"``."""
+    for name, count in counts.items():
+        if count < 0:
+            raise ValueError(f"{name} must not be negative, got {count}")
+
+
 def refuse_unwritable(*events: RoomEvent | None) -> None:
     """Refuse a store's write of an event no store keeps as it is, nothing
     written, with a ``ValueError`` naming the member, never the value: one
@@ -586,7 +596,9 @@ class ConversationStore(ABC):
     @abstractmethod
     async def list_rooms(self, offset: int = 0, limit: int = 50) -> list[Room]:
         """List rooms with pagination, the oldest first: by ``created_at``,
-        then by ``id``, so a page holds the same rooms in every store."""
+        then by ``id``, so a page holds the same rooms in every store. A
+        negative *limit* or *offset* is refused before anything is read
+        (:func:`refuse_negative`, RFC §14.1), as by every read taking one."""
         ...
 
     @abstractmethod
@@ -606,6 +618,9 @@ class ConversationStore(ABC):
         value. PostgresStore tests a nested value by containment (``@>``), the
         other stores by equality: ``{"a": {"b": 1}}`` matches
         ``{"a": {"b": 1, "c": 2}}`` on Postgres alone.
+
+        A negative *limit* or *offset* is refused before anything is read
+        (:func:`refuse_negative`, RFC §14.1).
         """
         ...
 
@@ -647,7 +662,9 @@ class ConversationStore(ABC):
         picking one of several delivers a message into a conversation it does
         not belong to (RFC §10.4). ``find_room_id_by_channel`` cannot express
         that — it returns one id either way — so this returns up to *limit*,
-        and the default of 2 is enough to answer "is this ambiguous?".
+        and the default of 2 is enough to answer "is this ambiguous?"; a
+        negative *limit* is refused before anything is read
+        (:func:`refuse_negative`, RFC §14.1).
         *room_filter* names the statuses and the organization (RFC §17.2);
         ``None`` reads every room.
 
@@ -660,13 +677,14 @@ class ConversationStore(ABC):
         report ambiguity, otherwise to a scan of the rooms the filter reads.
         Override it.
         """
+        refuse_negative(limit=limit)
         room_filter = room_filter or RoomFilter()
         statuses = room_filter.statuses
         single = statuses is None or len(statuses) == 1
         if room_filter.organization_id is None and group is None and single:
             status = None if statuses is None else statuses[0].value
             room_id = await self.find_room_id_by_channel(channel_id, status=status)
-            return [room_id] if room_id is not None else []
+            return ([] if room_id is None else [room_id])[:limit]
         matched: list[tuple[float, str]] = []
         for room in await self._rooms_read_by(room_filter):
             binding = await self.get_binding(room.id, channel_id)
@@ -916,7 +934,10 @@ class ConversationStore(ABC):
           keyset pagination on large rooms.  When either is set, ``offset`` is
           ignored.
 
-        ``after_index`` and ``before_index`` are mutually exclusive.
+        ``after_index`` and ``before_index`` are mutually exclusive. A
+        negative ``limit`` or ``offset`` is refused before anything is read,
+        whatever the mode, an ``offset`` a cursor ignores included
+        (:func:`refuse_negative`, RFC §14.1).
 
         When *event_filter* is provided, its ``visibility`` field takes
         precedence over *visibility_filter*.

@@ -158,6 +158,16 @@ class TestGetTimeline:
         with pytest.raises(RoomNotFoundError):
             await kit.get_timeline("nonexistent")
 
+    @pytest.mark.parametrize("bound", ["limit", "offset"])
+    async def test_refuses_a_negative_bound_before_reading_the_room(self, bound: str) -> None:
+        """RFC §14.1 (RMK-2582): a negative limit or offset is refused
+        before anything is read, the room included."""
+        kit = RoomKit()
+        with pytest.raises(ValueError) as refused:
+            await kit.get_timeline("nonexistent", **{bound: -1})
+        assert str(refused.value) == f"{bound} must not be negative, got -1"
+        await kit.close()
+
 
 class TestGetTimelineCursorPagination:
     async def test_after_index(self) -> None:

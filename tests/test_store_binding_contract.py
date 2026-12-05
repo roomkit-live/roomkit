@@ -1289,6 +1289,104 @@ async def test_a_read_bound_past_the_database_s_integer_is_refused(
     assert (error.__cause__, error.__context__) == (None, None)
 
 
+# Each read that takes a limit or an offset given a negative one, and the
+# argument its refusal names (RMK-2582): whatever the mode, an offset a cursor
+# ignores included, and through the reads built on list_events.
+_NEGATIVE_BOUNDS: dict[str, str] = {
+    "list_rooms limit": "limit",
+    "list_rooms offset": "offset",
+    "find_rooms limit": "limit",
+    "find_rooms offset": "offset",
+    "find_rooms limit with a metadata filter": "limit",
+    "find_rooms offset with a metadata filter": "offset",
+    "find_room_ids_by_channel limit": "limit",
+    "find_room_ids_by_channel limit, the base lookup": "limit",
+    "list_events limit": "limit",
+    "list_events offset": "offset",
+    "list_events offset, newest first": "offset",
+    "list_events offset under a cursor": "offset",
+    "list_events limit before a cursor": "limit",
+    "get_conversation limit": "limit",
+    "get_timeline limit": "limit",
+}
+
+
+async def _reading_a_negative_bound(store: ConversationStore, room_id: str, read: str) -> object:
+    reads = {
+        "list_rooms limit": lambda: store.list_rooms(limit=-1),
+        "list_rooms offset": lambda: store.list_rooms(offset=-1),
+        "find_rooms limit": lambda: store.find_rooms(limit=-1),
+        "find_rooms offset": lambda: store.find_rooms(offset=-1),
+        "find_rooms limit with a metadata filter": lambda: store.find_rooms(
+            metadata_filter={"k": "v"}, limit=-1
+        ),
+        "find_rooms offset with a metadata filter": lambda: store.find_rooms(
+            metadata_filter={"k": "v"}, offset=-1
+        ),
+        "find_room_ids_by_channel limit": lambda: store.find_room_ids_by_channel("ch1", limit=-1),
+        "find_room_ids_by_channel limit, the base lookup": lambda: (
+            _StoreWithoutTheRoutingLookups().find_room_ids_by_channel("ch1", limit=-1)
+        ),
+        "list_events limit": lambda: store.list_events(room_id, limit=-1),
+        "list_events offset": lambda: store.list_events(room_id, offset=-1),
+        "list_events offset, newest first": lambda: store.list_events(
+            room_id, offset=-1, newest_first=True
+        ),
+        "list_events offset under a cursor": lambda: store.list_events(
+            room_id, offset=-1, after_index=0
+        ),
+        "list_events limit before a cursor": lambda: store.list_events(
+            room_id, limit=-1, before_index=1
+        ),
+        "get_conversation limit": lambda: store.get_conversation(room_id, limit=-1),
+        "get_timeline limit": lambda: store.get_timeline(room_id, limit=-1),
+    }
+    return await reads[read]()
+
+
+@pytest.mark.parametrize("read", list(_NEGATIVE_BOUNDS))
+async def test_a_negative_read_bound_is_refused(
+    contract_store: ConversationStore, read: str
+) -> None:
+    """RFC §14.1 (RMK-2582): a negative limit or offset is refused before
+    anything is read, with ``ValueError`` naming the argument, by every
+    store and whatever the pagination mode, an offset a cursor ignores
+    included. The in-memory store sliced with it, SQLite read it as no
+    bound and Postgres refused it in a write's words, "a room holds a
+    value the database refuses (2201W)"."""
+    if read.endswith("the base lookup") and not isinstance(contract_store, InMemoryStore):
+        pytest.skip("the base lookup runs over the in-memory store")
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        await store.add_event_auto_index(room.id, make_event(room_id=room.id))
+        with pytest.raises(ValueError) as refused:
+            await _reading_a_negative_bound(store, room.id, read)
+    finally:
+        await store.delete_room(room.id)
+    argument = _NEGATIVE_BOUNDS[read]
+    assert str(refused.value) == f"{argument} must not be negative, got -1"
+
+
+@pytest.mark.parametrize("room_filter", [None, RoomFilter(organization_id="acme")])
+async def test_the_base_room_ids_lookup_keeps_to_its_limit(room_filter: RoomFilter | None) -> None:
+    """The base ``find_room_ids_by_channel``, over a store's single lookup
+    when the filter names one status at most, no organization and no
+    group, returned that lookup's room whatever the limit: ``limit=0``
+    gave one id (RMK-2582). It keeps to the limit on both of its paths."""
+    store = _StoreWithoutTheRoutingLookups()
+    await store.create_room(Room(id="r1", organization_id="acme"))
+    await store.add_binding(
+        ChannelBinding(room_id="r1", channel_id="ch1", channel_type=ChannelType.SMS)
+    )
+
+    found = [
+        await store.find_room_ids_by_channel("ch1", room_filter, limit=limit) for limit in (0, 1)
+    ]
+
+    assert found == [[], ["r1"]]
+
+
 async def test_a_rewrite_to_a_free_key_moves_the_event_s_key(
     contract_store: ConversationStore,
 ) -> None:
