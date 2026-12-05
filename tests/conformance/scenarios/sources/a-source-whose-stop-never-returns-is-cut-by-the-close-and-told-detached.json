@@ -1,0 +1,92 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-whose-stop-never-returns-is-cut-by-the-close-and-told-detached",
+  "title": "A source whose stop() never returns, detached by the kit's close, is cut at the close's grace and its end told whole: source_disconnected, then source_detached",
+  "rules": [
+    "§8.2",
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-8.2-017",
+    "RK-12.10.4-050"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "notes": "sms's source reports itself connected, and its stop() holds at `stopping`, a gate no step opens: a stop() that never returns. The kit's close detaches the source as one of its own steps; once its grace (50 ms) ran out, it cuts that step, the stop() it waits for and the source's start (RK-12.10.4-050). The detach, cut, still tells the source's end from a task of its own, started as the close cuts what is left: the close cuts that task in turn as it tells the end. The end is told whole all the same, within the close's unwind: source_disconnected, the connection announced, then source_detached, as every detach tells it (RK-8.2-017). The close cut the end after source_disconnected, and source_detached never came.",
+  "setup": {
+    "kit": {
+      "close_grace_ms": 50
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "channel_id": "sms",
+        "start": [
+          {
+            "connect": true
+          }
+        ],
+        "stop": [
+          {
+            "gate": "stopping"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "connected"
+      }
+    },
+    {
+      "call": "close",
+      "expect": {
+        "result": null
+      }
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_detached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "healthcheck",
+        "stop",
+        "cut"
+      ]
+    }
+  }
+}
