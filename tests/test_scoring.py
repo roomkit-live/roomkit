@@ -7,6 +7,7 @@ from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
 from roomkit.models.event import CompositeContent, MediaContent, TextContent
+from roomkit.models.room import Room
 from roomkit.models.task import Observation
 from roomkit.models.tool_call import AIResponseEvent
 from roomkit.scoring import (
@@ -121,9 +122,7 @@ class TestScoringHook:
 
     async def test_on_response_calls_scorers(self):
         store = InMemoryStore()
-        await store.create_room(
-            MagicMock(id="room-1", metadata={}, participants=[], channel_bindings=[])
-        )
+        await store.create_room(Room(id="room-1"))
         scorer = MockScorer(scores=[Score(value=0.85, dimension="quality")])
         hook = ScoringHook(scorers=[scorer], store=store)
         event = _make_event()

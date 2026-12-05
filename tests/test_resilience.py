@@ -587,6 +587,16 @@ class _FailsOnOne(InMemoryStore):
         return await super().get_room(room_id)
 
 
+class _ListsANulRoom(InMemoryStore):
+    """A store whose listing of rooms holds, first, a room whose id holds a
+    NUL character: no store writes one (RMK-2564), but a store written
+    before may list it."""
+
+    async def find_rooms(self, *args: Any, **kwargs: Any) -> list[Room]:
+        rooms = await super().find_rooms(*args, **kwargs)
+        return [Room(id="\x00__delivery__:r1"), *rooms] if kwargs.get("offset") == 0 else rooms
+
+
 class TestRoomTimers:
     async def _make_kit(self) -> tuple:
         kit = RoomKit()
@@ -683,13 +693,10 @@ class TestRoomTimers:
     async def test_check_all_timers_goes_on_past_a_room_id_holding_nul(
         self, caplog: pytest.LogCaptureFixture
     ) -> None:
-        """A stored room whose id holds a NUL character takes no room lock
+        """A listed room whose id holds a NUL character takes no room lock
         (RFC §13.5): it is logged, and every other room is still checked."""
-        kit = await self._make_kit()
+        kit = RoomKit(store=_ListsANulRoom())
         due = {"inactive_after_seconds": 60, "last_activity_at": _ago(120)}
-        await kit.store.create_room(
-            Room(id="\x00__delivery__:r1").model_copy(update={"timers": RoomTimers(**due)})
-        )
         r1 = await kit.create_room("r1")
         await _rewrite(kit, r1, timers=due)
 

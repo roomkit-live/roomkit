@@ -21,9 +21,9 @@ from roomkit.core.locks import (
     _held_rooms,
     _holds_a_room_lock,
 )
-from roomkit.models.channel import ChannelBinding, ChannelOutput
+from roomkit.models.channel import ChannelOutput
 from roomkit.models.delivery import InboundMessage
-from roomkit.models.enums import ChannelType, EventType, HookTrigger
+from roomkit.models.enums import EventType, HookTrigger
 from roomkit.models.event import TextContent
 from roomkit.models.hook import HookResult
 from roomkit.models.room import Room
@@ -322,19 +322,18 @@ async def test_a_room_named_like_a_delivery_claim_holds_no_claim(
 
 
 @pytest.mark.parametrize("locks", [SharedLockManager, PostgresAdvisoryLockManager])
-async def test_a_stored_room_whose_id_holds_nul_takes_no_room_lock(
+async def test_a_room_id_holding_nul_takes_no_room_lock(
     locks: type[RoomLockManager],
 ) -> None:
-    """A room id holding a NUL character that no ``create_room`` made (a
-    room written to the store straight) takes no room lock (RFC §13.5): in
+    """A room id holding a NUL character takes no room lock (RFC §13.5): in
     a shared manager, the room ``\\x00__delivery__:r1``'s lock would be r1's
-    delivery claim, which another holds meanwhile."""
+    delivery claim, which another holds meanwhile. No store holds such a
+    room since every store refuses to write one (RMK-2564), so the doors
+    that lock before they read meet the id alone."""
     nul_room = f"\x00__delivery__:r-{uuid4().hex[:8]}"
-    store = InMemoryStore()
     manager = await a_lock_manager(locks)
-    kit = RoomKit(store=store, lock_manager=manager)
+    kit = RoomKit(store=InMemoryStore(), lock_manager=manager)
     kit.register_channel(SimpleChannel("src"))
-    await store.create_room(Room(id=nul_room))
     held, done = asyncio.Event(), asyncio.Event()
 
     async def claimed() -> None:
@@ -346,19 +345,21 @@ async def test_a_stored_room_whose_id_holds_nul_takes_no_room_lock(
 
     holder = asyncio.create_task(claimed())
     await held.wait()
+    refusals: list[ValueError] = []
     try:
-        with pytest.raises(ValueError, match="NUL"):
-            await asyncio.wait_for(kit.attach_channel(nul_room, "src"), 1.0)
-        await store.add_binding(
-            ChannelBinding(channel_id="src", room_id=nul_room, channel_type=ChannelType.SMS)
-        )
-        with pytest.raises(ValueError, match="NUL") as refused:
-            await asyncio.wait_for(kit.send_event(nul_room, "src", TextContent(body="hi")), 1.0)
+        for door in (
+            lambda: kit.attach_channel(nul_room, "src"),
+            lambda: kit.add_member(nul_room, "src", "alice"),
+            lambda: kit.update_event(nul_room, "e1"),
+        ):
+            with pytest.raises(ValueError, match="NUL") as refused:
+                await asyncio.wait_for(door(), 1.0)
+            refusals.append(refused.value)
     finally:
         done.set()
         await holder
-    # A delivery's error code reads the class's name: no private name there.
-    assert type(refused.value).__name__ == "ValueError"
+    # An error code reads the class's name: no private name there.
+    assert {type(refusal) for refusal in refusals} == {ValueError}
     await kit.close()
 
 
