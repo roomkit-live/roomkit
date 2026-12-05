@@ -598,7 +598,8 @@ class TestSilenceInsertion:
         mid_sample = struct.unpack_from("<h", all_data, mid_offset)[0]
         assert mid_sample == 0
 
-    def test_small_gap_no_silence(self, tmp_path: Path) -> None:
+    @pytest.mark.parametrize("gap", [0.0, 0.02], ids=["back-to-back", "within-jitter"])
+    def test_small_gap_no_silence(self, tmp_path: Path, clock: _Clock, gap: float) -> None:
         """Gaps below the threshold (30ms) should NOT insert silence — they're jitter."""
         recorder = WavFileRecorder()
         config = _recording_config(
@@ -607,37 +608,75 @@ class TestSilenceInsertion:
         )
         handle = recorder.start(_session(), config)
 
-        # Back-to-back taps with no sleep — no gap, no silence
         tone = _pcm_tone(100, value=1000)
         recorder.tap_inbound(handle, _frame(tone))
+        clock.now += gap
         recorder.tap_inbound(handle, _frame(tone))
         result = recorder.stop(handle)
 
         with wave.open(result.urls[0], "rb") as w:
             total_frames = w.getnframes()
 
-        # Should be exactly 200 samples (no silence inserted)
+        # Exactly the two tones: no silence inserted
         assert total_frames == 200
 
-    def test_no_gap_no_extra_silence(self, tmp_path: Path) -> None:
-        """Back-to-back taps should not insert silence."""
+    @pytest.mark.parametrize(
+        ("before", "pause", "after", "silence"),
+        [(100, 0.0675, 100, 0), (5, 0.08, 1, 0), (5, 0.5, 1, 6400)],
+        ids=["a-stall-inside-a-burst", "a-pause-the-burst-covers", "a-pause-past-the-burst"],
+    )
+    def test_a_pause_counts_from_the_audio_already_written(
+        self,
+        tmp_path: Path,
+        clock: _Clock,
+        before: int,
+        pause: float,
+        after: int,
+        silence: int,
+    ) -> None:
+        """Frames tapped faster than real time (a burst) reach past their last
+        tap: a pause counts from where their audio ends, never from that tap.
+        It counted from the tap: a runner stalled 67.5 ms inside a burst of
+        200 frames of 20 ms wrote 760 samples of silence into it (RMK-2571)."""
         recorder = WavFileRecorder()
-        config = _recording_config(
-            storage=str(tmp_path),
-            channels=RecordingChannelMode.MIXED,
-        )
+        config = _recording_config(storage=str(tmp_path), channels=RecordingChannelMode.SEPARATE)
         handle = recorder.start(_session(), config)
-
-        tone = _pcm_tone(100, value=1000)
-        recorder.tap_inbound(handle, _frame(tone))
-        recorder.tap_inbound(handle, _frame(tone))
+        frame = _pcm_tone(320)  # 20 ms at 16 kHz
+        for _ in range(before):
+            recorder.tap_inbound(handle, _frame(frame))
+        clock.now += pause
+        for _ in range(after):
+            recorder.tap_inbound(handle, _frame(frame))
         result = recorder.stop(handle)
+        recorder.close()
 
-        with wave.open(result.urls[0], "rb") as w:
-            total_frames = w.getnframes()
+        inbound = next(url for url in result.urls if "inbound" in url)
+        with wave.open(inbound, "rb") as w:
+            written = w.getnframes()
+        assert written == pytest.approx((before + after) * 320 + silence, abs=1)
 
-        # Should be approximately 200 samples (two taps, no significant gap)
-        assert total_frames == pytest.approx(200, abs=100)
+    def test_a_source_slower_than_the_clock_adds_no_silence(
+        self, tmp_path: Path, clock: _Clock
+    ) -> None:
+        """A source whose clock runs 2.5% slow taps a 20 ms frame every
+        20.5 ms: each frame is late within the jitter threshold, and the
+        audio is taken to reach its tap, so the lateness never adds up to a
+        pause (RMK-2571). Counted from where the audio reaches alone, it
+        would add up past the threshold every 61 frames, and be written as
+        silence the source never made."""
+        recorder = WavFileRecorder()
+        config = _recording_config(storage=str(tmp_path), channels=RecordingChannelMode.SEPARATE)
+        handle = recorder.start(_session(), config)
+        frame = _pcm_tone(320)  # 20 ms at 16 kHz
+        for _ in range(300):
+            recorder.tap_inbound(handle, _frame(frame))
+            clock.now += 0.0205
+        result = recorder.stop(handle)
+        recorder.close()
+
+        inbound = next(url for url in result.urls if "inbound" in url)
+        with wave.open(inbound, "rb") as w:
+            assert w.getnframes() == 300 * 320
 
     def test_outbound_gap_inserts_silence(self, tmp_path: Path, clock: _Clock) -> None:
         """Outbound track should also insert silence for gaps."""
@@ -715,8 +754,10 @@ class TestSilenceGapEdgeCases:
 class TestWriterThread:
     """The taps only enqueue; the writer thread owns every disk touch."""
 
-    def test_stop_drains_every_pending_frame(self, tmp_path: Path) -> None:
-        """stop() queues behind the frames, so the file it reports is complete."""
+    def test_stop_drains_every_pending_frame(self, tmp_path: Path, clock: _Clock) -> None:
+        """stop() queues behind the frames, so the file it reports is complete.
+        Its taps are captured at one instant: the drain, not the time between
+        them, is what it reads."""
         recorder = WavFileRecorder()
         config = _recording_config(storage=str(tmp_path), channels=RecordingChannelMode.SEPARATE)
         handle = recorder.start(_session(), config)

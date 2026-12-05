@@ -107,6 +107,9 @@ class _WriterSession:
 
     inbound_frames: int = 0
     outbound_frames: int = 0
+    # Per direction, the monotonic time the audio written so far reaches,
+    # played in real time from its first frame's tap: a gap is measured from
+    # it (_silence_before), 0.0 before the first frame.
     last_inbound_ts: float = 0.0
     last_outbound_ts: float = 0.0
     dropped: int = 0
@@ -229,16 +232,7 @@ class WavWriterThread:
             ws.channels = op.channels
             ws.sample_width = op.sample_width
 
-        last_ts = ws.last_inbound_ts if op.inbound else ws.last_outbound_ts
-        silence = b""
-        if last_ts > 0:
-            gap = op.captured_at - last_ts
-            bytes_per_sec = ws.sample_rate * ws.sample_width * ws.channels
-            frame_duration = len(op.data) / bytes_per_sec if bytes_per_sec else 0.0
-            silence_duration = gap - frame_duration
-            if silence_duration > _SILENCE_GAP_THRESHOLD:
-                n_samples = int(silence_duration * ws.sample_rate)
-                silence = b"\x00" * (n_samples * ws.sample_width * ws.channels)
+        silence, reached = self._silence_before(ws, op)
 
         if ws.config.channels == RecordingChannelMode.SEPARATE:
             writer = self._separate_writer(ws, inbound=op.inbound)
@@ -259,10 +253,44 @@ class WavWriterThread:
         added = (len(silence) + len(op.data)) // unit if unit else 0
         if op.inbound:
             ws.inbound_frames += added
-            ws.last_inbound_ts = op.captured_at
+            ws.last_inbound_ts = reached
         else:
             ws.outbound_frames += added
-            ws.last_outbound_ts = op.captured_at
+            ws.last_outbound_ts = reached
+
+    @staticmethod
+    def _silence_before(ws: _WriterSession, op: _OpFrame) -> tuple[bytes, float]:
+        """The silence to write before *op*'s frame, and the time its
+        direction's audio then reaches.
+
+        A frame tapped more than the jitter threshold past the point its
+        direction's audio already reaches follows a pause, written as
+        silence. That point is past the last frame's tap when the audio was
+        tapped faster than real time (a burst after a stall, a synthesis
+        ahead of its playback): a gap counts from it, never from the last
+        tap, or a pause would be written where that audio already plays
+        (RMK-2571).
+
+        A source whose clock runs slow taps each frame a little late: within
+        the threshold, the audio is taken to reach the tap, so that lateness
+        never adds up to a pause. One whose clock runs fast taps each frame a
+        little early, and that lead is kept, without a bound: a later pause
+        shorter than the lead it built is written as no silence. A bound
+        would cut a synthesis legitimately ahead of its playback instead.
+        """
+        reached = ws.last_inbound_ts if op.inbound else ws.last_outbound_ts
+        if reached <= 0:
+            return b"", op.captured_at
+        bytes_per_sec = ws.sample_rate * ws.sample_width * ws.channels
+        frame_duration = len(op.data) / bytes_per_sec if bytes_per_sec else 0.0
+        expected = reached + frame_duration
+        silence_duration = op.captured_at - expected
+        if silence_duration <= _SILENCE_GAP_THRESHOLD:
+            # Jitter, or audio ahead of real time: no pause. Tapped late
+            # within the threshold, the audio is taken to reach the tap.
+            return b"", max(expected, op.captured_at)
+        n_samples = int(silence_duration * ws.sample_rate)
+        return b"\x00" * (n_samples * ws.sample_width * ws.channels), op.captured_at
 
     def _separate_writer(self, ws: _WriterSession, *, inbound: bool) -> wave.Wave_write:
         writer = ws.inbound_writer if inbound else ws.outbound_writer
