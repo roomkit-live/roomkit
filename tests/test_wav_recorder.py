@@ -441,7 +441,7 @@ class TestDuration:
 
         assert result.duration_seconds == pytest.approx(1.0)
 
-    def test_duration_separate_mode(self, tmp_path: Path) -> None:
+    def test_duration_separate_mode(self, tmp_path: Path, clock: _Clock) -> None:
         recorder = WavFileRecorder()
         config = _recording_config(
             storage=str(tmp_path),
@@ -449,9 +449,11 @@ class TestDuration:
         )
         handle = recorder.start(_session(), config)
 
-        # Inbound: 16000 samples = 1s; outbound: 8000 samples = 0.5s
-        recorder.tap_inbound(handle, _frame(_pcm_silence(16000)))
+        # Both start at once: the 0.5 s answer tapped as it is synthesized,
+        # the mic's 1 s tapped once captured, 1 s later.
         recorder.tap_outbound(handle, _frame(_pcm_silence(8000)))
+        clock.now += 1.0
+        recorder.tap_inbound(handle, _frame(_pcm_silence(16000)))
         result = recorder.stop(handle)
 
         # Duration should be the longer one
@@ -543,7 +545,7 @@ class TestAllMode:
         assert any(s >= 1000 for s in samples), "Should contain inbound tone"
         assert total >= 100, "Should have at least as many frames as the tone"
 
-    def test_duration_uses_longer_stream(self, tmp_path: Path) -> None:
+    def test_duration_uses_longer_stream(self, tmp_path: Path, clock: _Clock) -> None:
         recorder = WavFileRecorder()
         config = _recording_config(
             storage=str(tmp_path),
@@ -551,8 +553,11 @@ class TestAllMode:
         )
         handle = recorder.start(_session(), config)
 
-        recorder.tap_inbound(handle, _frame(_pcm_silence(16000)))  # 1s
+        # Both start at once: the answer tapped as synthesized, the mic's
+        # second tapped once captured.
         recorder.tap_outbound(handle, _frame(_pcm_silence(8000)))  # 0.5s
+        clock.now += 1.0
+        recorder.tap_inbound(handle, _frame(_pcm_silence(16000)))  # 1s
         result = recorder.stop(handle)
 
         assert result.duration_seconds == pytest.approx(1.0)
@@ -700,6 +705,114 @@ class TestSilenceInsertion:
 
         # Should have silence gap between the two taps
         assert total_frames > 200
+
+    @pytest.mark.parametrize(
+        ("mode", "inbound_first"),
+        [
+            (RecordingChannelMode.STEREO, True),
+            (RecordingChannelMode.STEREO, False),
+            (RecordingChannelMode.MIXED, True),
+        ],
+        ids=["stereo-outbound-starts-later", "stereo-inbound-starts-later", "mixed"],
+    )
+    def test_a_direction_starting_later_starts_after_silence(
+        self, tmp_path: Path, clock: _Clock, mode: RecordingChannelMode, inbound_first: bool
+    ) -> None:
+        """Both directions count from the recording's start: one whose first
+        frame plays 0.5 s after the other's starts 0.5 s into the file,
+        where the other's audio of that moment is. An inbound frame is
+        tapped once captured, an outbound one as it is synthesized, before it
+        plays. It started at 0, whatever its tap: an agent first heard 1 s
+        into a call was 1 s off the caller for the whole file (RMK-2572)."""
+        recorder = WavFileRecorder()
+        config = _recording_config(storage=str(tmp_path), channels=mode)
+        handle = recorder.start(_session(), config)
+        taps = []
+        for i in range(50):  # 1 s of 20 ms frames, the later direction from 0.5 s
+            plays_at = i * 0.02
+            for inbound in (True, False):
+                if inbound != inbound_first and i < 25:
+                    continue
+                value = 100 if inbound == inbound_first else 3000
+                tapped_at = plays_at + 0.02 if inbound else plays_at
+                taps.append((tapped_at, inbound, value))
+        for tapped_at, inbound, value in sorted(taps, key=lambda tap: tap[0]):
+            clock.now = 1000.0 + tapped_at
+            tap = recorder.tap_inbound if inbound else recorder.tap_outbound
+            tap(handle, _frame(_pcm_tone(320, value=value)))
+        result = recorder.stop(handle)
+        recorder.close()
+
+        with wave.open(result.urls[0], "rb") as w:
+            data = w.readframes(w.getnframes())
+        if mode == RecordingChannelMode.MIXED:
+            samples = [struct.unpack_from("<h", data, i)[0] for i in range(0, len(data), 2)]
+            heard = samples.index(3100)  # both directions summed
+        else:
+            column = 2 if inbound_first else 0  # the later direction's channel
+            samples = [struct.unpack_from("<h", data, i)[0] for i in range(column, len(data), 4)]
+            heard = samples.index(3000)
+        assert heard == pytest.approx(25 * 320, abs=1)
+
+    @pytest.mark.parametrize(
+        ("taps", "heard"),
+        [
+            # The caller's mic from 0 s; the agent's answers synthesized whole:
+            # 2 s tapped at 1 s, 1 s tapped at 6 s.
+            (
+                [(0.02 + i * 0.02, True, 100, 0.02) for i in range(400)]
+                + [(1.0, False, 2000, 2.0), (6.0, False, 3000, 1.0)],
+                [("right", 2000, 1.0), ("right", 3000, 6.0)],
+            ),
+            # The same answers in 200 ms chunks, synthesized 10 ms apart.
+            (
+                [(0.02 + i * 0.02, True, 100, 0.02) for i in range(400)]
+                + [(1.0 + k * 0.01, False, 2000, 0.2) for k in range(10)]
+                + [(6.0 + k * 0.01, False, 3000, 0.2) for k in range(5)],
+                [("right", 2000, 1.0), ("right", 3000, 6.0)],
+            ),
+            # The agent greets first, 2 s tapped at 0 s; the caller's mic from
+            # 0.5 s.
+            (
+                [(0.52 + i * 0.02, True, 100, 0.02) for i in range(400)]
+                + [(0.0, False, 2000, 2.0), (6.0, False, 3000, 1.0)],
+                [("right", 2000, 0.0), ("left", 100, 0.5), ("right", 3000, 6.0)],
+            ),
+        ],
+        ids=["whole-answers", "answers-in-chunks", "greeting-first"],
+    )
+    def test_an_answer_lands_where_it_plays(
+        self,
+        tmp_path: Path,
+        clock: _Clock,
+        taps: list[tuple[float, bool, int, float]],
+        heard: list[tuple[str, int, float]],
+    ) -> None:
+        """A TTS chunk is tapped as it is synthesized, before it plays: it
+        lands where it starts playing, at its tap or once the answer written
+        before it ends, beside the caller's audio of that moment. Taken to
+        end at its tap, an answer landed early by its first chunk's length,
+        and a greeting before the caller pushed the caller 2 s late
+        (RMK-2572)."""
+        recorder = WavFileRecorder()
+        config = _recording_config(storage=str(tmp_path), channels=RecordingChannelMode.STEREO)
+        handle = recorder.start(_session(), config)
+        for tapped_at, inbound, value, seconds in sorted(taps, key=lambda tap: tap[0]):
+            clock.now = 1000.0 + tapped_at
+            tap = recorder.tap_inbound if inbound else recorder.tap_outbound
+            tap(handle, _frame(_pcm_tone(int(16000 * seconds), value=value)))
+        result = recorder.stop(handle)
+        recorder.close()
+
+        with wave.open(result.urls[0], "rb") as w:
+            data = w.readframes(w.getnframes())
+        channels = {
+            side: [struct.unpack_from("<h", data, i)[0] for i in range(offset, len(data), 4)]
+            for side, offset in (("left", 0), ("right", 2))
+        }
+        landed = [channels[side].index(value) / 16000 for side, value, _ in heard]
+        # Within two samples: a gap is cut to whole samples.
+        assert landed == pytest.approx([at for _, _, at in heard], abs=2 / 16000)
 
 
 class TestSilenceGapEdgeCases:

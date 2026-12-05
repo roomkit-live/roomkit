@@ -107,9 +107,14 @@ class _WriterSession:
 
     inbound_frames: int = 0
     outbound_frames: int = 0
+    # The monotonic time the recording starts from: when its first frame
+    # starts playing (_frame_start), whichever direction it came from. Each
+    # direction's first frame is written that far from the start
+    # (_silence_before), so both directions share one timeline (RMK-2572).
+    started_ts: float | None = None
     # Per direction, the monotonic time the audio written so far reaches,
-    # played in real time from its first frame's tap: a gap is measured from
-    # it (_silence_before), 0.0 before the first frame.
+    # played in real time from the start: a frame's start is measured from
+    # it (_silence_before), 0.0 before the direction's first frame.
     last_inbound_ts: float = 0.0
     last_outbound_ts: float = 0.0
     dropped: int = 0
@@ -232,6 +237,8 @@ class WavWriterThread:
             ws.channels = op.channels
             ws.sample_width = op.sample_width
 
+        if ws.started_ts is None:
+            ws.started_ts = _frame_start(ws, op)
         silence, reached = self._silence_before(ws, op)
 
         if ws.config.channels == RecordingChannelMode.SEPARATE:
@@ -263,34 +270,39 @@ class WavWriterThread:
         """The silence to write before *op*'s frame, and the time its
         direction's audio then reaches.
 
-        A frame tapped more than the jitter threshold past the point its
-        direction's audio already reaches follows a pause, written as
-        silence. That point is past the last frame's tap when the audio was
-        tapped faster than real time (a burst after a stall, a synthesis
-        ahead of its playback): a gap counts from it, never from the last
-        tap, or a pause would be written where that audio already plays
-        (RMK-2571).
+        A frame starting (:func:`_frame_start`) more than the jitter
+        threshold past the point its direction's audio already reaches
+        follows a pause, written as silence. That point is past the frame's
+        start when the audio was tapped faster than real time (a burst after
+        a stall, a synthesis ahead of its playback): the frame then plays
+        from it, never over the audio already written (RMK-2571).
+
+        A direction's first frame counts from the recording's start, when its
+        first frame starts whichever direction made it: a direction starting
+        after the other starts after silence, so the two stay aligned in a
+        stereo or mixed file (RMK-2572). The recording's first frame has
+        none.
 
         A source whose clock runs slow taps each frame a little late: within
-        the threshold, the audio is taken to reach the tap, so that lateness
-        never adds up to a pause. One whose clock runs fast taps each frame a
-        little early, and that lead is kept, without a bound: a later pause
-        shorter than the lead it built is written as no silence. A bound
-        would cut a synthesis legitimately ahead of its playback instead.
+        the threshold, the audio is taken to reach the frame's end, so that
+        lateness never adds up to a pause. One whose clock runs fast taps
+        each frame a little early, and that lead is kept, without a bound: a
+        later pause shorter than the lead it built is written as no silence.
+        A bound would cut a synthesis legitimately ahead of its playback
+        instead.
         """
         reached = ws.last_inbound_ts if op.inbound else ws.last_outbound_ts
         if reached <= 0:
-            return b"", op.captured_at
-        bytes_per_sec = ws.sample_rate * ws.sample_width * ws.channels
-        frame_duration = len(op.data) / bytes_per_sec if bytes_per_sec else 0.0
-        expected = reached + frame_duration
-        silence_duration = op.captured_at - expected
-        if silence_duration <= _SILENCE_GAP_THRESHOLD:
-            # Jitter, or audio ahead of real time: no pause. Tapped late
-            # within the threshold, the audio is taken to reach the tap.
-            return b"", max(expected, op.captured_at)
-        n_samples = int(silence_duration * ws.sample_rate)
-        return b"\x00" * (n_samples * ws.sample_width * ws.channels), op.captured_at
+            reached = ws.started_ts if ws.started_ts is not None else _frame_start(ws, op)
+        duration = _duration(ws, op)
+        start = _frame_start(ws, op)
+        gap = start - reached
+        if gap <= _SILENCE_GAP_THRESHOLD:
+            # Jitter, or audio ahead of real time: no pause. Starting late
+            # within the threshold, the frame is taken to play from its start.
+            return b"", max(start, reached) + duration
+        n_samples = int(gap * ws.sample_rate)
+        return b"\x00" * (n_samples * ws.sample_width * ws.channels), start + duration
 
     def _separate_writer(self, ws: _WriterSession, *, inbound: bool) -> wave.Wave_write:
         writer = ws.inbound_writer if inbound else ws.outbound_writer
@@ -446,6 +458,24 @@ def _numpy() -> Any | None:
         return _get_np()
     except ImportError:
         return None
+
+
+def _duration(ws: _WriterSession, op: _OpFrame) -> float:
+    """How long *op*'s frame plays, in seconds, at *ws*'s format."""
+    bytes_per_sec = ws.sample_rate * ws.sample_width * ws.channels
+    return len(op.data) / bytes_per_sec if bytes_per_sec else 0.0
+
+
+def _frame_start(ws: _WriterSession, op: _OpFrame) -> float:
+    """When *op*'s frame starts playing, on the monotonic clock. An inbound
+    frame is tapped once captured: it started its duration before its tap.
+    An outbound frame is tapped as it is synthesized or received, before it
+    plays (a TTS chunk, a provider's delta): it starts at its tap, or once
+    the audio already written ends (:meth:`WavWriterThread._silence_before`).
+    """
+    if op.inbound:
+        return op.captured_at - _duration(ws, op)
+    return op.captured_at
 
 
 def _mix(inbound: bytes, outbound: bytes, sample_width: int) -> bytes:
