@@ -8,7 +8,9 @@ kept a U+0000, and kept a lone surrogate in some members and failed on it
 in others, in words that showed it. Every store now refuses an event
 holding either in any of its texts, a key of one of its maps included, in
 the same words: the event's member it sits in and what it is, never the
-value. roomkit-rs's texts hold no lone surrogate, which a Rust string
+value. A value a store writes as a text is read as that text: bytes as
+their UTF-8 text, an enum member as its value, as their JSON form writes
+them. roomkit-rs's texts hold no lone surrogate, which a Rust string
 cannot; its stores refuse a U+0000 in these words.
 """
 
@@ -17,6 +19,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Iterator, Mapping
+from enum import Enum
 from typing import Any
 
 from pydantic import BaseModel
@@ -57,15 +60,21 @@ def _children(value: object) -> Iterator[object]:
 
 def _unkept_in(value: object) -> str | None:
     """What *value* holds at any depth that a store cannot keep, in one of
-    its texts or its maps' keys; None. A value it holds twice, or inside
-    itself, is read once."""
+    its texts or its maps' keys, bytes read as their UTF-8 text and an enum
+    member as its value, as the JSON form writes them; None. A value it
+    holds twice, or inside itself, is read once."""
     stack: list[object] = [value]
     seen: set[int] = set()
     while stack:
         found = stack.pop()
+        if isinstance(found, bytes | bytearray):
+            found = bytes(found).decode("utf-8", errors="replace")
         if isinstance(found, str):
             if (what := _unkept_in_text(found)) is not None:
                 return what
+            continue
+        if isinstance(found, Enum):
+            stack.append(found.value)
             continue
         if isinstance(found, _PLAIN) or id(found) in seen:
             continue

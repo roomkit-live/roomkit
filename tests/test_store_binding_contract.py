@@ -2158,8 +2158,25 @@ def _holding(event: RoomEvent, case: str, char: str) -> RoomEvent:
         "channel data's extra": {"channel_data": ChannelData(extra={"e": char})},
         "channel data's own key": {"channel_data": ChannelData.model_validate({"note": char})},
         "idempotency_key": {"idempotency_key": f"k{char}"},
+        # Values a store writes as a text: bytes as their UTF-8 text, an
+        # enum member as its value.
+        "raw_payload's bytes": {
+            "source": source.model_copy(update={"raw_payload": {"x": _as_bytes(f"a{char}")}})
+        },
+        "extra's enum member": {"channel_data": ChannelData(extra={"e": _enum_holding(char)})},
     }
     return event.model_copy(update=changes[case])
+
+
+def _as_bytes(text: str) -> bytes:
+    """*text*'s UTF-8 bytes; a lone surrogate's, which no case reads, kept
+    as they come."""
+    return text.encode("utf-8", "surrogatepass")
+
+
+def _enum_holding(char: str) -> Enum:
+    """An enum member whose value is a text holding *char*: its JSON form."""
+    return Enum("Held", {"VALUE": f"x{char}"}).VALUE
 
 
 # The member each case puts the character in, as a refusal names it.
@@ -2173,18 +2190,32 @@ _UNKEPT_MEMBERS = {
     "channel data's extra": "channel_data",
     "channel data's own key": "channel_data",
     "idempotency_key": "idempotency_key",
+    "raw_payload's bytes": "source",
+    "extra's enum member": "channel_data",
 }
 
 
-@pytest.mark.parametrize("unkept", list(_UNKEPT))
-@pytest.mark.parametrize("case", list(_UNKEPT_MEMBERS))
+def _unkept_cases(cases: list[str]) -> list[Any]:
+    """Each of *cases* with each character, but bytes holding a lone
+    surrogate, which has no UTF-8 form."""
+    return [
+        pytest.param(case, unkept, id=f"{case}-{unkept}")
+        for case in cases
+        for unkept in _UNKEPT
+        if not ("bytes" in case and unkept == "lone surrogate")
+    ]
+
+
+@pytest.mark.parametrize(("case", "unkept"), _unkept_cases(list(_UNKEPT_MEMBERS)))
 async def test_a_text_a_store_cannot_keep_is_never_written(
     contract_store: ConversationStore, case: str, unkept: str
 ) -> None:
     """RFC §14.3, HITL ba05cb9d: an event holding U+0000 or a lone surrogate
     in any of its texts, a key of one of its maps included, is refused by
     each write of an event: an add, an add at the next index, a commit, a
-    commit's target, an update and a change's target written alone.
+    commit's target, an update and a change's target written alone. So is
+    one a store writes as a text, bytes or an enum member, which their JSON
+    form holds.
     Postgres keeps neither, and refused them in its driver's words; the
     in-memory store and SQLite kept a U+0000 and kept or failed on a lone
     surrogate, some of their words showing it (RMK-2543). Each store raises
@@ -2231,13 +2262,13 @@ async def test_a_text_a_store_cannot_keep_is_never_written(
         await contract_store.delete_room(room.id)
 
 
-@pytest.mark.parametrize("unkept", list(_UNKEPT))
-@pytest.mark.parametrize("where", ["value", "key"])
+@pytest.mark.parametrize(("where", "unkept"), _unkept_cases(["value", "key", "bytes", "enum"]))
 async def test_a_delivery_record_holding_a_text_a_store_cannot_keep_is_never_written(
     contract_store: ConversationStore, where: str, unkept: str
 ) -> None:
     """RFC §10.3, §14.3, HITL ba05cb9d: delivery results holding U+0000 or
-    a lone surrogate in a text or a key are refused by
+    a lone surrogate in a text or a key, or in bytes or an enum member
+    their JSON form writes as a text, are refused by
     ``record_delivery_results`` as an event holding one is, by every store,
     nothing written: the event keeps the results it had."""
     char, what = _UNKEPT[unkept]
@@ -2245,7 +2276,12 @@ async def test_a_delivery_record_holding_a_text_a_store_cannot_keep_is_never_wri
     try:
         kept = await contract_store.commit_event(room.id, make_event(room_id=room.id))
         await contract_store.record_delivery_results(room.id, kept.id, {"sms": {"ok": True}})
-        refused = {"value": {"sms": {"error": f"down{char}"}}, "key": {f"sms{char}": {}}}[where]
+        refused = {
+            "value": {"sms": {"error": f"down{char}"}},
+            "key": {f"sms{char}": {}},
+            "bytes": {"sms": {"error": _as_bytes(f"down{char}")}},
+            "enum": {"sms": {"error": _enum_holding(char)}},
+        }[where]
 
         with pytest.raises(ValueError) as raised:
             await contract_store.record_delivery_results(room.id, kept.id, refused)
