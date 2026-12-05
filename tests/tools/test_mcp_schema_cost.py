@@ -66,7 +66,9 @@ _COUNTS = {
         {"$defs": {"x": {"allOf": [{}]}}, "$ref": "#/$defs/x", "unevaluatedProperties": False},
         3,
     ),
-    "a-document-held-one": ({"$ref": _D2020, "unevaluatedProperties": False}, 2),
+    # The gathering counts the meta-schema one; compiling it weighs the 123
+    # objects it and its vocabularies hold.
+    "a-document-held-one": ({"$ref": _D2020, "unevaluatedProperties": False}, 2 + 123),
     # #n resolves to the root, which declares n, or lands on t, a document
     # of its own declaring it too: the costlier, t (2 for the root alone).
     # 1 + max(1, 1 + 3), then the walk's 2: the anchor name the root's scope
@@ -230,6 +232,15 @@ def _resources(levels: int, gathering: bool = False) -> dict[str, Any]:
     return {"$id": _uri("root"), "$defs": defs, "$ref": "a0"}
 
 
+def _holding(written: dict[str, Any]) -> dict[str, Any]:
+    """Two levels of resources two by two, a2 and b2 each writing
+    *written*: each compiled twice."""
+    schema = _resources(2)
+    for side in "ab":
+        schema["$defs"][f"{side}2"].update(written)
+    return schema
+
+
 def _related(*pairs: tuple[str, str]) -> dict[str, Any]:
     """A resource for each name, each referencing those *pairs* relate it to;
     the root references the first."""
@@ -242,6 +253,88 @@ def _related(*pairs: tuple[str, str]) -> dict[str, Any]:
         for name in names
     }
     return {"$id": _uri("root"), "$ref": names[0], "$defs": defs}
+
+
+def _anchored(first: str) -> dict[str, Any]:
+    """A ``$ref`` naming o's ``$dynamicAnchor``, written in m, which the
+    root reaches straight and through x, x declaring that anchor too; the
+    root's property *first* written first. o applies a two-level diamond of
+    resources."""
+    defs = _resources(1)["$defs"]
+    defs["x"] = {"$id": _uri("x"), "$dynamicAnchor": "n", "properties": {"c": {"$ref": "m"}}}
+    defs["m"] = {"$id": _uri("m"), "properties": {"d": {"$ref": "o#n"}}}
+    diamond = [{"$ref": "a0"}, {"$ref": "b0"}]
+    defs["o"] = {"$id": _uri("o"), "$dynamicAnchor": "n", "allOf": diamond}
+    straight, through = {"$ref": "m"}, {"$ref": "x"}
+    properties = {"m": straight, "x": through} if first == "m" else {"x": through, "m": straight}
+    return {"$id": _uri("root"), "$defs": defs, "properties": properties}
+
+
+def _compared(names: int, references: int) -> dict[str, Any]:
+    """A resource h declaring *names* dynamic anchors, a0 first, and writing
+    *references* ``$dynamicRef: "#a0"``, each landing on the root, which
+    declares a0 too."""
+    resource = {
+        "$id": "h",
+        "$defs": {f"d{at}": {"$dynamicAnchor": f"a{at}"} for at in range(names)},
+        "properties": {f"p{at}": {"$dynamicRef": "#a0"} for at in range(references)},
+    }
+    return {
+        "$id": _uri("root"),
+        "$dynamicAnchor": "a0",
+        "$defs": {"h": resource},
+        "properties": {"h": {"$ref": "h"}},
+    }
+
+
+def _meta(resources: int) -> dict[str, Any]:
+    """*resources* resources, each referencing the 2020-12 meta-schema, the
+    root referencing each."""
+    defs = {f"r{at}": {"$id": _uri(f"r{at}"), "$ref": _D2020} for at in range(resources)}
+    properties = {f"p{at}": {"$ref": f"r{at}"} for at in range(resources)}
+    return {"$id": _uri("root"), "$defs": defs, "properties": properties}
+
+
+def _twice(
+    x: dict[str, Any], others: dict[str, Any] | None = None, dialect: str = _D2020
+) -> dict[str, Any]:
+    """The resource *x*, referenced from a and from b: compiled in two
+    scopes; *others* beside it."""
+    defs = {
+        "a": {"$id": "a", "properties": {"x": {"$ref": "x"}}},
+        "b": {"$id": "b", "properties": {"x": {"$ref": "x"}}},
+        "x": x,
+        **(others or {}),
+    }
+    return {
+        "$schema": dialect,
+        "$id": _uri("root"),
+        "properties": {"p": {"$ref": "a"}, "r": {"$ref": "b"}},
+        "definitions" if dialect == _D7 else "$defs": defs,
+    }
+
+
+def _named_through_the_root(x: dict[str, Any]) -> dict[str, Any]:
+    """A resource a applying *x*, and naming it again through the root's
+    document; t, a resource of its own."""
+    resource = {
+        "$id": "a",
+        "properties": {"x": x, "y": {"$ref": _uri("root") + "#/$defs/a/properties/x"}},
+    }
+    t = {"$id": "t", "properties": {"q": {"type": "string"}}}
+    return {"$id": _uri("root"), "$ref": "a", "$defs": {"a": resource, "t": t}}
+
+
+def _recursive(named: str) -> dict[str, Any]:
+    """A resource r whose root writes ``$recursiveRef: "#"``, the root
+    naming r as *named* says."""
+    resource = {"$id": "r", "$recursiveRef": "#", "properties": {"q": {"type": "string"}}}
+    return {
+        "$schema": _D2019,
+        "$id": _uri("root"),
+        "$defs": {"r": resource},
+        "properties": {"p": {"$ref": named}},
+    }
 
 
 # Each schema, and what compiling its subschemas more than once costs, as
@@ -289,9 +382,19 @@ _COMPILES = {
         },
         3,
     ),
-    # The gatherings' 25, then a2 and b2 compiled twice, each weighing 1
-    # and its gathering's 1: 25 + 2 x 2.
-    "a-gathering-resource-in-two-scopes": (_resources(2, gathering=True), 29),
+    # The gatherings' 25, then a2 and b2 compiled twice, each weighing 1,
+    # its boolean subschema's 1 and its gathering's 1: 25 + 2 x 3.
+    "a-gathering-resource-in-two-scopes": (_resources(2, gathering=True), 31),
+    # a2 and b2 compiled twice, each weighing 1 and its 20 booleans.
+    "booleans-compiled-again-weigh-one-each": (
+        _holding({"properties": {f"p{at}": True for at in range(20)}}),
+        42,
+    ),
+    # Each weighing 1, and 1 for each 8 of its 41 values, the array included: 6.
+    "values-compiled-again-weigh-one-per-eight": (
+        _holding({"required": [f"p{at}" for at in range(40)]}),
+        12,
+    ),
     # e, applied in place by the root, then referenced by it: e and up twice.
     "a-resource-applied-in-place": (
         {
@@ -301,8 +404,122 @@ _COMPILES = {
         },
         2,
     ),
-    # The specification's: the gathering's 4, then the anchor name the root's
-    # scope binds. jsonschema-rs compiles nothing twice.
+    # A $ref lands where it names, o, however the reading first reaches m:
+    # jsonschema-rs compiles 17 beyond the first, o's diamond in each scope,
+    # and the anchor names bound and searched add 8.
+    **{
+        f"a-ref-to-a-dynamic-anchor-reached-{first}-first": (_anchored(first), 25)
+        for first in ("m", "x")
+    },
+    # jsonschema-rs compiles 5 beyond the first. Each of the four landings
+    # outside h compares h's three names with the scope's: 12; the scopes'
+    # names bound and the resources searched add 19.
+    "the-names-a-landing-compares-count": (_compared(3, 2), 36),
+    # The 2020-12 meta-schema, compiled in each resource's scope: each
+    # compile, the first too, weighs the 123 objects it and its vocabularies
+    # hold.
+    **{f"the-meta-schema-in-{count}-scopes": (_meta(count), 123 * count) for count in (1, 3)},
+    # A $recursiveRef naming the resource it is written at: another target
+    # than the pointer naming r, so r and q compile twice; none where the
+    # root named r by its $id.
+    "a-recursive-ref-to-its-resource-named-by-a-pointer": (_recursive("#/$defs/r"), 2),
+    "a-recursive-ref-to-its-resource-named-by-its-id": (_recursive("r"), 0),
+    # b binds m: a, reached again from b while it compiles, compiles again,
+    # then b from a; then a closes the cycle. a, n, b, k and back again: 5,
+    # and the name each of the three scopes binding m binds: 3.
+    "a-target-reached-again-binding-a-new-name-compiles-again": (
+        {
+            "$id": _uri("root"),
+            "$ref": "a",
+            "$defs": {
+                "a": {"$id": "a", "properties": {"n": {"$ref": "b"}}},
+                "b": {
+                    "$id": "b",
+                    "$dynamicAnchor": "m",
+                    "properties": {"k": {"type": "string"}, "back": {"$ref": "a"}},
+                },
+            },
+        },
+        8,
+    ),
+    # x, from a then from b: x, its if, then and else again.
+    "then-and-else-compile-with-their-if": (
+        _twice({"$id": "x", "if": {"type": "object"}, "then": {"required": ["k"]}, "else": {}}),
+        4,
+    ),
+    # Draft 7: x, the subschema holding the $ref, t and q again; k, beside
+    # the $ref, never compiled.
+    "a-draft-7-ref-compiles-without-its-siblings": (
+        _twice(
+            {"$id": "x", "allOf": [{"$ref": "t", "properties": {"k": {"type": "string"}}}]},
+            {"t": {"$id": "t", "properties": {"q": {"type": "string"}}}},
+            dialect=_D7,
+        ),
+        4,
+    ),
+    # y names x by the root's document and a pointer, a target of its own,
+    # in a scope a heads. e, which x applies, starts a resource: a, heading
+    # the scope already, is not added again, so t, which e references, is
+    # compiled in that scope already. x and e again: 2.
+    "a-resource-heading-the-scope-is-not-added-again": (
+        _named_through_the_root({"allOf": [{"$id": "e", "$ref": "t"}]}),
+        2,
+    ),
+    # y names x by the root's document: a joins the scope, though x is in
+    # a, and t compiles in another scope. x, t and q again: 3.
+    "a-ref-naming-another-document-adds-its-resource": (
+        _named_through_the_root({"$ref": "t"}),
+        3,
+    ),
+    # x declares $recursiveAnchor below its resource's root, which counts
+    # for nothing: q's $recursiveRef lands on a, compiling. Nothing again;
+    # the resource searched adds 1.
+    "a-recursive-anchor-below-a-resource-root-is-none": (
+        {
+            "$schema": _D2019,
+            "$id": _uri("root"),
+            "allOf": [{"$ref": "#/$defs/x"}],
+            "properties": {"p": {"$ref": "a"}},
+            "$defs": {
+                "x": {"$recursiveAnchor": True, "properties": {"k": {"type": "string"}}},
+                "a": {
+                    "$id": "a",
+                    "$recursiveAnchor": True,
+                    "properties": {"q": {"$recursiveRef": "#"}},
+                },
+            },
+        },
+        1,
+    ),
+    # b's $dynamicRef lands on the outermost declarer of n in the scope, dc
+    # in c, not da in a; the root compiled both by a pointer first. dc and
+    # k again: 2; the resources searched and the names bound add 6.
+    "a-dynamic-ref-lands-on-the-outermost-declarer": (
+        {
+            "$id": _uri("root"),
+            "allOf": [{"$ref": "c#/$defs/dc"}, {"$ref": "a#/$defs/da"}],
+            "properties": {"p": {"$ref": "c"}},
+            "$defs": {
+                "c": {
+                    "$id": "c",
+                    "properties": {"q": {"$ref": "a"}},
+                    "$defs": {"dc": {"$dynamicAnchor": "n", "properties": {"k": {}}}},
+                },
+                "a": {
+                    "$id": "a",
+                    "properties": {"r": {"$ref": "b"}},
+                    "$defs": {
+                        "da": {"$dynamicAnchor": "n", "properties": {"k": {}, "l": {}, "m": {}}}
+                    },
+                },
+                "b": {"$id": "b", "properties": {"s": {"$dynamicRef": "a#n"}}},
+            },
+        },
+        8,
+    ),
+    # The specification's: the gathering's 4, the anchor name the root's
+    # scope binds, and the one tree's landing on the root compares.
+    # jsonschema-rs compiles nothing twice.
     "the-strict-tree": (
         {
             "$id": _uri("strict-tree"),
@@ -321,7 +538,7 @@ _COMPILES = {
                 }
             },
         },
-        5,
+        6,
     ),
 }
 

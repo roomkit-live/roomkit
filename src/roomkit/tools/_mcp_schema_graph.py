@@ -98,6 +98,12 @@ _REF_ALONE = frozenset({"draft-04", "draft-06", "draft-07"})
 RECURSIVE = ""
 """The anchor name a ``$recursiveRef`` resolves by: ``$recursiveAnchor: true``."""
 
+PER_VALUE = 8
+"""How many values written outside its subschemas weigh as much as compiling
+a subschema: jsonschema-rs compiles eight names of a ``required``, or values
+of an ``enum``, in about the time it compiles a subschema; a boolean
+subschema, in about that time too."""
+
 
 @dataclass(frozen=True, slots=True)
 class Reference:
@@ -123,8 +129,16 @@ class Node:
     groups: list[tuple[int, ...]] = field(default_factory=list)
     gathers: int = 0
     """How many of ``unevaluatedProperties`` and ``unevaluatedItems`` it writes."""
+    weight: int = 1
+    """What compiling it weighs, what it applies aside: one, one for each
+    boolean subschema it holds, and one for each :data:`PER_VALUE` other
+    values it writes outside its subschemas."""
     landings: bool = False
     """Whether it stands for where a dynamic reference may land, no subschema."""
+    held: bool = False
+    """Whether it is a subschema of a document other than the schema, one
+    jsonschema-rs holds (a dialect's meta-schemas): no subschema read, it
+    weighs the objects it reaches there, at each compile, the first too."""
     resource: int = -1
     """The resource it is written in: the root, or a subschema whose ``$id``
     starts one."""
@@ -168,8 +182,12 @@ class _Reading:
     """
 
     def __init__(self, specification: Any, resolver: Any, schema: dict[str, Any]) -> None:
+        import attrs
         from referencing.exceptions import Unresolvable
+        from rpds import List
 
+        self._evolve = attrs.evolve
+        self._unscoped = List()
         self._specification = specification
         self._misses = (Unresolvable, ValueError, TypeError, KeyError, AttributeError)
         self._held, nested = _containers(schema)
@@ -179,6 +197,7 @@ class _Reading:
         self._dynamic: dict[str, list[tuple[Any, Any]]] = {}
         self._recursive: list[tuple[Any, Any]] = []
         self._landings: dict[str | None, int] = {}
+        self._elsewhere: dict[int, int] = {}
         self._resources: dict[int, int] = {}
         self._resolvers: dict[int, tuple[Any, int]] = {}
         self._unknown = -1
@@ -250,6 +269,7 @@ class _Reading:
         node.gathers = sum(
             keyword in self._applied and keyword in contents for keyword in _GATHERING
         )
+        node.weight = _weight(contents)
         # Drafts 4 to 7: jsonschema-rs compiles a $ref without its siblings.
         alone = self._alone and "$ref" in contents
         for keyword, value in contents.items():
@@ -261,6 +281,8 @@ class _Reading:
                     if resolved is not None:
                         target = self._target(resolved.contents, resolved.resolver)
                     node.groups.append(self._reference(keyword, value, target))
+                    if target == LEAF:
+                        target = self._held_target(resolved)
                     step = self._step(keyword, named, contents, resolved, target, resolver)
                     if step is not None:
                         node.steps.append(step)
@@ -296,9 +318,13 @@ class _Reading:
         resolver: Any,
     ) -> Reference | None:
         """The reference *contents* writes as jsonschema-rs compiles it, or
-        ``None`` where it compiles nothing: empty, naming the subschema
-        writing it, or reaching nothing the schema holds."""
-        if not named or target == LEAF or resolved.contents is contents:
+        ``None`` where it compiles nothing: empty, reaching nothing the
+        schema holds, or a ``$ref`` or ``$dynamicRef`` naming the subschema
+        writing it. A ``$recursiveRef`` naming it is a target of its own,
+        compiled again where a JSON pointer named the subschema."""
+        if not named or target == LEAF:
+            return None
+        if resolved.contents is contents and keyword != "$recursiveRef":
             return None
         document, _, fragment = named.partition("#")
         pointer = fragment if fragment.startswith("/") else None
@@ -311,6 +337,44 @@ class _Reading:
         here = self._resource(resolver)
         other = bool(document) and self._named_resource(resolver, document) != here
         return Reference(target, pointer, other, anchor)
+
+    def _held_target(self, resolved: Any) -> int:
+        """The node of a subschema of a document other than the schema, as
+        *resolved* reached it there; :data:`LEAF` where it reached none."""
+        if resolved is None or not isinstance(resolved.contents, dict):
+            return LEAF
+        node = self._elsewhere.get(id(resolved.contents))
+        if node is None:
+            node = self._elsewhere[id(resolved.contents)] = len(self._nodes)
+            weight = self._held_weight(resolved.contents, resolved.resolver)
+            resource = self._resource(resolved.resolver)
+            self._nodes.append(Node(weight=weight, held=True, resource=resource))
+        return node
+
+    def _held_weight(self, contents: dict[str, Any], resolver: Any) -> int:
+        """The objects a document other than the schema reaches from
+        *contents*: each it holds, and each its references reach with
+        theirs, once. The documents jsonschema-rs holds embed no other
+        resource: each resolves where its root does."""
+        seen: set[int] = set()
+        pending: list[tuple[Any, Any]] = [(contents, resolver)]
+        while pending:
+            each, at = pending.pop()
+            if isinstance(each, list):
+                pending.extend((item, at) for item in each)
+                continue
+            if not isinstance(each, dict) or id(each) in seen or id(each) in self._held:
+                continue
+            seen.add(id(each))
+            for keyword, value in each.items():
+                reference = isinstance(value, str) and keyword in _EVERY_REFERENCE
+                if not reference:
+                    pending.append((value, at))
+                    continue
+                found = self._lookup(at, "#" if keyword == "$recursiveRef" else value)
+                if found is not None:
+                    pending.append((found.contents, found.resolver))
+        return len(seen)
 
     def _named_resource(self, resolver: Any, document: str) -> int:
         """The resource a reference's *document* names."""
@@ -345,10 +409,17 @@ class _Reading:
         return node
 
     def _lookup(self, resolver: Any, reference: str) -> Any:
-        """What *reference* resolves to, or ``None`` outside where the
-        reading resolves them; a document not held reaches no node."""
+        """What *reference* resolves to where it is written, or ``None``
+        outside where the reading resolves them; a document not held reaches
+        no node.
+
+        Resolved in an empty dynamic scope: ``referencing`` resolves a
+        ``$dynamicAnchor``'s name in the scope of the lookups that led to
+        *resolver*, for a ``$ref`` too, and jsonschema-rs resolves a ``$ref``
+        where it is written. The walk resolves dynamic references in its own
+        scopes (:mod:`~roomkit.tools._mcp_schema_walk`)."""
         try:
-            return resolver.lookup(reference)
+            return self._evolve(resolver, previous=self._unscoped).lookup(reference)
         except self._misses:
             return None
 
@@ -385,6 +456,55 @@ def _held(shape: _Shape, value: Any) -> Iterator[Any]:
     else:
         many = value if isinstance(value, list) else ()
     yield from (each for each in many if isinstance(each, dict | bool))
+
+
+def _weight(contents: dict[str, Any]) -> int:
+    """What compiling *contents* weighs, what it applies aside (:attr:`Node.weight`)."""
+    booleans = values = 0
+    for keyword, value in contents.items():
+        written_booleans, written = _outside(_WRITTEN.get(keyword), value)
+        booleans += written_booleans
+        values += written
+    return 1 + booleans + values // PER_VALUE
+
+
+def _outside(shape: _Shape | None, value: Any) -> tuple[int, int]:
+    """The boolean subschemas a keyword of *shape* holds in *value*, and the
+    other values it writes outside its subschemas: its array or object
+    holding them, and whatever is no subschema, each value inside counted."""
+    if shape is None:
+        return 0, _values(value)
+    if shape is _Shape.ONE or (shape is _Shape.EITHER and not isinstance(value, list)):
+        held: Any = (value,)
+        values = 0
+    elif shape is _Shape.NAMED:
+        if not isinstance(value, dict):
+            return 0, _values(value)
+        held, values = value.values(), 1
+    else:
+        if not isinstance(value, list):
+            return 0, _values(value)
+        held, values = value, 1
+    booleans = 0
+    for each in held:
+        if isinstance(each, bool):
+            booleans += 1
+        elif not isinstance(each, dict):
+            values += _values(each)
+    return booleans, values
+
+
+def _values(value: Any) -> int:
+    """The JSON values *value* holds, itself included."""
+    total, pending = 0, [value]
+    while pending:
+        each = pending.pop()
+        total += 1
+        if isinstance(each, dict):
+            pending.extend(each.values())
+        elif isinstance(each, list):
+            pending.extend(each)
+    return total
 
 
 def _containers(schema: dict[str, Any]) -> tuple[set[int], bool]:

@@ -7,10 +7,11 @@ referencing one another, two by two over a few levels, double the scopes at
 each level, with no gathering anywhere. So the reading walks the schema as
 jsonschema-rs compiles it, and counts:
 
-- a compile is of a reference's target, named by its subschema and, for a
-  JSON pointer, that pointer: one target named two ways compiles twice. It
-  compiles the subschemas the target applies, in the order the schema writes
-  them, each reference as it comes;
+- a compile is of a reference's target, resolved where the reference is
+  written, named by its subschema and, for a JSON pointer, that pointer as
+  written: one target named two ways compiles twice. It compiles the
+  subschemas the target applies, in the order the schema writes them, each
+  reference as it comes;
 - a reference adds the resource it is written in to the scope when it lands
   in another resource or names another document, or when the scope is empty;
   a subschema starting another resource adds the one applying it, unless it
@@ -23,13 +24,18 @@ jsonschema-rs compiles it, and counts:
   declarer in its resource and the scope, and adds its resource to the scope
   only when it lands in another one and declares a name the scope does not;
   a ``$recursiveRef`` to a ``$recursiveAnchor: true`` lands on the outermost
-  resource in the scope whose root declares it.
+  resource in the scope whose root declares it, or on its target where none
+  does.
 
-Each compile of a subschema beyond its first adds its weight: one, plus
-what its gatherings count. A schema declaring dynamic anchors also adds,
-for each scope the walk makes, the anchor names it binds, and for each
-dynamic resolution, the resources it searches: the work of comparing and
-resolving them, which keeps the walk's own work within the count.
+Each compile of a subschema beyond its first adds its weight: what
+compiling it weighs (:attr:`~roomkit.tools._mcp_schema_graph.Node.weight`),
+plus what its gatherings count. A subschema of a document other than the
+schema adds its weight at each compile, the first too. A schema declaring
+dynamic anchors also adds, for each scope the walk makes, the anchor names
+it binds; for each dynamic resolution, the resources it searches; and for
+each landing in another resource, the names the reference's own declares:
+the work of comparing and resolving them, which keeps the walk's own work
+within the count.
 """
 
 from __future__ import annotations
@@ -68,7 +74,9 @@ class _Walk:
         self._interned: dict[tuple[int, int], int] = {}
         self._compiled: set[tuple[Target, int]] = set()
         self._compiling: dict[Target, list[int]] = {}
-        self._seen: set[int] = set()
+        # A subschema of a document other than the schema weighs at each
+        # compile, the first too.
+        self._seen = {at for at, node in enumerate(graph.nodes) if node.held}
 
     def run(self) -> int:
         root: Target = (0, None)
@@ -147,8 +155,15 @@ class _Walk:
             leaves = self._nodes[landing].resource != here
             return (landing, None), self._move(scope, here, leaves)
         landed = found if found is not None else self._nodes[reference.target].resource
-        adds = not self._anchors.get(here, frozenset()) <= self._bound[scope]
-        return (landing, None), self._move(scope, here, landed != here and adds)
+        leaves = landed != here and self._binds_more(scope, here)
+        return (landing, None), self._move(scope, here, leaves)
+
+    def _binds_more(self, scope: int, resource: int) -> bool:
+        """Whether *resource* declares a dynamic anchor name *scope* does not
+        bind; each name it declares counted, as compared."""
+        declared = self._anchors.get(resource, frozenset())
+        self._count += len(declared)
+        return not declared <= self._bound[scope]
 
     def _move(self, scope: int, here: int, leaves: bool) -> int:
         return self._push(scope, here) if scope == _EMPTY or leaves else scope

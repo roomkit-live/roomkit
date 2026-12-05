@@ -29,8 +29,9 @@ roomkit-rs keeps too:
 
 To that count adds what compiling subschemas more than once costs, as
 jsonschema-rs does: once for each dynamic scope reaching a reference's
-target, and once for each way of naming it
-(:mod:`~roomkit.tools._mcp_schema_walk`).
+target, and once for each way of naming it, each compile weighing what the
+subschema holds; and what compiling a meta-schema a reference reaches costs,
+each time (:mod:`~roomkit.tools._mcp_schema_walk`).
 
 The schema is too costly to check when that count passes :data:`BASE` plus
 :data:`PER` for each subschema read, or when a subschema writing either
@@ -60,7 +61,7 @@ def too_costly_to_read(specification: Any, resolver: Any, schema: Any) -> str | 
     if not isinstance(schema, dict):
         return None
     graph = read_graph(specification, resolver, schema)
-    limit = BASE + PER * sum(not node.landings for node in graph.nodes)
+    limit = BASE + PER * sum(not (node.landings or node.held) for node in graph.nodes)
     total = count(graph, limit)
     if total is None or total > limit:
         return f"it is too costly to check (more than {limit} subschema applications)"
@@ -75,7 +76,9 @@ def count(graph: Graph, limit: int) -> int | None:
     gathered = _gathered(graph.nodes, counts, limit)
     if gathered is None or gathered > limit:
         return gathered
-    weights = [1 + node.gathers * (counts[at] or 0) for at, node in enumerate(graph.nodes)]
+    weights = [
+        node.weight + node.gathers * (counts[at] or 0) for at, node in enumerate(graph.nodes)
+    ]
     return gathered + recompiles(graph, weights, limit - gathered)
 
 
