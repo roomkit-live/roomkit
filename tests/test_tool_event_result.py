@@ -174,6 +174,12 @@ def _images(result: Any) -> int:
     return sum(isinstance(p, AIImagePart) for p in result)
 
 
+def _stored_images(result: Any) -> int:
+    """Image parts a stored tool result keeps: a store writes the result in
+    its JSON form (RMK-2543), so they come back as objects, not models."""
+    return sum(part.get("type") == "image" for part in result)
+
+
 @pytest.mark.parametrize("streaming", [True, False])
 async def test_a_turn_persists_the_bounded_event_and_the_model_keeps_all(streaming: bool) -> None:
     provider = MockAIProvider(streaming=streaming, vision=True, ai_responses=_responses())
@@ -198,7 +204,7 @@ async def test_a_turn_persists_the_bounded_event_and_the_model_keeps_all(streami
     ends = [e for e in await kit.store.list_events("r1") if e.type == EventType.TOOL_CALL_END]
     assert len(ends) == 1
     assert isinstance(ends[0].content, ToolCallContent)
-    assert _images(ends[0].content.result) == 1
+    assert _stored_images(ends[0].content.result) == 1
 
     tool_message = next(m for m in provider.calls[-1].messages if m.role == "tool")
     part = tool_message.content[0]
