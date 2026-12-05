@@ -40,6 +40,7 @@ from pydantic import ValidationError
 
 from roomkit.core._changes import is_deleted
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
+from roomkit.models._json_form import json_formed
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventStatus, RoomStatus, VerificationStatus
 from roomkit.models.event import RoomEvent, ThreadSummary
@@ -1536,6 +1537,7 @@ class SQLiteStore(ConversationStore):
 
     async def add_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
+        event = json_formed(event)
         return await self._run(self._x_add_event, event)
 
     def _x_add_event(self, event: RoomEvent) -> RoomEvent:
@@ -1553,6 +1555,7 @@ class SQLiteStore(ConversationStore):
 
     async def update_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
+        event = json_formed(event)
         return await self._run(self._x_update_event, event)
 
     def _x_update_event(self, event: RoomEvent) -> RoomEvent:
@@ -1565,6 +1568,7 @@ class SQLiteStore(ConversationStore):
 
     async def write_change_target(self, room_id: str, target: RoomEvent) -> None:
         refuse_mistyped(target)
+        target = json_formed(target)
         await self._run(self._x_write_change_target, room_id, target)
 
     def _x_write_change_target(self, room_id: str, target: RoomEvent) -> None:
@@ -1869,6 +1873,7 @@ class SQLiteStore(ConversationStore):
 
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
+        event = json_formed(event)
         return await self._run(self._x_add_event_auto_index, room_id, event)
 
     def _x_add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
@@ -1888,6 +1893,8 @@ class SQLiteStore(ConversationStore):
         activity: bool = True,
     ) -> RoomEvent:
         refuse_mistyped(event, target)
+        event = json_formed(event)
+        target = json_formed(target)
         return await self._run(self._x_commit_event, room_id, event, target, activity)
 
     def _x_commit_event(

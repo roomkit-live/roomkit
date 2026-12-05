@@ -8,8 +8,10 @@ import os
 import sqlite3
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
+from decimal import Decimal
+from enum import Enum
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import pytest
 
@@ -1280,6 +1282,10 @@ async def test_an_event_at_a_held_index_is_refused(contract_store: ConversationS
         await contract_store.delete_room(room.id)
 
 
+class _Color(Enum):
+    RED = "red"
+
+
 class _Secret:
     """A value JSON has no form for, whose text no refusal shows."""
 
@@ -1424,6 +1430,82 @@ async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
         assert stored[0].model_dump() == kept.model_dump()
         after = await contract_store.add_event_auto_index(room.id, make_event(room_id=room.id))
         assert after.index == 1
+    finally:
+        await contract_store.delete_room(room.id)
+
+
+# A value with a JSON form nested in metadata or extra, and that form (RFC
+# §1.4): each store writes it so, as SQLite did (HITL 5d0631e8, B).
+_JSON_FORMS: dict[str, tuple[object, object]] = {
+    "datetime": (datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC), "2026-01-02T03:04:05Z"),
+    "uuid": (UUID(int=7), "00000000-0000-0000-0000-000000000007"),
+    "decimal": (Decimal("1.5"), "1.5"),
+    "set": ({"x"}, ["x"]),
+    "tuple": (("a", 1), ["a", 1]),
+    "bytes": (b"raw", "raw"),
+    "enum": (_Color.RED, "red"),
+    "integer key": ({1: "x"}, {"1": "x"}),
+    "nested": ({"a": {2: [("b",)]}}, {"a": {"2": [["b"]]}}),
+}
+
+
+@pytest.mark.parametrize("kind", list(_JSON_FORMS))
+async def test_a_value_with_a_json_form_is_written_in_it(
+    contract_store: ConversationStore, kind: str
+) -> None:
+    """RFC §1.4: a value nested in an event's metadata or its channel
+    data's ``extra`` that is no JSON value but has a JSON form (a datetime,
+    a set, an enum member, an integer key) is written in that form by each
+    write of an event of the three stores, so that each hands the same back,
+    from the write and from a read. The in-memory store kept the object,
+    and Postgres refused it in metadata, its error carrying the value."""
+    value, written = _JSON_FORMS[kind]
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        kept = await contract_store.commit_event(room.id, make_event(room_id=room.id))
+        edit, _ = _edit_of(kept, "changed")
+
+        def holding(event: RoomEvent) -> RoomEvent:
+            event.metadata = {"v": value}
+            event.channel_data.extra = {"v": value}
+            return event
+
+        def fresh(**fields: Any) -> RoomEvent:
+            return holding(make_event(room_id=room.id, **fields))
+
+        def changed() -> RoomEvent:
+            return holding(kept.model_copy(deep=True))
+
+        writes = {
+            "add_event": lambda: contract_store.add_event(fresh(index=7)),
+            "add_event_auto_index": lambda: contract_store.add_event_auto_index(room.id, fresh()),
+            "commit_event": lambda: contract_store.commit_event(room.id, fresh()),
+            "commit_event's target": lambda: contract_store.commit_event(
+                room.id, edit, target=changed()
+            ),
+            "update_event": lambda: contract_store.update_event(changed()),
+            "write_change_target": lambda: contract_store.write_change_target(room.id, changed()),
+        }
+        # What the write returns, when it returns the event written, and
+        # what a read then gives of metadata, and of extra where the three
+        # stores write channel data: Postgres's rewrite keeps the stored
+        # one (RMK-2540).
+        targets = {"commit_event's target", "write_change_target"}
+        rewrites = {*targets, "update_event"}
+        found: dict[str, list[object]] = {}
+        for door, write in writes.items():
+            returned = await write()
+            read = await contract_store.get_event(kept.id if door in targets else returned.id)
+            assert read is not None
+            found[door] = [read.metadata["v"]]
+            if door not in targets:
+                found[door].append(returned.metadata["v"])
+            if door not in rewrites:
+                found[door] += [read.channel_data.extra["v"], returned.channel_data.extra["v"]]
+        assert found == {
+            door: [written] * (1 + (door not in targets) + 2 * (door not in rewrites))
+            for door in writes
+        }
     finally:
         await contract_store.delete_room(room.id)
 

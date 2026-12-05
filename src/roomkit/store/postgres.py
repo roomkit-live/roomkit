@@ -22,6 +22,7 @@ from roomkit.core.exceptions import (
     RoomNotFoundError,
     TaskNotFoundError,
 )
+from roomkit.models._json_form import json_formed
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventStatus, RoomStatus, VerificationStatus
 from roomkit.models.event import RoomEvent, ThreadSummary
@@ -1374,6 +1375,7 @@ class PostgresStore(ConversationStore):
 
     async def add_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
+        event = json_formed(event)
         with self._query_span("add_event", "events"):
             async with (
                 self._a_held_id_as_such(event.id),
@@ -1394,6 +1396,7 @@ class PostgresStore(ConversationStore):
 
     async def update_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
+        event = json_formed(event)
         with self._query_span("update_event", "events"):
             async with self._acquire() as conn:
                 if not await _update_event_row(conn, event):
@@ -1404,6 +1407,7 @@ class PostgresStore(ConversationStore):
         # The target's row, and its edits' marks when it is now deleted, in
         # one transaction; no row of the change (RFC §10.3).
         refuse_mistyped(target)
+        target = json_formed(target)
         with self._query_span("write_change_target", "events"):
             async with self._acquire() as conn, conn.transaction():
                 if not await _hold_room_first(conn, room_id):
@@ -1689,6 +1693,7 @@ class PostgresStore(ConversationStore):
         never decremented when events are deleted.
         """
         refuse_mistyped(event)
+        event = json_formed(event)
         with self._query_span("add_event_auto_index", "events"):
             async with (
                 self._a_held_id_as_such(event.id),
@@ -1721,6 +1726,8 @@ class PostgresStore(ConversationStore):
         ``last_activity_at`` and resumes a PAUSED room (RFC §5.1).
         """
         refuse_mistyped(event, target)
+        event = json_formed(event)
+        target = json_formed(target)
         with self._query_span("commit_event", "events"):
             async with (
                 self._a_held_id_as_such(event.id),
