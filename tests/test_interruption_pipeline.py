@@ -283,6 +283,108 @@ class TestConfirmedStrategyInterrupts:
 
         assert len(cut_ms) == 1 and 300 <= cut_ms[0] <= 320, cut_ms
 
+    @pytest.mark.parametrize(
+        ("began_ms", "earlier_reply_ended_ms", "spoken_over_ms", "cut"),
+        [
+            (400, None, 600, True),
+            (100, None, 600, True),
+            (200, 100, 600, True),
+            (200, None, 200, False),
+        ],
+        ids=[
+            "began long before the reply",
+            "began just before the reply",
+            "began over an earlier reply",
+            "stops before min_speech_ms over the reply",
+        ],
+    )
+    async def test_speech_under_way_as_a_reply_starts_is_judged_over_it(
+        self,
+        began_ms: int,
+        earlier_reply_ended_ms: int | None,
+        spoken_over_ms: int,
+        cut: bool,
+    ) -> None:
+        """In VAD mode a segment still under way when a reply starts is speech
+        over that reply, counted from the reply's start (HITL df02547c), as an
+        energy run is in continuous mode: the reply is cut once
+        ``min_speech_ms`` of it is heard over the reply, and not when the
+        person stops before (RMK-2583)."""
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            pipeline = AudioPipelineConfig(vad=MockVADProvider())
+            kit, channel, session = await _voice_room(
+                InterruptionConfig(strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300),
+                pipeline=pipeline,
+            )
+            cuts: list[float] = []
+
+            @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+            async def on_barge_in(event, context):
+                cuts.append(clock.monotonic())
+
+            if earlier_reply_ended_ms is not None:
+                _playing(channel, session.id)  # the speech begins over an earlier reply
+            channel._on_pipeline_vad_event(session, VADEvent(type=VADEventType.SPEECH_START))
+            _heard(channel, session)  # its onset's frame
+            starts = 0.0
+            for ms in range(20, began_ms + spoken_over_ms, 20):  # a frame each 20 ms
+                await clock.advance(20)
+                if earlier_reply_ended_ms is not None and ms == earlier_reply_ended_ms:
+                    channel._playing_sessions.pop(session.id)
+                if ms == began_ms:
+                    _playing(channel, session.id)  # the reply starts, the speech goes on
+                    starts = clock.monotonic()
+                _heard(channel, session)
+                await clock.advance(0)  # what the frame started runs before time moves
+            channel._on_pipeline_speech_end(session, _SPEECH.data)
+            await clock.advance(400)
+            cut_ms = [round((at - starts) * 1000) for at in cuts]
+            await kit.close()
+
+        assert cut_ms == ([300] if cut else []), cut_ms
+
+    @pytest.mark.parametrize(
+        "over_an_earlier_reply",
+        [False, True],
+        ids=["nothing playing before", "over an earlier reply"],
+    )
+    async def test_a_run_under_way_as_a_reply_starts_is_counted_from_it(
+        self, over_an_earlier_reply: bool
+    ) -> None:
+        """In continuous mode a run of loud audio under way when a reply starts
+        is counted from the reply's start (RK-12.6-021): the reply is cut 300 ms
+        into it, not at once (RMK-2575, RMK-2583)."""
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            config = InterruptionConfig(
+                strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300, echo_guard_ms=0
+            )
+            kit, channel, session = await _voice_room(config, stt=_ScriptedSTT())
+            backend = channel._backend
+            assert isinstance(backend, MockVoiceBackend)
+            cuts: list[float] = []
+
+            @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+            async def on_barge_in(event, context):
+                cuts.append(clock.monotonic())
+
+            if over_an_earlier_reply:
+                _playing(channel, session.id)  # the speech begins over an earlier reply
+            starts = 0.0
+            for ms in range(0, 1000, 20):  # loud speech, a frame each 20 ms
+                if over_an_earlier_reply and ms == 200:
+                    channel._playing_sessions.pop(session.id)
+                if ms == 400:
+                    _playing(channel, session.id)  # the reply starts, the speech goes on
+                    starts = clock.monotonic()
+                await backend.simulate_audio_received(session, _SPEECH)
+                await clock.advance(20)
+            cut_ms = [round((at - starts) * 1000) for at in cuts]
+            await kit.close()
+
+        assert cut_ms == [300], cut_ms
+
     async def test_a_transport_s_speech_sustained_for_the_minimum_confirms(self) -> None:
         """A transport's detection carries no audio: its second look measures
         the media clock since it was reported, and confirms once
@@ -372,6 +474,55 @@ class TestDisabledStrategyQueuesSpeech:
         assert processed == [b"\x11\x22" * 160]
         assert session.id not in channel._queued_speech
 
+        await kit.close()
+
+    @pytest.mark.parametrize(
+        "over_an_earlier_reply",
+        [False, True],
+        ids=["a user's turn", "queued over an earlier reply"],
+    )
+    async def test_speech_under_way_as_a_reply_starts_stays_as_it_was(
+        self, over_an_earlier_reply: bool
+    ) -> None:
+        """Under DISABLED a segment under way when a reply starts stays as it
+        was (RK-12.6-021): nothing is cut; a user's turn is not queued for
+        after the reply, and speech queued over an earlier reply stays
+        queued."""
+        kit, channel, session = await _voice_room(
+            InterruptionConfig(strategy=InterruptionStrategy.DISABLED),
+            pipeline=AudioPipelineConfig(vad=MockVADProvider()),
+        )
+        barge_ins: list[object] = []
+
+        @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+        async def on_barge_in(event, context):
+            barge_ins.append(event)
+
+        processed: list[bytes] = []
+
+        async def capture(sess, audio, room_id, stream_state, **kwargs):  # noqa: ANN001
+            processed.append(audio)
+
+        channel._process_speech_end = capture  # type: ignore[assignment]
+        if over_an_earlier_reply:
+            _playing(channel, session.id)  # the speech begins over an earlier reply
+        channel._on_pipeline_vad_event(session, VADEvent(type=VADEventType.SPEECH_START))
+        _heard(channel, session, 5)
+        if over_an_earlier_reply:
+            channel._playing_sessions.pop(session.id)
+        _playing(channel, session.id)  # the reply starts, the speech goes on
+        _heard(channel, session, 20)
+        channel._on_pipeline_speech_end(session, _SPEECH.data * 25)
+        await _settled(channel)
+
+        assert barge_ins == []
+        assert session.id in channel._playing_sessions
+        if over_an_earlier_reply:
+            assert channel._queued_speech[session.id] == [(_SPEECH.data * 25, None)]
+            assert processed == []
+        else:
+            assert session.id not in channel._queued_speech
+            assert processed == [_SPEECH.data * 25]
         await kit.close()
 
     async def test_queue_is_bounded(self) -> None:

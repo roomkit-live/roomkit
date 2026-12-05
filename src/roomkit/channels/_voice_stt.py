@@ -238,6 +238,7 @@ class STTHost(Protocol):
     _barge_in_energy_audio_us: dict[str, int]
     _speech_started_at: dict[str, float]
     _speech_heard_us: dict[str, int]
+    _segment_reply: dict[str, Any]
     _burst_words: dict[str, str]
     _burst_backchannel: dict[str, str]
     _burst_pending: dict[str, str]
@@ -283,6 +284,7 @@ class VoiceSTTMixin:
     _barge_in_energy_audio_us: dict[str, int]
     _speech_started_at: dict[str, float]
     _speech_heard_us: dict[str, int]
+    _segment_reply: dict[str, Any]
     _burst_words: dict[str, str]
     _burst_backchannel: dict[str, str]
     _burst_pending: dict[str, str]
@@ -300,6 +302,7 @@ class VoiceSTTMixin:
     _fire_partial_transcription_hook: Any  # see STTHost — VoiceHooksMixin
     _handle_barge_in: Any  # see STTHost — VoiceChannel._handle_barge_in
     _judge_barge_in: Any  # see STTHost — VoiceChannel._judge_barge_in
+    _judge_segment_over_reply: Any  # VoiceChannel._judge_segment_over_reply
     _echo_guard_open: Any  # see STTHost — VoiceChannel._echo_guard_open
     _evaluate_turn: Any  # see STTHost — VoiceTurnMixin._evaluate_turn
     _route_text: Any  # see STTHost — VoiceTurnMixin._route_text
@@ -312,6 +315,7 @@ class VoiceSTTMixin:
     _task_done: Any  # see STTHost — VoiceChannel._task_done
     _pipeline_audio_rate: Any  # see STTHost — VoicePipelineMixin
     _on_held_transcript: Any  # see STTHost — VoiceChannel._on_held_transcript
+    _on_turn_transcript: Any  # VoiceChannel._on_turn_transcript
     _is_held_for_transcript: Any  # see STTHost — VoiceChannel
     _fire_backchannel_hook: Any  # see STTHost — VoiceHooksMixin
     _fire_speaker_change_event: Any  # VoiceHooksMixin
@@ -395,10 +399,21 @@ class VoiceSTTMixin:
         """
         from .voice import _STT_STREAM_BUFFER_BYTES
 
+        over_reply = None
         with self._state_lock:
             # The segment's sustained speech (RFC §12.3.13, §12.6).
             if session.id in self._speech_heard_us:
+                reply = self._audible_reply(session.id)
+                if reply is not None and self._segment_reply.get(session.id) is not reply:
+                    # A reply started while the segment is under way: the
+                    # segment is speech over it, counted from the reply's
+                    # start (HITL df02547c).
+                    self._segment_reply[session.id] = reply
+                    self._speech_heard_us[session.id] = 0
+                    over_reply = reply
                 self._speech_heard_us[session.id] += _frame_us(frame)
+        if over_reply is not None:
+            self._judge_segment_over_reply(session, over_reply)
         stream_state = self._stt_streams.get(session.id)
         if stream_state is None or stream_state.cancelled:
             return
@@ -493,8 +508,13 @@ class VoiceSTTMixin:
                             await self._fire_partial_transcription_hook(session, result, room_id)
                     if result.text:
                         # A segment SEMANTIC holds during playback is judged
-                        # on its words as they come (RFC §12.3.13).
+                        # on its words as they come (RFC §12.3.13), and so is
+                        # one that is the user's turn over a reply that
+                        # started while it was under way (RK-12.6-021).
                         self._on_held_transcript(
+                            session, room_id, result.text, final=result.is_final
+                        )
+                        self._on_turn_transcript(
                             session, room_id, result.text, final=result.is_final
                         )
             except asyncio.CancelledError:
@@ -643,6 +663,20 @@ class VoiceSTTMixin:
                 self._handle_barge_in(session, playback, room_id),
                 name=f"energy_barge_in:{session.id}",
             )
+
+    def _audible_reply(self, session_id: str) -> Any:
+        """The reply the session hears now (under ``_state_lock``): playing,
+        not draining, and past its first chunk when its stream is measured;
+        None when there is none."""
+        playback = self._playing_sessions.get(session_id)
+        if playback is None:
+            return None
+        done_ev = self._playback_done_events.get(session_id)
+        if done_ev is not None and done_ev.is_set():
+            return None
+        if playback.measured and playback.first_audio_at is None:
+            return None
+        return playback
 
     def _end_energy_run(self, session_id: str) -> None:
         """Forget the run of loud frames under way (under ``_state_lock``)."""

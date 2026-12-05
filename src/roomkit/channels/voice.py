@@ -409,6 +409,12 @@ class VoiceChannel(
         # (microseconds): its sustained speech, what a duration-based strategy
         # measures (RFC §12.3.13, §12.6), never the time the frames took to come
         self._speech_heard_us: dict[str, int] = {}
+        # The reply the current VAD segment is judged against, per session
+        self._segment_reply: dict[str, TTSPlaybackState] = {}
+        # VAD segments, the user's turn, judged over a reply that started while
+        # they were under way; True once their words were taken for an
+        # acknowledgement (ON_BACKCHANNEL fired once)
+        self._turns_over_reply: dict[str, bool] = {}
         # Armed re-evaluations for CONFIRMED (session_id -> task)
         self._confirm_tasks: dict[str, asyncio.Task[Any]] = {}
         # Track delivered event IDs to prevent duplicate TTS delivery
@@ -719,6 +725,8 @@ class VoiceChannel(
         with self._state_lock:
             self._speech_started_at.pop(session.id, None)
             heard_us = self._speech_heard_us.pop(session.id, 0)
+            self._segment_reply.pop(session.id, None)
+            self._turns_over_reply.pop(session.id, None)
             was_suppressed = session.id in self._suppressed_sessions
             self._suppressed_sessions.discard(session.id)
             held = self._held_for_transcript.pop(session.id, None)
@@ -823,6 +831,15 @@ class VoiceChannel(
                 # so there is no echo to suppress (RFC §12.3.12).
                 logger.debug("Speech resumed before the response was heard: holding it")
                 playback = None
+            with self._state_lock:
+                # The reply the segment is judged against from its onset; a
+                # reply that starts while it is under way is judged from its
+                # own start (_judge_segment_over_reply).
+                if playback is not None:
+                    self._segment_reply[session.id] = playback
+                else:
+                    self._segment_reply.pop(session.id, None)
+                self._turns_over_reply.pop(session.id, None)
             if playback:
                 # During drain period (send_audio returned, waiting for echo
                 # decay), skip barge-in — nothing is actually playing.
@@ -1597,6 +1614,8 @@ class VoiceChannel(
         self._session_played_ms.pop(session_id, None)
         self._speech_started_at.pop(session_id, None)
         self._speech_heard_us.pop(session_id, None)
+        self._segment_reply.pop(session_id, None)
+        self._turns_over_reply.pop(session_id, None)
         self._audio_heard.discard(session_id)
         self._audio_since_report_us.pop(session_id, None)
         self._barge_in_energy_count.pop(session_id, None)
@@ -1777,7 +1796,13 @@ class VoiceChannel(
             )
 
     def _arm_barge_in_confirmation(
-        self, session: VoiceSession, room_id: str, delay_ms: int, *, from_vad: bool = True
+        self,
+        session: VoiceSession,
+        room_id: str,
+        delay_ms: int,
+        *,
+        from_vad: bool = True,
+        held: bool = True,
     ) -> None:
         """Schedule the second look a duration-based strategy needs (RFC §12.6).
 
@@ -1786,14 +1811,21 @@ class VoiceChannel(
         falling back to it) can never fire from that call alone. One task per
         session re-evaluates once the speech has had ``delay_ms`` to sustain.
 
-        ``from_vad`` marks the pipeline-VAD path, which suppressed the segment
-        while waiting and therefore owns un-suppressing it on confirmation. A
-        transport that detected the speech itself keeps its own capture.
+        ``from_vad`` marks the pipeline-VAD path. A segment *held* as possible
+        echo (suppressed while waiting) is let through on confirmation; one
+        that was the user's turn before the reply started is not held, and its
+        confirmation only cuts the reply. A transport that detected the speech
+        itself keeps its own capture.
         """
         self._cancel_barge_in_confirmation(session.id)
         task = self._schedule(
             self._confirm_barge_in(
-                session, room_id, delay_ms, onset=_clock.monotonic_ns(), from_vad=from_vad
+                session,
+                room_id,
+                delay_ms,
+                onset=_clock.monotonic_ns(),
+                from_vad=from_vad,
+                held=held,
             ),
             name=f"barge_in_confirm:{session.id}",
         )
@@ -1804,6 +1836,48 @@ class VoiceChannel(
         if task is not None:
             with self._state_lock:
                 self._confirm_tasks[session.id] = task
+
+    def _judge_segment_over_reply(self, session: VoiceSession, playback: TTSPlaybackState) -> None:
+        """Judge a VAD segment still under way as *playback* starts, as speech
+        over that reply (RFC §12.6; HITL df02547c): the strategy's first look
+        now, its second on the speech heard over the reply, counted from the
+        reply's start, as continuous mode counts its energy run.
+
+        A segment held as possible echo of an earlier reply stays held and is
+        let through on confirmation; one that was the user's turn already is
+        not held, and a confirmation only cuts the reply.
+        """
+        with self._state_lock:
+            binding_info = self._session_bindings.get(session.id)
+            held = session.id in self._suppressed_sessions
+            held_words = session.id in self._held_for_transcript
+            if not held:
+                self._turns_over_reply.setdefault(session.id, False)
+        if binding_info is None or not self._framework:
+            return
+        room_id, _ = binding_info
+        words, transcript_expected = self._barge_in_words(session.id)
+        decision = self._judge_barge_in(
+            session.id,
+            playback,
+            speech_text=words,
+            transcript_expected=transcript_expected,
+            speech_final=False,
+        )
+        if decision.should_interrupt:
+            cut = (
+                self._cut_in(session, playback, room_id, restart_stt=not held_words)
+                if held
+                else self._handle_barge_in(session, playback, room_id)
+            )
+            self._schedule(cut, name=f"barge_in:{session.id}")
+        elif decision.is_backchannel:
+            if held:
+                self._note_backchannel(session, words, room_id)
+            else:
+                self._note_turn_backchannel(session, words, room_id)
+        elif decision.pending_confirmation:
+            self._arm_barge_in_confirmation(session, room_id, decision.confirm_after_ms, held=held)
 
     def _cancel_barge_in_confirmation(self, session_id: str) -> None:
         with self._state_lock:
@@ -1843,6 +1917,13 @@ class VoiceChannel(
                 return self._burst_words.get(session_id, ""), True
         if self._is_held_for_transcript(session_id):
             return self._held_transcript(session_id), True
+        with self._state_lock:
+            under_way = session_id in self._speech_started_at
+            state = self._stt_streams.get(session_id)
+        if under_way and state is not None and not state.cancelled:
+            # A segment that is the user's turn streams its own words
+            # (RK-12.6-021): they are what the strategy judges.
+            return state.partial_text or state.final_text or "", True
         return "", False
 
     def _held_transcript(self, session_id: str) -> str:
@@ -1896,6 +1977,51 @@ class VoiceChannel(
             # words are still classified, so "uh-huh... wait" can cut in.
             self._cancel_barge_in_confirmation(session.id)
             self._note_backchannel(session, text, room_id)
+
+    def _on_turn_transcript(
+        self, session: VoiceSession, room_id: str, text: str, *, final: bool = True
+    ) -> None:
+        """Classify the words of a VAD segment that is the user's turn as they
+        arrive, while the reply it is judged against plays (RFC §12.6,
+        RK-12.6-021), as a held segment's are: words that cut cut the reply;
+        an acknowledgement leaves it playing, its timer cancelled."""
+        with self._state_lock:
+            if session.id not in self._turns_over_reply:
+                return  # held, or no reply started over it: not this path's
+            reply = self._segment_reply.get(session.id)
+            playback = self._audible_reply(session.id)
+            duration_ms = self._speech_heard_us.get(session.id, 0) // 1000
+        if playback is None or playback is not reply or playback.barge_in_claimed:
+            return
+        decision = self._judge_barge_in(
+            session.id,
+            playback,
+            speech_duration_ms=duration_ms,
+            speech_text=text,
+            speech_final=final,
+        )
+        if decision.should_interrupt:
+            self._cancel_barge_in_confirmation(session.id)
+            logger.info("Barge-in on the turn's words %r (session %s)", text, session.id)
+            self._schedule(
+                self._handle_barge_in(session, playback, room_id),
+                name=f"barge_in:{session.id}",
+            )
+        elif decision.is_backchannel:
+            self._cancel_barge_in_confirmation(session.id)
+            self._note_turn_backchannel(session, text, room_id)
+
+    def _note_turn_backchannel(self, session: VoiceSession, text: str, room_id: str) -> None:
+        """Fire ON_BACKCHANNEL, once per segment that is the user's turn."""
+        with self._state_lock:
+            if self._turns_over_reply.get(session.id, True):
+                return
+            self._turns_over_reply[session.id] = True
+        self._schedule(
+            self._fire_backchannel_hook(session, text, room_id),
+            name=f"backchannel:{session.id}",
+            kit_work=True,
+        )
 
     def _settle_wordless_held_speech(
         self,
@@ -1999,7 +2125,9 @@ class VoiceChannel(
         with self._state_lock:
             return self._speech_heard_us.get(session_id, 0) // 1000
 
-    def _playback_to_confirm(self, session_id: str, *, from_vad: bool) -> TTSPlaybackState | None:
+    def _playback_to_confirm(
+        self, session_id: str, *, from_vad: bool, held: bool = True
+    ) -> TTSPlaybackState | None:
         """The playback a pending interruption may still cut, or None."""
         with self._state_lock:
             playback = self._playing_sessions.get(session_id)
@@ -2013,8 +2141,9 @@ class VoiceChannel(
         if done_ev is not None and done_ev.is_set():
             return None
         # The speech stopped before it could confirm: a blip, or echo the
-        # suppression correctly swallowed.
-        if from_vad and not (still_speaking and still_suppressed):
+        # suppression correctly swallowed. A segment not held stays the
+        # user's turn: only its speech under way counts.
+        if from_vad and not (still_speaking and (still_suppressed or not held)):
             return None
         return playback
 
@@ -2026,6 +2155,7 @@ class VoiceChannel(
         *,
         onset: int,
         from_vad: bool,
+        held: bool = True,
     ) -> None:
         """Re-evaluate a pending interruption once the speech has sustained.
 
@@ -2040,7 +2170,7 @@ class VoiceChannel(
         try:
             while True:
                 await _clock.sleep(max(delay_ms, 0) / 1000.0)
-                playback = self._playback_to_confirm(session.id, from_vad=from_vad)
+                playback = self._playback_to_confirm(session.id, from_vad=from_vad, held=held)
                 if playback is None:
                     return
                 words, transcript_expected = self._barge_in_words(session.id)
@@ -2055,8 +2185,10 @@ class VoiceChannel(
                     speech_final=False,
                 )
                 if decision.is_backchannel:
-                    if from_vad:
+                    if from_vad and held:
                         self._note_backchannel(session, words, room_id)
+                    elif from_vad:
+                        self._note_turn_backchannel(session, words, room_id)
                     elif self._continuous_stt:
                         self._report_burst_backchannel(session, words, room_id)
                 if decision.should_interrupt:
@@ -2077,7 +2209,7 @@ class VoiceChannel(
             with self._state_lock:
                 if self._confirm_tasks.get(session.id) is task:
                     self._confirm_tasks.pop(session.id, None)
-            if from_vad:
+            if from_vad and held:
                 # Confirmed: the segment is the user talking, not echo. Let it
                 # through and capture it, unless SEMANTIC already does.
                 with self._state_lock:

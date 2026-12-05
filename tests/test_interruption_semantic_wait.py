@@ -88,6 +88,23 @@ class _SlowPartialSTT(STTProvider):
             pass
 
 
+class _OnlyWordsDetector(BackchannelDetector):
+    """Takes wordless speech for an acknowledgement (RK-12.3.13-021): only
+    words interrupt."""
+
+    def __init__(self, judged: list[tuple[str | None, float]]) -> None:
+        self.judged = judged
+
+    @property
+    def name(self) -> str:
+        return "only-words"
+
+    def classify(self, context: BackchannelContext) -> BackchannelDecision:
+        self.judged.append((context.transcript, context.speech_duration_ms))
+        text = (context.transcript or "").strip().lower()
+        return BackchannelDecision(is_backchannel=not text or text in {"uh-huh", "ok"})
+
+
 class _FinalAtEndSTT(STTProvider):
     """Streaming STT that gives its words only once the speech is over, as a
     streaming transducer releases a short word."""
@@ -411,6 +428,43 @@ class TestVadMode:
 
         assert session.id not in channel._playing_sessions  # noqa: SLF001
         await _closed(kit, channel)
+
+    @pytest.mark.parametrize(
+        "words_before_the_reply", [True, False], ids=["words before", "words over the reply"]
+    )
+    async def test_a_turn_under_way_is_judged_on_its_words_over_the_reply(
+        self, clock: VirtualClock, words_before_the_reply: bool
+    ) -> None:
+        """A segment that is the user's turn when a reply starts is judged on its
+        own streamed words over that reply (RK-12.6-021, RK-12.3.13-018), at
+        the reply's start or as they arrive: words that are no acknowledgement
+        cut the reply, even for a detector that takes wordless speech for one
+        (RMK-2583)."""
+        judged: list[tuple[str | None, float]] = []
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(
+            stt, vad=True, backchannel_detector=_OnlyWordsDetector(judged)
+        )
+        reply = channel._playing_sessions.pop(session.id)  # noqa: SLF001  nothing plays yet
+
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001  the user's turn
+        for _ in range(10):
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(20)
+        if words_before_the_reply:
+            await stt.say("I wanted to ask about my booking")
+        channel._playing_sessions[session.id] = reply  # noqa: SLF001  the reply starts
+        for i in range(40):  # the sentence goes on over the reply
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(0)
+            if i == 5 and not words_before_the_reply:
+                await stt.say("I wanted to ask about my booking")
+            await clock.advance(20)
+
+        assert session.id not in channel._playing_sessions  # noqa: SLF001
+        await _closed(kit, channel)
+        assert len(seen["barge_in"]) == 1
+        assert "I wanted to ask about my booking" in [words for words, _ in judged]
 
 
 class TestContinuousMode:
