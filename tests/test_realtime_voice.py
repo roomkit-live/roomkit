@@ -2158,17 +2158,24 @@ class TestStartSessionCancellation:
         assert channel._idle_events == {}
         assert [c.method for c in channel.transport.calls].count("disconnect") == 1
 
+    @pytest.mark.parametrize("marks_ended", [False, True])
     async def test_provider_failure_releases_pipeline_and_handshake_state(
-        self,
+        self, marks_ended: bool
     ) -> None:
+        # A provider that supervises its session marks it ENDED as its
+        # handshake fails (ElevenLabs, Gemini): the rollback still
+        # disconnects both sides, or the client's call stays open (RMK-2562).
         class FailingProvider(MockRealtimeProvider):
             async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
+                if marks_ended:
+                    session.state = VoiceSessionState.ENDED
                 raise RuntimeError("provider blew up")
 
+        provider, transport = FailingProvider(), MockRealtimeTransport()
         channel = RealtimeVoiceChannel(
             "rt-provider-fail",
-            provider=FailingProvider(),
-            transport=MockRealtimeTransport(),
+            provider=provider,
+            transport=transport,
             pipeline=AudioPipelineConfig(),
             transport_sample_rate=8000,
         )
@@ -2176,6 +2183,11 @@ class TestStartSessionCancellation:
         with pytest.raises(RuntimeError, match="provider blew up"):
             await channel.start_session("room-1", "user-1", "fake-ws")
 
+        disconnects = [
+            [call.method for call in owner.calls].count("disconnect")
+            for owner in (provider, transport)
+        ]
+        assert disconnects == [1, 1]
         assert channel._session_spans == {}
         assert channel._session_resamplers == {}
         assert channel._session_transport_rates == {}

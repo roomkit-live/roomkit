@@ -1245,8 +1245,16 @@ class RealtimeVoiceChannel(
         room_id: str,
         participant_id: str,
     ) -> None:
-        """Publish an active session and flush audio captured during handshake."""
+        """Publish an active session and flush audio captured during handshake.
+
+        From here the start runs the handlers of the session's start
+        (``voice_session_started``, ON_SESSION_STARTED): the kit's work, which
+        its close gives the grace, then cuts, as a VoiceChannel's (RFC
+        §12.10.4 step 4)."""
         if self._framework:
+            task = asyncio.current_task()
+            if task is not None:
+                self._framework._hold_channel_work(task)
             stored_binding = await self._framework._store.get_binding(room_id, self.channel_id)
             if stored_binding is not None:
                 with self._state_lock:
@@ -1355,6 +1363,10 @@ class RealtimeVoiceChannel(
             RoomNotFoundError: *organization_id* is set and the room is
                 missing, another organization's, or unreadable because the
                 channel is not registered with a framework.
+            KitClosedError: The kit is closing as the start begins, or an
+                ON_SESSION_STARTED hook closed it: the start, spared by that
+                close, is refused once it resumes, the session ended and no
+                ``session_started`` told (RFC §12.10.4).
         """
         try:
             return await self._start_checked(

@@ -1849,6 +1849,44 @@ async def test_a_session_s_stream_hook_that_closes_the_kit_is_spared(
     assert outcome == ["closed"]
 
 
+async def test_a_realtime_session_s_start_handler_ending_within_the_grace_ends(
+    close_grace: float,
+) -> None:
+    """A realtime session's start runs its ON_SESSION_STARTED handlers on
+    its own task: the kit's work, which the close gives the grace, as a
+    VoiceChannel's (RFC §12.10.4 step 4, "the handlers a channel runs for a
+    session's start"). It cut the start at once (RMK-2562)."""
+    kit = RoomKit()
+    await kit.create_room(room_id="r")
+    channel = RealtimeVoiceChannel(
+        "rt",
+        provider=MockRealtimeProvider(),
+        transport=MockRealtimeTransport(),
+        input_sample_rate=24000,
+        output_sample_rate=24000,
+    )
+    kit.register_channel(channel)
+    await kit.attach_channel("r", "rt")
+    entered, steps = asyncio.Event(), []
+
+    @kit.hook(HookTrigger.ON_SESSION_STARTED, execution=HookExecution.ASYNC)
+    async def started(event: Any, context: Any) -> None:
+        entered.set()
+        try:
+            await asyncio.sleep(close_grace / 5)  # a greeting's set-up, say
+            steps.append("ended")
+        except asyncio.CancelledError:
+            steps.append("cut")
+            raise
+
+    starting = asyncio.ensure_future(channel.start_session("r", "u", "ws"))
+    await asyncio.wait_for(entered.wait(), 1.0)
+    await kit.close()
+    await asyncio.gather(starting, return_exceptions=True)
+
+    assert steps == ["ended"]
+
+
 async def test_a_realtime_session_whose_started_hook_closes_the_kit_is_refused() -> None:
     """A realtime session's ON_SESSION_STARTED hook, which its start
     awaits, closes the kit: the close spares the start, and the hook's
