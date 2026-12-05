@@ -830,13 +830,23 @@ class DelegationMixin(HelpersMixin):
     ) -> None:
         """End, cancelled, a task the kit's close met while it was set up:
         as the kit's own work, which the close gives its grace and then
-        cuts, its *hold* let go as that end starts (RFC §23.3), so that an
-        ``on_complete`` that joins the close waits for no hold. A cut end
-        still returns the task to the delegation's caller."""
+        cuts, ``on_complete`` with it, its *hold* let go as that end starts
+        (RFC §23.3), so that an ``on_complete`` that joins the close waits
+        for no hold. A cut end still returns the task, ended cancelled, to
+        the delegation's caller."""
 
         async def end() -> None:
             hold.release()
-            await self._end_inline_cancelled(handle, context, on_complete, span, start)
+            # run_to_its_end shields the end from the caller's cancellation;
+            # the close's cut reaches the completion (RK-23.3-088).
+            elapsed = (time.monotonic() - start) * 1000
+            fields = cancelled_task_fields(context, None, worker=None)
+            cancelled = _result_from_handle(handle, duration_ms=elapsed, **fields)
+            try:
+                await self._complete_inline(handle, cancelled, on_complete, span)
+            finally:
+                if handle.result is None:
+                    handle._set_result(cancelled)
 
         try:
             await run_to_its_end(

@@ -232,17 +232,21 @@ async def test_the_close_waits_for_the_end_of_a_delegation_it_held() -> None:
     assert heard == ["delegated", "completed:cancelled"]
 
 
-async def test_a_delegation_whose_end_the_close_cuts_returns_its_task(cut_unwind: float) -> None:
+async def test_a_completion_callback_running_past_the_grace_is_cut(cut_unwind: float) -> None:
     """The close began in the delegation's attach and the task's
-    ``on_complete`` runs past its grace: the close cuts that end, abandons
-    it once its unwind ran out, and the delegation, once the callback
-    returns, still returns its task, ended cancelled."""
+    ``on_complete`` runs past its grace: the close cuts that end, the
+    callback cancelled with it, and the delegation still returns its task,
+    ended cancelled."""
     heard: list[str] = []
     kit, sms = await _kit(heard, close_grace=0.01)
-    release = asyncio.Event()
+    cut: list[bool] = []
 
     async def on_complete(result: Any) -> None:
-        await release.wait()
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cut.append(True)
+            raise
 
     delegating = asyncio.create_task(
         kit.delegate("r", "worker", "Go.", share_channels=["sms"], on_complete=on_complete)
@@ -253,8 +257,7 @@ async def test_a_delegation_whose_end_the_close_cuts_returns_its_task(cut_unwind
     sms.go.set()
     await asyncio.wait_for(closing, timeout=1.0)
 
-    release.set()
-
+    assert cut == [True]
     task = await asyncio.wait_for(delegating, timeout=1.0)
     assert task.result is not None and task.result.status == "cancelled"
 
