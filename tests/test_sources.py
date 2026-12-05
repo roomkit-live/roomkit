@@ -345,8 +345,9 @@ class _RestartsItself(BaseSourceProvider):
     """Its first run calls ``restart`` (a detach, then an attach of this
     same object, as a "/restart" command its emit would run), then ends as
     *outcome* says: it ``waits`` to be stopped, ``raises`` as a run whose
-    connection the stop closed, or ``returns``. ``starts`` counts its
-    starts, ``most`` the most runs it had at once."""
+    connection the stop closed, ``returns``, or ``ignores`` its stop and
+    goes on until it is cut. ``starts`` counts its starts, ``most`` the
+    most runs it had at once, ``running`` the runs not over."""
 
     def __init__(self, outcome: str) -> None:
         super().__init__()
@@ -371,6 +372,8 @@ class _RestartsItself(BaseSourceProvider):
                     raise RuntimeError("the connection closed under the run")
                 if self.outcome == "returns":
                     return
+                if self.outcome == "ignores":
+                    await asyncio.Event().wait()
             await self._stop_event.wait()
         finally:
             self.running -= 1
@@ -739,6 +742,29 @@ class TestListSources:
 
 
 class TestSourceClose:
+    async def test_a_run_detached_from_its_own_code_is_cut_by_the_close(self) -> None:
+        # RMK-2548: a source's run detaches the source (a "/stop" command
+        # its emit runs), then goes on, its stop ignored. A detach cannot
+        # end the run it is called from, and the kit no longer holds that
+        # run among its sources: its close neither waited for it nor cut
+        # it, and the run outlived the close. The close gives it the grace,
+        # then cuts it.
+        kit = RoomKit(close_grace=0.05)
+        source = _RestartsItself("ignores")
+
+        async def detach() -> None:
+            await kit.detach_source("ch1")
+
+        source.restart = detach
+        try:
+            await kit.attach_source("ch1", source)
+            run = kit._source_tasks["ch1"]
+            await until(lambda: "ch1" not in kit.list_sources())
+        finally:
+            await kit.close()
+
+        assert (run.done(), source.running) == (True, 0)
+
     async def test_close_stops_all_sources(self) -> None:
         kit = RoomKit()
         source1 = MockSource("s1")

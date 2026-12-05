@@ -966,9 +966,10 @@ class RoomKit(
         """The kit's work still running (RFC §12.10.4), but what the current
         close runs under: the lanes' rounds, the calls into a room before
         their commit, the decided writes, the hook tasks and stream readers,
-        the observers, the background runs, the cut turns unwinding. Read
-        again at each wake: work started meanwhile is in it, the work of a
-        caller that joined the close is not."""
+        the observers, the background runs, the sources' runs a detach from
+        their own code left unwinding, the cut turns unwinding. Read again
+        at each wake: work started meanwhile is in it, the work of a caller
+        that joined the close is not."""
         work = {
             *self._lanes.running(),
             *self._door_runs.running(),
@@ -978,6 +979,9 @@ class RoomKit(
             *self._hook_engine.running_observers(),
             *self._cascades.running(),
             *self._stop_steps,
+            # No longer the kit's sources, so no step of its own detaches
+            # them (RMK-2548).
+            *self._unwinding_runs.values(),
         }
         # A turn the close cut ends without waiting for the close, the one a
         # close's own call runs in included: its end is waited for.
