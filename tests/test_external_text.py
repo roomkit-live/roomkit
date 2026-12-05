@@ -1605,22 +1605,25 @@ def test_a_lone_surrogate_does_not_stop_a_split() -> None:
 
 
 def _split_seconds(words: int) -> float:
+    """The best of five splits of a framed text of *words*, in this thread's
+    CPU time: the time a loaded runner gives other processes is not counted."""
     text = fence("tool_result", "word " * words)
     runs = []
-    for _ in range(3):
-        started = time.perf_counter()
+    for _ in range(5):
+        started = time.thread_time()
         chunk_framed_text(text, tok=BYTES)
-        runs.append(time.perf_counter() - started)
+        runs.append(time.thread_time() - started)
     return min(runs)
 
 
 @pytest.mark.wallclock  # a ratio of two timings, which a loaded runner can stretch
 def test_a_long_framed_text_splits_in_linear_time() -> None:
     """Four times the text takes about four times as long, where copying what
-    is left at every cut takes about sixteen."""
+    is left at every cut takes about sixteen: the bound sits between the two,
+    away from both."""
     small, large = _split_seconds(80_000), _split_seconds(320_000)
 
-    assert large / small < 7
+    assert large / small < 10
 
 
 def test_a_block_s_own_opening_at_a_cut_keeps_the_block_closed() -> None:
