@@ -3,15 +3,21 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any
 
 import pytest
 
 from roomkit import HookExecution, HookTrigger, RoomKit
+from roomkit.models.enums import TaskStatus
 from roomkit.models.room import Room
+from roomkit.store.sqlite import SQLiteStore
+from roomkit.tasks._child_status import record_task_end
+from roomkit.tasks.models import DelegatedTaskResult
 from roomkit.tasks.status import room_task_lines
 from roomkit.telemetry.mock import MockTelemetryProvider
 from tests.conftest import kits_close_with, make_event
@@ -210,7 +216,9 @@ async def test_preparation_cleanup_failure_keeps_the_original_error(
         monkeypatch.setattr(kit.store, operation, unavailable)
         await preparing.stop(cut)
         monkeypatch.setattr(kit.store, operation, original)
-        assert "failed to update child room metadata" in caplog.text
+        [failure] = [r for r in caplog.records if "child room metadata" in r.getMessage()]
+        # A failure the close did not cause: an error, with its traceback.
+        assert (failure.levelno, failure.exc_info is not None) == (logging.ERROR, True)
         assert "cleanup unavailable" in caplog.text
         child = next(room for room in await kit.store.list_rooms() if room.id != "p")
         assert child.metadata["task_status"] == "pending"
@@ -218,6 +226,41 @@ async def test_preparation_cleanup_failure_keeps_the_original_error(
         assert _delegation_spans(preparing.telemetry) == [
             ("delegation.inline", "error" if cut == "failed" else "cancelled")
         ]
+
+
+@pytest.mark.parametrize(
+    ("unannounced", "refusal"),
+    [
+        (False, "The kit closed its store: get_room() reads nothing"),
+        (True, "SQLiteStore is closed"),
+    ],
+    ids=["the_kit_s_read", "the_store_s_write"],
+)
+async def test_a_child_s_end_the_close_refuses_is_a_warning(
+    caplog: pytest.LogCaptureFixture, tmp_path: Path, unannounced: bool, refusal: str
+) -> None:
+    """RMK-2536: once the close released the store, a failed preparation's
+    child cannot be marked (RK-23.3-105). The kit's read refuses it
+    (``KitClosedError``), or the store does: the close's doing, a warning
+    with the refusal's words and no traceback."""
+    kit = RoomKit(store=SQLiteStore(tmp_path / "rooms.db"))
+    child = await kit.create_room(room_id="child")
+    await kit.close()
+    ended = DelegatedTaskResult(
+        task_id="task-1",
+        child_room_id=child.id,
+        parent_room_id="p",
+        agent_id="worker",
+        status=TaskStatus.FAILED,
+        error="preparation failed",
+    )
+    with caplog.at_level(logging.WARNING, logger="roomkit.tasks"):
+        await record_task_end(kit, ended, unannounced=unannounced)
+    [failure] = [r for r in caplog.records if r.name == "roomkit.tasks"]
+    assert (failure.levelno, failure.exc_info) == (logging.WARNING, None)
+    assert failure.getMessage() == (
+        f"Task task-1: failed to update child room metadata: {refusal}"
+    )
 
 
 async def test_failed_creation_never_marks_another_tasks_room(
