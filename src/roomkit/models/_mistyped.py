@@ -31,7 +31,15 @@ from typing import Any, get_args
 
 from pydantic import BaseModel, ValidationError
 
-from roomkit.models.event import ChannelData, EventContent, RoomEvent
+from roomkit.models._json_form import FREE_MEMBERS
+from roomkit.models.event import (
+    ChannelData,
+    CompositeContent,
+    EditContent,
+    EventContent,
+    EventSource,
+    RoomEvent,
+)
 
 _TEXT_OR_NULL = "a text or null"
 _OBJECT = "an object"
@@ -136,6 +144,8 @@ def mistyped_member(event: RoomEvent) -> str | None:
     data = event.channel_data
     if not isinstance(data, ChannelData):
         return f"an event's channel_data takes a ChannelData, not {_of_type(data)}"
+    if (refusal := _first_unmodelled(event)) is not None:
+        return refusal
     for name, takes in _CHANNEL_DATA_MEMBERS:
         value = getattr(data, name)
         if not _takes(takes, value):
@@ -163,11 +173,10 @@ _ANY_VALUE: dict[str, Any] = {
     "source": {"raw_payload"},
 }
 
-# The tags of the contents an event's content can be: a refusal's path
-# leaves them out (``content.body``, not ``content.text.body``).
-_CONTENT_TAGS = frozenset(
-    member.model_fields["type"].default for member in get_args(get_args(EventContent)[0])
-)
+# The contents an event's content can be, and their tags, which a
+# refusal's path leaves out (``content.body``, not ``content.text.body``).
+_CONTENTS: tuple[type[BaseModel], ...] = get_args(get_args(EventContent)[0])
+_CONTENT_TAGS = frozenset(member.model_fields["type"].default for member in _CONTENTS)
 
 # The kinds of refusal whose words say what the member takes and quote
 # nothing of what it holds; any other kind's words may quote the value, so
@@ -198,6 +207,44 @@ _TELLING_KINDS = frozenset(
 )
 
 
+def _first_unmodelled(event: RoomEvent) -> str | None:
+    """The refusal of a member of *event* that takes a model and holds
+    anything else, which a strict read of the event's dump would take for
+    that model (a dict where its content goes), or None."""
+    if not isinstance(event.source, EventSource):
+        return f"an event's source takes an EventSource, not {_of_type(event.source)}"
+    return _unmodelled_content(event.content, "content")
+
+
+def _unmodelled_content(content: object, path: str) -> str | None:
+    """The refusal of *content*, at *path*, or of a content it holds (a
+    composite's part, an edit's new content), when it is no content."""
+    if not isinstance(content, _CONTENTS):
+        if path == "content":
+            return f"an event's content takes a content, not {_of_type(content)}"
+        return f"an event's member {path} takes a content, not {_of_type(content)}"
+    if isinstance(content, CompositeContent) and isinstance(content.parts, list):
+        for index, part in enumerate(content.parts):
+            if (refusal := _unmodelled_content(part, f"{path}.parts.{index}")) is not None:
+                return refusal
+    if isinstance(content, EditContent):
+        return _unmodelled_content(content.new_content, f"{path}.new_content")
+    return None
+
+
+def _free_of(content: object) -> dict[Any, Any]:
+    """What a content's dump leaves out of the check: its members that take
+    any value, its parts' and its new content's too."""
+    left_out: dict[Any, Any] = dict.fromkeys(
+        (name for name, _ in FREE_MEMBERS.get(type(content), ())), True
+    )
+    if isinstance(content, CompositeContent) and isinstance(content.parts, list):
+        left_out["parts"] = {index: _free_of(part) for index, part in enumerate(content.parts)}
+    if isinstance(content, EditContent):
+        left_out["new_content"] = _free_of(content.new_content)
+    return left_out
+
+
 def _first_mistyped(event: RoomEvent) -> str | None:
     """The refusal of *event*'s first typed member that holds what its type
     does not take, by its path, what it takes and the JSON type it holds,
@@ -208,7 +255,8 @@ def _first_mistyped(event: RoomEvent) -> str | None:
     assignment set past the model's check is then refused as building the
     model would have refused it."""
     try:
-        RoomEvent.model_validate(event.model_dump(warnings=False, exclude=_ANY_VALUE), strict=True)
+        left_out = {**_ANY_VALUE, "content": _free_of(event.content)}
+        RoomEvent.model_validate(event.model_dump(warnings=False, exclude=left_out), strict=True)
     except ValidationError as error:
         refused = error.errors(include_url=False, include_context=False, include_input=False)[0]
         path = _path(refused["loc"])

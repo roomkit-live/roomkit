@@ -392,13 +392,15 @@ room down, so the event goes through.
 
 A member of another type is one an assignment set after the model was built,
 which pydantic does not check (`changed.channel_data.thread_id = 5`,
-`changed.content.body = {...}`), or channel data that is no `ChannelData`.
-Any typed member of the event counts, its source's, its content's and a
-composite part's included. The hook fails as if building the model had
-raised: a `hook_error` naming the member, what it takes and the type it got,
-never the value (`channel data's key "thread_id" is its member's, which takes
-a text or null, not a number`; `an event's member content.body is refused:
-Input should be a valid string, not an object`).
+`changed.content.body = {...}`), or a member that takes a model holding
+anything else: channel data that is no `ChannelData`, a content, a source, a
+composite's part or an edit's new content set to a dict. Any typed member of
+the event counts, its source's, its content's and a composite part's included.
+The hook fails as if building the model had raised: a `hook_error` naming the
+member, what it takes and the type it got, never the value (`channel data's
+key "thread_id" is its member's, which takes a text or null, not a number`;
+`an event's member content.body is refused: Input should be a valid string,
+not an object`).
 
 **An event changed in place is not checked at the hook.** A `BEFORE_BROADCAST`
 hook is handed the pipeline's own event. A hook that sets a member of that

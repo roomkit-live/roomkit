@@ -146,7 +146,7 @@ def _json_formed_as(value: Any, where: str) -> Any:
 
 # The members of a content that take any value, by its type, and how a
 # refusal names each.
-_FREE_MEMBERS: dict[type[BaseModel], tuple[tuple[str, str], ...]] = {
+FREE_MEMBERS: dict[type[BaseModel], tuple[tuple[str, str], ...]] = {
     ToolCallContent: (
         ("arguments", "a tool call's arguments"),
         ("result", "a tool call's result"),
@@ -167,7 +167,7 @@ def _json_formed_content(content: EventContent) -> EventContent:
         return content.model_copy(
             update={"new_content": _json_formed_content(content.new_content)}
         )
-    members = _FREE_MEMBERS.get(type(content), ())
+    members = FREE_MEMBERS.get(type(content), ())
     if not members:
         return content
     update = {name: _json_formed_as(getattr(content, name), where) for name, where in members}

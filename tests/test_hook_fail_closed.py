@@ -82,6 +82,18 @@ def _with_a_mistyped_body(event: RoomEvent) -> RoomEvent:
     return changed
 
 
+_CONTENT_AS_A_DICT = "an event's content takes a content, not a value of type dict"
+
+
+def _with_content_as_a_dict(event: RoomEvent) -> RoomEvent:
+    """A copy of *event* whose content an assignment set past its model's
+    check to a dict, which a strict read of the event would take for a
+    content (RMK-2530)."""
+    changed = event.model_copy(deep=True, update={"id": uuid4().hex})
+    changed.content = {"type": "text", "body": "s3cr3t"}  # type: ignore[assignment]
+    return changed
+
+
 async def _modify_with_mistyped_member(event: RoomEvent, ctx: RoomContext) -> HookResult:
     return HookResult.modify(_with_a_numbered_thread(event))
 
@@ -214,8 +226,18 @@ class TestInbound:
             ("modify", _with_channel_data_as_a_dict, _CHANNEL_DATA_AS_A_DICT),
             ("modify", _with_a_mistyped_body, _MISTYPED_BODY),
             ("injection", _with_a_mistyped_body, _MISTYPED_BODY),
+            ("modify", _with_content_as_a_dict, _CONTENT_AS_A_DICT),
+            ("injection", _with_content_as_a_dict, _CONTENT_AS_A_DICT),
         ],
-        ids=["modify", "injection", "channel data as a dict", "body modify", "body injection"],
+        ids=[
+            "modify",
+            "injection",
+            "channel data as a dict",
+            "body modify",
+            "body injection",
+            "content as a dict modify",
+            "content as a dict injection",
+        ],
     )
     async def test_a_result_holding_a_mistyped_member_is_the_hook_s_failure(
         self, held: str, change: Callable[[RoomEvent], RoomEvent], refusal: str

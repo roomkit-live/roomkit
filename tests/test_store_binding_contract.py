@@ -1613,6 +1613,36 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         "channel data's key \"thread_id\" is its member's, which takes a text or null,"
         " not a value of type bytes",
     ),
+    # A member that takes a model holding anything else (RMK-2530): a
+    # strict read of its dump would take a dict for that model.
+    "content as a dict": (
+        "event",
+        "content",
+        {"type": "text", "body": "s3cr3t"},
+        "an event's content takes a content, not a value of type dict",
+    ),
+    "source as a dict": (
+        "event",
+        "source",
+        {"channel_id": "s3cr3t", "channel_type": "sms"},
+        "an event's source takes an EventSource, not a value of type dict",
+    ),
+    "a composite's part as a dict": (
+        "event",
+        "content",
+        CompositeContent.model_construct(
+            parts=[TextContent(body="a"), {"type": "text", "body": "s3cr3t"}]
+        ),
+        "an event's member content.parts.1 takes a content, not a value of type dict",
+    ),
+    "an edit's new content as a dict": (
+        "event",
+        "content",
+        EditContent.model_construct(
+            target_event_id="e1", new_content={"type": "text", "body": "s3cr3t"}
+        ),
+        "an event's member content.new_content takes a content, not a value of type dict",
+    ),
     # Any other typed member of an event, by its path (RMK-2530).
     "source.channel_id": (
         "source",
