@@ -1069,20 +1069,6 @@ class TestEventOperations:
         assert stored.source.channel_type is CT.SYSTEM
         assert stored.source.participant_id == "task_result"
 
-    async def test_a_rewrite_onto_a_key_another_event_holds_is_refused(self, store) -> None:
-        # RFC §13.4 (RMK-2540): a key its channel holds in the room for
-        # another event is refused to a rewrite as to an insert, nothing
-        # of it written; roomkit-providers' Postgres store refuses it alike.
-        from roomkit.core.exceptions import IdempotencyKeyTakenError
-
-        await store.create_room(Room(id="r1"))
-        await store.commit_event("r1", _make_event(room_id="r1", idempotency_key="k1"))
-        second = await store.commit_event("r1", _make_event(room_id="r1", idempotency_key="k2"))
-        with pytest.raises(IdempotencyKeyTakenError):
-            await store.update_event(second.model_copy(update={"idempotency_key": "k1"}))
-        stored = await store.get_event(second.id)
-        assert stored is not None and stored.idempotency_key == "k2"
-
     async def test_commit_after_deleting_latest_keeps_index_monotonic(self, store) -> None:
         await store.create_room(Room(id="r1"))
         first = await store.commit_event("r1", _make_event(room_id="r1", body="first"))

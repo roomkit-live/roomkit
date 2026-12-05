@@ -517,9 +517,11 @@ class InMemoryStore(ConversationStore):
 
     def _rewrite(self, event: RoomEvent) -> RoomEvent:
         """Write *event* over its stored row (:meth:`_rewritten`), refused
-        before anything is written at an index another event holds (RFC
-        §8.1). A rewrite that moves the event's index keeps the room's next
-        index past it, as SQLite's does: every index held stays below it."""
+        before anything is written at a key its channel holds for another
+        event (RFC §13.4) or at an index another event holds (RFC §8.1). A
+        rewrite that moves the event's index keeps the room's next index past
+        it, as SQLite's does: every index held stays below it."""
+        self._refuse_taken_key(event.room_id, event)
         self._refuse_held_index(event)
         event = self._rewritten(event)
         self._events[event.id] = event

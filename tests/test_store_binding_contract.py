@@ -1055,6 +1055,38 @@ async def test_a_rewrite_onto_an_index_another_event_holds_is_refused(
         await store.delete_room(room.id)
 
 
+@pytest.mark.parametrize("door", ["update_event", "a change's target", "a target written alone"])
+async def test_a_rewrite_onto_a_key_another_event_holds_is_refused(
+    contract_store: ConversationStore, door: str
+) -> None:
+    """RFC §13.4, §14.3: a key its channel holds in the room for another
+    event is refused to a rewrite as to an insert, one event per key, nothing
+    of the rewrite written: a change's commit fails whole."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        await store.commit_event(room.id, make_event(room_id=room.id, idempotency_key="k1"))
+        target = await store.commit_event(
+            room.id, make_event(room_id=room.id, body="v1", idempotency_key="k2")
+        )
+        onto = {"idempotency_key": "k1", "content": TextContent(body="v2")}
+
+        with pytest.raises(IdempotencyKeyTakenError):
+            if door == "update_event":
+                await store.update_event(target.model_copy(update=onto))
+            elif door == "a change's target":
+                edit, edited = _edit_of(target, "v2")
+                await store.commit_event(room.id, edit, target=edited.model_copy(update=onto))
+            else:
+                await store.write_change_target(room.id, target.model_copy(update=onto))
+
+        stored = await store.get_event(target.id)
+        assert stored is not None
+        assert (stored.idempotency_key, stored.content) == ("k2", TextContent(body="v1"))
+    finally:
+        await store.delete_room(room.id)
+
+
 async def test_a_delete_marks_its_target_s_edits_deleted(
     contract_store: ConversationStore,
 ) -> None:

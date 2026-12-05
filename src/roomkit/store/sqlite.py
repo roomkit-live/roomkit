@@ -248,6 +248,19 @@ def _index_taken(conn: sqlite3.Connection, event: RoomEvent) -> bool:
     return held is not None
 
 
+def _key_held_by_another(conn: sqlite3.Connection, event: RoomEvent) -> bool:
+    """Whether *event*'s rewrite was refused on its key, which its source
+    channel holds in the room for another event (RFC §13.4)."""
+    if not event.idempotency_key:
+        return False
+    held = conn.execute(
+        "SELECT 1 FROM events WHERE room_id = ? AND source_channel_id = ?"
+        " AND idempotency_key = ? AND id != ?",
+        (event.room_id, event.source.channel_id, event.idempotency_key, event.id),
+    ).fetchone()
+    return held is not None
+
+
 def _index_held_by_another(conn: sqlite3.Connection, event: RoomEvent) -> bool:
     """Whether *event*'s rewrite was refused on its index, which another
     event holds in the room (RFC §8.1)."""
@@ -1010,6 +1023,8 @@ class SQLiteStore(ConversationStore):
                 raise key_taken(event) from exc
             if not replace and _index_taken(conn, event):
                 raise index_taken(event) from exc
+            if replace and _key_held_by_another(conn, event):
+                raise key_taken(event) from exc
             if replace and _index_held_by_another(conn, event):
                 raise index_taken(event) from exc
             raise
