@@ -758,6 +758,13 @@ def _said(body: str) -> InboundMessage:
     return InboundMessage(channel_id="sms", sender_id="u", content=TextContent(body=body))
 
 
+# The grace of a close whose running work a test needs ended: the work gets
+# it as RFC §12.10.4 gives every running work, and the close returns as soon
+# as that work ends, so only a hang waits it out. The 50 ms of ``close_grace``
+# cut a SQLite store's commit and cursor write on a loaded runner (RMK-2145).
+_ENDS_WITHIN = 5.0
+
+
 @pytest.mark.parametrize("lane", ["idle", "busy"])
 @pytest.mark.parametrize("store", ["memory", "slow-cursor", "sqlite", "postgres"])
 async def test_an_observer_closing_the_kit_finds_a_set_placed_in_an_idle_lane_running(
@@ -768,8 +775,12 @@ async def test_an_observer_closing_the_kit_finds_a_set_placed_in_an_idle_lane_ru
     commit takes, and placed in the idle lane, the set runs from its
     placement, untaken or not, and is delivered (RMK-1039); queued behind a
     send still under way, it is dropped, never sent. The call reads
-    ``kit_closed`` either way."""
-    kit = RoomKit(store=await _a_store(store, tmp_path))
+    ``kit_closed`` either way. The set placed in the idle lane runs within
+    the close's grace, its store's writes included, however long they take
+    (:data:`_ENDS_WITHIN`); the busy lane's held send is cut at the
+    fixture's 50 ms."""
+    grace = _ENDS_WITHIN if lane == "idle" else close_grace
+    kit = RoomKit(store=await _a_store(store, tmp_path), close_grace=grace)
     holds = _HoldsForEver("ws")
     room_id = await _a_room(kit, holds)
 
@@ -795,7 +806,7 @@ async def test_an_observer_closing_the_kit_finds_a_set_placed_in_an_idle_lane_ru
 @pytest.mark.parametrize("door", ["response", "after-broadcast"])
 @pytest.mark.parametrize("store", ["memory", "sqlite", "postgres"])
 async def test_an_answer_s_observer_closing_the_kit_finds_the_answer_running(
-    store: str, door: str, tmp_path: Any, close_grace: float
+    store: str, door: str, tmp_path: Any
 ) -> None:
     """An answer placed while the message it answers is past its sends,
     its AFTER_BROADCAST hooks and its responses' passes still running: a
@@ -803,8 +814,9 @@ async def test_an_answer_s_observer_closing_the_kit_finds_the_answer_running(
     The lane counts as idle once the sends ahead have answered, so the
     answer's set runs from its placement, and an ASYNC BEFORE_BROADCAST
     observer of the answer that closes the kit finds it delivered, never
-    dropped (RFC §12.10.4, RMK-1039)."""
-    kit = RoomKit(store=await _a_store(store, tmp_path))
+    dropped (RFC §12.10.4, RMK-1039), within the close's grace, its store's
+    writes included, however long they take (:data:`_ENDS_WITHIN`)."""
+    kit = RoomKit(store=await _a_store(store, tmp_path), close_grace=_ENDS_WITHIN)
     ws = SimpleChannel("ws")
     room_id = await _a_room(kit, ws)
     if door == "response":
@@ -1579,15 +1591,19 @@ class _IgnoresItsCut(SimpleChannel):
 
 class _CursorIgnoringItsCut(SQLiteStore):
     """A SQLite store whose first write of the delivery cursor of the room
-    *stuck* names ignores its cut until the test releases it: the room's
-    lane itself runs on, abandoned, its set's index its running one."""
+    *stuck* names ignores its cut until the test releases it, then ends
+    unwritten: the room's lane itself runs on, abandoned, its set's index
+    its running one. :attr:`moved` tells that the cursor of the room
+    *moving* names was written."""
 
     stuck: str | None = None
+    moving: str | None = None
 
     def __init__(self, path: Any) -> None:
         super().__init__(path)
         self.entered = asyncio.Event()
         self.release = asyncio.Event()
+        self.moved = asyncio.Event()
 
     async def advance_delivered_index(
         self, room_id: str, index: int, *, force: bool = False
@@ -1596,7 +1612,25 @@ class _CursorIgnoringItsCut(SQLiteStore):
             self.stuck = None
             self.entered.set()
             await _ignoring_its_cut(self.release)
-        return await super().advance_delivered_index(room_id, index, force=force)
+            return False
+        moved = await super().advance_delivered_index(room_id, index, force=force)
+        if room_id == self.moving:
+            self.moved.set()
+        return moved
+
+
+class _LongLastUnwind(SimpleChannel):
+    """A channel whose close, which the kit's close runs between its first
+    unwind and its last, gives that last unwind *unwind* seconds."""
+
+    def __init__(self, channel_id: str, monkeypatch: pytest.MonkeyPatch, unwind: float) -> None:
+        super().__init__(channel_id)
+        self._monkeypatch = monkeypatch
+        self._unwind = unwind
+
+    async def close(self) -> None:
+        self._monkeypatch.setattr(framework, "CUT_UNWIND_S", self._unwind)
+        await super().close()
 
 
 async def _ignoring_its_cut(release: asyncio.Event) -> None:
@@ -1610,7 +1644,11 @@ async def _ignoring_its_cut(release: asyncio.Event) -> None:
 
 @pytest.mark.parametrize("stuck", ["send", "cursor-write"])
 async def test_a_close_from_a_delivery_moves_its_cursor_while_cut_work_unwinds(
-    stuck: str, tmp_path: Any, close_grace: float, cut_unwind: float
+    stuck: str,
+    tmp_path: Any,
+    close_grace: float,
+    cut_unwind: float,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A delivery's send closes the kit while another room's delivery
     ignores its cut through the grace and both unwinds, in its send or, its
@@ -1618,12 +1656,19 @@ async def test_a_close_from_a_delivery_moves_its_cursor_while_cut_work_unwinds(
     cursor past its delivery from the start of its last unwind, so the cut
     work spending that unwind takes none of the write's time, and it moves
     no cursor of the lane it cut, whose set it abandons (RFC §12.10.4,
-    RMK-2422)."""
+    RMK-2422).
+
+    The cut work ignores its cut until that write has landed, so the last
+    unwind is spent while the write runs, and only that long: the unwind is
+    long enough for a SQLite write on a loaded runner, which 30 ms was not
+    (RMK-2145). A write made only once the unwind ran out would wait it out
+    and find no time left."""
     work = _Closer()
     sender = _ClosingSend("sender", work)
     stubborn = _IgnoresItsCut("stubborn")
     store = _CursorIgnoringItsCut(tmp_path / "r.db")
     kit = RoomKit(store=store)
+    kit.register_channel(_LongLastUnwind("last-unwind", monkeypatch, _ENDS_WITHIN))
     room_id = await _a_room(kit, sender)
     other = f"o-{uuid4().hex[:8]}"
     kit.register_channel(stubborn if stuck == "send" else SimpleChannel("stubborn"))
@@ -1640,8 +1685,14 @@ async def test_a_close_from_a_delivery_moves_its_cursor_while_cut_work_unwinds(
     try:
         await asyncio.wait_for(entered.wait(), 1)
         sender.kit = kit
+        store.moving = room_id
         work.go.set()
-        result = await asyncio.wait_for(kit.process_inbound(_said("Bye."), room_id=room_id), 2)
+        call = asyncio.ensure_future(kit.process_inbound(_said("Bye."), room_id=room_id))
+        # The cut work lets go once the closing room's cursor is moved, the
+        # close's last unwind under way.
+        await asyncio.wait_for(store.moved.wait(), 2)
+        store.release.set()
+        result = await asyncio.wait_for(call, 2)
         await asyncio.wait_for(work.closed.wait(), 2)
 
         same = SQLiteStore(tmp_path / "r.db")
