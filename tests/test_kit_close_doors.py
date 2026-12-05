@@ -300,6 +300,56 @@ async def test_a_message_opening_a_room_whose_created_hook_closes_the_kit_is_blo
     )
 
 
+async def test_a_close_from_a_task_a_created_hook_left_running_waits_for_the_creator() -> None:
+    """An ``ON_ROOM_CREATED`` hook starts a task and returns; the room's
+    creator then sends a message, held in its ``BEFORE_BROADCAST`` hook,
+    while that task closes the kit. The creation is over: the close spares
+    the task it is called from, never the creator's next call, which commits
+    within the grace, stored with ``kit_closed`` (RFC §12.10.4). The task
+    read the creator as held for good, and the close spared the message's
+    call, refused once the kit was sealed, nothing stored."""
+    store = InMemoryStore()
+    kit = RoomKit(store=store, close_grace=0.2)
+    kit.register_channel(SimpleChannel("sms"))
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "sms")
+    entered, release = asyncio.Event(), asyncio.Event()
+    spawned: list[asyncio.Task[None]] = []
+
+    @kit.hook(HookTrigger.ON_ROOM_CREATED, execution=HookExecution.ASYNC)
+    async def spawns(event: RoomEvent, context: RoomContext) -> None:
+        async def closes_later() -> None:
+            await entered.wait()
+            await kit.close()
+
+        spawned.append(asyncio.create_task(closes_later()))
+
+    @kit.hook(HookTrigger.BEFORE_BROADCAST)
+    async def holds(event: RoomEvent, context: RoomContext) -> HookResult:
+        entered.set()
+        await release.wait()
+        return HookResult.allow()
+
+    async def sends() -> Any:
+        await kit.create_room(room_id="r2")
+        message = InboundMessage(
+            channel_id="sms", sender_id="+15550001", content=TextContent(body="Hi")
+        )
+        return await kit.process_inbound(message, room_id="r1")
+
+    sending = asyncio.create_task(sends())
+    await asyncio.wait_for(entered.wait(), 1.0)
+    # A close that spared the message's call has returned by then, the kit
+    # sealed; one that waits for it is still waiting.
+    await asyncio.wait(spawned, timeout=0.05)
+    release.set()
+    result = await asyncio.wait_for(sending, 1.0)
+    await asyncio.wait_for(asyncio.gather(*spawned), 1.0)
+
+    assert result.event is not None and result.cancellation_reason == "kit_closed"
+    assert result.event.id in [event.id for event in await store.list_events("r1")]
+
+
 @pytest.mark.parametrize("door", ["start_room_recording", "create_room"])
 async def test_a_recording_whose_started_hook_closes_the_kit_is_refused(door: str) -> None:
     """An ``ON_RECORDING_STARTED`` hook, which the recording's start awaits,

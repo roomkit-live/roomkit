@@ -390,15 +390,20 @@ def awaited_by_the_current_task() -> Generator[None]:
     task awaits, read in :func:`held_runs`: a ``close()`` called from one of
     them neither waits for nor cuts that task, which cannot move on before
     they end (RFC §12.10.4): the hooks of an awaited trigger, which the
-    operation that fired them waits for (``ON_ROOM_CREATED``)."""
+    operation that fired them waits for (``ON_ROOM_CREATED``). Only while
+    it awaits them: once the block ends, a task they started and left
+    running reads the current task as held no more, and a ``close()`` it
+    calls waits for that task's later work as for any other."""
     task = asyncio.current_task()
     if task is None:
         yield
         return
-    token = _HELD_RUNS.set((*_HELD_RUNS.get(), [task]))
+    cell = [task]
+    token = _HELD_RUNS.set((*_HELD_RUNS.get(), cell))
     try:
         yield
     finally:
+        cell.clear()
         _HELD_RUNS.reset(token)
 
 
