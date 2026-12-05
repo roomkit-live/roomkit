@@ -1,0 +1,90 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-message-opening-a-room-whose-created-hook-closes-the-kit-is-blocked-with-kit-closed",
+  "title": "A message whose new room's ON_ROOM_CREATED hook closes the kit is blocked with the kit's close, the room stored, its room_created never emitted",
+  "rules": [
+    "§12.10.4",
+    "§10.1 step 2"
+  ],
+  "requirements": [
+    "RK-12.10.4-033",
+    "RK-12.10.4-072",
+    "RK-10.1-024"
+  ],
+  "notes": "The message names room r-new, which no room holds: the call opens it (§10.1 step 2), awaiting its ON_ROOM_CREATED hooks, and the kit's hook closes the kit. A close() called from that hook neither waits for nor cuts the call that awaits the room's opening (RK-12.10.4-072), whatever task the opening runs on: it runs to its end, seals the kit, and the hook's close returns. The call then resumes into the sealed kit: the room is stored by then, its room_created is refused, and the call is blocked with the close's reason, kit_closed, its event never written (RK-12.10.4-033). The close's grace is 20 s: a close that waited for the call would hold it past a call's 10 s. The store is the integrator's. Python: core/mixins/inbound.py _open_room_for, its opening run under the awaiting task (core/task_utils.py awaited_by_the_current_task).",
+  "setup": {
+    "kit": {
+      "store_owner": "integrator",
+      "close_grace_ms": 20000
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "closes",
+        "trigger": "on_room_created",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "room_id": "r-new"
+            },
+            "do": [
+              {
+                "call": "close",
+                "expect": {
+                  "result": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "r-new",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "event": null,
+          "blocked": true,
+          "reason": "kit_closed",
+          "cancellation_reason": "kit_closed"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "closes": [
+        {
+          "trigger": "on_room_created",
+          "room_id": "r-new"
+        }
+      ]
+    },
+    "framework_events": {
+      "r-new": []
+    },
+    "rooms": {
+      "r-new": {
+        "status": "active"
+      }
+    }
+  }
+}

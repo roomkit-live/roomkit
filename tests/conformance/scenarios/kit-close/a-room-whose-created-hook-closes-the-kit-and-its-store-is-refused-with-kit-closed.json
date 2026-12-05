@@ -1,0 +1,80 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-room-whose-created-hook-closes-the-kit-and-its-store-is-refused-with-kit-closed",
+  "title": "A room whose ON_ROOM_CREATED hook closes the kit, the store the kit owns released with it, is refused with the kit's close, never the store's error",
+  "rules": [
+    "§12.10.4",
+    "§9.3"
+  ],
+  "requirements": [
+    "RK-12.10.4-033",
+    "RK-12.10.4-072",
+    "RK-9.3-036"
+  ],
+  "notes": "The kit's ON_ROOM_CREATED hook closes the kit while room-2 is created. The creation awaits its ON_ROOM_CREATED hooks (RK-9.3-036), so a close() called from one of them neither waits for nor cuts the creation (RK-12.10.4-072): it runs to its end and seals the kit, and the hook's close returns. The creation then resumes into the sealed kit: the room is stored by then, and what it resumes, its room_created event, is refused with the close's error, kit_closed (RK-12.10.4-033). The close's grace is 20 s: a close that waited for the creation, then cut it, would hold the call past a call's 10 s. The store is the kit's, which the close releases: the creation is refused by the seal, never with the released store's own failure. kit-close/a-room-whose-created-hook-closes-the-kit-is-refused-with-kit-closed reads the same with a store the integrator owns.",
+  "setup": {
+    "kit": {
+      "store_owner": "kit",
+      "close_grace_ms": 20000
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "closes",
+        "trigger": "on_room_created",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "room_id": "room-2"
+            },
+            "do": [
+              {
+                "call": "close",
+                "expect": {
+                  "result": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "create_room",
+      "room": {
+        "id": "room-2"
+      },
+      "expect": {
+        "error": "kit_closed"
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "closes": [
+        {
+          "trigger": "on_room_created",
+          "room_id": "room-2"
+        }
+      ]
+    },
+    "framework_events": {
+      "room-2": []
+    },
+    "rooms": {
+      "room-2": {
+        "id": "room-2",
+        "status": "active"
+      }
+    }
+  }
+}

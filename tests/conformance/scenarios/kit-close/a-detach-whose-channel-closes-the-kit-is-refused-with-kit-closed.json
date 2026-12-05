@@ -1,0 +1,98 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-detach-whose-channel-closes-the-kit-is-refused-with-kit-closed",
+  "title": "A detach whose channel's on_room_detached closes the kit is refused with the kit's close, its binding removed, its announcement never made",
+  "rules": [
+    "§12.10.4",
+    "§6.1"
+  ],
+  "requirements": [
+    "RK-12.10.4-033",
+    "RK-12.10.4-072"
+  ],
+  "notes": "The room binds the transports sms and x; x's on_room_detached closes the kit. A close() called from the framework's own work (a channel's room callback) neither waits for that work nor cuts it (RK-12.10.4-072): it runs to its end and seals the kit. The detach then resumes into the sealed kit: by then it has recorded the detach and removed the binding, and x was told; its announcement, the ON_CHANNEL_DETACHED hooks and room_channel_detached, is the work it resumes, refused once the kit is sealed, never run against a resource being released (RK-12.10.4-033). The refusal is the close's error, kit_closed. The store is the integrator's, which the close leaves open. Python: core/mixins/channel_ops.py detach_channel, its announcement's room-context lease refused once the close sealed the kit (core/mixins/helpers.py _fire_lifecycle_hook, core/framework.py _resource_lease). kit-close/a-detach-whose-channel-closes-the-kit-and-its-store-is-refused-with-kit-closed reads the same with a store the kit owns.",
+  "setup": {
+    "kit": {
+      "store_owner": "integrator"
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "x",
+        "type": "sms",
+        "category": "transport",
+        "on_room_detached": [
+          {
+            "do": [
+              {
+                "call": "close",
+                "expect": {
+                  "result": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "x"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "detached",
+        "trigger": "on_channel_detached",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "detach_channel",
+      "room_id": "room-1",
+      "channel_id": "x",
+      "expect": {
+        "error": "kit_closed"
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "detached": []
+    },
+    "framework_events": {
+      "room-1": []
+    },
+    "room_callbacks": {
+      "room-1": {
+        "x": [
+          {
+            "call": "on_room_detached"
+          }
+        ]
+      }
+    },
+    "bindings": {
+      "room-1": {
+        "sms": {
+          "channel_id": "sms"
+        },
+        "x": null
+      }
+    }
+  }
+}

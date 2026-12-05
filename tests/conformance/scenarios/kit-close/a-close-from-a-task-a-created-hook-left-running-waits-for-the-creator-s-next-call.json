@@ -1,0 +1,119 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-close-from-a-task-a-created-hook-left-running-waits-for-the-creator-s-next-call",
+  "title": "A close from a task a room's ON_ROOM_CREATED hook left running waits for the next call of the room's creator, which commits within the grace",
+  "rules": [
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-12.10.4-051",
+    "RK-12.10.4-072"
+  ],
+  "notes": "room-2's ON_ROOM_CREATED hook spawns a task and returns: create_room returns the room. The same caller, the runner, then sends a message into room-1, whose BEFORE_BROADCAST hook holds it 500 ms, and the spawned task closes the kit 100 ms after the creation. The creation the hook ran in is over: the close spares the work of the task it is called from (RK-12.10.4-072), never the creator's next call, which it gives its grace. The message commits within the grace, stored, its delivery dropped, the call reading kit_closed (RK-12.10.4-051). Python: core/task_utils.py awaited_by_the_current_task holds the creator only while it awaits the hooks; it held it for good before, and the close spared the message's call, refused once the kit was sealed, nothing stored.",
+  "setup": {
+    "kit": {
+      "store_owner": "integrator",
+      "close_grace_ms": 1000
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "spawns",
+        "trigger": "on_room_created",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "room_id": "room-2"
+            },
+            "spawn": {
+              "delay_ms": 100,
+              "do": [
+                {
+                  "call": "close",
+                  "expect": {
+                    "result": null
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "holds",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "hi"
+            },
+            "delay_ms": 500
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "create_room",
+      "room": {
+        "id": "room-2"
+      },
+      "expect": {
+        "result": {
+          "id": "room-2"
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "event": {
+            "content": {
+              "body": "hi"
+            }
+          },
+          "cancellation_reason": "kit_closed"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "body": "hi"
+          }
+        }
+      ]
+    }
+  }
+}
