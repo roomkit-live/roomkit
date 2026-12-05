@@ -18,7 +18,7 @@ from uuid import uuid4
 
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.delivery import DeliveryOutcome
-from roomkit.models.enums import ChannelType
+from roomkit.models.enums import ChannelType, RoomStatus
 from roomkit.models.identity import Identity
 from roomkit.models.participant import Participant
 from roomkit.models.room import Room
@@ -400,6 +400,16 @@ def unkept_writes(
         held = await store.get_task(f"{room_id}-t1")
         return await store.update_task(held.model_copy(update={"metadata": {"v": char}}))
 
+    async def update_room_if_moved() -> Any:
+        # A compare that fails: the room is refused before it is compared.
+        room = await held_room()
+        return await store.update_room_if(
+            room.model_copy(update={"organization_id": f"o{char}"}),
+            status=RoomStatus.CLOSED,
+            paused_at=room.paused_at,
+            last_activity_at=room.timers.last_activity_at,
+        )
+
     def voice(**fields: Any) -> VoiceDeliveryRecord:
         given = {
             "room_id": room_id,
@@ -418,8 +428,13 @@ def unkept_writes(
         ),
         "update_room": (update_room, "a room's metadata"),
         "update_room_if": (update_room_if, "a room's organization_id"),
+        "update_room_if's failed compare": (update_room_if_moved, "a room's organization_id"),
         "patch_room_metadata": (
             lambda: store.patch_room_metadata(room_id, {"v": [char]}),
+            "a room's metadata",
+        ),
+        "patch_room_metadata of a room not held": (
+            lambda: store.patch_room_metadata(uuid4().hex, {"v": char}),
             "a room's metadata",
         ),
         "set_private_state": (

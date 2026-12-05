@@ -22,7 +22,12 @@ from roomkit.core.exceptions import (
     ParticipantNotFoundError,
     RoomAlreadyExistsError,
 )
-from roomkit.models._json_form import json_formed_results, json_formed_room_metadata
+from roomkit.models._json_form import (
+    json_formed_private_state,
+    json_formed_record,
+    json_formed_results,
+    json_formed_room_metadata,
+)
 from roomkit.models._kept_text import unkept_members, unkept_text
 from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelBinding
@@ -411,6 +416,10 @@ class ConversationStore(ABC):
         (:meth:`get_private_state`). This default writes the key in the
         room's metadata, where it was kept before.
         """
+        # Refused as the stores refuse it, by its own name (RMK-2564).
+        refuse_unkept("a room's private state", room_id=room_id, key=key)
+        if value is not None:
+            value = json_formed_private_state(value)
         _warn_private_state_in_metadata(self)
         if value is None:
             await self.patch_room_metadata(room_id, {}, unset=[key])
@@ -475,8 +484,10 @@ class ConversationStore(ABC):
         concurrently with it (shared across processes, or committing off the
         room lock) SHOULD override it with one transaction that holds the
         room's row from the comparison to the write, as the shipped stores
-        do.
+        do. A room holding a text no store keeps is refused before the
+        comparison, as the shipped stores refuse it (RMK-2564).
         """
+        room = json_formed_record(room)
         stored = await self.get_room(room.id)
         if stored is None or not room_holds(stored, status, paused_at, last_activity_at):
             return None
@@ -555,7 +566,8 @@ class ConversationStore(ABC):
         shared across processes MUST override this with a single storage-level
         partial update (e.g. a JSONB merge).
         """
-        # Refused as the SQL stores refuse it, whether the room is held or not.
+        # Refused as the SQL stores refuse it, whether the room is held or not;
+        # the keys *unset* removes are not written, so not read (RMK-2564).
         patch = json_formed_room_metadata(patch)
         room = await self.get_room(room_id)
         if room is None:
