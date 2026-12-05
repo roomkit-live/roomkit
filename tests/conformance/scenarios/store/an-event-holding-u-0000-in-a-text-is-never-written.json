@@ -1,0 +1,239 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/an-event-holding-u-0000-in-a-text-is-never-written",
+  "title": "A store refuses each write of an event holding the character U+0000 in any of its texts, a map's key included, and a delivery record holding one, writing nothing and taking no index",
+  "rules": [
+    "§14.3"
+  ],
+  "notes": "Python: tests/test_store_binding_contract.py::test_a_text_a_store_cannot_keep_is_never_written (RMK-2543, HITL ba05cb9d); roomkit-rs testing::check_conversation_store. Postgres keeps no U+0000, in a text column or a JSON document; the in-memory stores and SQLite kept it. The writes are an add, an add at the next index, two commits (a metadata key, an idempotency key), an update, a change's target written alone, a commit's target and a delivery record; after them the room holds the first event alone, unchanged, and its next index is 1. A lone surrogate, which only a Python text can hold, is the Python test's alone.",
+  "steps": [
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "kept"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "as": "kept",
+      "expect": {
+        "result": {
+          "index": 0
+        }
+      }
+    },
+    {
+      "call": "store.add_event",
+      "event": {
+        "room_id": "room-1",
+        "index": 7,
+        "content": {
+          "type": "text",
+          "body": "a\u0000b"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.add_event_auto_index",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "added"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "metadata": {
+          "note": "x\u0000"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "committed"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "metadata": {
+          "k\u0000": 1
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "keyed"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": "k\u0000"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.update_event",
+      "event": {
+        "id": "$kept",
+        "room_id": "room-1",
+        "index": 0,
+        "content": {
+          "type": "text",
+          "body": "updated"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "channel_data": {
+          "extra": {
+            "e": "\u0000"
+          }
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.write_change_target",
+      "room_id": "room-1",
+      "target": {
+        "id": "$kept",
+        "index": 0,
+        "content": {
+          "type": "text",
+          "body": "alone\u0000"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "type": "edit",
+        "content": {
+          "type": "edit",
+          "target_event_id": "$kept",
+          "new_content": {
+            "type": "text",
+            "body": "edited\u0000"
+          }
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "target": {
+        "id": "$kept",
+        "index": 0,
+        "content": {
+          "type": "text",
+          "body": "edited\u0000"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.record_delivery_results",
+      "room_id": "room-1",
+      "event_id": "$kept",
+      "results": {
+        "sms": {
+          "status": "failed",
+          "error": "down\u0000"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "$kept",
+      "expect": {
+        "result": {
+          "content": {
+            "body": "kept"
+          },
+          "delivery_results": {
+            "sms": {
+              "$absent": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "store.add_event_auto_index",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "next"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "expect": {
+        "result": {
+          "index": 1
+        }
+      }
+    }
+  ]
+}
