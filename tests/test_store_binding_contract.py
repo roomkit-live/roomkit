@@ -1123,6 +1123,34 @@ async def test_a_rewrite_to_a_free_key_moves_the_event_s_key(
         await store.delete_room(room.id)
 
 
+async def test_a_change_under_the_key_its_target_takes_is_refused(
+    contract_store: ConversationStore,
+) -> None:
+    """RFC §13.4, §14.3: a change whose own key is the one its commit gives
+    its target, under the same channel, would leave two events under one
+    key: the whole commit is refused, nothing of it written."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        target = await store.commit_event(
+            room.id, make_event(room_id=room.id, body="v1", idempotency_key="k1")
+        )
+        edit, edited = _edit_of(target, "v2")
+        edit = edit.model_copy(update={"idempotency_key": "k2"})
+
+        with pytest.raises(IdempotencyKeyTakenError):
+            await store.commit_event(
+                room.id, edit, target=edited.model_copy(update={"idempotency_key": "k2"})
+            )
+
+        stored = await store.get_event(target.id)
+        assert stored is not None
+        assert (stored.idempotency_key, stored.content) == ("k1", TextContent(body="v1"))
+        assert [e.id for e in await store.list_events(room.id)] == [target.id]
+    finally:
+        await store.delete_room(room.id)
+
+
 async def test_a_delete_marks_its_target_s_edits_deleted(
     contract_store: ConversationStore,
 ) -> None:

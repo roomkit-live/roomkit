@@ -50,6 +50,19 @@ from roomkit.store.base import (
 )
 
 
+def _refuse_the_key_its_target_takes(change: RoomEvent, target: RoomEvent) -> None:
+    """Refuse *change* when its key, under its channel, is the one its
+    commit gives *target* (RFC §13.4): the two would hold one key, which
+    the key index, read before the target's rewrite, does not show yet."""
+    if (
+        change.idempotency_key
+        and target.id != change.id
+        and (target.source.channel_id, target.idempotency_key)
+        == (change.source.channel_id, change.idempotency_key)
+    ):
+        raise key_taken(change)
+
+
 class InMemoryStore(ConversationStore):
     """Dict-based in-memory store for development and testing.
 
@@ -801,6 +814,7 @@ class InMemoryStore(ConversationStore):
         async with self._lock_for(room_id):
             self._refuse_taken_key(room_id, event)
             if target is not None:
+                _refuse_the_key_its_target_takes(event, target)
                 stored = self._events.get(target.id)
                 if stored is None or stored.room_id != room_id:
                     raise target_gone(target)
