@@ -22,6 +22,7 @@ from roomkit.core.exceptions import (
     ParticipantNotFoundError,
     RoomAlreadyExistsError,
 )
+from roomkit.models._json_form import without_json_form
 from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventType, RoomStatus
@@ -187,10 +188,13 @@ def index_taken(event: RoomEvent) -> EventIndexTakenError:
 def refuse_mistyped(*events: RoomEvent | None) -> None:
     """Refuse a write of an event one of whose members holds a type it does
     not take, which only an assignment after its construction can put there
-    (RFC §5.4, §14.3): the ``ValueError`` names the member, what it takes
-    and the JSON type it got, never the value; nothing is written."""
+    (RFC §5.4, §14.3), or whose metadata or channel data's ``extra`` holds
+    a value with no JSON form (§1.4): the ``ValueError`` names the member
+    and the type it got, never the value; nothing is written."""
     for event in events:
-        if event is not None and (refusal := mistyped_member(event)) is not None:
+        if event is None:
+            continue
+        if (refusal := mistyped_member(event) or without_json_form(event)) is not None:
             raise ValueError(refusal)
 
 

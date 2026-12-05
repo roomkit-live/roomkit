@@ -3,6 +3,7 @@ timeline rules every store keeps alike."""
 
 from __future__ import annotations
 
+import math
 import os
 import sqlite3
 from collections.abc import AsyncIterator
@@ -1279,6 +1280,13 @@ async def test_an_event_at_a_held_index_is_refused(contract_store: ConversationS
         await contract_store.delete_room(room.id)
 
 
+class _Secret:
+    """A value JSON has no form for, whose text no refusal shows."""
+
+    def __repr__(self) -> str:
+        return "s3cr3t"
+
+
 # A member an assignment after construction set to a type it does not
 # take: where it sits, its name, the value, and the store's refusal. The
 # channel data itself is refused when it is no ChannelData, even a dict
@@ -1330,6 +1338,31 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         "channel data's key \"thread_id\" is its member's, which takes a text or null,"
         " not a value of type bytes",
     ),
+    # A value with no JSON form nested in metadata or extra (RFC §1.4).
+    "metadata's object": (
+        "event",
+        "metadata",
+        {"token": [_Secret()]},
+        "an event's metadata holds a value of type _Secret, which has no JSON form",
+    ),
+    "extra's object": (
+        "channel_data",
+        "extra",
+        {"raw": {"token": _Secret()}},
+        'channel data\'s key "extra" holds a value of type _Secret, which has no JSON form',
+    ),
+    "metadata's NaN": (
+        "event",
+        "metadata",
+        {"score": math.nan},
+        "an event's metadata holds a non-finite number, which has no JSON form",
+    ),
+    "extra's infinity": (
+        "channel_data",
+        "extra",
+        {"score": -math.inf},
+        'channel data\'s key "extra" holds a non-finite number, which has no JSON form',
+    ),
 }
 
 
@@ -1349,9 +1382,12 @@ async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
     member that does not take it (no stored model checks an assignment) is
     refused by each write of an event: an add, an add at the next index, a
     commit, a commit's target, an update and a change's target written
-    alone. Each raises ``ValueError`` naming the member, what it takes and
-    the JSON type it got, never the value; nothing is written and no index
-    taken. The words are roomkit-rs's."""
+    alone. So is a value with no JSON form nested in metadata or channel
+    data's ``extra`` (§1.4), which the three stores kept, wrote as null or
+    refused with the value in their words. Each raises ``ValueError``
+    naming the member, what it takes and the JSON type it got, never the
+    value; nothing is written and no index taken. The words of a member are
+    roomkit-rs's."""
     refusal = _MISTYPED[mistype][3]
     room = await contract_store.create_room(Room(id=uuid4().hex))
     try:
