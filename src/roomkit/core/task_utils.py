@@ -8,7 +8,7 @@ import contextvars
 import inspect
 import logging
 import weakref
-from collections.abc import Awaitable, Callable, Coroutine, Iterable
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Iterable
 from typing import Any, Protocol
 
 from roomkit.core.exceptions import KitClosedError
@@ -382,6 +382,24 @@ def held_runs() -> tuple[asyncio.Task[Any], ...]:
     """The kit-held runs (:func:`hold_task`) the current code runs under: a
     ``close()`` called from one of them must not wait for it."""
     return tuple(task for cell in _HELD_RUNS.get() for task in cell)
+
+
+@contextlib.contextmanager
+def awaited_by_the_current_task() -> Generator[None]:
+    """Within it, the tasks the current code starts are work the current
+    task awaits, read in :func:`held_runs`: a ``close()`` called from one of
+    them neither waits for nor cuts that task, which cannot move on before
+    they end (RFC §12.10.4): the hooks of an awaited trigger, which the
+    operation that fired them waits for (``ON_ROOM_CREATED``)."""
+    task = asyncio.current_task()
+    if task is None:
+        yield
+        return
+    token = _HELD_RUNS.set((*_HELD_RUNS.get(), [task]))
+    try:
+        yield
+    finally:
+        _HELD_RUNS.reset(token)
 
 
 class Callers:

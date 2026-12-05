@@ -1324,6 +1324,16 @@ class RoomKit(
                 "before the close's unwind ran out"
             )
 
+    def _refuse_once_sealed(self) -> None:
+        """Refuse, with :class:`KitClosedError`, work that resumes once the
+        shutdown has sealed the store and the lock manager: it would run
+        against resources that are being released (RFC §12.10.4)."""
+        if self._resource_leases_sealed:
+            raise KitClosedError(
+                "RoomKit.close() has sealed the store and the lock manager; an operation "
+                "arriving now would run against resources that are being released"
+            )
+
     @contextlib.contextmanager
     def _resource_lease(
         self, operation: str, *, read: bool = False
@@ -1358,11 +1368,7 @@ class RoomKit(
         if self._resource_leases_sealed and read:
             yield
             return
-        if self._resource_leases_sealed:
-            raise KitClosedError(
-                "RoomKit.close() has sealed the store and the lock manager; an operation "
-                "arriving now would run against resources that are being released"
-            )
+        self._refuse_once_sealed()
         released = asyncio.Event()
         self._resource_leases[released] = operation
         try:

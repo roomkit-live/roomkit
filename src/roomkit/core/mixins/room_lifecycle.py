@@ -152,6 +152,9 @@ class RoomLifecycleMixin(HelpersMixin):
             ValueError: *room_id* holds a NUL character, which starts the
                 keys of the kit's other locks in a shared lock manager
                 (RFC §13.5).
+            KitClosedError: An ``ON_ROOM_CREATED`` hook closed the kit: the
+                room is stored, its ``room_created`` event never emitted
+                (RFC §12.10.4).
         """
         if room_id is not None and "\x00" in room_id:
             raise ValueError("A room id holds no NUL character")
@@ -192,6 +195,10 @@ class RoomLifecycleMixin(HelpersMixin):
             message=f"Room {room.id} created",
             data={"room_id": room.id},
         )
+        # A close called from one of those hooks spares the creation, which
+        # awaits them, and runs to its end: what the creation resumes is
+        # refused (RFC §12.10.4).
+        self._refuse_once_sealed()
         await self._emit_framework_event(
             "room_created", room_id=room.id, data={"room_id": room.id}
         )

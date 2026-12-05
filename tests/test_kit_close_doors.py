@@ -36,6 +36,7 @@ from roomkit import (
     HookExecution,
     HookTrigger,
     HostChannel,
+    KitClosedError,
     MockConferenceBackend,
     RealtimeVoiceChannel,
     RoomKit,
@@ -234,6 +235,33 @@ async def test_a_close_from_a_held_run_does_not_wait_for_it() -> None:
 
     hold_task(kit, run())
     await asyncio.wait_for(closed.wait(), timeout=5.0)
+
+
+async def test_a_room_whose_created_hook_closes_the_kit_is_refused() -> None:
+    """An ``ON_ROOM_CREATED`` hook, which the room's creation awaits, closes
+    the kit: the close spares the creation and returns at once, and the
+    creation it resumes is refused with the close's error, the room stored
+    and its ``room_created`` never emitted (RFC §12.10.4). The close waited
+    out its grace for the creation, then cut it, cancelling itself."""
+    store = InMemoryStore()
+    kit = RoomKit(store=store, close_grace=5.0)
+    closed: list[str] = []
+    announced: list[str | None] = []
+
+    @kit.hook(HookTrigger.ON_ROOM_CREATED, execution=HookExecution.ASYNC)
+    async def closes(event: RoomEvent, context: RoomContext) -> None:
+        await kit.close()
+        closed.append("returned")
+
+    @kit.on("room_created")
+    async def created(event: Any) -> None:
+        announced.append(event.room_id)
+
+    with pytest.raises(KitClosedError) as refused:
+        await asyncio.wait_for(kit.create_room(room_id="r"), 1.0)
+
+    assert type(refused.value) is KitClosedError
+    assert (closed, announced, await store.get_room("r") is not None) == (["returned"], [], True)
 
 
 @pytest.mark.in_process(

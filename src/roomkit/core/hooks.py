@@ -24,6 +24,7 @@ from roomkit.core._reentrance import (
 from roomkit.core.exceptions import ReentryLoopCapError
 from roomkit.core.locks import lent_while_it_runs, unlocked_context
 from roomkit.core.task_utils import (
+    awaited_by_the_current_task,
     spared_by_close,
     start_named,
     under_no_held_run,
@@ -1621,14 +1622,17 @@ class HookEngine:
         reports the operation, comes once they have ended, at once when
         none is registered."""
         if trigger in AWAITED_TRIGGERS:
-            await self.run_async_hooks(
-                room_id,
-                trigger,
-                event,
-                context,
-                budget=budget,
-                skip_event_filter=skip_event_filter,
-            )
+            # The operation that fired them waits for them: a close() one of
+            # them calls spares it (RFC §12.10.4).
+            with awaited_by_the_current_task():
+                await self.run_async_hooks(
+                    room_id,
+                    trigger,
+                    event,
+                    context,
+                    budget=budget,
+                    skip_event_filter=skip_event_filter,
+                )
         elif self._start_async_hooks(
             room_id,
             trigger,

@@ -211,6 +211,7 @@ class HelpersMixin:
     _decided_writes: set[asyncio.Task[Any]]  # writes past a decision — set by RoomKit.__init__
     _persistence_policy: Any  # PersistencePolicy | None — set by RoomKit.__init__
     _resource_lease: Any  # RoomKit._resource_lease — the close()-ordering hold on the store
+    _refuse_once_sealed: Any  # RoomKit's — refuses work that resumes once the close sealed it
     _ensure_status_bus_subscribed: Any  # RoomKit's — the StatusBus listened to from now on
     _lanes: Any  # RoomLaneRegistry — set by RoomKit.__init__
     _cascades: Cascades  # the deliveries the kit's close cuts — set by RoomKit.__init__
