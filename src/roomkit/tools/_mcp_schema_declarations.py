@@ -7,7 +7,7 @@ schema. Elsewhere, engines resolve by rules of their own, and would check a
 result apart. So a schema is invalid where:
 
 - a subschema written where the dialect writes none, which a reference's
-  JSON pointer reaches or which one it reaches applies in place, writes an
+  JSON pointer reaches or which one it reaches applies, writes an
   identifier: ``referencing`` does not hold it, while each engine resolves
   references from it, and the engines that crawl more places than
   ``referencing`` hold it (:func:`outside_subschemas`);

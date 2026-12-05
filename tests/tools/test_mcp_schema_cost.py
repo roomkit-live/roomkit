@@ -626,7 +626,7 @@ def test_a_long_name_above_many_subschemas_fails_the_call() -> None:
 
 # Each schema whose references two engines would resolve apart, and why it
 # is invalid: an identifier written where the dialect writes no subschema,
-# in a subschema a reference reaches or one it applies in place; one anchor
+# in a subschema a reference reaches or one it applies; one anchor
 # declared twice in one resource.
 _APART = {
     "an-identifier-under-an-unknown-keyword": (

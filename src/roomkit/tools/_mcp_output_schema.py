@@ -20,7 +20,7 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   it;
 - an identifier or an anchor declares something only where the dialect
   writes subschemas: an identifier written elsewhere, in a subschema a
-  reference's JSON pointer reaches or one that subschema applies in place,
+  reference's JSON pointer reaches or one that subschema applies,
   or one anchor name two subschemas of one resource declare, invalidates
   the schema
   (:mod:`~roomkit.tools._mcp_schema_declarations`);
