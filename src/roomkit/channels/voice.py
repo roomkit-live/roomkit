@@ -1791,12 +1791,19 @@ class VoiceChannel(
         transport that detected the speech itself keeps its own capture.
         """
         self._cancel_barge_in_confirmation(session.id)
-        self._schedule(
+        task = self._schedule(
             self._confirm_barge_in(
                 session, room_id, delay_ms, onset=_clock.monotonic_ns(), from_vad=from_vad
             ),
             name=f"barge_in_confirm:{session.id}",
         )
+        # Listed now, not when it starts: a second arm in the same loop turn
+        # (a VAD onset and the transport's report of the same speech) cancels
+        # it before it runs, and one look judges the speech. Armed off the
+        # loop, the task does not exist yet: it lists itself as it starts.
+        if task is not None:
+            with self._state_lock:
+                self._confirm_tasks[session.id] = task
 
     def _cancel_barge_in_confirmation(self, session_id: str) -> None:
         with self._state_lock:
@@ -2064,6 +2071,12 @@ class VoiceChannel(
                 speech_duration_ms,
                 session.id,
             )
+            # Decided: no longer the look a new arm replaces. Cancelled while
+            # its cut waits on the ON_BARGE_IN hooks, it would leave the reply
+            # claimed and playing for good (RMK-2587).
+            with self._state_lock:
+                if self._confirm_tasks.get(session.id) is task:
+                    self._confirm_tasks.pop(session.id, None)
             if from_vad:
                 # Confirmed: the segment is the user talking, not echo. Let it
                 # through and capture it, unless SEMANTIC already does.
@@ -2163,18 +2176,31 @@ class VoiceChannel(
         # called _start_stt_stream (which cancels + replaces the old one)
         # before scheduling this barge-in task.  Cancelling again would
         # destroy the *new* stream that's collecting the user's utterance.
-        if self._framework.hook_engine.has_hooks(HookTrigger.ON_BARGE_IN):
-            # The hooks run as the kit's work, which its close gives the
-            # grace; the cut of the playback waits for them, and stays the
-            # channel's, which its close cuts (RFC §12.10.4).
-            hooks = self._create_task(
-                self._fire_barge_in_hook(session, playback, room_id),
-                f"barge_in_hook:{session.id}",
-                kit_work=True,
-            )
-            await asyncio.wait({hooks})
+        try:
+            if self._framework.hook_engine.has_hooks(HookTrigger.ON_BARGE_IN):
+                # The hooks run as the kit's work, which its close gives the
+                # grace; the cut of the playback waits for them, and stays the
+                # channel's, which its close cuts (RFC §12.10.4).
+                hooks = self._create_task(
+                    self._fire_barge_in_hook(session, playback, room_id),
+                    f"barge_in_hook:{session.id}",
+                    kit_work=True,
+                )
+                await asyncio.wait({hooks})
+        except asyncio.CancelledError:
+            # Cancelled while the hooks ran: the claimed playback is still cut,
+            # in a task of the channel's own shielded from this cancellation,
+            # or it would stay claimed and playing for good (RMK-2587).
+            cut = self._create_task(self._interrupt_claimed(session), f"barge_in_cut:{session.id}")
+            await asyncio.shield(cut)
+            raise
         # The playback is claimed: it is cut even when the hooks could not
-        # run, or nothing would ever interrupt it again.
+        # run, or nothing would ever interrupt it again. Inline, so it leaves
+        # the session in the claim's step when no hook runs.
+        await self._interrupt_claimed(session)
+
+    async def _interrupt_claimed(self, session: VoiceSession) -> None:
+        """Cut the playback a barge-in claimed."""
         try:
             await self.interrupt(session, reason="barge_in")
         except Exception:

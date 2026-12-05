@@ -311,6 +311,107 @@ class TestVadMode:
 
         assert seen["judged"] == [("ok", 60.0)]
 
+    async def test_a_vad_onset_and_a_transport_report_take_one_look(
+        self, clock: VirtualClock
+    ) -> None:
+        """A VAD onset over a reply and the transport's report of the same
+        speech, in one loop turn, arm one second look: the later arm cancels
+        the earlier before it runs, so one look judges the speech and cuts
+        (RMK-2587)."""
+        kit, channel, session, backend, seen = await _room(
+            _ScriptedSTT(),
+            vad=True,
+            transcript_wait_ms=200,
+            capabilities=VoiceCapability.BARGE_IN,
+        )
+
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
+        for _ in range(10):  # 200 ms of speech, no words
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+        await backend.simulate_barge_in(session)  # the transport's report, same turn
+        await clock.advance(0)  # the looks armed start
+        assert clock.pending() == 1, "two second looks"
+
+        await clock.advance(200)
+        await _closed(kit, channel)
+
+        assert len(seen["judged"]) == 1
+        assert len(seen["barge_in"]) == 1
+
+    @pytest.mark.parametrize(
+        "slow_trigger",
+        [HookTrigger.ON_SPEECH_START, HookTrigger.ON_BARGE_IN],
+        ids=["before the claim", "after the claim"],
+    )
+    async def test_an_arm_while_a_cut_runs_its_hooks_ends_the_reply(
+        self, clock: VirtualClock, slow_trigger: HookTrigger
+    ) -> None:
+        """A second arm while a decided look's cut waits on a slow hook, before
+        or after it claims the reply, does not cancel the cut: the reply ends
+        once the hook does, not at the second look, and no claim stays taken
+        on a reply that plays on (RMK-2587)."""
+        kit, channel, session, backend, seen = await _room(
+            _ScriptedSTT(),
+            vad=True,
+            transcript_wait_ms=200,
+            capabilities=VoiceCapability.BARGE_IN,
+        )
+        gate, entered = asyncio.Event(), asyncio.Event()
+
+        @kit.hook(slow_trigger, HookExecution.ASYNC)
+        async def slow(event: Any, context: Any) -> None:
+            entered.set()
+            await gate.wait()
+
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
+        for _ in range(10):  # 200 ms of speech, no words
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+        await _second_look(clock)
+        await clock.advance(200)  # the look decides and cuts; the slow hook runs
+        async with asyncio.timeout(2):
+            await entered.wait()
+        await backend.simulate_barge_in(session)  # a second arm meanwhile
+        gate.set()
+        await clock.advance(0)  # the hook ends, the second look has not come
+
+        assert session.id not in channel._playing_sessions  # noqa: SLF001
+        await clock.advance(400)  # the second look falls due, finds no reply
+        await _closed(kit, channel)
+
+    async def test_a_cut_cancelled_while_its_hooks_run_still_ends_the_reply(
+        self, clock: VirtualClock
+    ) -> None:
+        """A decided look cancelled while its ON_BARGE_IN hooks run (a close,
+        any canceller) still cuts the reply it claimed: the cut is shielded
+        from that cancellation (RMK-2587)."""
+        kit, channel, session, backend, seen = await _room(
+            _ScriptedSTT(), vad=True, transcript_wait_ms=200
+        )
+        gate, entered = asyncio.Event(), asyncio.Event()
+
+        @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+        async def slow(event: Any, context: Any) -> None:
+            entered.set()
+            await gate.wait()
+
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
+        for _ in range(10):  # 200 ms of speech, no words
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+        await _second_look(clock)
+        await clock.advance(200)  # the look decides and cuts; its hooks run
+        async with asyncio.timeout(2):
+            await entered.wait()
+        looks = [
+            t for t in channel._scheduled_tasks if t.get_name().startswith("barge_in_confirm")
+        ]  # noqa: SLF001
+        for look in looks:
+            look.cancel()
+        gate.set()
+        await clock.advance(0)  # what the cancellation leaves runs
+
+        assert session.id not in channel._playing_sessions  # noqa: SLF001
+        await _closed(kit, channel)
+
 
 class TestContinuousMode:
     async def test_energy_does_not_cut_a_recognized_backchannel(self, clock: VirtualClock) -> None:
