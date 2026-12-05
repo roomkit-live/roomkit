@@ -13,6 +13,7 @@ import pytest
 
 from roomkit import RoomKit, TransportChannel
 from roomkit._media import text_form
+from roomkit.channels._mark_copies import compile_mark_patterns
 from roomkit.channels.ai import AIChannel
 from roomkit.channels.base import Channel
 from roomkit.models.channel import ChannelBinding, ChannelCapabilities, ChannelOutput
@@ -113,6 +114,14 @@ def _delete(target: RoomEvent) -> DeleteContent:
     return DeleteContent(target_event_id=target.id, delete_type=DeleteType.SENDER)
 
 
+@pytest.fixture
+async def marks_compiled() -> None:
+    """The patterns of the marks an agent compiles as it is attached (RFC
+    §6.4), compiled before the test: once a process, they take over a
+    second, which is no part of what the test checks."""
+    await compile_mark_patterns()
+
+
 class TestTheIdsAreKept:
     async def test_a_success_keeps_the_ids_of_a_channel_that_changes_by_them(self) -> None:
         """Only its: a channel that changes by the event's id, or none,
@@ -130,7 +139,7 @@ class TestTheIdsAreKept:
         assert recorded["provider_message_id"] == "m1"
         assert recorded["provider_result"]["metadata"]["sent_message_ids"] == ["m1", "m2"]
 
-    async def test_an_agent_s_response_keeps_them_too(self) -> None:
+    async def test_an_agent_s_response_keeps_them_too(self, marks_compiled: None) -> None:
         """A response's set records no failure (RFC §5.13), and still keeps
         the ids a later change of the response needs."""
         platform = Platform(_sent("m1"))

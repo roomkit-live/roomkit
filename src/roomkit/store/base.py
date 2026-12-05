@@ -276,7 +276,9 @@ class ConversationStore(ABC):
     by default, as the default record reads the event and writes it back
     whole: the ids are then recorded under the room lock once the set has
     left its place, and a change right behind the message takes its text
-    form. A store whose record writes the map alone says so."""
+    form. A store whose record writes the map alone says so; a subclass
+    that overrides :meth:`record_delivery_results` with a read of the event
+    and a rewrite of it sets it back to False."""
 
     async def get_voice_delivery(self, room_id: str, key_hash: str) -> VoiceDeliveryRecord | None:
         """Read an injection reservation; unsupported stores fail before sending."""

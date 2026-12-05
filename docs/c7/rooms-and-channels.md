@@ -540,6 +540,13 @@ the provider's `send()` natively, those ids in the change's
 
 Any other change, or a change of a message whose delivery kept no id (sent
 before, through another channel, or never sent), reaches it as its text form.
+The ids are recorded before the room's next delivery on a store whose
+`ConversationStore.records_delivery_results_alone` is true (`InMemoryStore`,
+`SQLiteStore`, `PostgresStore`); on any other store, under the room lock once
+the delivery is over, and a change made right behind the message then takes
+its text form. A store of your own whose `record_delivery_results` writes the
+map in one write says so; one that reads the event and rewrites it leaves it
+false.
 
 ```python
 from roomkit import EventType, TextContent
