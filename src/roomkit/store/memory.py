@@ -501,17 +501,23 @@ class InMemoryStore(ConversationStore):
         if held is not None and held != event.id:
             raise key_taken(event)
 
-    def _refuse_the_change_s_key(
+    def _refuse_the_commit(
         self, room_id: str, change: RoomEvent, target: RoomEvent | None
     ) -> None:
-        """Refuse *change* when its channel's key is held in *room_id* by
-        another event once its commit has rewritten *target*, before anything
-        is written (RFC §13.4, §14.3): the commit is one write, and at its end
-        each key is held by one event. A key the target gives up in the
-        commit is the change's to take; the one the target takes is not."""
+        """Refuse *change*'s commit before anything is written, in the order
+        SQLite and Postgres refuse it: its *target* first, gone from
+        *room_id* (RFC §14.3) or rewritten onto what another event holds,
+        then the change's key as the keys stand once the target is rewritten
+        (RFC §13.4): the commit is one write, and at its end each key is
+        held by one event. A key the target gives up in the commit is the
+        change's to take; the one the target takes is not."""
         if target is None:
             self._refuse_taken_key(room_id, change)
             return
+        stored = self._events.get(target.id)
+        if stored is None or stored.room_id != room_id:
+            raise target_gone(target)
+        self._refuse_the_rewrite(target)
         _refuse_the_key_its_target_takes(change, target)
         if not change.idempotency_key:
             return
@@ -548,13 +554,23 @@ class InMemoryStore(ConversationStore):
         return self._rewrite(event)
 
     def _rewrite(self, event: RoomEvent) -> RoomEvent:
-        """Write *event* over its stored row (:meth:`_rewritten`), refused
-        before anything is written at a key its channel holds for another
-        event (RFC §13.4) or at an index another event holds (RFC §8.1). A
-        rewrite that moves the event's index keeps the room's next index past
-        it, as SQLite's does: every index held stays below it."""
+        """Write *event* over its stored row (:meth:`_write_the_rewrite`),
+        refused before anything is written (:meth:`_refuse_the_rewrite`)."""
+        self._refuse_the_rewrite(event)
+        return self._write_the_rewrite(event)
+
+    def _refuse_the_rewrite(self, event: RoomEvent) -> None:
+        """Refuse a rewrite of *event*'s stored row at a key its channel
+        holds for another event (RFC §13.4), then at an index another event
+        holds (RFC §8.1)."""
         self._refuse_taken_key(event.room_id, event)
         self._refuse_held_index(event)
+
+    def _write_the_rewrite(self, event: RoomEvent) -> RoomEvent:
+        """Write *event* over its stored row (:meth:`_rewritten`), its
+        refusals read already. A rewrite that moves the event's index keeps
+        the room's next index past it, as SQLite's does: every index held
+        stays below it."""
         stored = self._events.get(event.id)
         event = self._rewritten(event)
         self._events[event.id] = event
@@ -830,12 +846,9 @@ class InMemoryStore(ConversationStore):
         event = json_formed(event)
         target = json_formed(target)
         async with self._lock_for(room_id):
-            self._refuse_the_change_s_key(room_id, event, target)
+            self._refuse_the_commit(room_id, event, target)
             if target is not None:
-                stored = self._events.get(target.id)
-                if stored is None or stored.room_id != room_id:
-                    raise target_gone(target)
-                self._rewrite(target)
+                self._write_the_rewrite(target)
             if target is not None and deletes_edits(event, target):
                 self._mark_edits_deleted_now(room_id, target.id)
             events = self._room_events.setdefault(room_id, [])

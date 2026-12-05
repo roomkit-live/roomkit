@@ -1215,6 +1215,73 @@ async def test_a_change_takes_the_key_its_target_gives_up_in_its_commit(
         await store.delete_room(room.id)
 
 
+@pytest.mark.parametrize(
+    ("change_key", "target_is", "refused", "named"),
+    [
+        ("k1", "gone", EventNotFoundError, None),
+        ("k1", "at_a_held_index", EventIndexTakenError, None),
+        ("k1", "under_a_held_key", IdempotencyKeyTakenError, "'k5'"),
+        ("k2", "gone", EventNotFoundError, None),
+        ("k2", "at_a_held_index", EventIndexTakenError, None),
+    ],
+    ids=[
+        "held-key-gone-target",
+        "held-key-target-at-a-held-index",
+        "held-key-target-under-a-held-key",
+        "key-its-target-takes-gone-target",
+        "key-its-target-takes-target-at-a-held-index",
+    ],
+)
+async def test_a_change_s_target_is_refused_before_its_key(
+    contract_store: ConversationStore,
+    change_key: str,
+    target_is: str,
+    refused: type[Exception],
+    named: str | None,
+) -> None:
+    """RFC §13.4, §14.3: a change's commit refuses its target first, gone
+    from the room or rewritten onto what another event holds, then the
+    change's own key, held by another event (k1) or the one its commit
+    gives its target (k2): every store gives the same error, nothing
+    written."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        for body, key in (("holder", "k1"), ("other", "k5")):
+            await store.commit_event(
+                room.id, make_event(room_id=room.id, body=body, idempotency_key=key)
+            )
+        target = await store.commit_event(
+            room.id, make_event(room_id=room.id, body="v1", idempotency_key="kt")
+        )
+        if target_is == "gone":
+            target = make_event(room_id=room.id, body="v1")
+        edit, edited = _edit_of(target, "v2")
+        rewrite: dict[str, Any] = {
+            "gone": {},
+            "at_a_held_index": {"index": 0},
+            "under_a_held_key": {"idempotency_key": "k5"},
+        }[target_is]
+        if change_key == "k2":
+            rewrite["idempotency_key"] = "k2"
+
+        with pytest.raises(refused, match=named):
+            await store.commit_event(
+                room.id,
+                edit.model_copy(update={"idempotency_key": change_key}),
+                target=edited.model_copy(update=rewrite),
+            )
+
+        timeline = await store.list_events(room.id, offset=0, limit=10)
+        assert [(e.index, e.idempotency_key, e.content) for e in timeline] == [
+            (0, "k1", TextContent(body="holder")),
+            (1, "k5", TextContent(body="other")),
+            (2, "kt", TextContent(body="v1")),
+        ]
+    finally:
+        await store.delete_room(room.id)
+
+
 async def test_a_delete_marks_its_target_s_edits_deleted(
     contract_store: ConversationStore,
 ) -> None:
