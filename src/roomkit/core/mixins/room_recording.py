@@ -13,7 +13,7 @@ from __future__ import annotations
 import logging
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
-from roomkit.core.exceptions import RoomClosedError, RoomNotFoundError
+from roomkit.core.exceptions import KitClosedError, RoomClosedError, RoomNotFoundError
 from roomkit.core.mixins.helpers import HelpersMixin, _refuses_writes
 from roomkit.models.enums import HookTrigger
 from roomkit.recorder.feed import RoomRecordingFeed
@@ -204,9 +204,17 @@ class RoomRecordingMixin(HelpersMixin):
         """Announce recordings :meth:`RoomRecorderManager.start` opened, then
         file them under the room, its tracks declared to them: the one start a
         room's creation and a start on an existing room share. A recording that
-        refuses a track gives the started ones up and raises."""
-        for _binding, handle in started:
-            await self._fire_recording_started(room_id, handle.id)
+        refuses a track gives the started ones up and raises. A close()
+        their ON_RECORDING_STARTED hooks call, which spares this call, seals
+        the kit: the recordings are given up and the call refused with
+        :class:`KitClosedError`, nothing filed (RFC §12.10.4)."""
+        try:
+            for _binding, handle in started:
+                await self._fire_recording_started(room_id, handle.id)
+            self._refuse_once_sealed()
+        except KitClosedError:
+            self._room_recorder_mgr.discard(started)
+            raise
         try:
             return self._room_recorder_mgr.adopt(room_id, started, organization_id=organization_id)
         except BaseException:
@@ -215,7 +223,9 @@ class RoomRecordingMixin(HelpersMixin):
 
     async def _fire_recording_started(self, room_id: str, recording_id: str) -> None:
         """Announce a room-level recording (ON_RECORDING_STARTED, RFC §17.6),
-        its hooks awaited: the consent point no media reaches it before."""
+        its hooks awaited: the consent point no media reaches it before. A
+        close() one of them calls seals the kit: ``recording_started`` is
+        refused, :class:`KitClosedError` raised (RFC §12.10.4)."""
         try:
             context = await self._build_context(room_id)
             await self._hook_engine._fire_async_hooks(
@@ -225,11 +235,14 @@ class RoomRecordingMixin(HelpersMixin):
                 context,
                 skip_event_filter=True,
             )
+            self._refuse_once_sealed()
             await self._emit_framework_event(
                 "recording_started",
                 room_id=room_id,
                 data={"id": recording_id, "scope": "room"},
             )
+        except KitClosedError:
+            raise
         except Exception:
             logger.exception("Error announcing room recording %s", recording_id)
 

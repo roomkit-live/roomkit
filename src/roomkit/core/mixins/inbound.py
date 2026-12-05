@@ -45,7 +45,7 @@ from roomkit.core.mixins.channel_ops import is_channel_detached
 from roomkit.core.mixins.helpers import _REFUSING_STATUSES, HelpersMixin
 from roomkit.core.mixins.inbound_identity import _IdentityBlockedError
 from roomkit.core.mixins.verification import HELD_KEY, _VerificationDeadlineError
-from roomkit.core.task_utils import run_to_its_end
+from roomkit.core.task_utils import awaited_by_the_current_task, run_to_its_end
 from roomkit.models.delivery import (
     STANDALONE,
     SYSTEM_SENDER_ID,
@@ -1201,14 +1201,18 @@ class InboundMixin(HelpersMixin):
             _RoomTakenError: a routed message's room is no longer its own once
                 its hooks are over, nothing of the message written.
         """
-        return await run_to_its_end(
-            self._open_room(message, room_id, organization_id, routed=routed),
-            held=self._decided_writes,
-            name=f"roomkit-decided-write-{room_id or 'new-room'}",
-            # Another call created the room first: step 2 reads it again. Or
-            # another sender was recorded on it: step 2 routes the message again.
-            expected=(RoomAlreadyExistsError, _RoomTakenError),
-        )
+        # The caller awaits the opening: a close() one of the room's
+        # ON_ROOM_CREATED hooks calls spares the caller too (RFC §12.10.4).
+        with awaited_by_the_current_task():
+            return await run_to_its_end(
+                self._open_room(message, room_id, organization_id, routed=routed),
+                held=self._decided_writes,
+                name=f"roomkit-decided-write-{room_id or 'new-room'}",
+                # Another call created the room first: step 2 reads it again. Or
+                # another sender was recorded on it: step 2 routes the message
+                # again.
+                expected=(RoomAlreadyExistsError, _RoomTakenError),
+            )
 
     async def _open_room(
         self,

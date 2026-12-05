@@ -66,6 +66,7 @@ from roomkit.providers.ai.base import (
     StreamTextDelta,
 )
 from roomkit.providers.ai.mock import MockAIProvider
+from roomkit.recorder import MediaRecordingConfig, MockMediaRecorder, RoomRecorderBinding
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
 from roomkit.store.sqlite import SQLiteStore
@@ -262,6 +263,72 @@ async def test_a_room_whose_created_hook_closes_the_kit_is_refused() -> None:
 
     assert type(refused.value) is KitClosedError
     assert (closed, announced, await store.get_room("r") is not None) == (["returned"], [], True)
+
+
+async def test_a_message_opening_a_room_whose_created_hook_closes_the_kit_is_blocked() -> None:
+    """A message opens its room, whose ``ON_ROOM_CREATED`` hook closes the
+    kit: the close spares the inbound call, which awaits the opening, and
+    returns at once; the call is blocked with ``kit_closed``, its event
+    never written, the room stored and no ``room_created`` emitted (RFC
+    §12.10.4). The close waited out its grace and both unwinds for the
+    inbound call, whose opening runs as a task of its own."""
+    store = InMemoryStore()
+    kit = RoomKit(store=store, close_grace=5.0)
+    kit.register_channel(SimpleChannel("sms"))
+    closed: list[str] = []
+    announced: list[str | None] = []
+
+    @kit.hook(HookTrigger.ON_ROOM_CREATED, execution=HookExecution.ASYNC)
+    async def closes(event: RoomEvent, context: RoomContext) -> None:
+        await kit.close()
+        closed.append("returned")
+
+    @kit.on("room_created")
+    async def created(event: Any) -> None:
+        announced.append(event.room_id)
+
+    message = InboundMessage(
+        channel_id="sms", sender_id="+15550001", content=TextContent(body="Hi")
+    )
+    result = await asyncio.wait_for(kit.process_inbound(message, room_id="r-new"), 1.0)
+
+    assert (result.blocked, result.event, result.reason) == (True, None, "kit_closed")
+    assert (closed, announced, await store.get_room("r-new") is not None) == (
+        ["returned"],
+        [],
+        True,
+    )
+
+
+@pytest.mark.parametrize("door", ["start_room_recording", "create_room"])
+async def test_a_recording_whose_started_hook_closes_the_kit_is_refused(door: str) -> None:
+    """An ``ON_RECORDING_STARTED`` hook, which the recording's start awaits,
+    closes the kit, which spares the start: the start is refused with the
+    close's error, its recorder stopped and ``recording_started`` never
+    emitted (RFC §12.10.4). The start went on: ``recording_started`` was
+    emitted once the kit was sealed, and the recorder kept running."""
+    kit = RoomKit(close_grace=5.0)
+    recorder = MockMediaRecorder()
+    binding = RoomRecorderBinding(recorder=recorder, config=MediaRecordingConfig())
+    announced: list[str | None] = []
+
+    @kit.hook(HookTrigger.ON_RECORDING_STARTED, execution=HookExecution.ASYNC)
+    async def closes(event: Any, context: RoomContext) -> None:
+        await kit.close()
+
+    @kit.on("recording_started")
+    async def started(event: Any) -> None:
+        announced.append(event.room_id)
+
+    if door == "start_room_recording":
+        await kit.create_room(room_id="r")
+        starting = kit.start_room_recording("r", [binding])
+    else:
+        starting = kit.create_room(room_id="r", recorders=[binding])
+    with pytest.raises(KitClosedError):
+        await asyncio.wait_for(starting, 1.0)
+
+    assert ([handle.state for handle in recorder.handles], announced) == (["stopped"], [])
 
 
 @pytest.mark.in_process(
