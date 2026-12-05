@@ -552,6 +552,45 @@ class TestVadMode:
         await _closed(kit, channel)
         assert transcripts == ["wait"]
 
+    async def test_a_held_segment_judged_on_a_report_is_held_for_its_words(
+        self, clock: VirtualClock
+    ) -> None:
+        """A segment held with no look and no stream (begun inside
+        allow_during_first_ms) is held for its words when the transport's
+        report finds SEMANTIC waiting for them: words that cut, said after
+        the report, cut the reply, even for a detector that takes wordless
+        speech for an acknowledgement (RMK-2592)."""
+        judged: list[tuple[str | None, float]] = []
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(
+            stt,
+            vad=True,
+            allow_during_first_ms=500,
+            capabilities=VoiceCapability.BARGE_IN,
+            echo_guard_ms=0,
+            backchannel_detector=_OnlyWordsDetector(judged),
+        )
+        reply = channel._playing_sessions[session.id]  # noqa: SLF001
+        reply.started_at = datetime.now(UTC) - timedelta(seconds=0.1)
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001  too early: held, no look
+        for _ in range(5):
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(20)
+        reply.started_at = datetime.now(UTC) - timedelta(seconds=0.7)  # past the window
+        await backend.simulate_barge_in(session)  # the transport reports the speech
+        for _ in range(10):  # the person goes on, their words streaming from here
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(0)
+            await clock.advance(20)
+        await stt.say("wait, stop")
+        await clock.advance(0)
+
+        assert session.id not in channel._playing_sessions  # noqa: SLF001
+        await _closed(kit, channel)
+        assert len(seen["barge_in"]) == 1
+        assert seen["backchannel"] == []
+        assert "wait, stop" in [words for words, _ in judged]
+
 
 class TestContinuousMode:
     async def test_energy_does_not_cut_a_recognized_backchannel(self, clock: VirtualClock) -> None:

@@ -1863,14 +1863,21 @@ class VoiceChannel(
             return
         room_id, _ = binding_info
         words, transcript_expected = self._barge_in_words(session.id)
+        # A held segment with no stream yet (held "too early", with no look)
+        # can still have its words: SEMANTIC waits for them, as at the onset.
+        can_hold_words = held and not held_words and self._can_transcribe_held_speech()
         decision = self._judge_barge_in(
             session.id,
             playback,
             speech_duration_ms=speech_duration_ms,
             speech_text=words,
-            transcript_expected=transcript_expected,
+            transcript_expected=transcript_expected or can_hold_words,
             speech_final=False,
         )
+        if can_hold_words and decision.awaiting_transcript:
+            # Its words are streamed from now, so SEMANTIC judges them as they
+            # come (RMK-2592), as the onset path holds a segment for them.
+            self._hold_for_transcript(session, room_id, None)
         if decision.should_interrupt:
             cut = (
                 self._cut_in(session, playback, room_id, restart_stt=not held_words)
