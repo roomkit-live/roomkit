@@ -3320,11 +3320,6 @@ async def test_migrate_in_a_second_schema_drops_its_own_tables_only(store, secon
 _SECRET = "s3cr3t-token"
 
 
-def _with_channel_id_dict(event: RoomEvent) -> RoomEvent:
-    event.source.channel_id = {"token": _SECRET}  # past the model's check
-    return event
-
-
 def _with_lone_surrogate(event: RoomEvent) -> RoomEvent:
     source = event.source.model_copy(update={"provider": f"{_SECRET}\ud800"})
     return event.model_copy(update={"source": source})
@@ -3339,16 +3334,12 @@ def _with_nul(event: RoomEvent) -> RoomEvent:
     ("change", "refusal"),
     [
         (
-            _with_channel_id_dict,
-            "an event's source_channel_id holds a value the database refuses (22000)",
-        ),
-        (
             _with_lone_surrogate,
             "an event's source_provider holds a value the database refuses (22000)",
         ),
         (_with_nul, "an event holds a value the database refuses (22P05)"),
     ],
-    ids=["an-object-in-a-text-column", "a-lone-surrogate", "a-nul-in-a-json-text"],
+    ids=["a-lone-surrogate", "a-nul-in-a-json-text"],
 )
 async def test_a_value_the_driver_refuses_in_an_event_write_is_never_shown(
     store, change: Callable[[RoomEvent], RoomEvent], refusal: str

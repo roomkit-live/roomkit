@@ -6,6 +6,7 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
+import warnings
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -1612,6 +1613,73 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         "channel data's key \"thread_id\" is its member's, which takes a text or null,"
         " not a value of type bytes",
     ),
+    # Any other typed member of an event, by its path (RMK-2530).
+    "source.channel_id": (
+        "source",
+        "channel_id",
+        {"token": "s3cr3t"},
+        "an event's member source.channel_id is refused: Input should be a valid string,"
+        " not an object",
+    ),
+    "source.external_id": (
+        "source",
+        "external_id",
+        {"token": "s3cr3t"},
+        "an event's member source.external_id is refused: Input should be a valid string,"
+        " not an object",
+    ),
+    "source.provider": (
+        "source",
+        "provider",
+        ["s3cr3t"],
+        "an event's member source.provider is refused: Input should be a valid string,"
+        " not an array",
+    ),
+    "idempotency_key": (
+        "event",
+        "idempotency_key",
+        {"token": "s3cr3t"},
+        "an event's member idempotency_key is refused: Input should be a valid string,"
+        " not an object",
+    ),
+    "correlation_id": (
+        "event",
+        "correlation_id",
+        ["s3cr3t"],
+        "an event's member correlation_id is refused: Input should be a valid string,"
+        " not an array",
+    ),
+    "blocked_by": (
+        "event",
+        "blocked_by",
+        5,
+        "an event's member blocked_by is refused: Input should be a valid string, not a number",
+    ),
+    "visibility": (
+        "event",
+        "visibility",
+        {"token": "s3cr3t"},
+        "an event's member visibility is refused: Input should be a valid string, not an object",
+    ),
+    "status": (
+        "event",
+        "status",
+        "s3cr3t",
+        "an event's member status is refused: Input should be an instance of EventStatus,"
+        " not a text",
+    ),
+    "chain_depth": (
+        "event",
+        "chain_depth",
+        "7",
+        "an event's member chain_depth is refused: Input should be a valid integer, not a text",
+    ),
+    "content.body": (
+        "content",
+        "body",
+        {"token": "s3cr3t"},
+        "an event's member content.body is refused: Input should be a valid string, not an object",
+    ),
     # A value with no JSON form nested in metadata or extra (RFC §1.4).
     "metadata's object": (
         "event",
@@ -1722,7 +1790,13 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
 def _mistyped(event: RoomEvent, mistype: str) -> RoomEvent:
     """*event* with the member *mistype* names set past its model's check."""
     where, name, value, _ = _MISTYPED[mistype]
-    owner = {"event": event, "source": event.source, "channel_data": event.channel_data}[where]
+    owners = {
+        "event": event,
+        "source": event.source,
+        "channel_data": event.channel_data,
+        "content": event.content,
+    }
+    owner = owners[where]
     setattr(owner, name, value)
     return event
 
@@ -1739,10 +1813,13 @@ async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
     channel data's ``extra`` (§1.4): an object, NaN or an infinity at any
     depth, a model's or a dataclass's field included, a key another key's
     JSON form repeats. The three stores kept it, wrote it as null, kept one
-    of the keys or refused it with the value in their words. Each raises ``ValueError``
-    naming the member, what it takes and the JSON type it got, never the
-    value; nothing is written and no index taken. The words of a member are
-    roomkit-rs's."""
+    of the keys or refused it with the value in their words. So is any other
+    typed member set past its check (RMK-2530): the in-memory store kept it,
+    SQLite and Postgres wrote it or failed, a serializer's warning showing
+    the value. Each raises ``ValueError`` naming the member, what it takes
+    and the JSON type it got, never the value, and no warning writes it;
+    nothing is written and no index taken. The words of a channel data's
+    member are roomkit-rs's."""
     refusal = _MISTYPED[mistype][3]
     room = await contract_store.create_room(Room(id=uuid4().hex))
     try:
@@ -1766,13 +1843,17 @@ async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
             "write_change_target": lambda: contract_store.write_change_target(room.id, changed()),
         }
         outcomes: dict[str, str] = {}
-        for door, write in writes.items():
-            try:
-                await write()
-                outcomes[door] = "written"
-            except Exception as error:
-                outcomes[door] = f"{type(error).__name__}: {error}"
+        with warnings.catch_warnings(record=True) as warned:
+            warnings.simplefilter("always")
+            for door, write in writes.items():
+                try:
+                    await write()
+                    outcomes[door] = "written"
+                except Exception as error:
+                    outcomes[door] = f"{type(error).__name__}: {error}"
         assert outcomes == dict.fromkeys(writes, f"ValueError: {refusal}")
+        # Nor does a serializer's warning write the value.
+        assert [str(warning.message) for warning in warned] == []
 
         stored = await contract_store.list_events(room.id)
         assert [event.id for event in stored] == [kept.id]

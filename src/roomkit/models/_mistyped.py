@@ -14,16 +14,24 @@ The channel data itself is refused when an assignment replaced it with
 anything but a ``ChannelData``, a dict whose members are well typed
 included, which the stores read three ways. Rust's types cannot hold such
 a value, so these words are Python's own.
+
+Every other typed member (the source's, the content's, a composite part's,
+the event's own) is checked by reading the event back as its model reads
+it, strictly and without the serializer's warnings, which would write the
+value; the first member refused is named by its path, in pydantic's words
+where they quote nothing of the input (RMK-2530). Rust's types cannot hold
+such values either: these words are Python's own too.
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from numbers import Number
+from typing import Any, get_args
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
-from roomkit.models.event import ChannelData, RoomEvent
+from roomkit.models.event import ChannelData, EventContent, RoomEvent
 
 _TEXT_OR_NULL = "a text or null"
 _OBJECT = "an object"
@@ -143,4 +151,96 @@ def mistyped_member(event: RoomEvent) -> str | None:
             "an event source's participant_id takes a text or null,"
             f" not {json_type(participant_id)}"
         )
+    return _first_mistyped(event)
+
+
+# The members that take any value, which no type refuses: left out of the
+# check, so that a large map costs it nothing.
+_ANY_VALUE: dict[str, Any] = {
+    "metadata": True,
+    "delivery_results": True,
+    "channel_data": {"extra"},
+    "source": {"raw_payload"},
+}
+
+# The tags of the contents an event's content can be: a refusal's path
+# leaves them out (``content.body``, not ``content.text.body``).
+_CONTENT_TAGS = frozenset(
+    member.model_fields["type"].default for member in get_args(get_args(EventContent)[0])
+)
+
+# The kinds of refusal whose words say what the member takes and quote
+# nothing of what it holds; any other kind's words may quote the value, so
+# the refusal names the kind alone (as a turn's frames do, RMK-2531).
+_TELLING_KINDS = frozenset(
+    {
+        "string_type",
+        "int_type",
+        "float_type",
+        "bool_type",
+        "bytes_type",
+        "dict_type",
+        "list_type",
+        "tuple_type",
+        "set_type",
+        "frozen_set_type",
+        "model_type",
+        "datetime_type",
+        "date_type",
+        "time_type",
+        "decimal_type",
+        "none_required",
+        "enum",
+        "is_instance_of",
+        "literal_error",
+        "missing",
+    }
+)
+
+
+def _first_mistyped(event: RoomEvent) -> str | None:
+    """The refusal of *event*'s first typed member that holds what its type
+    does not take, by its path, what it takes and the JSON type it holds,
+    never its value; None when each takes what it holds.
+
+    The event is read back as its model reads it, strictly, without the
+    serializer's warnings, which would write the value: a member an
+    assignment set past the model's check is then refused as building the
+    model would have refused it."""
+    try:
+        RoomEvent.model_validate(event.model_dump(warnings=False, exclude=_ANY_VALUE), strict=True)
+    except ValidationError as error:
+        refused = error.errors(include_url=False, include_context=False, include_input=False)[0]
+        path = _path(refused["loc"])
+        where = ".".join(str(step) for step in path)
+        held = json_type(_at(event, path))
+        if refused["type"] in _TELLING_KINDS:
+            return f"an event's member {where} is refused: {refused['msg']}, not {held}"
+        return f"an event's member {where} is refused ({refused['type']}), not {held}"
     return None
+
+
+def _path(loc: tuple[int | str, ...]) -> tuple[int | str, ...]:
+    """*loc* without the content tags pydantic writes in it."""
+    return tuple(
+        step
+        for index, step in enumerate(loc)
+        if not (
+            step in _CONTENT_TAGS
+            and index > 0
+            and (loc[index - 1] in ("content", "new_content") or isinstance(loc[index - 1], int))
+        )
+    )
+
+
+def _at(event: RoomEvent, path: tuple[int | str, ...]) -> object:
+    """The value *event* holds at *path*, which a refusal types, never shows."""
+    found: object = event
+    for step in path:
+        if isinstance(step, int) and isinstance(found, list | tuple):
+            found = found[step] if step < len(found) else None
+        elif isinstance(found, Mapping):
+            found = found.get(step)
+        else:
+            found = getattr(found, str(step), None)
+    return found

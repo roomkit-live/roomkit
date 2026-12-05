@@ -69,6 +69,19 @@ def _with_channel_data_as_a_dict(event: RoomEvent) -> RoomEvent:
     return changed
 
 
+_MISTYPED_BODY = (
+    "an event's member content.body is refused: Input should be a valid string, not an object"
+)
+
+
+def _with_a_mistyped_body(event: RoomEvent) -> RoomEvent:
+    """A copy of *event* whose text an assignment set past its model's check
+    to an object holding a secret (RMK-2530)."""
+    changed = event.model_copy(deep=True, update={"id": uuid4().hex})
+    changed.content.body = {"token": "s3cr3t"}  # type: ignore[union-attr]
+    return changed
+
+
 async def _modify_with_mistyped_member(event: RoomEvent, ctx: RoomContext) -> HookResult:
     return HookResult.modify(_with_a_numbered_thread(event))
 
@@ -199,8 +212,10 @@ class TestInbound:
             ("modify", _with_a_numbered_thread, _MISTYPED_THREAD),
             ("injection", _with_a_numbered_thread, _MISTYPED_THREAD),
             ("modify", _with_channel_data_as_a_dict, _CHANNEL_DATA_AS_A_DICT),
+            ("modify", _with_a_mistyped_body, _MISTYPED_BODY),
+            ("injection", _with_a_mistyped_body, _MISTYPED_BODY),
         ],
-        ids=["modify", "injection", "channel data as a dict"],
+        ids=["modify", "injection", "channel data as a dict", "body modify", "body injection"],
     )
     async def test_a_result_holding_a_mistyped_member_is_the_hook_s_failure(
         self, held: str, change: Callable[[RoomEvent], RoomEvent], refusal: str
