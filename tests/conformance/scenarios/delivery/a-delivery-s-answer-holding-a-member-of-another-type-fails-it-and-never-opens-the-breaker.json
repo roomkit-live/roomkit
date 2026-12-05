@@ -1,0 +1,436 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery/a-delivery-s-answer-holding-a-member-of-another-type-fails-it-and-never-opens-the-breaker",
+  "title": "A response a channel's deliver returns holding a channel data member of another type than it takes fails that delivery with the store's refusal, naming the member and never its value; the channel did deliver, so its breaker counts the delivery, never the refusal: four failed deliveries, the refused answer, four more, and the next delivery is sent, the breaker never opened",
+  "rules": [
+    "§5.4",
+    "§10.2",
+    "§13.1"
+  ],
+  "requirements": [
+    "RK-5.4-007"
+  ],
+  "notes": "Python: tests/test_channel_mistyped_members.py::test_an_answer_holding_a_mistyped_member_fails_its_channel_s_delivery and ::test_a_delivery_s_refused_answer_never_opens_its_channel_s_breaker; roomkit-rs channel_mistyped_members::a_delivery_s_refused_answer_never_opens_its_channel_s_breaker. The response's thread id is set past the model's check (`unchecked`). The breaker's threshold is the RFC's default, five failures in a row (§13.1). The refused answer stands between two runs of four failures: counted as the delivery it is, it ends the first run and the breaker stays closed through the second, so the tenth delivery is sent. Counted as nothing, the runs would make eight failures in a row; counted as a failure, or as the delivery then a failure, the second run would reach five: either opens the breaker before the tenth delivery. Unread, the answer left the delivery reported sent.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "deliver": [
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          },
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          },
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          },
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          },
+          {
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "receipt"
+                }
+              }
+            ],
+            "unchecked": {
+              "respond": {
+                "channel_data": {
+                  "thread_id": {
+                    "token": "s3cr3t-value"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          },
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          },
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          },
+          {
+            "raises": {
+              "kind": "TimeoutError",
+              "message": "timed out"
+            }
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 0"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 1"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 2"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 3"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 4"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "ValueError",
+                "message": "channel data's key \"thread_id\" is its member's, which takes a text or null, not an object"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 5"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 6"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 7"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 8"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "TimeoutError",
+                "message": "timed out"
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello 9"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "sent"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "ws": [
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 0"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 1"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 2"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 3"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 4"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 5"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 6"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 7"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 8"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello 9"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

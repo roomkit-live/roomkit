@@ -1,0 +1,124 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery/an-answer-from-on-event-holding-a-member-of-another-type-fails-its-channel-s-delivery",
+  "title": "A response a channel's on_event returns holding a channel data member of another type than it takes fails that channel's delivery with the store's refusal, naming the member and never its value: the event is not delivered to it, nothing of the answer is kept, and the other channels are delivered to",
+  "rules": [
+    "§5.4",
+    "§10.2"
+  ],
+  "requirements": [
+    "RK-5.4-007"
+  ],
+  "notes": "Python: tests/test_channel_mistyped_members.py::test_an_answer_holding_a_mistyped_member_fails_its_channel_s_delivery; roomkit-rs channel_mistyped_members::an_answer_holding_a_mistyped_member_fails_its_channel_s_delivery. The response's thread id is set past the model's check (`unchecked`). Refused only at its commit, the answer failed the room's post-delivery effects alone and the delivery was reported sent.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "on_event": [
+          {
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "reply"
+                }
+              }
+            ],
+            "unchecked": {
+              "respond": {
+                "channel_data": {
+                  "thread_id": {
+                    "token": "s3cr3t-value"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "email",
+        "type": "email",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "email"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_results": {
+            "ws": {
+              "status": "failed",
+              "error": {
+                "code": "ValueError",
+                "message": "channel data's key \"thread_id\" is its member's, which takes a text or null, not an object"
+              }
+            },
+            "email": {
+              "status": "sent"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "type": "text",
+            "body": "Hello"
+          },
+          "status": "delivered"
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "sms": [],
+        "ws": [],
+        "email": [
+          {
+            "id": "room-1#0"
+          }
+        ]
+      }
+    }
+  }
+}

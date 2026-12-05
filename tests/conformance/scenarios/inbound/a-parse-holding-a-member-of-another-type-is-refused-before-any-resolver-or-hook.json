@@ -1,0 +1,94 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "inbound/a-parse-holding-a-member-of-another-type-is-refused-before-any-resolver-or-hook",
+  "title": "An event a channel's parse built holding a channel data member of another type than it takes is refused as soon as the parse returns: the call fails as an invalid argument, before the identity resolver or any hook reads it, nothing stored or delivered",
+  "rules": [
+    "§5.4",
+    "§10.1 step 4"
+  ],
+  "requirements": [
+    "RK-10.1-141"
+  ],
+  "notes": "Python: tests/test_channel_mistyped_members.py::test_a_parsed_event_holding_a_mistyped_member_is_refused_before_any_hook; roomkit-rs channel_mistyped_members::a_parsed_event_holding_a_mistyped_member_is_refused_before_any_hook. The parse's thread id is set past the model's check (`unchecked`), as an assignment after construction sets it: the model would refuse it when built. Refused later, the resolver and the hook would have read it, and the store refused it at the commit. A scenario expects only the error's name: that the refusal names the member, what it takes and the JSON type of the value, never the value, is pinned by those tests, Python's tests/test_channel_mistyped_members.py and roomkit-rs's crates/roomkit/tests/channel_mistyped_members.rs.",
+  "setup": {
+    "kit": {
+      "identity_resolver": {}
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport",
+        "parse": [
+          {
+            "unchecked": {
+              "event": {
+                "channel_data": {
+                  "thread_id": {
+                    "token": "s3cr3t-value"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "seen",
+        "trigger": "before_broadcast"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": []
+    },
+    "deliveries": {
+      "room-1": {
+        "sms": [],
+        "ws": []
+      }
+    },
+    "hooks": {
+      "seen": []
+    },
+    "resolver": []
+  }
+}
