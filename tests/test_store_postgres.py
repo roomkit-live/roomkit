@@ -3425,9 +3425,11 @@ def _request(room_id: str, **fields: Any) -> VerificationRequest:
 def _refused_writes(
     store: Any, room_id: str
 ) -> dict[str, tuple[Callable[[], Awaitable[Any]], str]]:
-    """Each record write given a value Postgres refuses, and what the
+    """Each record write given a value Postgres refuses, a record's deletes
+    and the read of an identity by an address included, and what the
     refusal says. The room *room_id* holds participant ``p1``, binding
-    ``c1`` and task ``<room_id>-t1``."""
+    ``c1`` and task ``<room_id>-t1``; identity ``<room_id>-held`` is
+    stored."""
 
     async def held_room() -> Room:
         room = await store.get_room(room_id)
@@ -3525,11 +3527,46 @@ def _refused_writes(
             ),
             f"an observation's content {refused} (22000)",
         ),
+        # A sender's address, its phone number or its email.
+        "link_address": (
+            lambda: store.link_address(f"{room_id}-held", "sms", _LONE),
+            f"an identity {refused} (22000)",
+        ),
+        "link_address's NUL": (
+            lambda: store.link_address(f"{room_id}-held", "sms", _NUL),
+            f"an identity {refused} (22021)",
+        ),
+        "unlink_address": (
+            lambda: store.unlink_address(f"{room_id}-held", "sms", _LONE),
+            f"an identity {refused} (22000)",
+        ),
+        "resolve_identity": (
+            lambda: store.resolve_identity("sms", _LONE),
+            f"an identity's address {refused} (22000)",
+        ),
+        "mark_read": (
+            lambda: store.mark_read(room_id, "c1", _LONE),
+            f"a read marker's event_id {refused} (22000)",
+        ),
+        "mark_all_read": (
+            lambda: store.mark_all_read(room_id, _LONE),
+            f"a read marker's channel_id {refused} (22000)",
+        ),
+        "delete_room": (lambda: store.delete_room(_LONE), f"a room's id {refused} (22000)"),
+        "delete_participant": (
+            lambda: store.delete_participant(room_id, _LONE),
+            f"a participant's id {refused} (22000)",
+        ),
+        "remove_binding": (
+            lambda: store.remove_binding(room_id, _LONE),
+            f"a binding's channel_id {refused} (22000)",
+        ),
     }
 
 
 async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(store) -> None:
-    """RFC §14.3: a value of a record's write that Postgres refuses, a text
+    """RFC §14.3: a value of a record's write, a record's delete or the read
+    of an identity by a sender's address that Postgres refuses, a text
     asyncpg cannot encode or a JSON text JSONB cannot hold, is refused with
     ``ValueError`` naming the record, the column where the driver names the
     argument, and the SQLSTATE, never the value; the refusal has no cause
@@ -3542,6 +3579,7 @@ async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(stor
         ChannelBinding(room_id=room.id, channel_id="c1", channel_type=ChannelType.SMS)
     )
     await store.add_task(Task(id=f"{room.id}-t1", room_id=room.id, title="t1"))
+    await store.create_identity(Identity(id=f"{room.id}-held"))
     outcomes, quoting, chained = {}, [], []
     for door, (write, _) in _refused_writes(store, room.id).items():
         try:

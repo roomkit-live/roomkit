@@ -8059,11 +8059,13 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   (Postgres: a lone surrogate in a text, a NUL in a JSON text) raises
   `ValueError` naming the column where the driver names one and the SQLSTATE,
   never the value: `an event's source_provider holds a value the database
-  refuses (22000)`. So does one in a record's write, naming the record: a
-  room, a room's private state, a participant, a binding, an identity, a
-  verification, a verification request, a task or an observation (`a
-  participant's display_name holds a value the database refuses
-  (22000)`).
+  refuses (22000)`. So does one in a record's write or delete, a read
+  marker's and an address's link included, and in the read of an identity
+  by a sender's address, naming the record: a room, a room's private state,
+  a participant, a binding, an identity, a verification, a verification
+  request, a task, an observation or a read marker (`a participant's
+  display_name holds a value the database refuses (22000)`, `an identity's
+  address holds a value the database refuses (22000)`).
 - `update_room_if(room, *, status, paused_at, last_activity_at)` writes the
   room as `update_room()` does only if the stored room still holds that
   status, `paused_at` and `last_activity_at`, else writes nothing and returns

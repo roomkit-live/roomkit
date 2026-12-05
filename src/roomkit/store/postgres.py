@@ -417,7 +417,9 @@ async def _execute_update(conn: Any, event: RoomEvent, room_id: str) -> str:
 
 # Each record write's columns, named in its query arguments' order, so that
 # asyncpg's refusal of an argument names its column, never its value
-# (values_withheld). A room's row is update_room's and update_room_if's.
+# (values_withheld): a record's deletes and the read of an identity by an
+# address, a sender's, included. A room's row is update_room's and
+# update_room_if's.
 _WRITE_COLUMNS: dict[str, str] = {
     "create_room": "id organization_id status event_count latest_index metadata timers"
     " agent_response_policy created_at updated_at paused_at closed_at",
@@ -443,6 +445,12 @@ _WRITE_COLUMNS: dict[str, str] = {
     "add_task": "id room_id title description assigned_to status created_at metadata",
     "update_task": "id title description assigned_to status metadata",
     "add_observation": "id room_id channel_id content category confidence created_at metadata",
+    "delete_room": "id",
+    "delete_participant": "room_id id",
+    "remove_binding": "room_id channel_id",
+    "mark_read": "room_id channel_id event_id",
+    "mark_all_read": "room_id channel_id",
+    "resolve_identity": "channel_type address organization_id",
 }
 
 
@@ -1391,7 +1399,10 @@ class PostgresStore(ConversationStore):
         return _row_to_room(row)
 
     async def delete_room(self, room_id: str) -> bool:
-        with self._query_span("delete_room", "rooms"):
+        with (
+            self._query_span("delete_room", "rooms"),
+            self._values_withheld("a room", "delete_room"),
+        ):
             async with self._acquire() as conn:
                 tag = await conn.execute("DELETE FROM rooms WHERE id = $1", room_id)
         return bool(tag == "DELETE 1")
@@ -2097,7 +2108,10 @@ class PostgresStore(ConversationStore):
         return binding
 
     async def remove_binding(self, room_id: str, channel_id: str) -> bool:
-        with self._query_span("remove_binding", "bindings"):
+        with (
+            self._query_span("remove_binding", "bindings"),
+            self._values_withheld("a binding", "remove_binding"),
+        ):
             async with self._acquire() as conn:
                 tag = await conn.execute(
                     "DELETE FROM bindings WHERE room_id = $1 AND channel_id = $2",
@@ -2176,7 +2190,10 @@ class PostgresStore(ConversationStore):
         return participant
 
     async def delete_participant(self, room_id: str, participant_id: str) -> None:
-        with self._query_span("delete_participant", "participants"):
+        with (
+            self._query_span("delete_participant", "participants"),
+            self._values_withheld("a participant", "delete_participant"),
+        ):
             async with self._acquire() as conn:
                 await conn.execute(
                     "DELETE FROM participants WHERE room_id = $1 AND id = $2",
@@ -2226,30 +2243,32 @@ class PostgresStore(ConversationStore):
     async def mark_read(self, room_id: str, channel_id: str, event_id: str) -> None:
         # An event of another room, or none, marks nothing; a marker is a
         # high-water mark, it never moves back.
-        async with self._acquire() as conn:
-            await conn.execute(
-                "INSERT INTO read_markers (room_id, channel_id, event_index)"
-                " SELECT $1, $2, index FROM events WHERE id = $3 AND room_id = $1"
-                " ON CONFLICT (room_id, channel_id) DO UPDATE"
-                " SET event_index = GREATEST(read_markers.event_index, EXCLUDED.event_index)",
-                room_id,
-                channel_id,
-                event_id,
-            )
+        with self._values_withheld("a read marker", "mark_read"):
+            async with self._acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO read_markers (room_id, channel_id, event_index)"
+                    " SELECT $1, $2, index FROM events WHERE id = $3 AND room_id = $1"
+                    " ON CONFLICT (room_id, channel_id) DO UPDATE"
+                    " SET event_index = GREATEST(read_markers.event_index, EXCLUDED.event_index)",
+                    room_id,
+                    channel_id,
+                    event_id,
+                )
 
     async def mark_all_read(self, room_id: str, channel_id: str) -> None:
         # An empty room gets no marker: a marker at 0 would read its first
         # event, index 0, before it arrives.
-        async with self._acquire() as conn:
-            await conn.execute(
-                "INSERT INTO read_markers (room_id, channel_id, event_index)"
-                " SELECT $1, $2, MAX(index) FROM events WHERE room_id = $1"
-                " HAVING MAX(index) IS NOT NULL"
-                " ON CONFLICT (room_id, channel_id) DO UPDATE"
-                " SET event_index = GREATEST(read_markers.event_index, EXCLUDED.event_index)",
-                room_id,
-                channel_id,
-            )
+        with self._values_withheld("a read marker", "mark_all_read"):
+            async with self._acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO read_markers (room_id, channel_id, event_index)"
+                    " SELECT $1, $2, MAX(index) FROM events WHERE room_id = $1"
+                    " HAVING MAX(index) IS NOT NULL"
+                    " ON CONFLICT (room_id, channel_id) DO UPDATE"
+                    " SET event_index = GREATEST(read_markers.event_index, EXCLUDED.event_index)",
+                    room_id,
+                    channel_id,
+                )
 
     async def get_unread_count(self, room_id: str, channel_id: str) -> int:
         async with self._acquire() as conn:
@@ -2355,19 +2374,20 @@ class PostgresStore(ConversationStore):
     async def resolve_identity(
         self, channel_type: str, address: str, organization_id: str | None = None
     ) -> Identity | None:
-        async with self._acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT i.* FROM identity_addresses ia"
-                " JOIN identities i ON i.id = ia.identity_id"
-                " WHERE ia.channel_type = $1 AND ia.address = $2"
-                " AND ia.organization_id = $3"
-                # An identity is read in its own organization only (RFC §17.2),
-                # whatever a row left by an upgrade or written directly says.
-                " AND COALESCE(i.organization_id, '') = ia.organization_id",
-                channel_type,
-                address,
-                organization_id or "",
-            )
+        with self._values_withheld("an identity", "resolve_identity"):
+            async with self._acquire() as conn:
+                row = await conn.fetchrow(
+                    "SELECT i.* FROM identity_addresses ia"
+                    " JOIN identities i ON i.id = ia.identity_id"
+                    " WHERE ia.channel_type = $1 AND ia.address = $2"
+                    " AND ia.organization_id = $3"
+                    # An identity is read in its own organization only (RFC §17.2),
+                    # whatever a row left by an upgrade or written directly says.
+                    " AND COALESCE(i.organization_id, '') = ia.organization_id",
+                    channel_type,
+                    address,
+                    organization_id or "",
+                )
         if row is None:
             return None
         try:
@@ -2385,17 +2405,20 @@ class PostgresStore(ConversationStore):
         address: str,
         organization_id: str | None = None,
     ) -> None:
-        async with self._acquire() as conn, conn.transaction():
-            ch_addr = await _locked_addresses(conn, identity_id, organization_id)
-            await _file_address(conn, channel_type, address, identity_id, organization_id or "")
-            current = ch_addr.get(channel_type, [])
-            if address not in current:
-                ch_addr = {**ch_addr, channel_type: [*current, address]}
-                await conn.execute(
-                    "UPDATE identities SET channel_addresses = $2 WHERE id = $1",
-                    identity_id,
-                    ch_addr,
+        with self._values_withheld("an identity"):
+            async with self._acquire() as conn, conn.transaction():
+                ch_addr = await _locked_addresses(conn, identity_id, organization_id)
+                await _file_address(
+                    conn, channel_type, address, identity_id, organization_id or ""
                 )
+                current = ch_addr.get(channel_type, [])
+                if address not in current:
+                    ch_addr = {**ch_addr, channel_type: [*current, address]}
+                    await conn.execute(
+                        "UPDATE identities SET channel_addresses = $2 WHERE id = $1",
+                        identity_id,
+                        ch_addr,
+                    )
 
     async def unlink_address(
         self,
@@ -2404,24 +2427,25 @@ class PostgresStore(ConversationStore):
         address: str,
         organization_id: str | None = None,
     ) -> None:
-        async with self._acquire() as conn, conn.transaction():
-            ch_addr = await _locked_addresses(conn, identity_id, organization_id)
-            # Its own rows only, in every scope: an address another identity holds
-            # stays theirs, and a row an upgrade left elsewhere goes with the link.
-            await conn.execute(
-                "DELETE FROM identity_addresses WHERE channel_type = $1 AND address = $2"
-                " AND identity_id = $3",
-                channel_type,
-                address,
-                identity_id,
-            )
-            remaining = without_address(ch_addr, channel_type, address)
-            if remaining != ch_addr:
+        with self._values_withheld("an identity"):
+            async with self._acquire() as conn, conn.transaction():
+                ch_addr = await _locked_addresses(conn, identity_id, organization_id)
+                # Its own rows only, in every scope: an address another identity holds
+                # stays theirs, and a row an upgrade left elsewhere goes with the link.
                 await conn.execute(
-                    "UPDATE identities SET channel_addresses = $2 WHERE id = $1",
+                    "DELETE FROM identity_addresses WHERE channel_type = $1 AND address = $2"
+                    " AND identity_id = $3",
+                    channel_type,
+                    address,
                     identity_id,
-                    remaining,
                 )
+                remaining = without_address(ch_addr, channel_type, address)
+                if remaining != ch_addr:
+                    await conn.execute(
+                        "UPDATE identities SET channel_addresses = $2 WHERE id = $1",
+                        identity_id,
+                        remaining,
+                    )
 
     # ── Verification operations (RFC §11.7) ──────────────────────
 
