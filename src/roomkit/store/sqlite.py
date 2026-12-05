@@ -248,6 +248,16 @@ def _index_taken(conn: sqlite3.Connection, event: RoomEvent) -> bool:
     return held is not None
 
 
+def _index_held_by_another(conn: sqlite3.Connection, event: RoomEvent) -> bool:
+    """Whether *event*'s rewrite was refused on its index, which another
+    event holds in the room (RFC §8.1)."""
+    held = conn.execute(
+        "SELECT 1 FROM events WHERE room_id = ? AND idx = ? AND id != ?",
+        (event.room_id, event.index, event.id),
+    ).fetchone()
+    return held is not None
+
+
 def _mark_edits_deleted(conn: sqlite3.Connection, room_id: str, target_id: str) -> None:
     """Mark every edit of *target_id* deleted, in the caller's transaction:
     an edit holds a version of the deleted text (RFC §10.3)."""
@@ -1000,6 +1010,8 @@ class SQLiteStore(ConversationStore):
                 raise key_taken(event) from exc
             if not replace and _index_taken(conn, event):
                 raise index_taken(event) from exc
+            if replace and _index_held_by_another(conn, event):
+                raise index_taken(event) from exc
             raise
         if event.idempotency_key:
             conn.execute(
@@ -1561,7 +1573,12 @@ class SQLiteStore(ConversationStore):
     def _x_update_event(self, event: RoomEvent) -> RoomEvent:
         conn = self._db()
         with _write_transaction(conn):
-            if conn.execute("SELECT 1 FROM events WHERE id = ?", (event.id,)).fetchone() is None:
+            # The event is rewritten in the room that holds it: one naming
+            # another room is not that room's (RFC §14.3).
+            held = conn.execute(
+                "SELECT 1 FROM events WHERE id = ? AND room_id = ?", (event.id, event.room_id)
+            ).fetchone()
+            if held is None:
                 raise target_gone(event)
             self._write_event_row(conn, event, replace=True)
         return event

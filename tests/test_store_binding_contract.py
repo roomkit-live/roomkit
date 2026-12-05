@@ -998,6 +998,63 @@ async def test_a_rewrite_writes_the_whole_record(
         await store.delete_room(room.id)
 
 
+async def test_an_update_naming_another_room_than_its_event_s_is_refused(
+    contract_store: ConversationStore,
+) -> None:
+    """RFC §14.1, §14.3: ``update_event`` rewrites an event in the room that
+    holds it; one naming another room is refused as an event that room does
+    not hold, and the event stays where it is, as it was."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    other = await store.create_room(Room(id=uuid4().hex))
+    try:
+        event = await store.commit_event(room.id, make_event(room_id=room.id, body="v1"))
+        moved = event.model_copy(update={"room_id": other.id, "content": TextContent(body="v2")})
+
+        with pytest.raises(EventNotFoundError):
+            await store.update_event(moved)
+
+        stored = await store.get_event(event.id)
+        assert stored is not None
+        assert (stored.room_id, stored.content) == (room.id, TextContent(body="v1"))
+        assert [e.id for e in await store.list_events(room.id)] == [event.id]
+        assert await store.list_events(other.id) == []
+    finally:
+        await store.delete_room(room.id)
+        await store.delete_room(other.id)
+
+
+@pytest.mark.parametrize("door", ["update_event", "a change's target", "a target written alone"])
+async def test_a_rewrite_onto_an_index_another_event_holds_is_refused(
+    contract_store: ConversationStore, door: str
+) -> None:
+    """RFC §8.1, §14.3: an index another event holds in the room is refused
+    to a rewrite as to an insert, nothing of it written: a change's commit
+    fails whole."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        target = await store.commit_event(room.id, make_event(room_id=room.id, body="v1"))
+        other = await store.commit_event(room.id, make_event(room_id=room.id, body="other"))
+        onto = {"index": other.index, "content": TextContent(body="v2")}
+
+        with pytest.raises(EventIndexTakenError):
+            if door == "update_event":
+                await store.update_event(target.model_copy(update=onto))
+            elif door == "a change's target":
+                edit, edited = _edit_of(target, "v2")
+                await store.commit_event(room.id, edit, target=edited.model_copy(update=onto))
+            else:
+                await store.write_change_target(room.id, target.model_copy(update=onto))
+
+        stored = await store.get_event(target.id)
+        assert stored is not None
+        assert (stored.index, stored.content) == (target.index, TextContent(body="v1"))
+        assert [e.id for e in await store.list_events(room.id)] == [target.id, other.id]
+    finally:
+        await store.delete_room(room.id)
+
+
 async def test_a_delete_marks_its_target_s_edits_deleted(
     contract_store: ConversationStore,
 ) -> None:

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import sys
 from contextlib import asynccontextmanager
 from typing import Any
@@ -82,6 +83,22 @@ def _make_store_with_pool():
         mod = load_private_copy("roomkit.store.postgres", fakes)
         store = mod.PostgresStore(pool=mock_pool)
     return store, mock_conn
+
+
+def _rewriting_store():
+    """A store whose mocked connection holds the room a rewrite takes first
+    and answers the room's sequence it moves (RFC §8.1, §14.3)."""
+    store, mock_conn = _make_store_with_pool()
+    mock_conn.fetchval.return_value = 1
+    mock_conn.fetchrow.return_value = {"next_index": 1}
+    return store, mock_conn
+
+
+def _written(sql: str, params: list[object], column: str) -> object:
+    """The value *sql*'s ``SET`` writes to *column*, read by its placeholder."""
+    match = re.search(rf"\b{column}=\$(\d+)", sql)
+    assert match is not None, f"{column} is not written"
+    return params[int(match.group(1)) - 1]
 
 
 def _schema_error(store: object) -> type[Exception]:
@@ -703,7 +720,7 @@ class TestPostgresStore:
         assert result is None
 
     async def test_update_event(self) -> None:
-        store, mock_conn = _make_store_with_pool()
+        store, mock_conn = _rewriting_store()
         event = _make_event()
         result = await store.update_event(event)
         assert result.id == event.id
@@ -714,18 +731,17 @@ class TestPostgresStore:
         # Regression: a blocked reentry event sets ``blocked_by``, but the
         # Postgres UPDATE omitted the column, dropping attribution in prod
         # (the in-memory store, which replaces the whole object, hid it).
-        store, mock_conn = _make_store_with_pool()
+        store, mock_conn = _rewriting_store()
         event = _make_event().model_copy(update={"blocked_by": "agent:sup"})
         await store.update_event(event)
         sql, *params = mock_conn.execute.call_args[0]
-        assert "blocked_by" in sql
-        assert params[6] == "agent:sup"
+        assert _written(sql, params, "blocked_by") == "agent:sup"
 
     async def test_update_event_persists_source_columns(self) -> None:
         # ``patch``-style sender reclassification (e.g. a task-result message
         # rewritten as system) must reach the row — the UPDATE used to omit
         # the source_* columns, silently dropping the new channel type.
-        store, mock_conn = _make_store_with_pool()
+        store, mock_conn = _rewriting_store()
         event = _make_event()
         patched = event.model_copy(
             update={
@@ -736,10 +752,8 @@ class TestPostgresStore:
         )
         await store.update_event(patched)
         sql, *params = mock_conn.execute.call_args[0]
-        assert "source_channel_type" in sql
-        assert "source_participant_id" in sql
-        assert "system" in params
-        assert "task_result" in params
+        assert _written(sql, params, "source_channel_type") == "system"
+        assert _written(sql, params, "source_participant_id") == "task_result"
 
     async def test_list_events_basic(self) -> None:
         store, mock_conn = _make_store_with_pool()

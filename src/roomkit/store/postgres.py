@@ -243,8 +243,27 @@ async def _update_event_row(conn: Any, event: RoomEvent, *, room_id: str) -> boo
     as the other stores write it (RFC §14.1), but its room, which the row
     keeps; an index it moves the event to is held like any other (RFC §8.1),
     the room's sequence moved past it. The stored delivery results stay:
-    only ``record_delivery_results`` writes them (RFC §10.3)."""
-    status = await conn.execute(
+    only ``record_delivery_results`` writes them (RFC §10.3). An index or a
+    key another event holds in the room is refused as an insert refuses it
+    (:func:`_insert_event`)."""
+    try:
+        status = await _execute_update(conn, event, room_id)
+    except Exception as exc:
+        if _refuses_the_key(exc):
+            raise key_taken(event) from exc
+        if _refuses_the_index(exc):
+            raise index_taken(event) from exc
+        raise
+    if status == "UPDATE 0":
+        return False
+    await _observe_event_index(conn, room_id, event.index)
+    return True
+
+
+async def _execute_update(conn: Any, event: RoomEvent, room_id: str) -> str:
+    """Run the ``events`` UPDATE of *event*'s whole record in *room_id* on
+    *conn*; its status."""
+    return await conn.execute(
         "UPDATE events SET type=$2, content=$3, source_channel_id=$4,"
         " source_channel_type=$5, source_direction=$6, source_participant_id=$7,"
         " source_provider=$8, source_extra=$9, status=$10, visibility=$11,"
@@ -278,10 +297,6 @@ async def _update_event_row(conn: Any, event: RoomEvent, *, room_id: str) -> boo
         event.responds_to,
         room_id,
     )
-    if status == "UPDATE 0":
-        return False
-    await _observe_event_index(conn, room_id, event.index)
-    return True
 
 
 async def _insert_participant(conn: Any, participant: Participant) -> None:

@@ -508,14 +508,19 @@ class InMemoryStore(ConversationStore):
     async def update_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
         event = json_formed(event)
-        if event.id not in self._events:
+        # The event is rewritten in the room that holds it: one naming
+        # another room is not that room's (RFC §14.3).
+        stored = self._events.get(event.id)
+        if stored is None or stored.room_id != event.room_id:
             raise target_gone(event)
         return self._rewrite(event)
 
     def _rewrite(self, event: RoomEvent) -> RoomEvent:
-        """Write *event* over its stored row (:meth:`_rewritten`). A rewrite
-        that moves the event's index keeps the room's next index past it, as
-        SQLite's does: every index held stays below it (RFC §8.1)."""
+        """Write *event* over its stored row (:meth:`_rewritten`), refused
+        before anything is written at an index another event holds (RFC
+        §8.1). A rewrite that moves the event's index keeps the room's next
+        index past it, as SQLite's does: every index held stays below it."""
+        self._refuse_held_index(event)
         event = self._rewritten(event)
         self._events[event.id] = event
         self._next_event_index[event.room_id] = max(
