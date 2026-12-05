@@ -1,0 +1,81 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-send-whose-hook-closed-the-kit-is-refused-with-kit-closed-not-the-released-store-s-error",
+  "title": "A send whose BEFORE_BROADCAST hook closed the kit, the store the kit owns released, is refused with the kit's close, not the store's error",
+  "rules": [
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-12.10.4-033",
+    "RK-12.10.4-065"
+  ],
+  "notes": "A SYNC BEFORE_BROADCAST hook of the call closes the kit, whose store the kit owns: a close from the call's own work spares it and runs to its end, sealing the kit and releasing the store. The call then resumes, and its next read of the store is refused by the seal with the close's error, never the released store's own failure (RK-12.10.4-033): nothing of it is stored, and it is delivered to no one. Python: the read under the framework's resource lease (core/framework.py _resource_lease), refused once the close sealed the store; roomkit-rs: a run's store read under the kit's lease (tasks/leases.rs), refused once sealed with a kit_closed refusal (driver/calls.rs cut_by_close). send_event raises it: kit_closed.",
+  "setup": {
+    "kit": {
+      "store_owner": "kit"
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "closes",
+        "trigger": "before_broadcast",
+        "execution": "sync",
+        "reactions": [
+          {
+            "when": {
+              "text": "go"
+            },
+            "do": [
+              {
+                "call": "close",
+                "expect": {
+                  "result": null
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "sms",
+      "content": {
+        "type": "text",
+        "body": "go"
+      },
+      "expect": {
+        "error": "kit_closed"
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": []
+    },
+    "deliveries": {
+      "room-1": {
+        "sms": []
+      }
+    }
+  }
+}
