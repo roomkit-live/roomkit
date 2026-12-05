@@ -1,0 +1,120 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "hooks/a-fail-closed-hook-result-holding-a-member-of-another-type-blocks",
+  "title": "A fail-closed SYNC hook whose modify sets a channel data member to a type the member does not take fails as the hook's error and blocks the event, stored unchanged",
+  "rules": [
+    "§5.4",
+    "§9.3"
+  ],
+  "requirements": [
+    "RK-5.4-006"
+  ],
+  "notes": "Python: tests/test_hook_fail_closed.py::TestEngine::test_fail_closed_hook_blocks_with_named_reason; roomkit-rs hooks::refused_content. The fail-closed side of hooks/a-hook-result-holding-a-member-of-another-type-fails-the-hook: the modify's thread id is set past the model's check (`unchecked`), the hook fails as if it had raised, and as it fails closed the event is stored blocked, as it came, delivered nowhere.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "tag",
+        "trigger": "before_broadcast",
+        "fail_closed": true,
+        "reactions": [
+          {
+            "result": {
+              "action": "modify",
+              "event": {}
+            },
+            "unchecked": {
+              "event": {
+                "channel_data": {
+                  "thread_id": 5
+                }
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": true,
+          "reason": "hook_error:tag",
+          "event": {
+            "status": "blocked",
+            "blocked_by": "tag"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "status": "blocked",
+          "blocked_by": "tag",
+          "channel_data": {
+            "thread_id": null
+          }
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "sms": [],
+        "ws": []
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "hook_error",
+          "hook": "tag",
+          "error": "channel data's key \"thread_id\" is its member's, which takes a text or null, not a number",
+          "event_id": "room-1#0"
+        },
+        {
+          "event": "event_blocked",
+          "blocked_by": "tag",
+          "event_id": "room-1#0"
+        }
+      ]
+    }
+  }
+}
