@@ -8,10 +8,12 @@ import asyncio
 import gc
 import time
 import warnings
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
+from uuid import UUID
 
 import pytest
+from pydantic import BaseModel, ValidationError
 
 from roomkit import RoomKit
 from roomkit.channels.agent import Agent
@@ -21,9 +23,11 @@ from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import ChannelCategory, EventType
 from roomkit.models.event import RoomEvent, TextContent
 from roomkit.models.streaming import ToolCallEndMarker, ToolCallStartMarker
+from roomkit.models.task import Observation
 from roomkit.providers.ai.base import AIResponse, AIToolCall
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.turns import InMemoryTurnBackend, OwnerHost, TurnClient, TurnExecutor, TurnTimeouts
+from roomkit.turns._codec import _takes
 from roomkit.turns._error_codec import ROOMKIT_ERRORS, error_record
 from roomkit.turns.host import current_turn_host
 from roomkit.turns.wire import ErrorRecord
@@ -168,36 +172,77 @@ async def test_a_tool_result_the_wire_cannot_carry_fails_the_turn_naming_it() ->
 
 
 class _AnswersMistyped(AILikeChannel):
-    """Answers with a reply whose thread id a change past its model's check
-    set to *value*."""
+    """Answers with a reply, then *change* sets one of its output's members
+    past its model's check."""
 
-    def __init__(self, channel_id: str, value: Any) -> None:
+    def __init__(self, channel_id: str, change: Callable[[ChannelOutput], None]) -> None:
         super().__init__(channel_id)
-        self._value = value
+        self._change = change
 
     async def on_event(self, event: RoomEvent, binding: Any, context: Any) -> ChannelOutput:
         output = await super().on_event(event, binding, context)
-        output.response_events[0].channel_data.thread_id = self._value
+        self._change(output)
         return output
 
 
 _SECRET = "s3cr3t-token"
 
 
+def _thread(value: Any) -> Callable[[ChannelOutput], None]:
+    def change(output: ChannelOutput) -> None:
+        output.response_events[0].channel_data.thread_id = value
+
+    return change
+
+
+def _body(output: ChannelOutput) -> None:
+    output.response_events[0].content.body = {"token": _SECRET}  # ty: ignore[invalid-assignment]
+
+
+def _source_channel(output: ChannelOutput) -> None:
+    output.response_events[0].source.channel_id = {"token": _SECRET}  # ty: ignore[invalid-assignment]
+
+
+def _observation(output: ChannelOutput) -> None:
+    observation = Observation(id="o1", room_id="room", channel_id="ai", content="noted")
+    observation.content = {"token": _SECRET}  # ty: ignore[invalid-assignment]
+    output.observations.append(observation)
+
+
+def _thread_refusal(written: str) -> str:
+    return (
+        f"channel data's key \"thread_id\" is its member's, which takes a text or null,"
+        f" not {written}"
+    )
+
+
+def _member_refusal(path: str) -> str:
+    return f"the output's member {path} is refused: Input should be a valid string"
+
+
 @pytest.mark.parametrize(
-    ("value", "written"),
-    [({"token": _SECRET}, "an object"), ([_SECRET], "an array"), (42, "a number")],
-    ids=["object", "array", "number"],
+    ("change", "refusal"),
+    [
+        (_thread({"token": _SECRET}), _thread_refusal("an object")),
+        (_thread([_SECRET]), _thread_refusal("an array")),
+        (_thread(42), _thread_refusal("a number")),
+        (_body, _member_refusal("response_events.0.content.text.body")),
+        (_source_channel, _member_refusal("response_events.0.source.channel_id")),
+        (_observation, _member_refusal("observations.0.content")),
+    ],
+    ids=["thread-object", "thread-array", "thread-number", "body", "source", "observation"],
 )
 async def test_an_answer_holding_a_member_of_another_type_fails_the_turn_naming_it(
-    value: Any, written: str, caplog: pytest.LogCaptureFixture
+    change: Callable[[ChannelOutput], None], refusal: str, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """A channel's answer whose reply holds a member of another type than it
-    takes fails the turn in the store's words, its replies dropped: the
-    value reaches no warning, no log line and no delivery error (RFC §5.4)."""
+    """A channel's answer one of whose members holds another type than its
+    model takes fails the turn naming the member and what it takes, its
+    replies dropped: the value reaches no warning, no log line and no
+    delivery error (RFC §5.4). A reply's channel data is refused in the
+    store's words."""
     kit = RoomKit()
     kit.register_channel(SimpleChannel("sms"))
-    kit.register_channel(_AnswersMistyped("ai", value))
+    kit.register_channel(_AnswersMistyped("ai", change))
     await kit.create_room(room_id="room")
     await kit.attach_channel("room", "sms")
     await kit.attach_channel("room", "ai")
@@ -209,10 +254,6 @@ async def test_an_answer_holding_a_member_of_another_type_fails_the_turn_naming_
     await kit.close()
 
     failed = result.delivery_results["ai"]
-    refusal = (
-        f"channel data's key \"thread_id\" is its member's, which takes a text or null,"
-        f" not {written}"
-    )
     assert failed.error is not None
     assert (failed.status, failed.error.code, failed.error.message) == (
         "failed",
@@ -224,6 +265,27 @@ async def test_an_answer_holding_a_member_of_another_type_fails_the_turn_naming_
     ]
     assert [str(warning.message) for warning in warned] == []
     assert _SECRET not in caplog.text
+
+
+class _Ids(BaseModel):
+    id: UUID
+
+
+def test_a_refusal_whose_words_may_quote_the_value_names_its_kind_alone() -> None:
+    """A UUID's parsing error quotes a character of the input: the refusal
+    names its kind, where an integer's, which quotes nothing, keeps pydantic's
+    words (RFC §5.4)."""
+    for value in (_SECRET, "42x"):
+        with pytest.raises(ValidationError) as caught:
+            _Ids.model_validate({"id": value})
+        (member,) = caught.value.errors(
+            include_url=False, include_context=False, include_input=False
+        )
+        assert _takes(member) == "is refused (uuid_parsing)"
+    with pytest.raises(ValidationError) as caught:
+        TextContent.model_validate({"body": "hi", "language": 5})
+    (member,) = caught.value.errors(include_url=False, include_context=False, include_input=False)
+    assert _takes(member) == "is refused: Input should be a valid string"
 
 
 async def test_a_stream_item_of_an_unknown_kind_fails_the_turn_naming_it() -> None:

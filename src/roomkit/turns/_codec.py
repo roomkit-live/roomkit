@@ -15,9 +15,10 @@ import dataclasses
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
-from pydantic_core import from_json, to_json, to_jsonable_python
+from pydantic import ValidationError
+from pydantic_core import ErrorDetails, from_json, to_json, to_jsonable_python
 
-from roomkit.models._mistyped import mistyped_member
+from roomkit.models._mistyped import TELLING_KINDS, mistyped_member
 from roomkit.models.channel import ChannelOutput
 from roomkit.models.response_metadata import ResponseMetadata
 from roomkit.models.streaming import (
@@ -253,23 +254,52 @@ def record_payload(record: Any) -> dict[str, Any]:
 def encode_output(output: ChannelOutput) -> WireOutput:
     """A channel's output without its stream; its error as a record.
 
-    A response holding a member of another type than it takes, which only a
-    change past its model's check can put there, is refused in the store's
-    words, which name the member and never its value (RFC §5.4): written to
-    the frame, the value would reach a serializer's warning, and the owner's
-    read of the frame the turn's error."""
+    A member of another type than its model takes, which only a change past
+    the model's check can put there, is refused, never its value (RFC §5.4):
+    written to the frame, the value would reach the serializer's warning,
+    and the owner's read of the frame the turn's error. A response's channel
+    data, metadata and participant are refused in the store's words; any
+    other member by its path and what it takes (:func:`_framed`)."""
     for event in output.response_events:
         if (refusal := mistyped_member(event)) is not None:
             raise ValueError(refusal)
-    return WireOutput(
-        responded=output.responded,
-        response_events=output.response_events,
-        response_metadata=record_payload(output.response_metadata),
-        tasks=output.tasks,
-        observations=output.observations,
-        metadata_updates=output.metadata_updates,
-        error=None if output.error is None else error_record(output.error),
+    return _framed(
+        WireOutput(
+            responded=output.responded,
+            response_events=output.response_events,
+            response_metadata=record_payload(output.response_metadata),
+            tasks=output.tasks,
+            observations=output.observations,
+            metadata_updates=output.metadata_updates,
+            error=None if output.error is None else error_record(output.error),
+        )
     )
+
+
+def _framed(wire: WireOutput) -> WireOutput:
+    """*wire* as the owner reads it off its frame: written without the
+    serializer's warnings, then read back. A member the read refuses is
+    refused here by its path and what it takes, never its value, which the
+    warning and the read's error both write."""
+    try:
+        return WireOutput.model_validate_json(wire.model_dump_json(warnings=False))
+    except ValidationError as error:
+        refusal = "; ".join(
+            f"{'.'.join(str(step) for step in member['loc'])} {_takes(member)}"
+            for member in error.errors(
+                include_url=False, include_context=False, include_input=False
+            )
+        )
+        raise ValueError(f"the output's member {refusal}") from None
+
+
+def _takes(member: ErrorDetails) -> str:
+    """What a refused *member* takes, in pydantic's words when they quote
+    nothing of the input, else by the kind of its refusal."""
+    kind = member["type"]
+    if kind in TELLING_KINDS:
+        return f"is refused: {member['msg']}"
+    return f"is refused ({kind})"
 
 
 def decode_output(wire: WireOutput, errors: ErrorClasses) -> ChannelOutput:

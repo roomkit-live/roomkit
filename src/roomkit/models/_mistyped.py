@@ -37,6 +37,60 @@ _CHANNEL_DATA_MEMBERS = (
 )
 
 
+# The kinds of validation error whose words say what a member takes and quote
+# nothing of what it holds, each checked; another kind's words may quote the
+# value (a UUID's character, a tag, a mapping's own error, a custom
+# validator's words), so a refusal names that kind alone: a turn's frames
+# (RMK-2531) and a store's refusal of a member set past its check.
+TELLING_KINDS = frozenset(
+    {
+        "missing",
+        "extra_forbidden",
+        "none_required",
+        "string_type",
+        "int_type",
+        "float_type",
+        "bool_type",
+        "bytes_type",
+        "dict_type",
+        "list_type",
+        "tuple_type",
+        "set_type",
+        "frozen_set_type",
+        "model_type",
+        "model_attributes_type",
+        "datetime_type",
+        "date_type",
+        "time_type",
+        "time_delta_type",
+        "decimal_type",
+        "int_parsing",
+        "int_from_float",
+        "float_parsing",
+        "bool_parsing",
+        "decimal_parsing",
+        "datetime_parsing",
+        "date_parsing",
+        "time_parsing",
+        "time_delta_parsing",
+        "date_from_datetime_parsing",
+        "datetime_from_date_parsing",
+        "url_parsing",
+        "greater_than",
+        "greater_than_equal",
+        "less_than",
+        "less_than_equal",
+        "too_short",
+        "too_long",
+        "string_too_short",
+        "string_too_long",
+        "enum",
+        "literal_error",
+        "is_instance_of",
+    }
+)
+
+
 def json_type(value: object) -> str:
     """The JSON type *value* is written as, as a refusal names it; the
     Python type for a value JSON has no type for."""
