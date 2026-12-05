@@ -82,9 +82,38 @@ from roomkit.store.base import (
 
 logger = logging.getLogger("roomkit.store.sqlite")
 
-# What refuses a text no UTF-8 holds on its way to SQLite: sqlite3 binding
-# it, pydantic writing a record's JSON (SQLiteStore._values_withheld).
-_REFUSED = (UnicodeEncodeError, PydanticSerializationError)
+
+class _BindOverflowError(OverflowError):
+    """sqlite3's refusal to bind an integer past SQLite's 64 bits (RMK-2578),
+    told apart from an OverflowError of the store's own, a row's decoding
+    included, which is no value the database refuses. ``values_withheld``
+    names an error's SQLSTATE, else its class: this one names the class
+    sqlite3 raised."""
+
+    sqlstate = "OverflowError"
+
+
+class _Connection(sqlite3.Connection):
+    """The store's connection: an integer sqlite3 cannot bind is raised as
+    :class:`_BindOverflowError`, any other error as it is."""
+
+    def execute(self, sql: str, parameters: Any = (), /) -> sqlite3.Cursor:
+        try:
+            return super().execute(sql, parameters)
+        except OverflowError as exc:
+            raise _BindOverflowError(*exc.args) from None
+
+    def executemany(self, sql: str, parameters: Any, /) -> sqlite3.Cursor:
+        try:
+            return super().executemany(sql, parameters)
+        except OverflowError as exc:
+            raise _BindOverflowError(*exc.args) from None
+
+
+# What refuses a value on its way to SQLite: sqlite3 binding a text no UTF-8
+# holds, or an integer past SQLite's 64 bits (RMK-2578), pydantic writing a
+# record's JSON (SQLiteStore._values_withheld).
+_REFUSED = (UnicodeEncodeError, _BindOverflowError, PydanticSerializationError)
 
 _SCHEMA_VERSION = 14
 
@@ -951,7 +980,8 @@ class SQLiteStore(ConversationStore):
         (:func:`values_withheld`, RMK-2570): sqlite3's ``UnicodeEncodeError``
         carries the whole text in its arguments. pydantic's refusal of a
         record's JSON names only the character; it is refused in the same
-        words all the same, as Postgres refuses either."""
+        words all the same, as Postgres refuses either. So is an integer past
+        SQLite's 64 bits, sqlite3's ``OverflowError`` (RMK-2578)."""
         return values_withheld(what, _REFUSED)
 
     async def _run(self, fn: Any, *args: Any) -> Any:
@@ -964,7 +994,9 @@ class SQLiteStore(ConversationStore):
         """Open (once) and return the connection. Worker thread only."""
         if self._conn is None:
             Path(self._path).expanduser().parent.mkdir(parents=True, exist_ok=True)
-            conn = sqlite3.connect(str(Path(self._path).expanduser()), isolation_level=None)
+            conn = sqlite3.connect(
+                str(Path(self._path).expanduser()), isolation_level=None, factory=_Connection
+            )
             try:
                 conn.row_factory = sqlite3.Row
                 _ensure_schema(conn)
@@ -1077,7 +1109,10 @@ class SQLiteStore(ConversationStore):
         )
         held_key = _held_key(conn, event.id) if replace else None
         try:
-            conn.execute(self._EVENT_UPSERT if replace else self._EVENT_INSERT, row)
+            # The row's one integer is its index: one past SQLite's 64 bits,
+            # which sqlite3 cannot bind and names no argument of, is named.
+            with values_withheld("an event's index", _BindOverflowError):
+                conn.execute(self._EVENT_UPSERT if replace else self._EVENT_INSERT, row)
         except sqlite3.IntegrityError as exc:
             if not replace and _key_taken(conn, event):
                 raise key_taken(event) from exc

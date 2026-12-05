@@ -1110,3 +1110,31 @@ async def test_an_unlink_removes_the_identity_s_rows_in_every_scope(tmp_path: Pa
     await store.unlink_address("i1", "sms", "+1", organization_id="acme")
     assert _address_rows(path) == []
     await store.close()
+
+
+async def test_an_overflow_of_the_store_s_own_is_no_value_the_database_refuses(
+    tmp_path: Path,
+) -> None:
+    """RMK-2578: only sqlite3's refusal to bind an integer past SQLite's 64
+    bits is the database refusing a value. A stored created_ts no datetime
+    holds (a corrupt or foreign row), read back by get_thread_summaries,
+    raises its own OverflowError, never a refusal in the database's words."""
+    path = tmp_path / "s.db"
+    store = SQLiteStore(str(path))
+    await store.create_room(Room(id="r"))
+    root = await store.add_event_auto_index("r", make_event(room_id="r", body="root"))
+    reply = await store.add_event_auto_index(
+        "r", make_event(room_id="r", body="reply", parent_event_id=root.id)
+    )
+    conn = sqlite3.connect(path)
+    try:
+        conn.execute("UPDATE events SET created_ts = ? WHERE id = ?", (1e20, reply.id))
+        conn.commit()
+    finally:
+        conn.close()
+
+    try:
+        with pytest.raises(OverflowError):
+            await store.get_thread_summaries("r", [root.id])
+    finally:
+        await store.close()

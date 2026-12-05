@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+import traceback
 import warnings
 from collections.abc import AsyncIterator, Iterator
 from dataclasses import InitVar, dataclass, field
@@ -1149,6 +1150,76 @@ async def test_a_rewrite_onto_a_key_another_event_holds_is_refused(
         )
     finally:
         await store.delete_room(room.id)
+
+
+# An index past what a SQL store's database holds: SQLite's 64-bit INTEGER,
+# and Postgres's 32-bit one with it.
+_PAST_64_BITS = 2**63 + 4242
+
+# What each SQL store says, per write, of such an index (RMK-2578): its record
+# or its column, then Postgres's SQLSTATE or the class SQLite's driver raised.
+_INDEX_REFUSALS: dict[str, tuple[str, str]] = {
+    "add_event": ("an event", "an event's index"),
+    "update_event": ("an event's index", "an event's index"),
+    "a change's target": ("an event's index", "an event's index"),
+    "write_change_target": ("an event's index", "an event's index"),
+    "advance_delivered_index": ("a room", "a room"),
+    "list_events after it": ("an event", "an event"),
+}
+
+
+async def _with_an_index_past_64_bits(store: ConversationStore, room_id: str, door: str) -> object:
+    kept = (await store.list_events(room_id))[0]
+    moved = kept.model_copy(update={"index": _PAST_64_BITS})
+    if door == "add_event":
+        return await store.add_event(make_event(room_id=room_id, index=_PAST_64_BITS))
+    if door == "update_event":
+        return await store.update_event(moved)
+    if door == "a change's target":
+        edit, edited = _edit_of(kept, "v2")
+        return await store.commit_event(
+            room_id, edit, target=edited.model_copy(update={"index": _PAST_64_BITS})
+        )
+    if door == "write_change_target":
+        return await store.write_change_target(room_id, moved)
+    if door == "advance_delivered_index":
+        return await store.advance_delivered_index(room_id, _PAST_64_BITS, force=True)
+    return await store.list_events(room_id, after_index=_PAST_64_BITS)
+
+
+@pytest.mark.parametrize("door", list(_INDEX_REFUSALS))
+async def test_an_index_past_the_database_s_integer_is_refused(
+    contract_store: ConversationStore, door: str
+) -> None:
+    """RFC §14.3 (RMK-2578): an index a SQL store's database cannot hold is
+    refused as the stores' ``ValueError``, naming the record or its column
+    and Postgres's SQLSTATE or the class SQLite's driver raised, never the
+    value; nothing is written. sqlite3's ``OverflowError`` escaped."""
+    # The bound is the database's: a store with no database, the in-memory
+    # one, takes any index, as it takes one past Postgres's 32-bit INTEGER.
+    if isinstance(contract_store, InMemoryStore):
+        pytest.skip("the bound is the database's: the in-memory store takes any index")
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        kept = await store.add_event_auto_index(room.id, make_event(room_id=room.id))
+        with pytest.raises(ValueError) as refused:
+            await _with_an_index_past_64_bits(store, room.id, door)
+        stored = await store.list_events(room.id)
+        delivered = await store.get_delivered_index(room.id)
+    finally:
+        await store.delete_room(room.id)
+    on_postgres, on_sqlite = _INDEX_REFUSALS[door]
+    words = (
+        f"{on_sqlite} holds a value the database refuses (OverflowError)"
+        if isinstance(store, SQLiteStore)
+        else f"{on_postgres} holds a value the database refuses (22000)"
+    )
+    error = refused.value
+    assert str(error) == words
+    assert str(_PAST_64_BITS) not in "".join(traceback.format_exception(error))
+    assert (error.__cause__, error.__context__) == (None, None)
+    assert ([event.id for event in stored], delivered) == ([kept.id], -1)
 
 
 async def test_a_rewrite_to_a_free_key_moves_the_event_s_key(
