@@ -2522,11 +2522,16 @@ async def test_a_private_state_write_racing_the_room_s_deletion_writes_nothing(s
 
 
 async def _until_blocked_by(holder: Any) -> None:
-    """Return once a session waits on a lock *holder*'s transaction holds."""
+    """Return once a session waits on a lock *holder*'s transaction holds.
+    A transaction reads ``pg_stat_activity`` once and keeps it: the holder
+    polls in its own, so each poll clears that snapshot first."""
     deadline = asyncio.get_running_loop().time() + 2
     blocked = "SELECT count(*) FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid))"
     async with asyncio.timeout_at(deadline):
-        while not await holder.fetchval(blocked, holder.get_server_pid()):
+        while True:
+            await holder.execute("SELECT pg_stat_clear_snapshot()")
+            if await holder.fetchval(blocked, holder.get_server_pid()):
+                return
             await asyncio.sleep(0.005)
 
 
@@ -2572,6 +2577,29 @@ async def test_a_cancelled_update_writes_nothing(pool_kind: str) -> None:
         await store.close()
         if owner is not None:
             await owner.close()
+
+
+async def test_an_add_reads_its_key_under_the_room(store) -> None:
+    """RFC §13.4, §14.3: an add reads whether another event holds its key
+    under the room's hold, where a key is checked: an add waiting on a commit
+    that takes its key and its index is refused for its key once that commit
+    is done, as the other stores refuse it (RMK-2560)."""
+    import asyncpg
+
+    from roomkit.core.exceptions import IdempotencyKeyTakenError
+    from roomkit.store.postgres import _insert_event
+
+    await store.create_room(Room(id="r1"))
+    async with store._pool.acquire() as committer, committer.transaction():
+        await committer.execute("SELECT 1 FROM rooms WHERE id = 'r1' FOR UPDATE")
+        taken = _make_event(index=0, idempotency_key="k")
+        await _insert_event(committer, taken, asyncpg.DataError)
+        add = asyncio.create_task(store.add_event(_make_event(index=0, idempotency_key="k")))
+        await _until_blocked_by(committer)
+
+    with pytest.raises(IdempotencyKeyTakenError):
+        await asyncio.wait_for(add, 2)
+    assert [e.id for e in await store.list_events("r1")] == [taken.id]
 
 
 @pytest.mark.parametrize("adding", ["add_event", "add_event_auto_index"])

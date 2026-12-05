@@ -1526,8 +1526,10 @@ class PostgresStore(ConversationStore):
                 self._acquire() as conn,
                 conn.transaction(),
             ):
-                # The key first, as the other stores refuse an event at an
-                # index and a key both held (RFC §13.4).
+                # The room first, then the key, read under its hold (RFC
+                # §14.3), before the index: the other stores refuse an event
+                # at an index and a key both held for its key (RFC §13.4).
+                await _observe_event_index(conn, event.room_id, event.index)
                 await _refuse_a_held_key(
                     conn,
                     event,
@@ -1535,7 +1537,6 @@ class PostgresStore(ConversationStore):
                     room_id=event.room_id,
                     read=_HELD_KEY_OF_AN_ADD,
                 )
-                await _observe_event_index(conn, event.room_id, event.index)
                 await _insert_event(conn, event, self._asyncpg.DataError)
         return event
 
