@@ -12,6 +12,7 @@ from __future__ import annotations
 import contextlib
 import http.client
 import re
+import string
 import sys
 import urllib.parse
 from collections.abc import AsyncGenerator, Awaitable, Callable
@@ -20,10 +21,12 @@ import httpx2
 
 # A URI scheme (RFC 3986 §3.1): what may come before "://".
 _URI_SCHEME = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*")
-# A URL's scheme and user information, as a text may write one.
-# Greedy up to the last "@" before the authority ends, as without_user_information
-# takes the last "@".
-_URL_USER_INFORMATION = re.compile(r"([A-Za-z][A-Za-z0-9+.-]*://)[^\s/?#]*@")
+# The signs a URI scheme is written with, and the letter it starts with.
+_SCHEME_SIGNS = string.ascii_letters + string.digits + "+.-"
+_LETTER = re.compile(r"[A-Za-z]")
+# What ends the authority a text writes after a URL's "://", where its user
+# information is read: a whitespace, "/", "?" or "#".
+_USER_INFORMATION_END = re.compile(r"[\s/?#]")
 # What ends the authority that follows a URL's "://".
 _AUTHORITY_END = re.compile(r"[/?#]")
 # A string as repr() writes it, in either quote.
@@ -46,9 +49,11 @@ _REFUSED_URL_PIECE = re.compile(
 _NOT_AN_ADDRESS = re.compile(rf"(?:{_REPR})( does not appear to be an IPv4 or IPv6 address)")
 # urllib's refusal of an authority NFKC turns a character of into a delimiter,
 # which writes the authority between bare quotes, whatever it holds (a quote,
-# a closing backslash): up to the words that end it.
+# a closing backslash): up to the last quote the words that end it follow on
+# its line.
 _NFKC_REFUSED = " contains invalid characters under NFKC normalization"
-_NFKC_REFUSED_NETLOC = re.compile(f"netloc '.*'{_NFKC_REFUSED}")
+_NFKC_NETLOC = "netloc '"
+_NFKC_CLOSING = f"'{_NFKC_REFUSED}"
 # http.client's refusal of a port that is no number (a proxy's, written with
 # no host, whose password reads as its port) writes the port between bare
 # quotes, whatever it holds: a quote, a closing backslash, a line feed
@@ -74,8 +79,41 @@ def without_user_information(url: str) -> str:
 
 
 def without_urls_user_information(text: str) -> str:
-    """*text* with the user information of each URL it writes left out."""
-    return _URL_USER_INFORMATION.sub(r"\1", text)
+    """*text* with the user information of each URL it writes left out: what
+    follows a scheme's ``://`` up to the last ``@`` before the authority ends
+    (a whitespace, ``/``, ``?`` or ``#``), as :func:`without_user_information`
+    takes the last ``@``.
+
+    The text is read once, each ``://`` in turn: its time grows with its
+    length (RMK-2525). The result is the substitution of
+    ``([A-Za-z][A-Za-z0-9+.-]*://)[^\\s/?#]*@`` by its scheme, which took
+    the square of the length of a run of a scheme's signs."""
+    written: list[str] = []
+    kept = 0
+    # Where the scheme before the next "://" may start: past the last URL
+    # left out, and past the last "://", which no scheme holds.
+    start = 0
+    separator = text.find("://")
+    while separator >= 0:
+        authority = separator + len("://")
+        end = _USER_INFORMATION_END.search(text, authority)
+        at = text.rfind("@", authority, len(text) if end is None else end.start())
+        if at >= 0 and _ends_in_a_scheme(text[start:separator]):
+            written.append(text[kept:authority])
+            kept = start = at + 1
+        else:
+            start = authority
+        separator = text.find("://", start)
+    written.append(text[kept:])
+    return "".join(written)
+
+
+def _ends_in_a_scheme(head: str) -> bool:
+    """Whether *head*, what a ``://`` follows, ends in a URI scheme: the
+    run of a scheme's signs it ends in holds a letter, which a scheme starts
+    with."""
+    run = head[len(head.rstrip(_SCHEME_SIGNS)) :]
+    return _LETTER.search(run) is not None
 
 
 def without_refused_url_pieces(text: str) -> str:
@@ -102,9 +140,34 @@ def without_refused_url_pieces(text: str) -> str:
     """
     text = _REFUSED_URL_PIECE.sub(r"\1'***'", text)
     text = _NOT_AN_ADDRESS.sub(r"'***'\1", text)
-    text = _NFKC_REFUSED_NETLOC.sub(f"netloc '***'{_NFKC_REFUSED}", text)
+    text = _without_nfkc_refused_netloc(text)
     text = _NONNUMERIC_PORT.sub("nonnumeric port: '***'", text)
     return _UNKNOWN_PROXY_SCHEME.sub(_proxy_without_user_information, text)
+
+
+def _without_nfkc_refused_netloc(text: str) -> str:
+    """*text* with the authority urllib names in refusing it under NFKC
+    written ``'***'``: from ``netloc '`` up to the last quote the refusal's
+    words follow on its line, as ``netloc '.*'`` then the words, a ``.``
+    reading no line feed, would match it.
+
+    Each line is read once (RMK-2525): a ``netloc '`` the words follow
+    nowhere after it on its line leaves none after it there to mask."""
+    written: list[str] = []
+    kept = 0
+    found = text.find(_NFKC_NETLOC)
+    while found >= 0:
+        line_end = text.find("\n", found)
+        line_end = len(text) if line_end < 0 else line_end
+        closing = text.rfind(_NFKC_CLOSING, found + len(_NFKC_NETLOC), line_end)
+        if closing < 0:
+            found = text.find(_NFKC_NETLOC, line_end)
+            continue
+        written.append(f"{text[kept:found]}netloc '***'{_NFKC_REFUSED}")
+        kept = closing + len(_NFKC_CLOSING)
+        found = text.find(_NFKC_NETLOC, kept)
+    written.append(text[kept:])
+    return "".join(written)
 
 
 def _proxy_without_user_information(refusal: re.Match[str]) -> str:
