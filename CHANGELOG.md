@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **A send that goes out as several messages answers with its first message's id, and lists every id** (RMK-2404): a VoiceMeUp SMS sent in segments and a WhatsApp personal composite answered with their last message's id; they now answer with the first's, as Telegram, Messenger and Discord do. Whoever matches VoiceMeUp's status webhooks to a send by its `provider_message_id` now gets the first segment's. A success of these five providers also carries `metadata["sent_message_ids"]`, every id sent, in order (a single message's alone included), as a failure after a message went out already does.
 
+- **An agent's first attach in a process compiles the mark patterns in about 1.2 s, where it took 1.5 s** (RMK-2558): the classes read between a mark's letters write the look-alike letters they leave out as ranges, the same characters in a shorter pattern, and the brackets are found in one pass over Unicode. The compilation still runs off the event loop, once per process.
+
 ### Fixed
 
 - **The kit's close waits for a call, not for its caller's task past it** (RFC §12.10.4, RMK-2550): a call into a room (`process_inbound()`, `send_event()`...) runs in its caller's task, and the close's grace waited for that task to end. A caller that went on past its call, waiting for a task an `ON_ROOM_CREATED` hook had started to close the kit for instance, held the close until its grace ran out (5 s by default), though the call had ended. The close now wakes as a call it waits for commits or ends.

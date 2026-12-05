@@ -161,8 +161,8 @@ _COMPILING = threading.Lock()
 
 async def compile_mark_patterns() -> None:
     """Compile the patterns that find a copy of a mark in a thread, not on the
-    event loop: the first compilation takes about half a second. Nothing to do
-    once compiled."""
+    event loop: the first compilation takes over a second, once per process,
+    and holds the GIL most of that time. Nothing to do once compiled."""
     compiled = (_copies, header_copies)
     if any(pattern.cache_info().currsize == 0 for pattern in compiled):
         await asyncio.to_thread(_compile)

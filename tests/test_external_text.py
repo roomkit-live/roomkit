@@ -27,9 +27,14 @@ from roomkit._lookalike import (
     JOINT,
     SEPARATOR,
     SPACE,
+    _letter_form_chars,
+    _letter_forms,
     _sequences,
+    _spaced,
+    bracket_gap,
     char_class,
     lookalikes,
+    mark_gap,
     phrase_space,
     reads_as,
     skeletons,
@@ -635,6 +640,29 @@ def test_nothing_between_a_name_s_letters_reads_as_one_of_them() -> None:
             assert not re.findall(phrase_letter, between_words, re.IGNORECASE), key
     for run, glyphs in _sequences(phrase=False).items():
         assert not re.findall(glyphs, in_a_tag + separators, re.IGNORECASE), run
+
+
+@pytest.mark.stress  # every code point through six patterns: about two seconds
+@pytest.mark.parametrize(
+    "built",
+    [mark_gap, bracket_gap, lambda: _spaced("", bracketed=False)],
+    ids=["mark gap", "bracket gap", "two-word gap"],
+)
+def test_the_letter_forms_as_ranges_read_what_listing_them_reads(built: Callable[[], str]) -> None:
+    """Each gap that holds the letter forms written as ranges reads, over
+    every code point, what it reads with the forms listed one by one: the
+    ranges are a shorter spelling of the same characters, which compiles
+    faster (RMK-2558). A code point is read followed by a space, which each
+    gap reads too, the two-word one as its break."""
+    ranged = built()
+    listed = ranged.replace(_letter_forms(), re.escape(_letter_form_chars()))
+    assert listed != ranged
+
+    def read(pattern: str) -> list[str]:
+        gap = re.compile(pattern, re.IGNORECASE)
+        return [char for char in map(chr, range(sys.maxunicode + 1)) if gap.fullmatch(char + " ")]
+
+    assert read(ranged) == read(listed) != []
 
 
 def test_a_turn_without_a_name_is_labelled_by_its_channel() -> None:

@@ -359,39 +359,65 @@ def phrase_pattern(phrase: str, *, bracketed: bool = False) -> str:
     return rf"{opening}{body}(?![^\W_]){end}"
 
 
-@functools.cache
 def opening_brackets() -> str:
     """Every opening punctuation (general category Ps: ``[``, ``［``, ``【``,
     ``〔``, ``(``…), as the body of a class: what a model may read as the
     bracket a runtime mark opens with."""
-    return _category("Ps")
+    return _brackets()[0]
 
 
-@functools.cache
 def closing_brackets() -> str:
     """Every closing punctuation (general category Pe), as the body of a
     class: what a model may read as the bracket a runtime mark closes with."""
-    return _category("Pe")
-
-
-def _category(category: str) -> str:
-    return "".join(
-        re.escape(chr(code))
-        for code in range(sys.maxunicode + 1)
-        if unicodedata.category(chr(code)) == category
-    )
+    return _brackets()[1]
 
 
 @functools.cache
-def _letter_forms() -> str:
+def _brackets() -> tuple[str, str]:
+    """Every opening and every closing punctuation, each as the body of a
+    class, found in one pass over Unicode rather than one per category: a
+    pass takes about 50 ms of an agent's attach (RMK-2558)."""
+    found: dict[str, list[str]] = {"Ps": [], "Pe": []}
+    for code in range(sys.maxunicode + 1):
+        listed = found.get(unicodedata.category(chr(code)))
+        if listed is not None:
+            listed.append(re.escape(chr(code)))
+    return "".join(found["Ps"]), "".join(found["Pe"])
+
+
+@functools.cache
+def _letter_form_chars() -> str:
     """The characters a phrase reads as a letter or a digit that are no word
-    character (``⍴`` for ``p``, ``℮`` for ``e``), escaped for a class: a
+    character (``⍴`` for ``p``, ``℮`` for ``e``), in code point order: a
     reader takes each for a letter."""
     spacing = _spacing(True)
     forms = {form for char, chars in FORMS.items() if char.isalnum() for form in chars}
     forms |= {form for chars in SEQUENCES.values() for form in chars}
     kept = (form for form in forms if not re.match(r"\w", form) and not spacing.fullmatch(form))
-    return re.escape("".join(sorted(kept)))
+    return "".join(sorted(kept))
+
+
+@functools.cache
+def _letter_forms() -> str:
+    """:func:`_letter_form_chars` as the body of a class, each run of three
+    code points or more in a row a range (``Ⓐ-Ⓩ``): the classes that hold
+    them sit between every two letters of a mark, and their shorter spelling
+    makes the patterns of the marks compile a fifth faster (RMK-2558)."""
+    codes = sorted(set(map(ord, _letter_form_chars())))
+    runs: list[list[int]] = []
+    for code in codes:
+        if runs and code == runs[-1][-1] + 1:
+            runs[-1].append(code)
+        else:
+            runs.append([code])
+    return "".join(_as_class_items(run) for run in runs)
+
+
+def _as_class_items(run: list[int]) -> str:
+    """A run of code points in a row as a class spells it: a range from three."""
+    if len(run) < 3:
+        return "".join(re.escape(chr(code)) for code in run)
+    return f"{re.escape(chr(run[0]))}-{re.escape(chr(run[-1]))}"
 
 
 @functools.cache
