@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import os
+import re
 import sqlite3
 import time
 import warnings
@@ -66,6 +67,14 @@ from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
 from roomkit.store.sqlite import SQLiteStore
 from tests.conftest import make_event
+from tests.store_refusals import (
+    LONE,
+    quotes_the_value,
+    record_of,
+    refused_reads,
+    refused_writes,
+    seed,
+)
 
 
 @pytest.fixture(params=["memory", "sqlite", "postgres"])
@@ -2934,3 +2943,76 @@ def test_a_store_commits_and_advances_the_cursor_atomically_itself() -> None:
     A store written outside RoomKit that left either to the base class got a
     read-then-write its own docstring warned against; both are abstract."""
     assert {"commit_event", "advance_delivered_index"} <= ConversationStore.__abstractmethods__
+
+
+def _event_writes(store: Any, room_id: str) -> dict[str, tuple[Any, str]]:
+    """An event's writes given a text no UTF-8 holds, in its body or its
+    key, and the record a refusal names."""
+
+    async def update_event() -> Any:
+        held = await store.commit_event(room_id, make_event(room_id=room_id))
+        return await store.update_event(
+            held.model_copy(update={"content": TextContent(body=LONE)})
+        )
+
+    return {
+        "add_event's body": (
+            lambda: store.add_event(make_event(room_id=room_id, body=LONE, index=90)),
+            "an event",
+        ),
+        "commit_event's key": (
+            lambda: store.commit_event(room_id, make_event(room_id=room_id, idempotency_key=LONE)),
+            "an event",
+        ),
+        "add_event_auto_index's body": (
+            lambda: store.add_event_auto_index(room_id, make_event(room_id=room_id, body=LONE)),
+            "an event",
+        ),
+        "update_event": (update_event, "an event"),
+        "record_delivery_results": (
+            lambda: store.record_delivery_results(room_id, LONE, {}),
+            "an event",
+        ),
+    }
+
+
+async def test_a_value_a_store_refuses_is_never_quoted(
+    contract_store: ConversationStore,
+) -> None:
+    """RFC §14.3: each door of a store, a record's write, delete or read,
+    given a text no UTF-8 holds (a lone surrogate) or a JSON text with a NUL,
+    takes it or refuses it with ``ValueError`` naming the record (``a room
+    holds a value the database refuses (UnicodeEncodeError)``, its column
+    after it where the driver names one), which holds nothing of the value
+    in its traceback, its ``repr``, its arguments or its record for the
+    turn backend, and has no cause or context. SQLite's driver refused it
+    with a ``UnicodeEncodeError`` carrying the whole text in its arguments
+    (RMK-2570), asyncpg's ``DataError`` in its words or its context
+    (RMK-2542)."""
+    store = contract_store
+    room_id = await seed(store)
+    doors = {
+        door: (call, record_of(said))
+        for door, (call, said) in {
+            **refused_writes(store, room_id),
+            **refused_reads(store, room_id),
+        }.items()
+    }
+    doors.update(_event_writes(store, room_id))
+    if isinstance(store, SQLiteStore):
+        doors["search_events"] = (lambda: store.search_events(LONE), "an event")
+    refused = {}
+    for door, (call, record) in doors.items():
+        try:
+            await call()
+        except Exception as error:
+            named = re.fullmatch(
+                rf"{re.escape(record)}('s \w+)? holds a value the database refuses \(\w+\)",
+                str(error),
+            )
+            refused[door] = (
+                type(error) is ValueError and named is not None,
+                quotes_the_value(error),
+                error.__cause__ is not None or error.__context__ is not None,
+            )
+    assert {door: seen for door, seen in refused.items() if seen != (True, False, False)} == {}

@@ -7,10 +7,14 @@ text, an object its JSON codec cannot write) with "invalid input for query
 argument $N:" then the value's ``repr``; the server refuses one it cannot
 take (a NUL in a JSON text) with its own words, and its error's ``context``
 quotes the JSON it read. Either would put a provider's payload or a secret
-in the caller's error and its log. A store's write runs its driver's calls
-under :func:`values_withheld`, which raises a ``ValueError`` naming the
-record, the column where the driver names one, and the SQLSTATE, never the
-value; the driver's error is neither its cause nor its context.
+in the caller's error and its log. SQLite's driver refuses a text with a lone
+surrogate, which no UTF-8 holds, with a ``UnicodeEncodeError`` whose
+arguments carry the whole text, and pydantic a record's JSON holding one
+(RMK-2570). A store's write runs its driver's calls under
+:func:`values_withheld`, which raises a ``ValueError`` naming the record,
+the column where the driver names one, and the SQLSTATE, or the error's
+class where it has none, never the value; the driver's error is neither its
+cause nor its context.
 """
 
 from __future__ import annotations
@@ -32,8 +36,9 @@ def values_withheld(
 ) -> Generator[None, None, None]:
     """Run a store's write of *what* (``"a participant"``), raising the
     driver's refusal of one of its values, an error of *refused* (asyncpg's
-    ``DataError``), as ``ValueError`` without the value: "a participant
-    holds a value the database refuses (22P05)".
+    ``DataError``, sqlite3's ``UnicodeEncodeError``), as ``ValueError``
+    without the value: "a participant holds a value the database refuses
+    (22P05)".
 
     Where the driver's client names the query argument it refused and
     *columns* names the write's columns in their arguments' order, the

@@ -284,7 +284,11 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   verification, a verification request, a task, an observation, a read
   marker or a voice delivery (`a participant's display_name holds a value
   the database refuses (22000)`, `an identity's address holds a value the
-  database refuses (22000)`).
+  database refuses (22000)`). SQLite refuses a lone surrogate in any of
+  them the same way, naming the record and, for want of a SQLSTATE, the
+  error's class: `a room holds a value the database refuses
+  (UnicodeEncodeError)`, or `(PydanticSerializationError)` where it sits in
+  a record's JSON.
 - `update_room_if(room, *, status, paused_at, last_activity_at)` writes the
   room as `update_room()` does only if the stored room still holds that
   status, `paused_at` and `last_activity_at`, else writes nothing and returns

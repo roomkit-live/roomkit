@@ -29,7 +29,7 @@ import re
 import sqlite3
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor, wait
-from contextlib import closing, contextmanager
+from contextlib import AbstractContextManager, closing, contextmanager
 from datetime import UTC, datetime
 from functools import partial
 from itertools import islice
@@ -37,6 +37,7 @@ from pathlib import Path
 from typing import Any
 
 from pydantic import ValidationError
+from pydantic_core import PydanticSerializationError
 
 from roomkit.core._changes import is_deleted
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
@@ -58,6 +59,7 @@ from roomkit.models.store_filter import EventFilter, RoomFilter, includes_blocke
 from roomkit.models.task import Observation, Task
 from roomkit.models.verification import Verification, VerificationRequest
 from roomkit.models.voice_delivery import VoiceDeliveryRecord
+from roomkit.store._withheld import values_withheld
 from roomkit.store.base import (
     ConversationStore,
     address_linked,
@@ -79,6 +81,10 @@ from roomkit.store.base import (
 )
 
 logger = logging.getLogger("roomkit.store.sqlite")
+
+# What refuses a text no UTF-8 holds on its way to SQLite: sqlite3 binding
+# it, pydantic writing a record's JSON (SQLiteStore._values_withheld).
+_REFUSED = (UnicodeEncodeError, PydanticSerializationError)
 
 _SCHEMA_VERSION = 14
 
@@ -873,7 +879,8 @@ class SQLiteStore(ConversationStore):
             )
             return VoiceDeliveryRecord.model_validate_json(row["data"]) if row else None
 
-        return await self._run(read)
+        with self._values_withheld("a voice delivery"):
+            return await self._run(read)
 
     async def claim_voice_delivery(self, record: VoiceDeliveryRecord) -> VoiceDeliveryRecord:
         record = json_formed_record(record)
@@ -903,7 +910,8 @@ class SQLiteStore(ConversationStore):
                 )
                 return record.model_copy(deep=True)
 
-        return await self._run(claim)
+        with self._values_withheld("a voice delivery"):
+            return await self._run(claim)
 
     async def complete_voice_delivery(self, record: VoiceDeliveryRecord) -> bool:
         if record.outcome is None:
@@ -930,9 +938,21 @@ class SQLiteStore(ConversationStore):
                 )
                 return True
 
-        return await self._run(complete)
+        with self._values_withheld("a voice delivery"):
+            return await self._run(complete)
 
     # -- Plumbing ----------------------------------------------------------
+
+    @staticmethod
+    def _values_withheld(what: str) -> AbstractContextManager[None]:
+        """A write, a delete or a read of *what*, a record, whose text
+        SQLite's driver cannot bind or a record's JSON cannot hold (a lone
+        surrogate, which no UTF-8 holds), raised without the value
+        (:func:`values_withheld`, RMK-2570): sqlite3's ``UnicodeEncodeError``
+        carries the whole text in its arguments. pydantic's refusal of a
+        record's JSON names only the character; it is refused in the same
+        words all the same, as Postgres refuses either."""
+        return values_withheld(what, _REFUSED)
 
     async def _run(self, fn: Any, *args: Any) -> Any:
         if self._closed:
@@ -1123,7 +1143,8 @@ class SQLiteStore(ConversationStore):
 
     async def create_room(self, room: Room) -> Room:
         room = json_formed_record(room)
-        return await self._run(self._x_create_room, room)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_create_room, room)
 
     def _x_create_room(self, room: Room) -> Room:
         conn = self._db()
@@ -1150,7 +1171,8 @@ class SQLiteStore(ConversationStore):
         return room
 
     async def get_room(self, room_id: str) -> Room | None:
-        return await self._run(self._x_get_room, room_id)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_get_room, room_id)
 
     def _x_get_room(self, room_id: str) -> Room | None:
         row = self._db().execute("SELECT * FROM rooms WHERE id = ?", (room_id,)).fetchone()
@@ -1158,7 +1180,8 @@ class SQLiteStore(ConversationStore):
 
     async def update_room(self, room: Room) -> Room:
         room = json_formed_record(room)
-        return await self._run(self._x_update_room, room)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_update_room, room)
 
     def _x_update_room(self, room: Room) -> Room:
         conn = self._db()
@@ -1174,7 +1197,10 @@ class SQLiteStore(ConversationStore):
         last_activity_at: datetime | None,
     ) -> Room | None:
         room = json_formed_record(room)
-        return await self._run(self._x_update_room_if, room, status, paused_at, last_activity_at)
+        with self._values_withheld("a room"):
+            return await self._run(
+                self._x_update_room_if, room, status, paused_at, last_activity_at
+            )
 
     def _x_update_room_if(
         self,
@@ -1230,7 +1256,8 @@ class SQLiteStore(ConversationStore):
         return room
 
     async def room_exists(self, room_id: str) -> bool:
-        return await self._run(self._x_room_exists, room_id)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_room_exists, room_id)
 
     def _x_room_exists(self, room_id: str) -> bool:
         return (
@@ -1239,7 +1266,8 @@ class SQLiteStore(ConversationStore):
         )
 
     async def get_delivered_index(self, room_id: str) -> int:
-        return await self._run(self._x_get_delivered_index, room_id)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_get_delivered_index, room_id)
 
     def _x_get_delivered_index(self, room_id: str) -> int:
         row = (
@@ -1252,7 +1280,8 @@ class SQLiteStore(ConversationStore):
     async def advance_delivered_index(
         self, room_id: str, index: int, *, force: bool = False
     ) -> bool:
-        return await self._run(self._x_advance_delivered_index, room_id, index, force)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_advance_delivered_index, room_id, index, force)
 
     def _x_advance_delivered_index(self, room_id: str, index: int, force: bool) -> bool:
         if force:
@@ -1268,7 +1297,8 @@ class SQLiteStore(ConversationStore):
         return cur.rowcount > 0
 
     async def get_private_state(self, room_id: str, key: str) -> dict[str, Any] | None:
-        return await self._run(self._x_get_private_state, room_id, key)
+        with self._values_withheld("a room's private state"):
+            return await self._run(self._x_get_private_state, room_id, key)
 
     def _x_get_private_state(self, room_id: str, key: str) -> dict[str, Any] | None:
         row = (
@@ -1284,7 +1314,8 @@ class SQLiteStore(ConversationStore):
         self, room_id: str, key: str, value: dict[str, Any] | None
     ) -> None:
         written = json.dumps(json_formed_private_state(value)) if value is not None else None
-        await self._run(self._x_set_private_state, room_id, key, written)
+        with self._values_withheld("a room's private state"):
+            await self._run(self._x_set_private_state, room_id, key, written)
 
     def _x_set_private_state(self, room_id: str, key: str, value: str | None) -> None:
         conn = self._db()
@@ -1315,7 +1346,8 @@ class SQLiteStore(ConversationStore):
         unset: Any = (),
     ) -> Room | None:
         patch = json_formed_room_metadata(patch)
-        return await self._run(self._x_patch_room_metadata, room_id, patch, tuple(unset))
+        with self._values_withheld("a room"):
+            return await self._run(self._x_patch_room_metadata, room_id, patch, tuple(unset))
 
     def _x_patch_room_metadata(
         self, room_id: str, patch: dict[str, Any], unset: tuple[str, ...]
@@ -1333,7 +1365,8 @@ class SQLiteStore(ConversationStore):
         return room
 
     async def delete_room(self, room_id: str) -> bool:
-        return await self._run(self._x_delete_room, room_id)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_delete_room, room_id)
 
     def _x_delete_room(self, room_id: str) -> bool:
         conn = self._db()
@@ -1379,9 +1412,10 @@ class SQLiteStore(ConversationStore):
         limit: int = 100,
         offset: int = 0,
     ) -> list[Room]:
-        return await self._run(
-            self._x_find_rooms, organization_id, status, metadata_filter, limit, offset
-        )
+        with self._values_withheld("a room"):
+            return await self._run(
+                self._x_find_rooms, organization_id, status, metadata_filter, limit, offset
+            )
 
     def _x_find_rooms(
         self,
@@ -1419,7 +1453,8 @@ class SQLiteStore(ConversationStore):
         channel_type: str | None = None,
         status: str | None = None,
     ) -> Room | None:
-        return await self._run(self._x_find_latest_room, participant_id, channel_type, status)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_find_latest_room, participant_id, channel_type, status)
 
     def _x_find_latest_room(
         self, participant_id: str, channel_type: str | None, status: str | None
@@ -1464,14 +1499,15 @@ class SQLiteStore(ConversationStore):
         *,
         recipient_key: str | None = None,
     ) -> str | None:
-        return await self._run(
-            self._x_find_room_id_by_binding,
-            channel_id,
-            participant_id,
-            identity_id,
-            room_filter,
-            recipient_key,
-        )
+        with self._values_withheld("a room"):
+            return await self._run(
+                self._x_find_room_id_by_binding,
+                channel_id,
+                participant_id,
+                identity_id,
+                room_filter,
+                recipient_key,
+            )
 
     def _x_find_room_id_by_binding(
         self,
@@ -1529,13 +1565,14 @@ class SQLiteStore(ConversationStore):
         identity_id: str | None = None,
         room_filter: RoomFilter | None = None,
     ) -> str | None:
-        return await self._run(
-            self._x_find_room_id_by_participant,
-            channel_id,
-            participant_id,
-            identity_id,
-            room_filter,
-        )
+        with self._values_withheld("a room"):
+            return await self._run(
+                self._x_find_room_id_by_participant,
+                channel_id,
+                participant_id,
+                identity_id,
+                room_filter,
+            )
 
     def _x_find_room_id_by_participant(
         self,
@@ -1583,9 +1620,10 @@ class SQLiteStore(ConversationStore):
         *,
         group: bool | None = None,
     ) -> list[str]:
-        return await self._run(
-            self._x_find_room_ids_by_channel, channel_id, room_filter, limit, group
-        )
+        with self._values_withheld("a room"):
+            return await self._run(
+                self._x_find_room_ids_by_channel, channel_id, room_filter, limit, group
+            )
 
     def _x_find_room_ids_by_channel(
         self, channel_id: str, room_filter: RoomFilter | None, limit: int, group: bool | None
@@ -1610,7 +1648,8 @@ class SQLiteStore(ConversationStore):
     async def add_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
         event = json_formed(event)
-        return await self._run(self._x_add_event, event)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_add_event, event)
 
     def _x_add_event(self, event: RoomEvent) -> RoomEvent:
         conn = self._db()
@@ -1619,7 +1658,8 @@ class SQLiteStore(ConversationStore):
         return event
 
     async def get_event(self, event_id: str) -> RoomEvent | None:
-        return await self._run(self._x_get_event, event_id)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_get_event, event_id)
 
     def _x_get_event(self, event_id: str) -> RoomEvent | None:
         row = self._db().execute("SELECT data FROM events WHERE id = ?", (event_id,)).fetchone()
@@ -1628,7 +1668,8 @@ class SQLiteStore(ConversationStore):
     async def update_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
         event = json_formed(event)
-        return await self._run(self._x_update_event, event)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_update_event, event)
 
     def _x_update_event(self, event: RoomEvent) -> RoomEvent:
         conn = self._db()
@@ -1646,7 +1687,8 @@ class SQLiteStore(ConversationStore):
     async def write_change_target(self, room_id: str, target: RoomEvent) -> None:
         refuse_mistyped(target)
         target = json_formed(target)
-        await self._run(self._x_write_change_target, room_id, target)
+        with self._values_withheld("an event"):
+            await self._run(self._x_write_change_target, room_id, target)
 
     def _x_write_change_target(self, room_id: str, target: RoomEvent) -> None:
         """The target's row, and its edits' marks when it is now deleted, in
@@ -1666,7 +1708,8 @@ class SQLiteStore(ConversationStore):
         self, room_id: str, event_id: str, results: dict[str, Any]
     ) -> None:
         results = json_formed_results(results)
-        await self._run(self._x_record_delivery_results, room_id, event_id, results)
+        with self._values_withheld("an event"):
+            await self._run(self._x_record_delivery_results, room_id, event_id, results)
 
     def _x_record_delivery_results(
         self, room_id: str, event_id: str, results: dict[str, Any]
@@ -1684,7 +1727,8 @@ class SQLiteStore(ConversationStore):
     async def delete_event(
         self, room_id: str, event_id: str, *, cascade_replies: bool = True
     ) -> list[RoomEvent]:
-        return await self._run(self._x_delete_event, room_id, event_id, cascade_replies)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_delete_event, room_id, event_id, cascade_replies)
 
     def _x_delete_event(
         self, room_id: str, event_id: str, cascade_replies: bool
@@ -1749,17 +1793,18 @@ class SQLiteStore(ConversationStore):
     ) -> list[RoomEvent]:
         if after_index is not None and before_index is not None:
             raise ValueError("after_index and before_index are mutually exclusive")
-        return await self._run(
-            self._x_list_events,
-            room_id,
-            offset,
-            limit,
-            visibility_filter,
-            after_index,
-            before_index,
-            event_filter,
-            newest_first,
-        )
+        with self._values_withheld("an event"):
+            return await self._run(
+                self._x_list_events,
+                room_id,
+                offset,
+                limit,
+                visibility_filter,
+                after_index,
+                before_index,
+                event_filter,
+                newest_first,
+            )
 
     def _x_list_events(
         self,
@@ -1871,7 +1916,8 @@ class SQLiteStore(ConversationStore):
     async def get_thread_summaries(
         self, room_id: str, root_event_ids: list[str]
     ) -> dict[str, ThreadSummary]:
-        return await self._run(self._x_get_thread_summaries, room_id, list(root_event_ids))
+        with self._values_withheld("an event"):
+            return await self._run(self._x_get_thread_summaries, room_id, list(root_event_ids))
 
     def _x_get_thread_summaries(
         self, room_id: str, root_event_ids: list[str]
@@ -1896,7 +1942,8 @@ class SQLiteStore(ConversationStore):
         }
 
     async def check_idempotency(self, room_id: str, key: str, *, channel_id: str | None) -> bool:
-        return await self._run(self._x_check_idempotency, room_id, channel_id, key)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_check_idempotency, room_id, channel_id, key)
 
     def _x_check_idempotency(self, room_id: str, channel_id: str | None, key: str) -> bool:
         # No channel: any channel of the room, a proactive key's scope (RFC
@@ -1912,7 +1959,8 @@ class SQLiteStore(ConversationStore):
     async def get_event_by_idempotency_key(
         self, room_id: str, key: str, *, channel_id: str | None
     ) -> RoomEvent | None:
-        return await self._run(self._x_get_event_by_idempotency_key, room_id, channel_id, key)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_get_event_by_idempotency_key, room_id, channel_id, key)
 
     def _x_get_event_by_idempotency_key(
         self, room_id: str, channel_id: str | None, key: str
@@ -1937,7 +1985,8 @@ class SQLiteStore(ConversationStore):
         return _load_event(row[0]) if row is not None else None
 
     async def get_event_count(self, room_id: str, event_filter: EventFilter | None = None) -> int:
-        return await self._run(self._x_get_event_count, room_id, event_filter)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_get_event_count, room_id, event_filter)
 
     def _x_get_event_count(self, room_id: str, ef: EventFilter | None = None) -> int:
         where = ["room_id = ?"]
@@ -1952,7 +2001,8 @@ class SQLiteStore(ConversationStore):
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
         event = json_formed(event)
-        return await self._run(self._x_add_event_auto_index, room_id, event)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_add_event_auto_index, room_id, event)
 
     def _x_add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         conn = self._db()
@@ -1973,7 +2023,8 @@ class SQLiteStore(ConversationStore):
         refuse_mistyped(event, target)
         event = json_formed(event)
         target = json_formed(target)
-        return await self._run(self._x_commit_event, room_id, event, target, activity)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_commit_event, room_id, event, target, activity)
 
     def _x_commit_event(
         self,
@@ -2039,7 +2090,8 @@ class SQLiteStore(ConversationStore):
         accepted delete marked is not indexed either (RFC §10.3): its record
         keeps its text, which no search finds.
         """
-        return await self._run(self._x_search_events, query, room_id, limit)
+        with self._values_withheld("an event"):
+            return await self._run(self._x_search_events, query, room_id, limit)
 
     def _x_search_events(self, query: str, room_id: str | None, limit: int) -> list[RoomEvent]:
         tokens = re.findall(r"\w+", query, flags=re.UNICODE)
@@ -2067,11 +2119,13 @@ class SQLiteStore(ConversationStore):
 
     async def add_binding(self, binding: ChannelBinding) -> ChannelBinding:
         binding = json_formed_record(binding)
-        return await self._run(self._x_put_binding, binding)
+        with self._values_withheld("a binding"):
+            return await self._run(self._x_put_binding, binding)
 
     async def update_binding(self, binding: ChannelBinding) -> ChannelBinding:
         binding = json_formed_record(binding)
-        return await self._run(self._x_put_binding, binding)
+        with self._values_withheld("a binding"):
+            return await self._run(self._x_put_binding, binding)
 
     def _x_put_binding(self, binding: ChannelBinding) -> ChannelBinding:
         self._db().execute(
@@ -2091,7 +2145,8 @@ class SQLiteStore(ConversationStore):
         return binding
 
     async def get_binding(self, room_id: str, channel_id: str) -> ChannelBinding | None:
-        return await self._run(self._x_get_binding, room_id, channel_id)
+        with self._values_withheld("a binding"):
+            return await self._run(self._x_get_binding, room_id, channel_id)
 
     def _x_get_binding(self, room_id: str, channel_id: str) -> ChannelBinding | None:
         row = (
@@ -2105,7 +2160,8 @@ class SQLiteStore(ConversationStore):
         return ChannelBinding.model_validate_json(row[0]) if row is not None else None
 
     async def binding_exists(self, room_id: str, channel_id: str) -> bool:
-        return await self._run(self._x_binding_exists, room_id, channel_id)
+        with self._values_withheld("a binding"):
+            return await self._run(self._x_binding_exists, room_id, channel_id)
 
     def _x_binding_exists(self, room_id: str, channel_id: str) -> bool:
         row = (
@@ -2119,7 +2175,8 @@ class SQLiteStore(ConversationStore):
         return row is not None
 
     async def remove_binding(self, room_id: str, channel_id: str) -> bool:
-        return await self._run(self._x_remove_binding, room_id, channel_id)
+        with self._values_withheld("a binding"):
+            return await self._run(self._x_remove_binding, room_id, channel_id)
 
     def _x_remove_binding(self, room_id: str, channel_id: str) -> bool:
         cur = self._db().execute(
@@ -2128,7 +2185,8 @@ class SQLiteStore(ConversationStore):
         return cur.rowcount > 0
 
     async def list_bindings(self, room_id: str) -> list[ChannelBinding]:
-        return await self._run(self._x_list_bindings, room_id)
+        with self._values_withheld("a binding"):
+            return await self._run(self._x_list_bindings, room_id)
 
     def _x_list_bindings(self, room_id: str) -> list[ChannelBinding]:
         rows = self._db().execute(
@@ -2140,11 +2198,13 @@ class SQLiteStore(ConversationStore):
 
     async def add_participant(self, participant: Participant) -> Participant:
         participant = json_formed_record(participant)
-        return await self._run(self._x_add_participant, participant)
+        with self._values_withheld("a participant"):
+            return await self._run(self._x_add_participant, participant)
 
     async def update_participant(self, participant: Participant) -> Participant:
         participant = json_formed_record(participant)
-        return await self._run(self._x_update_participant, participant)
+        with self._values_withheld("a participant"):
+            return await self._run(self._x_update_participant, participant)
 
     def _x_add_participant(self, participant: Participant) -> Participant:
         """*participant* into its room, which the store holds (RFC §14.3)."""
@@ -2176,7 +2236,8 @@ class SQLiteStore(ConversationStore):
         return participant
 
     async def get_participant(self, room_id: str, participant_id: str) -> Participant | None:
-        return await self._run(self._x_get_participant, room_id, participant_id)
+        with self._values_withheld("a participant"):
+            return await self._run(self._x_get_participant, room_id, participant_id)
 
     def _x_get_participant(self, room_id: str, participant_id: str) -> Participant | None:
         row = (
@@ -2190,7 +2251,8 @@ class SQLiteStore(ConversationStore):
         return Participant.model_validate_json(row[0]) if row is not None else None
 
     async def delete_participant(self, room_id: str, participant_id: str) -> None:
-        await self._run(self._x_delete_participant, room_id, participant_id)
+        with self._values_withheld("a participant"):
+            await self._run(self._x_delete_participant, room_id, participant_id)
 
     def _x_delete_participant(self, room_id: str, participant_id: str) -> None:
         self._db().execute(
@@ -2198,7 +2260,8 @@ class SQLiteStore(ConversationStore):
         )
 
     async def list_participants(self, room_id: str) -> list[Participant]:
-        return await self._run(self._x_list_participants, room_id)
+        with self._values_withheld("a participant"):
+            return await self._run(self._x_list_participants, room_id)
 
     def _x_list_participants(self, room_id: str) -> list[Participant]:
         rows = self._db().execute(
@@ -2209,7 +2272,8 @@ class SQLiteStore(ConversationStore):
     # -- Read tracking -----------------------------------------------------
 
     async def mark_read(self, room_id: str, channel_id: str, event_id: str) -> None:
-        await self._run(self._x_mark_read, room_id, channel_id, event_id)
+        with self._values_withheld("a read marker"):
+            await self._run(self._x_mark_read, room_id, channel_id, event_id)
 
     def _x_mark_read(self, room_id: str, channel_id: str, event_id: str) -> None:
         # An event of another room, or none, marks nothing; a marker is a
@@ -2223,7 +2287,8 @@ class SQLiteStore(ConversationStore):
         )
 
     async def mark_all_read(self, room_id: str, channel_id: str) -> None:
-        await self._run(self._x_mark_all_read, room_id, channel_id)
+        with self._values_withheld("a read marker"):
+            await self._run(self._x_mark_all_read, room_id, channel_id)
 
     def _x_mark_all_read(self, room_id: str, channel_id: str) -> None:
         # An empty room gets no marker: it makes no group, so no row. (HAVING
@@ -2237,7 +2302,8 @@ class SQLiteStore(ConversationStore):
         )
 
     async def get_unread_count(self, room_id: str, channel_id: str) -> int:
-        return await self._run(self._x_get_unread_count, room_id, channel_id)
+        with self._values_withheld("a read marker"):
+            return await self._run(self._x_get_unread_count, room_id, channel_id)
 
     def _x_get_unread_count(self, room_id: str, channel_id: str) -> int:
         conn = self._db()
@@ -2255,7 +2321,8 @@ class SQLiteStore(ConversationStore):
         ).fetchone()[0]
 
     async def list_read_markers(self, room_id: str) -> dict[str, int]:
-        return await self._run(self._x_list_read_markers, room_id)
+        with self._values_withheld("a read marker"):
+            return await self._run(self._x_list_read_markers, room_id)
 
     def _x_list_read_markers(self, room_id: str) -> dict[str, int]:
         conn = self._db()
@@ -2268,7 +2335,8 @@ class SQLiteStore(ConversationStore):
 
     async def create_identity(self, identity: Identity) -> Identity:
         identity = json_formed_record(identity)
-        return await self._run(self._x_create_identity, identity)
+        with self._values_withheld("an identity"):
+            return await self._run(self._x_create_identity, identity)
 
     def _x_create_identity(self, identity: Identity) -> Identity:
         conn = self._db()
@@ -2373,7 +2441,8 @@ class SQLiteStore(ConversationStore):
             raise address_linked(channel_type)
 
     async def get_identity(self, identity_id: str) -> Identity | None:
-        return await self._run(self._x_get_identity, identity_id)
+        with self._values_withheld("an identity"):
+            return await self._run(self._x_get_identity, identity_id)
 
     def _x_get_identity(self, identity_id: str) -> Identity | None:
         """The identity *identity_id*; a record the model cannot read raises a fixed
@@ -2397,9 +2466,10 @@ class SQLiteStore(ConversationStore):
     async def resolve_identity(
         self, channel_type: str, address: str, organization_id: str | None = None
     ) -> Identity | None:
-        return await self._run(
-            self._x_resolve_identity, channel_type, address, organization_id or ""
-        )
+        with self._values_withheld("an identity"):
+            return await self._run(
+                self._x_resolve_identity, channel_type, address, organization_id or ""
+            )
 
     def _x_resolve_identity(
         self, channel_type: str, address: str, organization_id: str
@@ -2435,9 +2505,10 @@ class SQLiteStore(ConversationStore):
         address: str,
         organization_id: str | None = None,
     ) -> None:
-        await self._run(
-            self._x_link_address, identity_id, channel_type, address, organization_id or ""
-        )
+        with self._values_withheld("an identity"):
+            await self._run(
+                self._x_link_address, identity_id, channel_type, address, organization_id or ""
+            )
 
     def _x_link_address(
         self, identity_id: str, channel_type: str, address: str, organization_id: str
@@ -2482,9 +2553,10 @@ class SQLiteStore(ConversationStore):
         address: str,
         organization_id: str | None = None,
     ) -> None:
-        await self._run(
-            self._x_unlink_address, identity_id, channel_type, address, organization_id or ""
-        )
+        with self._values_withheld("an identity"):
+            await self._run(
+                self._x_unlink_address, identity_id, channel_type, address, organization_id or ""
+            )
 
     def _x_unlink_address(
         self, identity_id: str, channel_type: str, address: str, organization_id: str
@@ -2512,7 +2584,8 @@ class SQLiteStore(ConversationStore):
     async def get_verification(
         self, identity_id: str, organization_id: str | None = None
     ) -> Verification | None:
-        return await self._run(self._x_get_verification, identity_id, organization_id or "")
+        with self._values_withheld("a verification"):
+            return await self._run(self._x_get_verification, identity_id, organization_id or "")
 
     def _x_get_verification(self, identity_id: str, organization_id: str) -> Verification | None:
         row = (
@@ -2527,7 +2600,8 @@ class SQLiteStore(ConversationStore):
 
     async def put_verification(self, verification: Verification) -> Verification:
         verification = json_formed_record(verification)
-        return await self._run(self._x_put_verification, verification)
+        with self._values_withheld("a verification"):
+            return await self._run(self._x_put_verification, verification)
 
     def _x_put_verification(self, verification: Verification) -> Verification:
         conn = self._db()
@@ -2563,13 +2637,15 @@ class SQLiteStore(ConversationStore):
         self, request: VerificationRequest
     ) -> VerificationRequest:
         request = json_formed_record(request)
-        return await self._run(self._x_save_verification_request, request, True)
+        with self._values_withheld("a verification request"):
+            return await self._run(self._x_save_verification_request, request, True)
 
     async def update_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
         request = json_formed_record(request)
-        return await self._run(self._x_save_verification_request, request, False)
+        with self._values_withheld("a verification request"):
+            return await self._run(self._x_save_verification_request, request, False)
 
     def _x_save_verification_request(
         self, request: VerificationRequest, create: bool
@@ -2598,7 +2674,8 @@ class SQLiteStore(ConversationStore):
         return request
 
     async def get_verification_request(self, request_id: str) -> VerificationRequest | None:
-        return await self._run(self._x_get_verification_request, request_id)
+        with self._values_withheld("a verification request"):
+            return await self._run(self._x_get_verification_request, request_id)
 
     def _x_get_verification_request(self, request_id: str) -> VerificationRequest | None:
         row = (
@@ -2612,11 +2689,13 @@ class SQLiteStore(ConversationStore):
 
     async def add_task(self, task: Task) -> Task:
         task = json_formed_record(task)
-        return await self._run(self._x_put_task, task)
+        with self._values_withheld("a task"):
+            return await self._run(self._x_put_task, task)
 
     async def update_task(self, task: Task) -> Task:
         task = json_formed_record(task)
-        return await self._run(self._x_update_task, task)
+        with self._values_withheld("a task"):
+            return await self._run(self._x_update_task, task)
 
     def _x_update_task(self, task: Task) -> Task:
         conn = self._db()
@@ -2638,14 +2717,16 @@ class SQLiteStore(ConversationStore):
         return task
 
     async def get_task(self, task_id: str) -> Task | None:
-        return await self._run(self._x_get_task, task_id)
+        with self._values_withheld("a task"):
+            return await self._run(self._x_get_task, task_id)
 
     def _x_get_task(self, task_id: str) -> Task | None:
         row = self._db().execute("SELECT data FROM tasks WHERE id = ?", (task_id,)).fetchone()
         return Task.model_validate_json(row[0]) if row is not None else None
 
     async def list_tasks(self, room_id: str, status: str | None = None) -> list[Task]:
-        return await self._run(self._x_list_tasks, room_id, status)
+        with self._values_withheld("a task"):
+            return await self._run(self._x_list_tasks, room_id, status)
 
     def _x_list_tasks(self, room_id: str, status: str | None) -> list[Task]:
         where = ["room_id = ?"]
@@ -2663,7 +2744,8 @@ class SQLiteStore(ConversationStore):
 
     async def add_observation(self, observation: Observation) -> Observation:
         observation = json_formed_record(observation)
-        return await self._run(self._x_add_observation, observation)
+        with self._values_withheld("an observation"):
+            return await self._run(self._x_add_observation, observation)
 
     def _x_add_observation(self, observation: Observation) -> Observation:
         self._db().execute(
@@ -2673,7 +2755,8 @@ class SQLiteStore(ConversationStore):
         return observation
 
     async def list_observations(self, room_id: str) -> list[Observation]:
-        return await self._run(self._x_list_observations, room_id)
+        with self._values_withheld("an observation"):
+            return await self._run(self._x_list_observations, room_id)
 
     def _x_list_observations(self, room_id: str) -> list[Observation]:
         rows = self._db().execute(
