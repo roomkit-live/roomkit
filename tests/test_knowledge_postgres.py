@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import traceback
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 from uuid import uuid4
@@ -139,6 +140,64 @@ async def test_a_cancelled_index_writes_nothing() -> None:
         await holder.execute("DELETE FROM knowledge_documents WHERE id = $1", doc_id)
         await holder.close()
         await source.close()
+
+
+_SECRET = "s3cr3t-token"
+
+
+@pytest.mark.skipif(not os.environ.get("POSTGRES_DSN"), reason="POSTGRES_DSN not set")
+@pytest.mark.parametrize(
+    ("content", "metadata", "refusal"),
+    [
+        (
+            f"{_SECRET}\ud800",
+            {},
+            "a document's content holds a value the database refuses (22000)",
+        ),
+        (
+            f"{_SECRET}\x00",
+            {},
+            "a document holds a value the database refuses (22021)",
+        ),
+        (
+            "Refunds",
+            {"note": f"{_SECRET}\x00"},
+            "a document holds a value the database refuses (22P05)",
+        ),
+    ],
+    ids=["a-lone-surrogate", "a-nul-in-the-content", "a-nul-in-a-json-member"],
+)
+async def test_a_value_the_driver_refuses_in_a_document_is_never_shown(
+    content: str, metadata: dict[str, Any], refusal: str
+) -> None:
+    """RMK-2568: asyncpg's client shows the argument it cannot encode, and
+    the server's error the JSON text it could not take, in its context. A
+    document's write so refused raises the stores' ``ValueError``
+    (``values_withheld``), naming the column where the driver names one and
+    the SQLSTATE, never the value, nothing of the driver's error kept;
+    nothing is written."""
+    import asyncpg
+
+    dsn = os.environ["POSTGRES_DSN"]
+    source = PostgresKnowledgeSource(dsn=dsn)
+    await source.init(min_size=1, max_size=1)
+    doc_id = uuid4().hex
+    try:
+        with pytest.raises(ValueError) as raised:
+            await source.index(content, {**metadata, "id": doc_id})
+        conn = await asyncpg.connect(dsn)
+        try:
+            written = await conn.fetchval(
+                "SELECT count(*) FROM knowledge_documents WHERE id = $1", doc_id
+            )
+        finally:
+            await conn.close()
+    finally:
+        await source.close()
+    error = raised.value
+    assert str(error) == refusal
+    assert _SECRET not in "".join(traceback.format_exception(error))
+    assert (error.__cause__, error.__context__, written) == (None, None, 0)
 
 
 async def _until_blocked_by(holder: Any) -> None:

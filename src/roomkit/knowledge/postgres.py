@@ -26,6 +26,7 @@ from typing import Any
 from uuid import uuid4
 
 from roomkit.knowledge.base import KnowledgeResult, KnowledgeSource
+from roomkit.store._withheld import values_withheld
 
 logger = logging.getLogger("roomkit.knowledge.postgres")
 
@@ -51,6 +52,10 @@ ON CONFLICT (id) DO UPDATE
         metadata = EXCLUDED.metadata,
         tsv = to_tsvector($6::regconfig, EXCLUDED.content);
 """
+
+# The values a document's write sends, in their parameters' order: what a
+# refusal of one names in place of the value.
+_INSERT_COLUMNS = ("id", "content", "room_id", "source", "metadata", "language")
 
 _SEARCH = """
 SELECT content, source, metadata::text AS metadata,
@@ -165,7 +170,14 @@ class PostgresKnowledgeSource(KnowledgeSource):
         content: str,
         metadata: dict[str, Any] | None = None,
     ) -> None:
-        """Index a document for full-text search."""
+        """Index a document for full-text search.
+
+        Raises:
+            ValueError: the database refuses one of its values (a NUL in a
+                metadata text, a lone surrogate): named by its column where
+                the driver names one, and the SQLSTATE, never the value, as
+                the stores refuse it (RFC §14.3); nothing is written.
+        """
         meta = metadata or {}
         doc_id = meta.get("event_id") or meta.get("id") or uuid4().hex
         room_id = meta.get("room_id")
@@ -173,9 +185,10 @@ class PostgresKnowledgeSource(KnowledgeSource):
 
         pool = self._ensure_pool()
         async with pool.acquire(timeout=self._acquire_timeout) as conn:
-            await conn.execute(
-                _INSERT, doc_id, content, room_id, source, json.dumps(meta), self._language
-            )
+            with values_withheld("a document", self._asyncpg.DataError, _INSERT_COLUMNS):
+                await conn.execute(
+                    _INSERT, doc_id, content, room_id, source, json.dumps(meta), self._language
+                )
 
     async def close(self) -> None:
         """Release the connection pool if we own it."""
