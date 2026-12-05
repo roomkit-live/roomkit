@@ -263,6 +263,82 @@ async def test_receive_error_fires_callback(provider, mock_ws: MockWebSocket) ->
     await provider.disconnect(session)
 
 
+class _OneReaderWebSocket(MockWebSocket):
+    """A socket that, as websockets does, refuses a second reader while one
+    waits; its START control waits for ``starting`` to be set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.reading = False
+        self.starting = asyncio.Event()
+        self.starting.set()
+        self.sending_start = asyncio.Event()
+
+    async def send(self, data: bytes | str) -> None:
+        if data == bytes([_MSG_CONTROL, _CTRL_START]):
+            self.sending_start.set()
+            await self.starting.wait()
+        await super().send(data)
+
+    async def __anext__(self) -> bytes:
+        if self.reading:
+            raise RuntimeError("cannot call recv while another coroutine is already running")
+        self.reading = True
+        try:
+            return await super().__anext__()
+        finally:
+            self.reading = False
+
+
+async def test_a_connect_overtaken_during_its_start_reads_no_newer_socket(provider) -> None:
+    """RMK-2510: a disconnect, then a connect of the id, land while a
+    connect sends its START control. That connect then starts no reader:
+    the id is the newer connection's, whose socket keeps its one reader."""
+    first, second = _OneReaderWebSocket(), _OneReaderWebSocket()
+    sys.modules["websockets"].connect = AsyncMock(side_effect=[first, second])
+    for ws in (first, second):
+        ws.push(bytes([_MSG_HANDSHAKE]))
+    first.starting.clear()
+    errors: list[str] = []
+    provider.on_error(lambda s, code, message: errors.append(code))
+    old, new = _make_session(), _make_session()
+    connecting = asyncio.create_task(provider.connect(old))
+    await asyncio.wait_for(first.sending_start.wait(), 1)
+
+    await provider.disconnect(old)
+    await provider.connect(new)
+    first.starting.set()
+    await asyncio.wait_for(connecting, 1)
+    second.push(bytes([_MSG_TEXT]) + b"Hi")
+    await _until(lambda: second._queue.empty())
+
+    assert errors == [] and new.state == VoiceSessionState.ACTIVE
+    assert old.state == VoiceSessionState.ENDED
+    readers = [t for t in asyncio.all_tasks() if t.get_name().startswith("personaplex_recv:")]
+    assert len(readers) == 1, "the overtaken connect started a reader"
+    await provider.disconnect(new)
+
+
+async def test_a_connect_whose_start_fails_frees_the_session_id(provider) -> None:
+    """RMK-2501: a connect that fails after its connection registered frees
+    the id, and closes the socket it opened."""
+    first, second = MockWebSocket(), MockWebSocket()
+    first.send = AsyncMock(side_effect=ConnectionError("reset"))  # type: ignore[method-assign]
+    sys.modules["websockets"].connect = AsyncMock(side_effect=[first, second])
+    for ws in (first, second):
+        ws.push(bytes([_MSG_HANDSHAKE]))
+    session = _make_session()
+
+    with pytest.raises(ConnectionError):
+        await provider.connect(session)
+
+    assert first.closed and session.state == VoiceSessionState.ENDED
+    again = _make_session()
+    await provider.connect(again)
+    assert again.state == VoiceSessionState.ACTIVE
+    await provider.disconnect(again)
+
+
 async def test_response_start_end(provider, mock_ws: MockWebSocket) -> None:
     """response_start fires on first audio, response_end after silence."""
     mock_ws.push(bytes([_MSG_HANDSHAKE]))

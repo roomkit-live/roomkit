@@ -218,10 +218,18 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         session.provider_session_id = session.id
 
         # Signal conversation start
-        await ws.send(bytes([_MSG_CONTROL, _CTRL_START]))
-
+        try:
+            await ws.send(bytes([_MSG_CONTROL, _CTRL_START]))
+        except BaseException:
+            # A connect that fails or is cancelled frees the id (RMK-2501).
+            await self._end_failed_connect(state)
+            raise
+        if self._states.get(session.id) is not state:
+            # A disconnect took this connection during the send, and the id
+            # may be a newer connection's: no reader for either (RMK-2510).
+            return
         state.receive_task = self._session_task(
-            self._receive_loop(session.id),
+            self._receive_loop(state),
             name=f"personaplex_recv:{session.id}",
         )
         logger.info("PersonaPlex session connected: %s (voice=%s)", session.id, voice_prompt)
@@ -318,6 +326,18 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
                 label="transcription",
             )
 
+    async def _end_failed_connect(self, state: _SessionState) -> None:
+        """Retire *state*, whose connect failed after it registered: its id
+        goes, its socket closes, and its session ends unless it connected
+        again meanwhile."""
+        session = state.session
+        if self._states.get(session.id) is not state:
+            return
+        del self._states[session.id]
+        await self._retire(state)
+        if not self._connected_again(session):
+            session.state = VoiceSessionState.ENDED
+
     async def _end_lost_connection(self, state: _SessionState, code: str, message: str) -> None:
         """End the session of *state*, whose connection was lost, and report
         it as *code*. Its records go first, which frees the session id: a
@@ -392,10 +412,8 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
 
     # -- Receive loop --
 
-    async def _receive_loop(self, session_id: str) -> None:
-        state = self._states.get(session_id)
-        if state is None or state.ws is None:
-            return
+    async def _receive_loop(self, state: _SessionState) -> None:
+        session_id = state.session.id
         try:
             async for raw in state.ws:
                 if not isinstance(raw, bytes) or not raw:
