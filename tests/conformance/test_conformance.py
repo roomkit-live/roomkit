@@ -162,8 +162,8 @@ _ON_EACH_STORE = (
 # reservation, which each store keeps itself (§14.1, §22.1), and a rewrite of an
 # event onto an index or a key another event holds, which each store refuses
 # itself (§8.1, §13.4, §14.3), as it reads a change's key and refuses its target
-# first (RMK-2557), and an event holding U+0000 in a text, which Postgres keeps in
-# no text column and no JSON document (§14.3, RMK-2543).
+# first (RMK-2557), and an event or another record holding U+0000 in a text, which
+# Postgres keeps in no text column and no JSON document (§14.3, RMK-2543, RMK-2564).
 _ON_POSTGRES = (
     "executors/a-failed-state-discard-is-retried-before-the-next-turn",
     "executors/the-kit-s-own-executor-serves-every-organization",
@@ -193,6 +193,7 @@ _ON_POSTGRES = (
     "store/a-change-takes-the-key-its-target-gives-up-in-its-commit",
     "store/a-change-s-target-is-refused-before-its-key",
     "store/an-event-holding-u-0000-in-a-text-is-never-written",
+    "store/a-record-holding-u-0000-in-a-text-is-never-written",
     "tenancy/a-deleted-room-s-",
     "discussion/a-discussion-regeneration-carries-its-selection-lock-release-error",
     "reentrancy/a-before-ai-generation-handler-",

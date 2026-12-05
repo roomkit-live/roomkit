@@ -1,0 +1,312 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/a-record-holding-u-0000-in-a-text-is-never-written",
+  "title": "A store refuses each write of a record holding the character U+0000 in any of its texts, a map's key included, as it refuses an event: a room, its metadata and its private state, a participant, a binding, an identity and its address, a task, an observation and a read marker, writing nothing",
+  "rules": [
+    "§14.3"
+  ],
+  "requirements": [
+    "RK-14.3-033"
+  ],
+  "notes": "Python: tests/test_store_binding_contract.py::test_a_record_holding_a_text_no_store_keeps_is_never_written (RMK-2564), whose doors also hold a lone surrogate, which only a Python text can hold, and reach a verification, its request and a voice delivery; roomkit-rs testing::check_conversation_store. Postgres keeps no U+0000, in a text column or a JSON document; the in-memory stores and SQLite kept it.",
+  "steps": [
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "store.add_participant",
+      "participant": {
+        "id": "p1",
+        "room_id": "room-1",
+        "channel_id": "sms"
+      }
+    },
+    {
+      "call": "store.add_binding",
+      "binding": {
+        "room_id": "room-1",
+        "channel_id": "c1",
+        "channel_type": "sms"
+      }
+    },
+    {
+      "call": "store.create_identity",
+      "identity": {
+        "id": "held"
+      }
+    },
+    {
+      "call": "store.add_task",
+      "task": {
+        "id": "t1",
+        "room_id": "room-1",
+        "title": "Follow up"
+      }
+    },
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-2",
+        "metadata": {
+          "v": "\u0000"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.patch_room_metadata",
+      "room_id": "room-1",
+      "patch": {
+        "v": [
+          "\u0000"
+        ]
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.set_private_state",
+      "room_id": "room-1",
+      "key": "k",
+      "value": {
+        "v": "\u0000"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.set_private_state",
+      "room_id": "room-1",
+      "key": "k\u0000",
+      "value": {
+        "v": 1
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.add_participant",
+      "participant": {
+        "id": "p2",
+        "room_id": "room-1",
+        "channel_id": "sms",
+        "display_name": "\u0000"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.update_participant",
+      "participant": {
+        "id": "p1",
+        "room_id": "room-1",
+        "channel_id": "sms",
+        "metadata": {
+          "v": "\u0000"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.add_binding",
+      "binding": {
+        "room_id": "room-1",
+        "channel_id": "c2",
+        "channel_type": "sms",
+        "participant_id": "\u0000"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.update_binding",
+      "binding": {
+        "room_id": "room-1",
+        "channel_id": "c1",
+        "channel_type": "sms",
+        "metadata": {
+          "v": "\u0000"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.create_identity",
+      "identity": {
+        "id": "i2",
+        "display_name": "\u0000"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.link_address",
+      "identity_id": "held",
+      "channel_type": "sms",
+      "address": "+1555\u0000",
+      "organization_id": null,
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.add_task",
+      "task": {
+        "id": "t2",
+        "room_id": "room-1",
+        "title": "\u0000"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.update_task",
+      "task": {
+        "id": "t1",
+        "room_id": "room-1",
+        "title": "Follow up",
+        "metadata": {
+          "v": "\u0000"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.add_observation",
+      "observation": {
+        "room_id": "room-1",
+        "channel_id": "c1",
+        "content": "\u0000"
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.mark_read",
+      "room_id": "room-1",
+      "channel_id": "c1",
+      "event_id": "e\u0000",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.mark_all_read",
+      "room_id": "room-1",
+      "channel_id": "c\u0000",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "store.get_room",
+      "room_id": "room-2",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.get_room",
+      "room_id": "room-1",
+      "expect": {
+        "result": {
+          "id": "room-1",
+          "metadata": {
+            "v": {
+              "$absent": true
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "store.get_private_state",
+      "room_id": "room-1",
+      "key": "k",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.list_participants",
+      "room_id": "room-1",
+      "expect": {
+        "result": [
+          {
+            "id": "p1",
+            "metadata": {
+              "v": {
+                "$absent": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "store.list_bindings",
+      "room_id": "room-1",
+      "expect": {
+        "result": [
+          {
+            "channel_id": "c1",
+            "metadata": {
+              "v": {
+                "$absent": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "store.get_identity",
+      "identity_id": "i2",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "store.list_tasks",
+      "room_id": "room-1",
+      "expect": {
+        "result": [
+          {
+            "title": "Follow up",
+            "metadata": {
+              "v": {
+                "$absent": true
+              }
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "store.list_observations",
+      "room_id": "room-1",
+      "expect": {
+        "result": []
+      }
+    }
+  ]
+}
