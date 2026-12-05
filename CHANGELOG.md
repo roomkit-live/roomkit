@@ -76,6 +76,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A transport's own barge-in counts the audio received since its report, not the time** (RMK-2584): a backend's `on_barge_in` armed a second look that measured the speech on the media clock since the report, so after the event loop stalled, the look fell due before the frames said meanwhile were read and cut an acknowledgement as speech of the stall's length. Once the session's audio reaches the channel, the look counts every frame received since the report, loud or not; a report on a session whose audio never reached the channel still counts the clock.
+
 - **A dead-letter listing, a knowledge search and the task cache refuse a negative `limit` too** (RMK-2586): `get_dead_letter_items` raised `islice`'s own `ValueError` on `InMemoryDeliveryBackend` and redis-py's `DataError` on `RedisDeliveryBackend`; `MockKnowledgeSource.search` and `CompletedTaskCache.recent_context` sliced with it, every result but the last; `PostgresKnowledgeSource.search` sent it to the database, whose refusal came in a write's words, `a document holds a value the database refuses (2201W)`. Each now raises `ValueError("limit must not be negative, got -1")` before anything is read, as the stores' reads do. `RedisDeliveryBackend.get_dead_letter_items(limit=0)` returns none, as the in-memory backend does, where redis-py refused a count of 0.
 
 - **The base `find_room_ids_by_channel` keeps to its `limit`** (RMK-2582): a store that does not override it, given a filter naming one status at most, no organization and no `group`, answered from the store's single lookup whatever the limit, so `limit=0` returned one room id. It now returns none, as on its other path and in every store.

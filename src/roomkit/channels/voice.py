@@ -23,7 +23,7 @@ from roomkit.channels._voice_speakers import (
     SpeakerAttribution,
     SpeakerTracker,
 )
-from roomkit.channels._voice_stt import VoiceSTTMixin
+from roomkit.channels._voice_stt import VoiceSTTMixin, _frame_us
 from roomkit.channels._voice_tts import VoiceTTSMixin
 from roomkit.channels._voice_turn import VoiceTurnMixin
 from roomkit.channels._voice_unheard import UnheardTurns
@@ -447,6 +447,11 @@ class VoiceChannel(
         self._stt_language_lock = stt_language_lock
         # Continuous STT mode: stream all audio to STT, no local VAD
         self._continuous_stt = False
+        # Sessions whose inbound audio has reached the channel's pipeline
+        self._audio_heard: set[str] = set()
+        # The audio received since the transport's barge-in report, per session
+        # (microseconds): what its second look measures
+        self._audio_since_report_us: dict[str, int] = {}
         # Post-denoiser energy barge-in state (continuous STT mode, per-session)
         self._barge_in_energy_count: dict[str, int] = {}
         self._barge_in_energy_audio_us: dict[str, int] = {}
@@ -557,6 +562,7 @@ class VoiceChannel(
 
         if self._pipeline_speaker_tally is not None:
             pipeline.on_processed_frame(self._pipeline_speaker_tally.add_frame)
+        pipeline.on_processed_frame(self._note_audio_heard)
         # Pipeline events -> VoiceChannel hooks
         if self._continuous_stt:
             pipeline.on_processed_frame(self._on_processed_frame_for_stt)
@@ -1591,6 +1597,8 @@ class VoiceChannel(
         self._session_played_ms.pop(session_id, None)
         self._speech_started_at.pop(session_id, None)
         self._speech_heard_us.pop(session_id, None)
+        self._audio_heard.discard(session_id)
+        self._audio_since_report_us.pop(session_id, None)
         self._barge_in_energy_count.pop(session_id, None)
         self._barge_in_energy_audio_us.pop(session_id, None)
         self._suppressed_sessions.discard(session_id)
@@ -1946,6 +1954,37 @@ class VoiceChannel(
         await self._fire_speech_start_hooks(session, room_id)
         await self._handle_barge_in(session, playback, room_id)
 
+    def _note_audio_heard(self, session: VoiceSession, frame: AudioFrame) -> None:
+        """Note that a bound *session*'s inbound audio reaches the pipeline,
+        and count it toward the transport's barge-in report under way."""
+        with self._state_lock:
+            if session.id not in self._session_bindings:
+                return
+            self._audio_heard.add(session.id)
+            if session.id in self._audio_since_report_us:
+                self._audio_since_report_us[session.id] += _frame_us(frame)
+
+    def _sustained_ms(self, session_id: str, onset: int, *, from_vad: bool) -> int:
+        """The sustained speech a second look measures (ms), RFC §12.6.
+
+        It is audio the channel received, never the time it took to come: a
+        VAD segment's frames, or for a transport's own barge-in every frame
+        received since its report, loud or not, the report being the speech
+        signal (RK-12.6-014, RK-12.6-016). A report on a session whose audio
+        never reached the channel counts the media clock since the report,
+        *onset*, in nanoseconds: measured off float seconds, speech that
+        lasted exactly the strategy's minimum can come out a millisecond short
+        of it, and the second look then waits that millisecond more (RMK-2411).
+        """
+        if from_vad:
+            return self._speech_heard_ms(session_id)
+        with self._state_lock:
+            hears = session_id in self._audio_heard
+            received_us = self._audio_since_report_us.get(session_id, 0)
+        if hears:
+            return received_us // 1000
+        return (_clock.monotonic_ns() - onset) // 1_000_000
+
     def _speech_heard_ms(self, session_id: str) -> int:
         """The speech the current VAD segment was heard saying (ms): the audio
         of its frames since its onset. Frames a stalled loop held up come in a
@@ -1983,12 +2022,9 @@ class VoiceChannel(
     ) -> None:
         """Re-evaluate a pending interruption once the speech has sustained.
 
-        The speech a VAD segment sustained is the audio of its frames
-        (``_speech_heard_ms``). A transport's detection carries no audio: its
-        speech is measured from *onset*, ``_clock.monotonic_ns()`` at the
-        arming, in nanoseconds: measured off float seconds, speech that lasted
-        exactly the strategy's minimum can come out a millisecond short of it,
-        and the second look then waits that millisecond more (RMK-2411).
+        The speech it measures is what the channel heard (``_sustained_ms``);
+        *onset*, ``_clock.monotonic_ns()`` at the arming, serves only a
+        channel that hears none.
         """
         task = asyncio.current_task()
         if task is not None:
@@ -2001,11 +2037,7 @@ class VoiceChannel(
                 if playback is None:
                     return
                 words, transcript_expected = self._barge_in_words(session.id)
-                speech_duration_ms = (
-                    self._speech_heard_ms(session.id)
-                    if from_vad
-                    else (_clock.monotonic_ns() - onset) // 1_000_000
-                )
+                speech_duration_ms = self._sustained_ms(session.id, onset, from_vad=from_vad)
                 # The words of speech still under way: its last may be cut.
                 decision = self._judge_barge_in(
                     session.id,
@@ -2393,6 +2425,9 @@ class VoiceChannel(
             if decision.is_backchannel and self._continuous_stt:
                 self._report_burst_backchannel(session, words, room_id)
             if decision.pending_confirmation:
+                with self._state_lock:
+                    # The speech is measured from the report on (RFC §12.6).
+                    self._audio_since_report_us[session.id] = 0
                 self._arm_barge_in_confirmation(
                     session, room_id, decision.confirm_after_ms, from_vad=False
                 )

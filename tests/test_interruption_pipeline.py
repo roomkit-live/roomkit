@@ -13,6 +13,8 @@ from __future__ import annotations
 import asyncio
 from datetime import UTC, datetime, timedelta
 
+import pytest
+
 from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, _clock
 from roomkit.channels.voice import TTSPlaybackState
 from roomkit.models.channel import ChannelBinding
@@ -21,16 +23,25 @@ from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.interruption import InterruptionConfig, InterruptionStrategy
+from roomkit.voice.pipeline import AudioPipelineConfig
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
+from roomkit.voice.pipeline.vad.mock import MockVADProvider
+from roomkit.voice.stt.base import STTProvider
 from tests.channel_tasks import settled
 from tests.conformance._clock import VirtualClock
+from tests.test_interruption_semantic_wait import _ScriptedSTT
 
 
 async def _voice_room(
     interruption: InterruptionConfig,
+    *,
+    pipeline: AudioPipelineConfig | None = None,
+    stt: STTProvider | None = None,
 ) -> tuple[RoomKit, VoiceChannel, VoiceSession]:
     backend = MockVoiceBackend()
-    channel = VoiceChannel("voice-1", backend=backend, interruption=interruption)
+    channel = VoiceChannel(
+        "voice-1", backend=backend, interruption=interruption, pipeline=pipeline, stt=stt
+    )
     kit = RoomKit(voice=backend)
     kit.register_channel(channel)
     room = await kit.create_room()
@@ -50,6 +61,16 @@ async def _settled(channel: VoiceChannel) -> None:
 
 
 _SPEECH = AudioFrame(data=(1000).to_bytes(2, "little", signed=True) * 320)  # 20 ms
+_SOFT = AudioFrame(
+    data=(150).to_bytes(2, "little", signed=True) * 320
+)  # under the energy threshold
+_PAUSE = AudioFrame(data=b"\x00\x00" * 320)
+
+
+def _with_pauses(total_ms: int, every_ms: int) -> list[AudioFrame]:
+    """Loud speech with a quiet frame every *every_ms*, as between words."""
+    every = every_ms // 20
+    return [_PAUSE if (i + 1) % every == 0 else _SPEECH for i in range(total_ms // 20)]
 
 
 def _heard(channel: VoiceChannel, session: VoiceSession, frames: int = 1) -> None:
@@ -168,6 +189,99 @@ class TestConfirmedStrategyInterrupts:
             assert session.id in channel._playing_sessions
             await kit.close()
             assert barge_ins == []
+
+    async def test_a_stall_after_a_transport_s_report_is_no_speech(self) -> None:
+        """A transport's report over a VAD segment is measured on the
+        segment's audio, not the time since the report (RMK-2584): an 80 ms
+        "mm" starts as the reply does, the transport reports it, the loop
+        stalls past ``min_speech_ms``, and the rest of the "mm", its end
+        included, comes after the second look. Nothing is cut."""
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            mm: list[VADEvent | None] = [
+                VADEvent(type=VADEventType.SPEECH_START),
+                None,
+                None,
+                None,
+                VADEvent(type=VADEventType.SPEECH_END, audio_bytes=_SPEECH.data * 4),
+            ]
+            pipeline = AudioPipelineConfig(vad=MockVADProvider(events=mm))
+            kit, channel, session = await _voice_room(
+                InterruptionConfig(strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300),
+                pipeline=pipeline,
+            )
+            backend = channel._backend
+            assert isinstance(backend, MockVoiceBackend)
+            barge_ins: list[object] = []
+
+            @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+            async def on_barge_in(event, context):
+                barge_ins.append(event)
+
+            await backend.simulate_audio_received(session, _SPEECH)  # its onset
+            _playing(channel, session.id)  # the reply starts as the "mm" does
+            channel._on_backend_barge_in(session)  # the transport reports it
+            await _second_look(clock)
+            await clock.advance(300)  # the stall: the second look falls due first
+            for _ in range(4):  # the rest of the "mm" and its end, read at once
+                await backend.simulate_audio_received(session, _SPEECH)
+            await clock.advance(300)
+
+            assert session.id in channel._playing_sessions
+            await kit.close()
+            assert barge_ins == []
+
+    @pytest.mark.parametrize(
+        ("vad", "speech"),
+        [
+            (False, [_SOFT] * 30),
+            (False, _with_pauses(1000, 100)),
+            (False, _with_pauses(1000, 200)),
+            (True, [_SOFT] * 30),
+        ],
+        ids=[
+            "soft speech",
+            "a pause each 100 ms",
+            "a pause each 200 ms",
+            "a vad that hears nothing",
+        ],
+    )
+    async def test_a_transport_s_report_is_measured_on_the_audio_received(
+        self, vad: bool, speech: list[AudioFrame]
+    ) -> None:
+        """The transport's report is the speech signal (RK-12.6-014,
+        RK-12.6-016): its second look counts every frame received since, loud
+        or not, and cuts within a frame of ``min_speech_ms`` (RMK-2584)."""
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            config = InterruptionConfig(
+                strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300, echo_guard_ms=0
+            )
+            if vad:
+                pipeline = AudioPipelineConfig(vad=MockVADProvider())
+                kit, channel, session = await _voice_room(config, pipeline=pipeline)
+            else:
+                kit, channel, session = await _voice_room(config, stt=_ScriptedSTT())
+            backend = channel._backend
+            assert isinstance(backend, MockVoiceBackend)
+            cuts: list[float] = []
+
+            @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+            async def on_barge_in(event, context):
+                cuts.append(clock.monotonic())
+
+            _playing(channel, session.id)
+            await backend.simulate_audio_received(session, speech[0])
+            channel._on_backend_barge_in(session)  # the transport reports speech
+            reported = clock.monotonic()
+            for frame in speech[1:]:  # said in real time, a frame each 20 ms
+                await clock.advance(20)
+                await backend.simulate_audio_received(session, frame)
+            await clock.advance(100)
+            cut_ms = [round((at - reported) * 1000) for at in cuts]
+            await kit.close()
+
+        assert len(cut_ms) == 1 and 300 <= cut_ms[0] <= 320, cut_ms
 
     async def test_a_transport_s_speech_sustained_for_the_minimum_confirms(self) -> None:
         """A transport's detection carries no audio: its second look measures

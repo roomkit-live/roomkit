@@ -378,6 +378,34 @@ class TestContinuousMode:
         assert len(seen["backchannel"]) == 1
         assert seen["barge_in"] == []
 
+    async def test_a_stall_after_a_transport_s_report_is_no_speech(
+        self, clock: VirtualClock
+    ) -> None:
+        """A transport's barge-in is measured on the speech the channel heard,
+        not the time since its report: the loop stalls past transcript_wait_ms
+        after it, and the "uh-huh" said meanwhile still decides (RMK-2584)."""
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(
+            stt,
+            vad=False,
+            transcript_wait_ms=200,
+            capabilities=VoiceCapability.BARGE_IN,
+            echo_guard_ms=0,
+        )
+
+        await _talk(backend, session, clock, 2, dip_every=1)  # the session's audio flows
+        await backend.simulate_barge_in(session)  # the transport heard speech
+        await _second_look(clock)
+        await clock.advance(300)  # the stall: the second look falls due first
+        for _ in range(8):  # what was said meanwhile, read at once
+            await backend.simulate_audio_received(session, _LOUD)
+        await stt.say("uh-huh")
+        await clock.advance(200)  # the look it was left to take
+        await _closed(kit, channel)
+
+        assert seen["barge_in"] == []
+        assert len(seen["backchannel"]) == 1
+
     async def test_transport_barge_in_reads_the_words_heard(self, clock: VirtualClock) -> None:
         stt = _ScriptedSTT()
         kit, channel, session, backend, seen = await _room(
