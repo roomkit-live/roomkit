@@ -91,7 +91,9 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
     """Realtime voice provider using NVIDIA PersonaPlex.
 
     Connects to a self-hosted PersonaPlex server via WebSocket,
-    streaming audio bidirectionally with the binary protocol.
+    streaming audio bidirectionally with the binary protocol. The voice it
+    returns is narrowband, nearly all its energy below 3.4 kHz: a property
+    of the model, not of the transport, which carries 24 kHz end to end.
 
     PersonaPlex handles VAD, turn-taking, and response generation
     natively (Moshi architecture, 7B parameters).
