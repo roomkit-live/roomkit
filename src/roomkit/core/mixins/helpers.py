@@ -247,8 +247,14 @@ class HelpersMixin:
         re-injection and its lifecycle system events alike. Callers outside
         the locked pipeline (which reads the status off the context it already
         holds) ask here; a missing room refuses too.
+
+        Read under the framework's resource lease, as the write it gates is
+        work: ``close()`` waits for the read in flight, and once it sealed
+        the store refuses it with ``KitClosedError``, never the store's own
+        error, to work that resumed past it (RFC §12.10.4).
         """
-        return _refuses_writes(await self._store.get_room(room_id))
+        with self._resource_lease(f"room status read for room {room_id}"):
+            return _refuses_writes(await self._store.get_room(room_id))
 
     async def _store_refusing_room(self, room: Room) -> Room:
         """Store *room* in a status that refuses writes (CLOSED, ARCHIVED).

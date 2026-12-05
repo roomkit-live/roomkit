@@ -5,6 +5,7 @@ its task up, until the task's end has started, within its grace (RFC §23.3,
 from __future__ import annotations
 
 import asyncio
+import inspect
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -16,6 +17,7 @@ from roomkit.models.channel import ChannelBinding
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.event import RoomEvent, TextContent
 from roomkit.providers.ai.mock import MockAIProvider
+from roomkit.store.memory import InMemoryStore
 from roomkit.tasks import DelegatedTask
 from tests.test_framework import SimpleChannel
 
@@ -37,6 +39,30 @@ class _HeldAttach(SimpleChannel):
             await self.go.wait()
             if self.close_from_here:
                 await self.close_from_here()
+
+
+class _ReleasedStore(InMemoryStore):
+    """A store the kit's close releases, as a pool: every call made after
+    it fails with the store's own error."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.released = False
+
+    async def close(self) -> None:
+        self.released = True
+
+    def __getattribute__(self, name: str) -> Any:
+        attribute = super().__getattribute__(name)
+        if name.startswith("_") or name == "close" or not inspect.iscoroutinefunction(attribute):
+            return attribute
+        if not super().__getattribute__("released"):
+            return attribute
+
+        async def refused(*args: Any, **kwargs: Any) -> Any:
+            raise RuntimeError(f"the store is closed: {name}")
+
+        return refused
 
 
 async def _kit(heard: list[str], **options: Any) -> tuple[RoomKit, _HeldAttach]:
@@ -262,11 +288,16 @@ async def test_a_completion_callback_running_past_the_grace_is_cut(cut_unwind: f
     assert task.result is not None and task.result.status == "cancelled"
 
 
-async def test_a_close_from_the_delegation_s_own_attach_does_not_wait_for_it() -> None:
+@pytest.mark.parametrize("released", [False, True], ids=["store-kept", "store-released"])
+async def test_a_close_from_the_delegation_s_own_attach_does_not_wait_for_it(
+    released: bool,
+) -> None:
     """A close called from inside the delegation's attach returns at once:
-    it is not held by the delegation it is called from."""
+    it is not held by the delegation it is called from. The attach then
+    resumes into the sealed kit, which refuses it with its close's error,
+    though the store it released would fail it with its own (RMK-2523)."""
     heard: list[str] = []
-    kit, sms = await _kit(heard)
+    kit, sms = await _kit(heard, **({"store": _ReleasedStore()} if released else {}))
     closed = asyncio.Event()
 
     async def close_here() -> None:
