@@ -27,6 +27,7 @@ import pytest
 from roomkit import AddressLinkedError, EventNotFoundError, IdentityNotFoundError, RoomKit
 from roomkit.core.mixins.verification import HELD_KEY
 from roomkit.models.channel import ChannelBinding, RateLimit, RetryPolicy
+from roomkit.models.delivery import DeliveryOutcome
 from roomkit.models.enums import ChannelType, EventType, RoomStatus
 from roomkit.models.event import ChannelData, EditContent, EventSource, RoomEvent, TextContent
 from roomkit.models.identity import Identity
@@ -34,6 +35,7 @@ from roomkit.models.participant import Participant
 from roomkit.models.room import Room, RoomTimers
 from roomkit.models.task import Observation, Task
 from roomkit.models.verification import Verification, VerificationRequest
+from roomkit.models.voice_delivery import VoiceDeliveryRecord
 from roomkit.store.base import marked_deleted
 from tests.conftest import PoolCheckoutRecorder
 
@@ -3564,9 +3566,112 @@ def _refused_writes(
     }
 
 
+def _refused_reads(
+    store: Any, room_id: str
+) -> dict[str, tuple[Callable[[], Awaitable[Any]], str]]:
+    """Each read, and each write the record of its own does not name, given
+    a text Postgres's driver refuses: a room's id, a channel's, an event's,
+    a provider's message id an inbound message is checked by, and what the
+    refusal says (RMK-2542)."""
+    refused = "holds a value the database refuses (22000)"
+
+    def voice(**fields: Any) -> VoiceDeliveryRecord:
+        given = {
+            "room_id": room_id,
+            "channel_id": "voice",
+            "session_id": "s",
+            "idempotency_key": "k",
+            "content_hash": "h",
+        }
+        return VoiceDeliveryRecord(**{**given, **fields})
+
+    rows: dict[str, tuple[Callable[[], Awaitable[Any]], str]] = {
+        "get_room": (lambda: store.get_room(_LONE), "a room"),
+        "room_exists": (lambda: store.room_exists(_LONE), "a room"),
+        "get_delivered_index": (lambda: store.get_delivered_index(_LONE), "a room"),
+        "advance_delivered_index": (lambda: store.advance_delivered_index(_LONE, 1), "a room"),
+        "find_rooms": (lambda: store.find_rooms(organization_id=_LONE), "a room"),
+        "find_latest_room": (lambda: store.find_latest_room(_LONE), "a room"),
+        "find_room_id_by_binding": (
+            lambda: store.find_room_id_by_binding(_LONE, "p1"),
+            "a room",
+        ),
+        # The channel and the sender's address are hashed before any query
+        # (own_record_id); the identity reaches the driver.
+        "find_room_id_by_participant": (
+            lambda: store.find_room_id_by_participant("sms", "p1", identity_id=_LONE),
+            "a room",
+        ),
+        "find_room_ids_by_channel": (lambda: store.find_room_ids_by_channel(_LONE), "a room"),
+        "find_room_id_by_channel": (lambda: store.find_room_id_by_channel(_LONE), "a room"),
+        "load_room_context": (lambda: store.load_room_context(_LONE), "a room"),
+        "get_private_state": (
+            lambda: store.get_private_state(room_id, _LONE),
+            "a room's private state",
+        ),
+        "binding_exists": (lambda: store.binding_exists(room_id, _LONE), "a binding"),
+        "get_binding": (lambda: store.get_binding(room_id, _LONE), "a binding"),
+        "list_bindings": (lambda: store.list_bindings(_LONE), "a binding"),
+        "get_participant": (lambda: store.get_participant(room_id, _LONE), "a participant"),
+        "list_participants": (lambda: store.list_participants(_LONE), "a participant"),
+        "get_event": (lambda: store.get_event(_LONE), "an event"),
+        "list_events": (lambda: store.list_events(_LONE), "an event"),
+        "get_thread_summaries": (
+            lambda: store.get_thread_summaries(room_id, [_LONE]),
+            "an event",
+        ),
+        # A provider's message id, which each inbound message is checked by.
+        "check_idempotency": (
+            lambda: store.check_idempotency(room_id, _LONE, channel_id="sms"),
+            "an event",
+        ),
+        "get_event_by_idempotency_key": (
+            lambda: store.get_event_by_idempotency_key(room_id, _LONE, channel_id="sms"),
+            "an event",
+        ),
+        "get_event_count": (lambda: store.get_event_count(_LONE), "an event"),
+        "delete_event": (lambda: store.delete_event(room_id, _LONE), "an event"),
+        "commit_event's room": (
+            lambda: store.commit_event(_LONE, _make_event(room_id=room_id)),
+            "an event",
+        ),
+        "add_event_auto_index's room": (
+            lambda: store.add_event_auto_index(_LONE, _make_event(room_id=room_id)),
+            "an event",
+        ),
+        "get_unread_count": (lambda: store.get_unread_count(room_id, _LONE), "a read marker"),
+        "list_read_markers": (lambda: store.list_read_markers(_LONE), "a read marker"),
+        "get_identity": (lambda: store.get_identity(_LONE), "an identity"),
+        "get_verification": (lambda: store.get_verification(_LONE), "a verification"),
+        "get_verification_request": (
+            lambda: store.get_verification_request(_LONE),
+            "a verification request",
+        ),
+        "get_task": (lambda: store.get_task(_LONE), "a task"),
+        "list_tasks": (lambda: store.list_tasks(_LONE), "a task"),
+        "list_observations": (lambda: store.list_observations(_LONE), "an observation"),
+        "get_voice_delivery": (
+            lambda: store.get_voice_delivery(room_id, _LONE),
+            "a voice delivery",
+        ),
+        "claim_voice_delivery": (
+            lambda: store.claim_voice_delivery(voice(session_id=_LONE)),
+            "a voice delivery",
+        ),
+        "complete_voice_delivery": (
+            lambda: store.complete_voice_delivery(
+                voice(room_id=_LONE, outcome=DeliveryOutcome(status="unknown"))
+            ),
+            "a voice delivery",
+        ),
+    }
+    return {door: (read, f"{record} {refused}") for door, (read, record) in rows.items()}
+
+
 async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(store) -> None:
-    """RFC §14.3: a value of a record's write, a record's delete or the read
-    of an identity by a sender's address that Postgres refuses, a text
+    """RFC §14.3: a value of a record's write, a record's delete or a read,
+    the read of an identity by a sender's address and of an event by a
+    provider's message id included, that Postgres refuses, a text
     asyncpg cannot encode or a JSON text JSONB cannot hold, is refused with
     ``ValueError`` naming the record, the column where the driver names the
     argument, and the SQLSTATE, never the value; the refusal has no cause
@@ -3581,7 +3686,8 @@ async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(stor
     await store.add_task(Task(id=f"{room.id}-t1", room_id=room.id, title="t1"))
     await store.create_identity(Identity(id=f"{room.id}-held"))
     outcomes, quoting, chained = {}, [], []
-    for door, (write, _) in _refused_writes(store, room.id).items():
+    doors = {**_refused_writes(store, room.id), **_refused_reads(store, room.id)}
+    for door, (write, _) in doors.items():
         try:
             await write()
             outcomes[door] = "written"
@@ -3592,7 +3698,5 @@ async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(stor
             # The driver's error, its context quoting the JSON it read, kept.
             if error.__cause__ is not None or error.__context__ is not None:
                 chained.append(door)
-    assert outcomes == {
-        door: f"ValueError: {said}" for door, (_, said) in _refused_writes(store, room.id).items()
-    }
+    assert outcomes == {door: f"ValueError: {said}" for door, (_, said) in doors.items()}
     assert (quoting, chained) == ([], [])

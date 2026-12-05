@@ -769,86 +769,92 @@ class PostgresStore(ConversationStore):
         return _row_to_event(row)
 
     async def get_voice_delivery(self, room_id: str, key_hash: str) -> VoiceDeliveryRecord | None:
-        async with self._acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT * FROM voice_deliveries WHERE room_id = $1 AND key_hash = $2",
-                room_id,
-                key_hash,
-            )
-        return _row_to_voice_delivery(row) if row is not None else None
+        with self._values_withheld("a voice delivery"):
+            async with self._acquire() as conn:
+                row = await conn.fetchrow(
+                    "SELECT * FROM voice_deliveries WHERE room_id = $1 AND key_hash = $2",
+                    room_id,
+                    key_hash,
+                )
+            return _row_to_voice_delivery(row) if row is not None else None
 
     async def claim_voice_delivery(self, record: VoiceDeliveryRecord) -> VoiceDeliveryRecord:
-        record = json_formed_record(record)
-        if record.outcome is not None:
-            raise ValueError("A new claim must have no outcome")
-        async with self._acquire() as conn, conn.transaction():
-            # Checked, and the room held against deletion until the commit, so
-            # a missing room is the ValueError the other stores raise rather
-            # than the foreign key's violation.
-            held = await conn.fetchval(
-                "SELECT 1 FROM rooms WHERE id = $1 FOR KEY SHARE", record.room_id
-            )
-            if held is None:
-                raise ValueError("Room does not exist")
-            await conn.execute(
-                "INSERT INTO voice_deliveries "
-                "(room_id, key_hash, channel_id, session_id, idempotency_key, content_hash, "
-                "attempt_id, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) "
-                "ON CONFLICT (room_id, key_hash) DO NOTHING",
-                record.room_id,
-                record.key_hash,
-                record.channel_id,
-                record.session_id,
-                record.idempotency_key,
-                record.content_hash,
-                record.attempt_id,
-                record.created_at,
-            )
-            row = await conn.fetchrow(
-                "SELECT * FROM voice_deliveries WHERE room_id = $1 AND key_hash = $2 FOR UPDATE",
-                record.room_id,
-                record.key_hash,
-            )
-            if row is None:
-                raise RuntimeError("Voice delivery reservation disappeared")
-            current = _row_to_voice_delivery(row)
-            if current.retryable and current.content_hash == record.content_hash:
+        with self._values_withheld("a voice delivery"):
+            record = json_formed_record(record)
+            if record.outcome is not None:
+                raise ValueError("A new claim must have no outcome")
+            async with self._acquire() as conn, conn.transaction():
+                # Checked, and the room held against deletion until the commit, so
+                # a missing room is the ValueError the other stores raise rather
+                # than the foreign key's violation.
+                held = await conn.fetchval(
+                    "SELECT 1 FROM rooms WHERE id = $1 FOR KEY SHARE", record.room_id
+                )
+                if held is None:
+                    raise ValueError("Room does not exist")
                 await conn.execute(
-                    "UPDATE voice_deliveries SET attempt_id = $3, created_at = $4, outcome = NULL "
-                    "WHERE room_id = $1 AND key_hash = $2",
+                    "INSERT INTO voice_deliveries "
+                    "(room_id, key_hash, channel_id, session_id, idempotency_key, content_hash, "
+                    "attempt_id, created_at) VALUES ($1,$2,$3,$4,$5,$6,$7,$8) "
+                    "ON CONFLICT (room_id, key_hash) DO NOTHING",
                     record.room_id,
                     record.key_hash,
+                    record.channel_id,
+                    record.session_id,
+                    record.idempotency_key,
+                    record.content_hash,
                     record.attempt_id,
                     record.created_at,
                 )
-                return record.model_copy(deep=True)
-            return current
+                row = await conn.fetchrow(
+                    "SELECT * FROM voice_deliveries WHERE room_id = $1 AND key_hash = $2"
+                    " FOR UPDATE",
+                    record.room_id,
+                    record.key_hash,
+                )
+                if row is None:
+                    raise RuntimeError("Voice delivery reservation disappeared")
+                current = _row_to_voice_delivery(row)
+                if current.retryable and current.content_hash == record.content_hash:
+                    await conn.execute(
+                        "UPDATE voice_deliveries SET attempt_id = $3, created_at = $4,"
+                        " outcome = NULL "
+                        "WHERE room_id = $1 AND key_hash = $2",
+                        record.room_id,
+                        record.key_hash,
+                        record.attempt_id,
+                        record.created_at,
+                    )
+                    return record.model_copy(deep=True)
+                return current
 
     async def complete_voice_delivery(self, record: VoiceDeliveryRecord) -> bool:
-        if record.outcome is None:
-            raise ValueError("Completion requires an outcome")
-        async with self._acquire() as conn, conn.transaction():
-            row = await conn.fetchrow(
-                "SELECT * FROM voice_deliveries WHERE room_id = $1 AND key_hash = $2 FOR UPDATE",
-                record.room_id,
-                record.key_hash,
-            )
-            if row is None:
-                return False
-            current = _row_to_voice_delivery(row)
-            if current.attempt_id != record.attempt_id:
-                return False
-            if current.outcome is not None:
-                return current.outcome == record.outcome
-            tag = await conn.execute(
-                "UPDATE voice_deliveries SET outcome = $4::jsonb "
-                "WHERE room_id = $1 AND key_hash = $2 AND attempt_id = $3 AND outcome IS NULL",
-                record.room_id,
-                record.key_hash,
-                record.attempt_id,
-                record.outcome.model_dump(mode="json"),
-            )
-            return tag == "UPDATE 1"
+        with self._values_withheld("a voice delivery"):
+            if record.outcome is None:
+                raise ValueError("Completion requires an outcome")
+            async with self._acquire() as conn, conn.transaction():
+                row = await conn.fetchrow(
+                    "SELECT * FROM voice_deliveries WHERE room_id = $1 AND key_hash = $2"
+                    " FOR UPDATE",
+                    record.room_id,
+                    record.key_hash,
+                )
+                if row is None:
+                    return False
+                current = _row_to_voice_delivery(row)
+                if current.attempt_id != record.attempt_id:
+                    return False
+                if current.outcome is not None:
+                    return current.outcome == record.outcome
+                tag = await conn.execute(
+                    "UPDATE voice_deliveries SET outcome = $4::jsonb "
+                    "WHERE room_id = $1 AND key_hash = $2 AND attempt_id = $3 AND outcome IS NULL",
+                    record.room_id,
+                    record.key_hash,
+                    record.attempt_id,
+                    record.outcome.model_dump(mode="json"),
+                )
+                return tag == "UPDATE 1"
 
     _acquire_timeout: float = 5.0
     _close_timeout: float = 1.0
@@ -921,12 +927,12 @@ class PostgresStore(ConversationStore):
     def _values_withheld(
         self, what: str, write: str | None = None
     ) -> AbstractContextManager[None]:
-        """A write of *what*, a record, whose refusal by asyncpg of one of its
-        values, on the client or the server, is raised without the value,
-        naming the column of *write*'s argument it refused
-        (``_WRITE_COLUMNS``, :func:`values_withheld`, RMK-2542). Inside the
-        write's query span, so that the span ends on the refusal, not on the
-        driver's error."""
+        """A write, a delete or a read of *what*, a record, whose refusal by
+        asyncpg of one of its values, on the client or the server, is raised
+        without the value, naming the column of *write*'s argument it refused
+        when *write* is given (``_WRITE_COLUMNS``, :func:`values_withheld`,
+        RMK-2542). Inside the query span, so that the span ends on the
+        refusal, not on the driver's error."""
         columns = _WRITE_COLUMNS[write].split() if write is not None else None
         return values_withheld(what, self._asyncpg.DataError, columns)
 
@@ -1237,7 +1243,10 @@ class PostgresStore(ConversationStore):
         return room
 
     async def get_room(self, room_id: str) -> Room | None:
-        with self._query_span("get_room", "rooms"):
+        with (
+            self._query_span("get_room", "rooms"),
+            self._values_withheld("a room"),
+        ):
             async with self._acquire() as conn:
                 row = await conn.fetchrow("SELECT * FROM rooms WHERE id = $1", room_id)
         if row is None:
@@ -1279,14 +1288,20 @@ class PostgresStore(ConversationStore):
 
     async def room_exists(self, room_id: str) -> bool:
         """Existence, not the row — routing asks this per message."""
-        with self._query_span("room_exists", "rooms"):
+        with (
+            self._query_span("room_exists", "rooms"),
+            self._values_withheld("a room"),
+        ):
             async with self._acquire() as conn:
                 found = await conn.fetchval("SELECT 1 FROM rooms WHERE id = $1", room_id)
         return found is not None
 
     async def binding_exists(self, room_id: str, channel_id: str) -> bool:
         """Existence, not the row — routing asks this per message."""
-        with self._query_span("binding_exists", "bindings"):
+        with (
+            self._query_span("binding_exists", "bindings"),
+            self._values_withheld("a binding"),
+        ):
             async with self._acquire() as conn:
                 found = await conn.fetchval(
                     "SELECT 1 FROM bindings WHERE room_id = $1 AND channel_id = $2",
@@ -1303,7 +1318,10 @@ class PostgresStore(ConversationStore):
         full-row SELECTs and two Room models rebuilt per event, JSONB metadata
         and timers decoded and validated, all to reach a single integer.
         """
-        with self._query_span("get_delivered_index", "rooms"):
+        with (
+            self._query_span("get_delivered_index", "rooms"),
+            self._values_withheld("a room"),
+        ):
             async with self._acquire() as conn:
                 value = await conn.fetchval(
                     "SELECT delivered_index FROM rooms WHERE id = $1", room_id
@@ -1319,7 +1337,10 @@ class PostgresStore(ConversationStore):
         column list — only this conditional write moves it, so a stale Room
         copy can never rewind the lane.
         """
-        with self._query_span("advance_delivered_index", "rooms"):
+        with (
+            self._query_span("advance_delivered_index", "rooms"),
+            self._values_withheld("a room"),
+        ):
             async with self._acquire() as conn:
                 if force:
                     tag = await conn.execute(
@@ -1337,7 +1358,10 @@ class PostgresStore(ConversationStore):
         return bool(tag == "UPDATE 1")
 
     async def get_private_state(self, room_id: str, key: str) -> dict[str, Any] | None:
-        with self._query_span("get_private_state", "private_state"):
+        with (
+            self._query_span("get_private_state", "private_state"),
+            self._values_withheld("a room's private state"),
+        ):
             async with self._acquire() as conn:
                 value = await conn.fetchval(
                     "SELECT value FROM private_state WHERE room_id = $1 AND key = $2",
@@ -1454,7 +1478,10 @@ class PostgresStore(ConversationStore):
             f' ORDER BY created_at, id COLLATE "C" LIMIT ${idx} OFFSET ${idx + 1}'
         )
         params.extend([limit, offset])
-        with self._query_span("find_rooms", "rooms"):
+        with (
+            self._query_span("find_rooms", "rooms"),
+            self._values_withheld("a room"),
+        ):
             async with self._acquire() as conn:
                 rows = await conn.fetch(query, *params)
         return [_row_to_room(r) for r in rows]
@@ -1465,35 +1492,36 @@ class PostgresStore(ConversationStore):
         channel_type: str | None = None,
         status: str | None = None,
     ) -> Room | None:
-        params: list[Any] = [participant_id]
-        idx = 2
+        with self._values_withheld("a room"):
+            params: list[Any] = [participant_id]
+            idx = 2
 
-        base = (
-            "SELECT r.* FROM rooms r WHERE ("
-            "  EXISTS (SELECT 1 FROM participants p WHERE p.room_id = r.id AND p.id = $1)"
-            "  OR EXISTS ("
-            "    SELECT 1 FROM bindings b WHERE b.room_id = r.id AND b.participant_id = $1"
-        )
-        if channel_type is not None:
-            ct_val = channel_type.value if hasattr(channel_type, "value") else channel_type
-            base += f" AND b.channel_type = ${idx}"
-            params.append(ct_val)
-            idx += 1
-        base += "  ))"
+            base = (
+                "SELECT r.* FROM rooms r WHERE ("
+                "  EXISTS (SELECT 1 FROM participants p WHERE p.room_id = r.id AND p.id = $1)"
+                "  OR EXISTS ("
+                "    SELECT 1 FROM bindings b WHERE b.room_id = r.id AND b.participant_id = $1"
+            )
+            if channel_type is not None:
+                ct_val = channel_type.value if hasattr(channel_type, "value") else channel_type
+                base += f" AND b.channel_type = ${idx}"
+                params.append(ct_val)
+                idx += 1
+            base += "  ))"
 
-        if status is not None:
-            status_val = status.value if hasattr(status, "value") else status
-            base += f" AND r.status = ${idx}"
-            params.append(status_val)
-            idx += 1
+            if status is not None:
+                status_val = status.value if hasattr(status, "value") else status
+                base += f" AND r.status = ${idx}"
+                params.append(status_val)
+                idx += 1
 
-        base += ' ORDER BY r.created_at DESC, r.id COLLATE "C" DESC LIMIT 1'
+            base += ' ORDER BY r.created_at DESC, r.id COLLATE "C" DESC LIMIT 1'
 
-        async with self._acquire() as conn:
-            row = await conn.fetchrow(base, *params)
-        if row is None:
-            return None
-        return _row_to_room(row)
+            async with self._acquire() as conn:
+                row = await conn.fetchrow(base, *params)
+            if row is None:
+                return None
+            return _row_to_room(row)
 
     async def find_room_id_by_channel(
         self,
@@ -1513,41 +1541,44 @@ class PostgresStore(ConversationStore):
         *,
         recipient_key: str | None = None,
     ) -> str | None:
-        # Newest room first, id as tie-breaker, like the other stores. A
-        # binding naming no correspondent, not a group, names its recipient
-        # (RFC §5.7): its value under the key, a string that is not blank or
-        # an integer, a number whose text has digits only (a float keeps its
-        # fraction, 4242.0). Two branches, each read through
-        # idx_bindings_channel_participant: the bindings naming one of the
-        # names, and the channel's bindings naming no one, which the kit
-        # leaves only where no recipient was given or a binding was written
-        # to the store directly; an OR of both would read every binding of
-        # the channel.
-        names = sorted(sender_names(participant_id, identity_id))
-        params: list[Any] = [channel_id, names]
-        branches = [
-            "SELECT b.room_id, r.created_at FROM bindings b JOIN rooms r ON r.id = b.room_id"  # nosec B608  # fragments are internal, values parameterised
-            " WHERE b.channel_id = $1 AND b.participant_id = ANY($2::text[])"
-            + _room_filter(params, room_filter)
-        ]
-        # The value is compared to the address: a blank address finds none.
-        if recipient_key is not None and participant_id.strip():
-            params += [recipient_key, participant_id]
-            key, address = len(params) - 1, len(params)
-            branches.append(
+        with self._values_withheld("a room"):
+            # Newest room first, id as tie-breaker, like the other stores. A
+            # binding naming no correspondent, not a group, names its recipient
+            # (RFC §5.7): its value under the key, a string that is not blank or
+            # an integer, a number whose text has digits only (a float keeps its
+            # fraction, 4242.0). Two branches, each read through
+            # idx_bindings_channel_participant: the bindings naming one of the
+            # names, and the channel's bindings naming no one, which the kit
+            # leaves only where no recipient was given or a binding was written
+            # to the store directly; an OR of both would read every binding of
+            # the channel.
+            names = sorted(sender_names(participant_id, identity_id))
+            params: list[Any] = [channel_id, names]
+            branches = [
                 "SELECT b.room_id, r.created_at FROM bindings b JOIN rooms r ON r.id = b.room_id"  # nosec B608  # fragments are internal, values parameterised
-                " WHERE b.channel_id = $1 AND b.participant_id IS NULL AND NOT b.is_group"
-                f" AND CASE jsonb_typeof(b.metadata -> ${key}) WHEN 'string' THEN true"
-                f" WHEN 'number' THEN b.metadata ->> ${key} ~ '^-?[0-9]+$' ELSE false END"
-                f" AND b.metadata ->> ${key} = ${address}" + _room_filter(params, room_filter)
+                " WHERE b.channel_id = $1 AND b.participant_id = ANY($2::text[])"
+                + _room_filter(params, room_filter)
+            ]
+            # The value is compared to the address: a blank address finds none.
+            if recipient_key is not None and participant_id.strip():
+                params += [recipient_key, participant_id]
+                key, address = len(params) - 1, len(params)
+                branches.append(
+                    # The fragments are internal, the values parameterised.
+                    "SELECT b.room_id, r.created_at"  # nosec B608
+                    " FROM bindings b JOIN rooms r ON r.id = b.room_id"
+                    " WHERE b.channel_id = $1 AND b.participant_id IS NULL AND NOT b.is_group"
+                    f" AND CASE jsonb_typeof(b.metadata -> ${key}) WHEN 'string' THEN true"
+                    f" WHEN 'number' THEN b.metadata ->> ${key} ~ '^-?[0-9]+$' ELSE false END"
+                    f" AND b.metadata ->> ${key} = ${address}" + _room_filter(params, room_filter)
+                )
+            query = (
+                f"SELECT room_id FROM ({' UNION ALL '.join(branches)}) found"  # nosec B608  # fragments are internal, values parameterised
+                ' ORDER BY created_at DESC, room_id COLLATE "C" DESC LIMIT 1'
             )
-        query = (
-            f"SELECT room_id FROM ({' UNION ALL '.join(branches)}) found"  # nosec B608  # fragments are internal, values parameterised
-            ' ORDER BY created_at DESC, room_id COLLATE "C" DESC LIMIT 1'
-        )
-        async with self._acquire() as conn:
-            row = await conn.fetchrow(query, *params)
-        return row["room_id"] if row is not None else None
+            async with self._acquire() as conn:
+                row = await conn.fetchrow(query, *params)
+            return row["room_id"] if row is not None else None
 
     async def find_room_id_by_participant(
         self,
@@ -1556,22 +1587,23 @@ class PostgresStore(ConversationStore):
         identity_id: str | None = None,
         room_filter: RoomFilter | None = None,
     ) -> str | None:
-        # Newest room first, id as tie-breaker, like the other stores. The
-        # participant is reached through the channel whatever its status
-        # (RFC §5.5), and named by its id, its identity or the sender's own
-        # record (RFC §11.2).
-        names = sorted(participant_names(channel_id, participant_id, identity_id))
-        query = (
-            "SELECT p.room_id FROM participants p JOIN rooms r ON r.id = p.room_id"
-            " WHERE (p.id = ANY($1::text[]) OR p.identity_id = ANY($1::text[]))"
-            " AND $2 = ANY(p.connected_via)"
-        )
-        params: list[Any] = [names, channel_id]
-        query += _room_filter(params, room_filter)
-        query += ' ORDER BY r.created_at DESC, p.room_id COLLATE "C" DESC LIMIT 1'
-        async with self._acquire() as conn:
-            row = await conn.fetchrow(query, *params)
-        return row["room_id"] if row is not None else None
+        with self._values_withheld("a room"):
+            # Newest room first, id as tie-breaker, like the other stores. The
+            # participant is reached through the channel whatever its status
+            # (RFC §5.5), and named by its id, its identity or the sender's own
+            # record (RFC §11.2).
+            names = sorted(participant_names(channel_id, participant_id, identity_id))
+            query = (
+                "SELECT p.room_id FROM participants p JOIN rooms r ON r.id = p.room_id"
+                " WHERE (p.id = ANY($1::text[]) OR p.identity_id = ANY($1::text[]))"
+                " AND $2 = ANY(p.connected_via)"
+            )
+            params: list[Any] = [names, channel_id]
+            query += _room_filter(params, room_filter)
+            query += ' ORDER BY r.created_at DESC, p.room_id COLLATE "C" DESC LIMIT 1'
+            async with self._acquire() as conn:
+                row = await conn.fetchrow(query, *params)
+            return row["room_id"] if row is not None else None
 
     async def find_room_ids_by_channel(
         self,
@@ -1581,31 +1613,35 @@ class PostgresStore(ConversationStore):
         *,
         group: bool | None = None,
     ) -> list[str]:
-        # ORDER BY is not decoration here: without it the planner picks the row
-        # and the same stored state can route two different ways, in the same
-        # deployment (RFC §10.4). Ordered like the in-memory store — oldest
-        # room first, id as tie-breaker — so the two agree.
-        params: list[Any] = [channel_id]
-        query = (
-            "SELECT b.room_id FROM bindings b JOIN rooms r ON r.id = b.room_id"
-            " WHERE b.channel_id = $1"
-        )
-        query += _room_filter(params, room_filter)
-        if group is not None:
-            params.append(group)
-            query += f" AND b.is_group = ${len(params)}"
-        params.append(limit)
-        query += f' ORDER BY r.created_at, b.room_id COLLATE "C" LIMIT ${len(params)}'
-        async with self._acquire() as conn:
-            rows = await conn.fetch(query, *params)
-        return [row["room_id"] for row in rows]
+        with self._values_withheld("a room"):
+            # ORDER BY is not decoration here: without it the planner picks the row
+            # and the same stored state can route two different ways, in the same
+            # deployment (RFC §10.4). Ordered like the in-memory store — oldest
+            # room first, id as tie-breaker — so the two agree.
+            params: list[Any] = [channel_id]
+            query = (
+                "SELECT b.room_id FROM bindings b JOIN rooms r ON r.id = b.room_id"
+                " WHERE b.channel_id = $1"
+            )
+            query += _room_filter(params, room_filter)
+            if group is not None:
+                params.append(group)
+                query += f" AND b.is_group = ${len(params)}"
+            params.append(limit)
+            query += f' ORDER BY r.created_at, b.room_id COLLATE "C" LIMIT ${len(params)}'
+            async with self._acquire() as conn:
+                rows = await conn.fetch(query, *params)
+            return [row["room_id"] for row in rows]
 
-    # ── Event operations ─────────────────────────────────────────
+        # ── Event operations ─────────────────────────────────────────
 
     async def add_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
         event = json_formed(event)
-        with self._query_span("add_event", "events"):
+        with (
+            self._query_span("add_event", "events"),
+            self._values_withheld("an event"),
+        ):
             async with (
                 self._a_held_id_as_such(event.id),
                 self._acquire() as conn,
@@ -1626,7 +1662,10 @@ class PostgresStore(ConversationStore):
         return event
 
     async def get_event(self, event_id: str) -> RoomEvent | None:
-        with self._query_span("get_event", "events"):
+        with (
+            self._query_span("get_event", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn:
                 row = await conn.fetchrow("SELECT * FROM events WHERE id = $1", event_id)
         if row is None:
@@ -1638,7 +1677,10 @@ class PostgresStore(ConversationStore):
         event = json_formed(event)
         # In one transaction, the event's room held first, then its row and
         # the room's sequence: the order of a commit and a deletion.
-        with self._query_span("update_event", "events"):
+        with (
+            self._query_span("update_event", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn, conn.transaction():
                 held = await _hold_room_first(conn, event.room_id)
                 if not held or not await _update_event_row(
@@ -1652,7 +1694,10 @@ class PostgresStore(ConversationStore):
         # one transaction; no row of the change (RFC §10.3).
         refuse_mistyped(target)
         target = json_formed(target)
-        with self._query_span("write_change_target", "events"):
+        with (
+            self._query_span("write_change_target", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn, conn.transaction():
                 if not await _hold_room_first(conn, room_id):
                     raise target_gone(target)
@@ -1682,7 +1727,10 @@ class PostgresStore(ConversationStore):
     async def delete_event(
         self, room_id: str, event_id: str, *, cascade_replies: bool = True
     ) -> list[RoomEvent]:
-        with self._query_span("delete_event", "events"):
+        with (
+            self._query_span("delete_event", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn, conn.transaction():
                 if not await _hold_room_first(conn, room_id):
                     return []
@@ -1774,7 +1822,10 @@ class PostgresStore(ConversationStore):
             query += f" OFFSET ${idx}"
             params.append(offset)
 
-        with self._query_span("list_events", "events"):
+        with (
+            self._query_span("list_events", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn:
                 rows = await conn.fetch(query, *params)
 
@@ -1869,7 +1920,10 @@ class PostgresStore(ConversationStore):
             "WHERE room_id = $1 AND parent_event_id = ANY($2) AND status != $3 "
             "GROUP BY parent_event_id"
         )
-        with self._query_span("get_thread_summaries", "events"):
+        with (
+            self._query_span("get_thread_summaries", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn:
                 rows = await conn.fetch(query, room_id, root_event_ids, EventStatus.BLOCKED.value)
         return {
@@ -1882,25 +1936,29 @@ class PostgresStore(ConversationStore):
         }
 
     async def check_idempotency(self, room_id: str, key: str, *, channel_id: str | None) -> bool:
-        # No channel: any channel of the room, a proactive key's scope (RFC
-        # §22.1), read through idx_events_room_idempotency.
-        if channel_id is None:
-            query = "SELECT 1 FROM events WHERE room_id = $1 AND idempotency_key = $2 LIMIT 1"
-            params: tuple[str, ...] = (room_id, key)
-        else:
-            query = (
-                "SELECT 1 FROM events WHERE room_id = $1 AND source_channel_id = $2"
-                " AND idempotency_key = $3"
-            )
-            params = (room_id, channel_id, key)
-        async with self._acquire() as conn:
-            row = await conn.fetchrow(query, *params)
-        return row is not None
+        with self._values_withheld("an event"):
+            # No channel: any channel of the room, a proactive key's scope (RFC
+            # §22.1), read through idx_events_room_idempotency.
+            if channel_id is None:
+                query = "SELECT 1 FROM events WHERE room_id = $1 AND idempotency_key = $2 LIMIT 1"
+                params: tuple[str, ...] = (room_id, key)
+            else:
+                query = (
+                    "SELECT 1 FROM events WHERE room_id = $1 AND source_channel_id = $2"
+                    " AND idempotency_key = $3"
+                )
+                params = (room_id, channel_id, key)
+            async with self._acquire() as conn:
+                row = await conn.fetchrow(query, *params)
+            return row is not None
 
     async def get_event_by_idempotency_key(
         self, room_id: str, key: str, *, channel_id: str | None
     ) -> RoomEvent | None:
-        with self._query_span("get_event_by_idempotency_key", "events"):
+        with (
+            self._query_span("get_event_by_idempotency_key", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn:
                 if channel_id is None:
                     row = await conn.fetchrow(
@@ -1929,7 +1987,10 @@ class PostgresStore(ConversationStore):
                 event_filter, conditions, params, 2, visibility=event_filter.visibility
             )
         query = f"SELECT count(*) AS cnt FROM events WHERE {' AND '.join(conditions)}"  # nosec B608
-        with self._query_span("get_event_count", "events"):
+        with (
+            self._query_span("get_event_count", "events"),
+            self._values_withheld("an event"),
+        ):
             async with self._acquire() as conn:
                 row = await conn.fetchrow(query, *params)
         return row["cnt"] if row else 0
@@ -1942,7 +2003,10 @@ class PostgresStore(ConversationStore):
         """
         refuse_mistyped(event)
         event = json_formed(event)
-        with self._query_span("add_event_auto_index", "events"):
+        with (
+            self._query_span("add_event_auto_index", "events"),
+            self._values_withheld("an event"),
+        ):
             async with (
                 self._a_held_id_as_such(event.id),
                 self._acquire() as conn,
@@ -1976,7 +2040,10 @@ class PostgresStore(ConversationStore):
         refuse_mistyped(event, target)
         event = json_formed(event)
         target = json_formed(target)
-        with self._query_span("commit_event", "events"):
+        with (
+            self._query_span("commit_event", "events"),
+            self._values_withheld("an event"),
+        ):
             async with (
                 self._a_held_id_as_such(event.id),
                 self._acquire() as conn,
@@ -2064,7 +2131,10 @@ class PostgresStore(ConversationStore):
         return binding
 
     async def get_binding(self, room_id: str, channel_id: str) -> ChannelBinding | None:
-        with self._query_span("get_binding", "bindings"):
+        with (
+            self._query_span("get_binding", "bindings"),
+            self._values_withheld("a binding"),
+        ):
             async with self._acquire() as conn:
                 row = await conn.fetchrow(
                     "SELECT * FROM bindings WHERE room_id = $1 AND channel_id = $2",
@@ -2121,7 +2191,10 @@ class PostgresStore(ConversationStore):
         return bool(tag == "DELETE 1")
 
     async def list_bindings(self, room_id: str) -> list[ChannelBinding]:
-        with self._query_span("list_bindings", "bindings"):
+        with (
+            self._query_span("list_bindings", "bindings"),
+            self._values_withheld("a binding"),
+        ):
             async with self._acquire() as conn:
                 rows = await conn.fetch(
                     "SELECT * FROM bindings WHERE room_id = $1 ORDER BY attachment_order",
@@ -2146,7 +2219,10 @@ class PostgresStore(ConversationStore):
         return participant
 
     async def get_participant(self, room_id: str, participant_id: str) -> Participant | None:
-        with self._query_span("get_participant", "participants"):
+        with (
+            self._query_span("get_participant", "participants"),
+            self._values_withheld("a participant"),
+        ):
             async with self._acquire() as conn:
                 row = await conn.fetchrow(
                     "SELECT * FROM participants WHERE room_id = $1 AND id = $2",
@@ -2202,7 +2278,10 @@ class PostgresStore(ConversationStore):
                 )
 
     async def list_participants(self, room_id: str) -> list[Participant]:
-        with self._query_span("list_participants", "participants"):
+        with (
+            self._query_span("list_participants", "participants"),
+            self._values_withheld("a participant"),
+        ):
             async with self._acquire() as conn:
                 rows = await conn.fetch(
                     "SELECT * FROM participants WHERE room_id = $1",
@@ -2221,7 +2300,10 @@ class PostgresStore(ConversationStore):
         each checkout costs a full extra round trip — on the inbound path that
         overhead is the same order as the reads it wraps.
         """
-        with self._query_span("load_room_context", "rooms"):
+        with (
+            self._query_span("load_room_context", "rooms"),
+            self._values_withheld("a room"),
+        ):
             async with self._acquire() as conn:
                 room_row = await conn.fetchrow("SELECT * FROM rooms WHERE id = $1", room_id)
                 if room_row is None:
@@ -2271,35 +2353,37 @@ class PostgresStore(ConversationStore):
                 )
 
     async def get_unread_count(self, room_id: str, channel_id: str) -> int:
-        async with self._acquire() as conn:
-            marker = await conn.fetchrow(
-                "SELECT event_index FROM read_markers WHERE room_id = $1 AND channel_id = $2",
-                room_id,
-                channel_id,
-            )
-            if marker is None:
-                row = await conn.fetchrow(
-                    "SELECT count(*) AS cnt FROM events WHERE room_id = $1",
+        with self._values_withheld("a read marker"):
+            async with self._acquire() as conn:
+                marker = await conn.fetchrow(
+                    "SELECT event_index FROM read_markers WHERE room_id = $1 AND channel_id = $2",
                     room_id,
+                    channel_id,
+                )
+                if marker is None:
+                    row = await conn.fetchrow(
+                        "SELECT count(*) AS cnt FROM events WHERE room_id = $1",
+                        room_id,
+                    )
+                    return row["cnt"] if row else 0
+
+                row = await conn.fetchrow(
+                    "SELECT count(*) AS cnt FROM events WHERE room_id = $1 AND index > $2",
+                    room_id,
+                    marker["event_index"],
                 )
                 return row["cnt"] if row else 0
 
-            row = await conn.fetchrow(
-                "SELECT count(*) AS cnt FROM events WHERE room_id = $1 AND index > $2",
-                room_id,
-                marker["event_index"],
-            )
-            return row["cnt"] if row else 0
-
     async def list_read_markers(self, room_id: str) -> dict[str, int]:
-        async with self._acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT channel_id, event_index FROM read_markers WHERE room_id = $1",
-                room_id,
-            )
-        return {r["channel_id"]: r["event_index"] for r in rows}
+        with self._values_withheld("a read marker"):
+            async with self._acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT channel_id, event_index FROM read_markers WHERE room_id = $1",
+                    room_id,
+                )
+            return {r["channel_id"]: r["event_index"] for r in rows}
 
-    # ── Identity operations ──────────────────────────────────────
+        # ── Identity operations ──────────────────────────────────────
 
     async def create_identity(self, identity: Identity) -> Identity:
         identity = json_formed_record(identity)
@@ -2364,12 +2448,13 @@ class PostgresStore(ConversationStore):
         return identity
 
     async def get_identity(self, identity_id: str) -> Identity | None:
-        async with self._acquire() as conn:
-            row = await conn.fetchrow(
-                "SELECT * FROM identities WHERE id = $1",
-                identity_id,
-            )
-        return _row_to_identity(row) if row is not None else None
+        with self._values_withheld("an identity"):
+            async with self._acquire() as conn:
+                row = await conn.fetchrow(
+                    "SELECT * FROM identities WHERE id = $1",
+                    identity_id,
+                )
+            return _row_to_identity(row) if row is not None else None
 
     async def resolve_identity(
         self, channel_type: str, address: str, organization_id: str | None = None
@@ -2452,13 +2537,15 @@ class PostgresStore(ConversationStore):
     async def get_verification(
         self, identity_id: str, organization_id: str | None = None
     ) -> Verification | None:
-        async with self._acquire() as conn:
-            data = await conn.fetchval(
-                "SELECT data FROM verifications WHERE identity_id = $1 AND organization_id = $2",
-                identity_id,
-                organization_id or "",
-            )
-        return Verification.model_validate(_jsonb(data)) if data is not None else None
+        with self._values_withheld("a verification"):
+            async with self._acquire() as conn:
+                data = await conn.fetchval(
+                    "SELECT data FROM verifications"
+                    " WHERE identity_id = $1 AND organization_id = $2",
+                    identity_id,
+                    organization_id or "",
+                )
+            return Verification.model_validate(_jsonb(data)) if data is not None else None
 
     async def put_verification(self, verification: Verification) -> Verification:
         verification = json_formed_record(verification)
@@ -2504,11 +2591,12 @@ class PostgresStore(ConversationStore):
         return request
 
     async def get_verification_request(self, request_id: str) -> VerificationRequest | None:
-        async with self._acquire() as conn:
-            data = await conn.fetchval(
-                "SELECT data FROM verification_requests WHERE id = $1", request_id
-            )
-        return VerificationRequest.model_validate(_jsonb(data)) if data is not None else None
+        with self._values_withheld("a verification request"):
+            async with self._acquire() as conn:
+                data = await conn.fetchval(
+                    "SELECT data FROM verification_requests WHERE id = $1", request_id
+                )
+            return VerificationRequest.model_validate(_jsonb(data)) if data is not None else None
 
     async def update_verification_request(
         self, request: VerificationRequest
@@ -2546,27 +2634,29 @@ class PostgresStore(ConversationStore):
         return task
 
     async def get_task(self, task_id: str) -> Task | None:
-        async with self._acquire() as conn:
-            row = await conn.fetchrow("SELECT * FROM tasks WHERE id = $1", task_id)
-        if row is None:
-            return None
-        return _row_to_task(row)
+        with self._values_withheld("a task"):
+            async with self._acquire() as conn:
+                row = await conn.fetchrow("SELECT * FROM tasks WHERE id = $1", task_id)
+            if row is None:
+                return None
+            return _row_to_task(row)
 
     async def list_tasks(self, room_id: str, status: str | None = None) -> list[Task]:
-        if status is not None:
-            async with self._acquire() as conn:
-                rows = await conn.fetch(
-                    "SELECT * FROM tasks WHERE room_id = $1 AND status = $2",
-                    room_id,
-                    status,
-                )
-        else:
-            async with self._acquire() as conn:
-                rows = await conn.fetch(
-                    "SELECT * FROM tasks WHERE room_id = $1",
-                    room_id,
-                )
-        return [_row_to_task(r) for r in rows]
+        with self._values_withheld("a task"):
+            if status is not None:
+                async with self._acquire() as conn:
+                    rows = await conn.fetch(
+                        "SELECT * FROM tasks WHERE room_id = $1 AND status = $2",
+                        room_id,
+                        status,
+                    )
+            else:
+                async with self._acquire() as conn:
+                    rows = await conn.fetch(
+                        "SELECT * FROM tasks WHERE room_id = $1",
+                        room_id,
+                    )
+            return [_row_to_task(r) for r in rows]
 
     async def update_task(self, task: Task) -> Task:
         task = json_formed_record(task)
@@ -2609,9 +2699,10 @@ class PostgresStore(ConversationStore):
         return observation
 
     async def list_observations(self, room_id: str) -> list[Observation]:
-        async with self._acquire() as conn:
-            rows = await conn.fetch(
-                "SELECT * FROM observations WHERE room_id = $1",
-                room_id,
-            )
-        return [_row_to_observation(r) for r in rows]
+        with self._values_withheld("an observation"):
+            async with self._acquire() as conn:
+                rows = await conn.fetch(
+                    "SELECT * FROM observations WHERE room_id = $1",
+                    room_id,
+                )
+            return [_row_to_observation(r) for r in rows]
