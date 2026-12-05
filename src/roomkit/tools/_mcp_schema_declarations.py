@@ -6,9 +6,11 @@ only where the dialect read writes subschemas, as ``referencing`` crawls a
 schema. Elsewhere, engines resolve by rules of their own, and would check a
 result apart. So a schema is invalid where:
 
-- a reference's JSON pointer reaches an object writing an identifier where
-  the dialect writes no subschema: ``referencing`` ignores that identifier,
-  jsonschema-rs resolves the object's references from it;
+- a subschema written where the dialect writes none, which a reference's
+  JSON pointer reaches or which one it reaches applies in place, writes an
+  identifier: ``referencing`` does not hold it, while each engine resolves
+  references from it, and the engines that crawl more places than
+  ``referencing`` hold it (:func:`outside_subschemas`);
 - two subschemas of one resource declare one anchor name: each engine takes
   a declarer of its own.
 
@@ -18,22 +20,11 @@ result apart. So a schema is invalid where:
 from __future__ import annotations
 
 from collections.abc import Iterator
-from enum import Enum, auto
 from typing import Any
-from urllib.parse import unquote, urljoin
-
-from roomkit.tools._mcp_schema_graph import DECLARING, Shape
+from urllib.parse import urljoin
 
 _DEPENDENCIES = frozenset({"draft-04", "draft-06", "draft-07"})
 """The dialects where ``dependencies`` holds schemas."""
-
-
-class _At(Enum):
-    """What a step of a JSON pointer reaches."""
-
-    SCHEMA = auto()  # a subschema, where the dialect writes one
-    HOLDING = auto()  # the array or object holding a keyword's subschemas
-    DATA = auto()  # anything else
 
 
 def declarations(
@@ -88,48 +79,29 @@ def declared_twice(specification: Any, base: str, schema: Any) -> str | None:
     declarers: dict[tuple[str, str], int] = {}
     for uri, resource, contents in declarations(specification, base, schema):
         for anchor in resource.anchors():
+            if not isinstance(anchor.name, str):
+                # No reference can name it: the meta-schema check, or none.
+                continue
             if declarers.setdefault((uri, anchor.name), id(contents)) != id(contents):
                 return anchor.name
     return None
 
 
-def reaches_outside(specification: Any, resolver: Any, reference: str) -> bool:
-    """Whether *reference*, resolved by *resolver*, reaches by its JSON
-    pointer an object writing an identifier where the dialect writes no
-    subschema."""
-    document, _, fragment = reference.partition("#")
-    if not fragment.startswith("/"):
-        return False
-    start = resolver.lookup(f"{document}#")
-    contents, dialect, at = start.contents, specification.detect(start.contents), _At.SCHEMA
-    try:
-        for segment in unquote(fragment[1:]).split("/"):
-            if isinstance(contents, list):
-                contents = contents[int(segment)]
-            else:
-                segment = segment.replace("~1", "/").replace("~0", "~")
-                contents = contents[segment]
-            at = _step(at, DECLARING[dialect.name].get(segment), contents)
-            if at is _At.SCHEMA and isinstance(contents, dict):
-                dialect = dialect.detect(contents)
-    except (LookupError, ValueError, TypeError):
-        return False
-    if at is _At.SCHEMA or not isinstance(contents, dict):
-        return False
-    return isinstance(dialect.create_resource(contents).id(), str)
-
-
-def _step(at: _At, shape: Shape | None, reached: Any) -> _At:
-    """What a step from *at* reaches: *reached*, held by a keyword of
-    *shape* where *at* is a subschema."""
-    schema = isinstance(reached, dict | bool)
-    if at is _At.HOLDING:
-        return _At.SCHEMA if schema else _At.DATA
-    if at is _At.DATA or shape is None:
-        return _At.DATA
-    if shape in (Shape.EACH, Shape.NAMED) or (shape is Shape.EITHER and isinstance(reached, list)):
-        return _At.HOLDING
-    return _At.SCHEMA if schema else _At.DATA
+def outside_subschemas(specification: Any, base: str, schema: Any) -> set[int]:
+    """The objects *schema* holds that its crawl finds as no subschema,
+    by ``id``: written where their dialect writes none, or below."""
+    declared = {id(contents) for _, _, contents in declarations(specification, base, schema)}
+    outside: set[int] = set()
+    pending = [schema]
+    while pending:
+        each = pending.pop()
+        if isinstance(each, dict):
+            if id(each) not in declared:
+                outside.add(id(each))
+            pending.extend(each.values())
+        elif isinstance(each, list):
+            pending.extend(each)
+    return outside
 
 
 def _written_in(dialect: Any, contents: dict[str, Any]) -> Iterator[Any]:

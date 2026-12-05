@@ -19,9 +19,10 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   it. One naming a whole document not held fails only where a result reaches
   it;
 - an identifier or an anchor declares something only where the dialect
-  writes subschemas: a reference whose JSON pointer reaches an identifier
-  written elsewhere, or one anchor name two subschemas of one resource
-  declare, invalidates the schema
+  writes subschemas: an identifier written elsewhere, in a subschema a
+  reference's JSON pointer reaches or one that subschema applies in place,
+  or one anchor name two subschemas of one resource declare, invalidates
+  the schema
   (:mod:`~roomkit.tools._mcp_schema_declarations`);
 - a schema whose gatherings of what was evaluated would cost past a bound
   is refused as it is read (:mod:`~roomkit.tools._mcp_schema_cost`); a
@@ -44,7 +45,7 @@ from urllib.parse import urlsplit
 
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
-from roomkit.tools._mcp_schema_declarations import crawled, declared_twice, reaches_outside
+from roomkit.tools._mcp_schema_declarations import crawled, declared_twice, outside_subschemas
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
@@ -153,18 +154,19 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     for subschema in _subschemas(specification, schema):
         _check_written(subschema, keywords)
     resource = specification.create_resource(schema)
-    base = resource.id() or ""
-    twice = declared_twice(specification, base, schema)
-    if twice is not None:
-        raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
     try:
+        base = resource.id() or ""
+        twice = declared_twice(specification, base, schema)
+        if twice is not None:
+            raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
         # Anchors found once, not at each lookup.
         try:
             own = Registry().with_resource(base, resource).crawl()
         except (AttributeError, TypeError):
             own = crawled(specification, base, schema)
         resolver = REGISTRY.combine(own).resolver(base_uri=base)
-        _resolve_applied(specification, keywords, resolver, schema)
+        outside = outside_subschemas(specification, base, schema)
+        _resolve_applied(specification, keywords, resolver, schema, outside)
     except Unresolvable as error:
         raise _UnreadError(f"a reference names nothing ({_shown(error)})") from error
     except (ValueError, TypeError, KeyError, AttributeError) as error:
@@ -188,34 +190,41 @@ def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None
 
 
 def _resolve_applied(
-    specification: Any, keywords: tuple[str, ...], resolver: Any, schema: Any
+    specification: Any,
+    keywords: tuple[str, ...],
+    resolver: Any,
+    schema: Any,
+    outside: set[int],
 ) -> None:
     """Walk the subschemas the dialect applies, from the root and through the
-    references, resolving each reference met."""
-    pending: list[tuple[Any, Any]] = [(resolver, schema)]
+    references, resolving each reference met; refuse one written *outside*
+    the subschemas that writes an identifier, reached by the reference
+    *via*."""
+    pending: list[tuple[Any, Any, Any, str]] = [(resolver, specification, schema, "")]
     read: set[int] = set()
     while pending:
-        resolver, contents = pending.pop()
+        resolver, dialect, contents, via = pending.pop()
         if not isinstance(contents, dict) or id(contents) in read:
             continue
         read.add(id(contents))
+        dialect = dialect.detect(contents)
+        if id(contents) in outside and isinstance(dialect.create_resource(contents).id(), str):
+            raise _UnreadError(
+                f"a reference reaches an identifier outside the subschemas ({via[:_SHOWN]!r})"
+            )
         for keyword in keywords:
             reference = contents.get(keyword)
             if isinstance(reference, str):
                 reached = _reach(resolver, reference)
-                if reached is None:
-                    continue
-                if reaches_outside(specification, resolver, reference):
-                    raise _UnreadError(
-                        "a reference reaches an identifier outside the subschemas"
-                        f" ({reference[:_SHOWN]!r})"
-                    )
-                pending.append((reached.resolver, reached.contents))
+                if reached is not None:
+                    pending.append((reached.resolver, dialect, reached.contents, reference))
         if specification.name in _REF_ALONE and "$ref" in contents:
             # Its siblings are not read in these dialects.
             continue
         for subresource in _applied_subresources(specification, contents):
-            pending.append((resolver.in_subresource(subresource), subresource.contents))
+            pending.append(
+                (resolver.in_subresource(subresource), dialect, subresource.contents, via)
+            )
 
 
 def _reach(resolver: Any, reference: str) -> Any:

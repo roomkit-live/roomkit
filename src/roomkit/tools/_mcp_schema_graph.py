@@ -22,7 +22,7 @@ LEAF = -1
 other than the schema, a reference that resolves nowhere."""
 
 
-class Shape(Enum):
+class _Shape(Enum):
     """Where a keyword holds its subschemas."""
 
     ONE = auto()  # its value
@@ -32,29 +32,29 @@ class Shape(Enum):
 
 
 _DRAFT_4 = {
-    "allOf": Shape.EACH,
-    "anyOf": Shape.EACH,
-    "oneOf": Shape.EACH,
-    "not": Shape.ONE,
-    "properties": Shape.NAMED,
-    "patternProperties": Shape.NAMED,
-    "additionalProperties": Shape.ONE,
-    "items": Shape.EITHER,
-    "additionalItems": Shape.ONE,
-    "dependencies": Shape.NAMED,
+    "allOf": _Shape.EACH,
+    "anyOf": _Shape.EACH,
+    "oneOf": _Shape.EACH,
+    "not": _Shape.ONE,
+    "properties": _Shape.NAMED,
+    "patternProperties": _Shape.NAMED,
+    "additionalProperties": _Shape.ONE,
+    "items": _Shape.EITHER,
+    "additionalItems": _Shape.ONE,
+    "dependencies": _Shape.NAMED,
 }
-_DRAFT_6 = {**_DRAFT_4, "propertyNames": Shape.ONE, "contains": Shape.ONE}
-_DRAFT_7 = {**_DRAFT_6, "if": Shape.ONE, "then": Shape.ONE, "else": Shape.ONE}
+_DRAFT_6 = {**_DRAFT_4, "propertyNames": _Shape.ONE, "contains": _Shape.ONE}
+_DRAFT_7 = {**_DRAFT_6, "if": _Shape.ONE, "then": _Shape.ONE, "else": _Shape.ONE}
 _DRAFT_2019 = {
     **{keyword: shape for keyword, shape in _DRAFT_7.items() if keyword != "dependencies"},
-    "dependentSchemas": Shape.NAMED,
-    "unevaluatedProperties": Shape.ONE,
-    "unevaluatedItems": Shape.ONE,
+    "dependentSchemas": _Shape.NAMED,
+    "unevaluatedProperties": _Shape.ONE,
+    "unevaluatedItems": _Shape.ONE,
 }
 _DRAFT_2020 = {
     **{keyword: shape for keyword, shape in _DRAFT_2019.items() if keyword != "additionalItems"},
-    "items": Shape.ONE,
-    "prefixItems": Shape.EACH,
+    "items": _Shape.ONE,
+    "prefixItems": _Shape.EACH,
 }
 _EVERY_DIALECT = {**_DRAFT_2020, **_DRAFT_4, **_DRAFT_2019}
 """Every dialect's keywords at once, ``items`` as either."""
@@ -68,27 +68,11 @@ _APPLIED = {
 }
 """Where each dialect applies subschemas, by its ``referencing`` name."""
 
-DECLARING = {
-    name: {
-        **shapes,
-        "definitions": Shape.NAMED,
-        **(
-            {"$defs": Shape.NAMED, "contentSchema": Shape.ONE}
-            if name.startswith("draft20")
-            else {}
-        ),
-    }
-    for name, shapes in _APPLIED.items()
-}
-"""Where each dialect writes subschemas, applied or not, by its
-``referencing`` name: where an identifier or an anchor declares one, as
-``referencing`` crawls a schema."""
-
 _WRITTEN = {
     **_EVERY_DIALECT,
-    "$defs": Shape.NAMED,
-    "definitions": Shape.NAMED,
-    "contentSchema": Shape.ONE,
+    "$defs": _Shape.NAMED,
+    "definitions": _Shape.NAMED,
+    "contentSchema": _Shape.ONE,
 }
 """Where a schema writes subschemas, applied or not, in any dialect."""
 
@@ -349,7 +333,7 @@ class _Reading:
 
     def _branches(self, contents: dict[str, Any], resolver: Any) -> Iterator[int]:
         for branch in ("then", "else"):
-            for subschema in _held(Shape.ONE, contents.get(branch)):
+            for subschema in _held(_Shape.ONE, contents.get(branch)):
                 target = self._child(subschema, resolver)
                 if target != LEAF:
                     yield target
@@ -467,12 +451,12 @@ class _Reading:
                         pending.append((written, at.in_subresource(resource)))
 
 
-def _held(shape: Shape, value: Any) -> Iterator[Any]:
+def _held(shape: _Shape, value: Any) -> Iterator[Any]:
     """What a keyword of *shape* holds in *value* as subschemas: an object or
     a boolean, ``dependencies``' arrays left out."""
-    if shape is Shape.ONE or (shape is Shape.EITHER and not isinstance(value, list)):
+    if shape is _Shape.ONE or (shape is _Shape.EITHER and not isinstance(value, list)):
         many: Any = (value,)
-    elif shape is Shape.NAMED:
+    elif shape is _Shape.NAMED:
         many = value.values() if isinstance(value, dict) else ()
     else:
         many = value if isinstance(value, list) else ()
@@ -489,16 +473,16 @@ def _weight(contents: dict[str, Any]) -> int:
     return 1 + booleans + values // PER_VALUE
 
 
-def _outside(shape: Shape | None, value: Any) -> tuple[int, int]:
+def _outside(shape: _Shape | None, value: Any) -> tuple[int, int]:
     """The boolean subschemas a keyword of *shape* holds in *value*, and the
     other values it writes outside its subschemas: its array or object
     holding them, and whatever is no subschema, each value inside counted."""
     if shape is None:
         return 0, _values(value)
-    if shape is Shape.ONE or (shape is Shape.EITHER and not isinstance(value, list)):
+    if shape is _Shape.ONE or (shape is _Shape.EITHER and not isinstance(value, list)):
         held: Any = (value,)
         values = 0
-    elif shape is Shape.NAMED:
+    elif shape is _Shape.NAMED:
         if not isinstance(value, dict):
             return 0, _values(value)
         held, values = value.values(), 1 + _names(value)

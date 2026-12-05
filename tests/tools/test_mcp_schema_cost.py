@@ -600,9 +600,19 @@ def test_a_reference_into_a_meta_schema_weighs_its_dialect_s_table(
 # its four entries (1 + 1) x 10,260, one per 1,024: 20 + 4 x 20.
 _LOCATED = {"properties": {"x" * 10240: {"anyOf": [{"type": "string"} for _ in range(4)]}}}
 
+# Its pointer escaped, "~" and "/" two characters each, and its index
+# written in full: the property weighs (1 + 1) x 1,015 / 1,024, entry 10
+# (1 + 0) x 1,024 / 1,024, entries 0 to 9 (1 + 0) x 1,023 / 1,024.
+_ESCAPED = {"properties": {"~/" * 10 + "x" * 963: {"anyOf": [{} for _ in range(11)]}}}
 
-def test_a_compile_weighs_the_locations_the_engine_builds() -> None:
-    assert _counted(_LOCATED) == 100
+
+@pytest.mark.parametrize(
+    ("schema", "weight"), [(_LOCATED, 100), (_ESCAPED, 2)], ids=["long", "escaped"]
+)
+def test_a_compile_weighs_the_locations_the_engine_builds(
+    schema: dict[str, Any], weight: int
+) -> None:
+    assert _counted(schema) == weight
 
 
 def test_a_long_name_above_many_subschemas_fails_the_call() -> None:
@@ -616,8 +626,8 @@ def test_a_long_name_above_many_subschemas_fails_the_call() -> None:
 
 # Each schema whose references two engines would resolve apart, and why it
 # is invalid: an identifier written where the dialect writes no subschema,
-# which a reference reaches or crosses; one anchor declared twice in one
-# resource.
+# in a subschema a reference reaches or one it applies in place; one anchor
+# declared twice in one resource.
 _APART = {
     "an-identifier-under-an-unknown-keyword": (
         {
@@ -643,6 +653,50 @@ _APART = {
             "properties": {"p": {"$ref": "#/$defs/a"}},
         },
         "a reference reaches an identifier outside the subschemas ('#/$defs/a')",
+    ),
+    "an-identifier-applied-in-place-under-an-unknown-keyword": (
+        {
+            "$defs": {"q": {"type": "string"}},
+            "x-lib": {"a": {"allOf": [{"$id": _uri("y"), "properties": {"p": {"$ref": "z"}}}]}},
+            "$ref": "#/x-lib/a",
+        },
+        "a reference reaches an identifier outside the subschemas ('#/x-lib/a')",
+    ),
+    # The engines that crawl Draft 4's $defs, if, then and else, or 2019-09's
+    # dependencies, hold the identifier there; the others do not.
+    "a-draft-4-id-applied-in-place-under-defs": (
+        {
+            "$schema": _D4,
+            "id": _uri("root"),
+            "definitions": {"z": {"id": _uri("z"), "type": "string"}},
+            "$defs": {
+                "a": {
+                    "allOf": [
+                        {"id": "https://other.invalid/y", "properties": {"p": {"$ref": "z"}}}
+                    ]
+                }
+            },
+            "allOf": [{"$ref": "#/$defs/a"}],
+        },
+        "a reference reaches an identifier outside the subschemas ('#/$defs/a')",
+    ),
+    "a-draft-4-id-under-if": (
+        {
+            "$schema": _D4,
+            "if": {"id": "https://other.invalid/y", "properties": {"p": {"$ref": "z"}}},
+            "allOf": [{"$ref": "#/if"}],
+        },
+        "a reference reaches an identifier outside the subschemas ('#/if')",
+    ),
+    "a-2019-09-id-applied-in-place-under-dependencies": (
+        {
+            "$schema": _D2019,
+            "$id": _uri("root"),
+            "$defs": {"z": {"$id": _uri("z"), "type": "string"}},
+            "dependencies": {"a": {"allOf": [{"$id": "https://other.invalid/y", "$ref": "z"}]}},
+            "allOf": [{"$ref": "#/dependencies/a"}],
+        },
+        "a reference reaches an identifier outside the subschemas ('#/dependencies/a')",
     ),
     "an-anchor-twice": (
         {
@@ -708,6 +762,33 @@ _ALIKE = {
 @pytest.mark.parametrize("schema", _ALIKE.values(), ids=_ALIKE)
 def test_a_schema_both_engines_resolve_alike_is_read(schema: dict[str, Any]) -> None:
     assert read_schema("count", schema).invalid is None
+
+
+@pytest.mark.parametrize(
+    ("schema", "invalid"),
+    [
+        (
+            {"$defs": {"a": {"$schema": _D4, "id": 5}}},
+            "a reference cannot be read (AttributeError)",
+        ),
+        # A name no reference can name declares nothing; the root's
+        # meta-schema does not read a subschema of another dialect.
+        (
+            {
+                "$schema": _D7,
+                "definitions": {
+                    "a": {"$schema": _D2019, "$defs": {"p": {"$anchor": 5}, "q": {"$anchor": 5}}}
+                },
+            },
+            None,
+        ),
+    ],
+    ids=["an-identifier", "an-anchor"],
+)
+def test_an_identifier_or_an_anchor_that_is_no_string_is_read(
+    schema: dict[str, Any], invalid: str | None
+) -> None:
+    assert read_schema("count", schema).invalid == invalid
 
 
 def test_resources_compiled_once_per_scope_fail_the_call_past_the_bound() -> None:
