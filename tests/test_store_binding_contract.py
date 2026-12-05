@@ -1230,6 +1230,10 @@ _BOUND_REFUSALS: dict[str, str] = {
     "list_rooms limit": "a room",
     "list_rooms offset": "a room",
     "find_rooms limit": "a room",
+    # Paged in Python by SQLite, which read them with islice's own ValueError
+    # (RMK-2581).
+    "find_rooms limit with a metadata filter": "a room",
+    "find_rooms offset with a metadata filter": "a room",
     "find_room_ids_by_channel limit": "a room",
     "list_events limit": "an event",
     "list_events offset": "an event",
@@ -1242,6 +1246,12 @@ async def _reading_past_64_bits(store: ConversationStore, room_id: str, read: st
         "list_rooms limit": lambda: store.list_rooms(limit=_PAST_64_BITS),
         "list_rooms offset": lambda: store.list_rooms(offset=_PAST_64_BITS),
         "find_rooms limit": lambda: store.find_rooms(limit=_PAST_64_BITS),
+        "find_rooms limit with a metadata filter": lambda: store.find_rooms(
+            metadata_filter={"k": "v"}, limit=_PAST_64_BITS
+        ),
+        "find_rooms offset with a metadata filter": lambda: store.find_rooms(
+            metadata_filter={"k": "v"}, offset=_PAST_64_BITS
+        ),
         "find_room_ids_by_channel limit": lambda: store.find_room_ids_by_channel(
             "ch1", limit=_PAST_64_BITS
         ),

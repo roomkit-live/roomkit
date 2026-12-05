@@ -27,6 +27,7 @@ import json
 import logging
 import re
 import sqlite3
+import sys
 from collections.abc import Generator
 from concurrent.futures import ThreadPoolExecutor, wait
 from contextlib import AbstractContextManager, closing, contextmanager
@@ -115,6 +116,22 @@ class _Connection(sqlite3.Connection):
 # holds, or an integer past SQLite's 64 bits (RMK-2578), pydantic writing a
 # record's JSON (SQLiteStore._values_withheld).
 _REFUSED = (UnicodeEncodeError, _BindOverflowError, PydanticSerializationError)
+
+# The integers a SQLite INTEGER holds: 64 bits, signed.
+_SQLITE_INTEGERS = range(-(2**63), 2**63)
+
+
+def _page(limit: int, offset: int) -> tuple[int, int | None]:
+    """The start and stop of a page read in Python, as SQLite reads ``LIMIT``
+    and ``OFFSET`` (RMK-2581): a bound past SQLite's 64 bits refused as
+    sqlite3 refuses to bind it, a negative limit as no limit, a negative
+    offset as none, and a stop past ``sys.maxsize`` as the end, where
+    ``islice`` raised its own ``ValueError``."""
+    if limit not in _SQLITE_INTEGERS or offset not in _SQLITE_INTEGERS:
+        raise _BindOverflowError("Python int too large to convert to SQLite INTEGER")
+    start = max(offset, 0)
+    return start, None if limit < 0 else min(start + limit, sys.maxsize)
+
 
 _SCHEMA_VERSION = 14
 
@@ -1481,14 +1498,15 @@ class SQLiteStore(ConversationStore):
             return [self._row_to_room(r) for r in rows]
         # Metadata values are arbitrary JSON — compare in Python rather than
         # fight json_extract over type affinities, reading no further than
-        # the page.
+        # the page, its bounds read as the query without a filter reads them.
+        start, stop = _page(limit, offset)
         with closing(self._db().execute(query, params)) as rows:
             matching = (
                 room
                 for room in map(self._row_to_room, rows)
                 if all(room.metadata.get(k) == v for k, v in metadata_filter.items())
             )
-            return list(islice(matching, offset, offset + limit))
+            return list(islice(matching, start, stop))
 
     async def find_latest_room(
         self,

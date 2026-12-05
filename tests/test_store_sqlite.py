@@ -551,6 +551,25 @@ class TestPersistence:
         await store.close()
 
 
+@pytest.mark.parametrize(
+    "bounds", [{"limit": -1}, {"offset": -1}], ids=["negative limit", "negative offset"]
+)
+async def test_a_filtered_page_reads_its_bounds_as_sqlite_does(
+    store: SQLiteStore, bounds: dict[str, int]
+) -> None:
+    """With a metadata filter, find_rooms pages in Python; it reads its
+    bounds as SQLite's LIMIT and OFFSET read them without one: a negative
+    limit as no limit, a negative offset as none. islice refused either
+    with its own ValueError (RMK-2581)."""
+    for name in ("a", "b"):
+        await store.create_room(Room(id=name, metadata={"team": "x"}))
+
+    unfiltered = await store.find_rooms(**bounds)
+    filtered = await store.find_rooms(metadata_filter={"team": "x"}, **bounds)
+
+    assert [room.id for room in filtered] == [room.id for room in unfiltered] == ["a", "b"]
+
+
 class TestFullTextSearch:
     async def test_search_finds_by_content_words(self, store: SQLiteStore) -> None:
         await store.create_room(Room(id="r1"))

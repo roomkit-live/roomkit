@@ -5,6 +5,7 @@ is an event ``index``)."""
 from __future__ import annotations
 
 import copy
+import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -238,7 +239,10 @@ async def test_a_page_of_rooms_is_the_same_in_every_store(
     contract_store: ConversationStore,
 ) -> None:
     """Rooms come oldest first, by created_at then id, whatever order they
-    were stored in: a page boundary falls on the same room in every store."""
+    were stored in: a page boundary falls on the same room in every store. A
+    page whose end lies past ``sys.maxsize`` is the rooms from its offset,
+    with a metadata filter too, which SQLite pages in Python: ``islice``
+    refused it with its own ``ValueError`` (RMK-2581)."""
     org, ids = await _rooms_created_out_of_order(contract_store)
     a, b, c, d, e = ids
     try:
@@ -246,12 +250,26 @@ async def test_a_page_of_rooms_is_the_same_in_every_store(
         teams = await contract_store.find_rooms(
             organization_id=org, metadata_filter={"team": "x"}, limit=2, offset=2
         )
+        far = [
+            await contract_store.find_rooms(
+                organization_id=org, metadata_filter=team, limit=2**62, offset=2**62
+            )
+            for team in (None, {"team": "x"})
+        ]
+        rest = [
+            await contract_store.find_rooms(
+                organization_id=org, metadata_filter=team, limit=sys.maxsize, offset=1
+            )
+            for team in (None, {"team": "x"})
+        ]
         listed = [
             room.id for room in await contract_store.list_rooms(limit=10_000) if room.id in ids
         ]
 
         assert [room.id for room in page] == [b, d]
         assert [room.id for room in teams] == [d, c]
+        assert far == [[], []]
+        assert [[room.id for room in page] for page in rest] == [[b, d, c, e], [b, d, c]]
         assert listed == [a, b, d, c, e]
     finally:
         for room_id in ids:
