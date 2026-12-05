@@ -7,6 +7,7 @@ from __future__ import annotations
 import asyncio
 import gc
 import time
+import warnings
 from collections.abc import AsyncIterator
 from typing import Any
 
@@ -26,7 +27,7 @@ from roomkit.turns import InMemoryTurnBackend, OwnerHost, TurnClient, TurnExecut
 from roomkit.turns._error_codec import ROOMKIT_ERRORS, error_record
 from roomkit.turns.host import current_turn_host
 from roomkit.turns.wire import ErrorRecord
-from tests.test_framework import SimpleChannel
+from tests.test_framework import AILikeChannel, SimpleChannel
 from tests.test_turns_backend import (
     ScriptedChannel,
     _client,
@@ -164,6 +165,65 @@ async def test_a_tool_result_the_wire_cannot_carry_fails_the_turn_naming_it() ->
     with pytest.raises(TypeError, match="cannot cross the turn backend"):
         await anext(stream)
     assert channel.stream_closed
+
+
+class _AnswersMistyped(AILikeChannel):
+    """Answers with a reply whose thread id a change past its model's check
+    set to *value*."""
+
+    def __init__(self, channel_id: str, value: Any) -> None:
+        super().__init__(channel_id)
+        self._value = value
+
+    async def on_event(self, event: RoomEvent, binding: Any, context: Any) -> ChannelOutput:
+        output = await super().on_event(event, binding, context)
+        output.response_events[0].channel_data.thread_id = self._value
+        return output
+
+
+_SECRET = "s3cr3t-token"
+
+
+@pytest.mark.parametrize(
+    ("value", "written"),
+    [({"token": _SECRET}, "an object"), ([_SECRET], "an array"), (42, "a number")],
+    ids=["object", "array", "number"],
+)
+async def test_an_answer_holding_a_member_of_another_type_fails_the_turn_naming_it(
+    value: Any, written: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A channel's answer whose reply holds a member of another type than it
+    takes fails the turn in the store's words, its replies dropped: the
+    value reaches no warning, no log line and no delivery error (RFC §5.4)."""
+    kit = RoomKit()
+    kit.register_channel(SimpleChannel("sms"))
+    kit.register_channel(_AnswersMistyped("ai", value))
+    await kit.create_room(room_id="room")
+    await kit.attach_channel("room", "sms")
+    await kit.attach_channel("room", "ai")
+    message = InboundMessage(channel_id="sms", sender_id="u1", content=TextContent(body="hi"))
+    with warnings.catch_warnings(record=True) as warned:
+        warnings.simplefilter("always")
+        result = await kit.process_inbound(message, room_id="room")
+    stored = await kit.store.list_events("room")
+    await kit.close()
+
+    failed = result.delivery_results["ai"]
+    refusal = (
+        f"channel data's key \"thread_id\" is its member's, which takes a text or null,"
+        f" not {written}"
+    )
+    assert failed.error is not None
+    assert (failed.status, failed.error.code, failed.error.message) == (
+        "failed",
+        "TypeError",
+        f"The turn's output cannot cross the turn backend: {refusal}",
+    )
+    assert [event.source.channel_id for event in stored if event.type == EventType.MESSAGE] == [
+        "sms"
+    ]
+    assert [str(warning.message) for warning in warned] == []
+    assert _SECRET not in caplog.text
 
 
 async def test_a_stream_item_of_an_unknown_kind_fails_the_turn_naming_it() -> None:

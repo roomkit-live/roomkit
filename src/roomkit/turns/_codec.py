@@ -17,6 +17,7 @@ from typing import TYPE_CHECKING, Any
 
 from pydantic_core import from_json, to_json, to_jsonable_python
 
+from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelOutput
 from roomkit.models.response_metadata import ResponseMetadata
 from roomkit.models.streaming import (
@@ -250,7 +251,16 @@ def record_payload(record: Any) -> dict[str, Any]:
 
 
 def encode_output(output: ChannelOutput) -> WireOutput:
-    """A channel's output without its stream; its error as a record."""
+    """A channel's output without its stream; its error as a record.
+
+    A response holding a member of another type than it takes, which only a
+    change past its model's check can put there, is refused in the store's
+    words, which name the member and never its value (RFC §5.4): written to
+    the frame, the value would reach a serializer's warning, and the owner's
+    read of the frame the turn's error."""
+    for event in output.response_events:
+        if (refusal := mistyped_member(event)) is not None:
+            raise ValueError(refusal)
     return WireOutput(
         responded=output.responded,
         response_events=output.response_events,
