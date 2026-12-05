@@ -248,6 +248,34 @@ def _index_taken(conn: sqlite3.Connection, event: RoomEvent) -> bool:
     return held is not None
 
 
+def _held_key(conn: sqlite3.Connection, event_id: str) -> tuple[str, str, str] | None:
+    """The room, the channel and the key the stored row of *event_id* holds
+    its key under, if it has one."""
+    row = conn.execute(
+        "SELECT room_id, source_channel_id, idempotency_key FROM events"
+        " WHERE id = ? AND idempotency_key IS NOT NULL",
+        (event_id,),
+    ).fetchone()
+    return None if row is None else (row[0], row[1], row[2])
+
+
+def _free_moved_key(
+    conn: sqlite3.Connection, held_key: tuple[str, str, str] | None, event: RoomEvent
+) -> None:
+    """Free the key a rewritten row held, *held_key*, when *event* holds
+    another one now (RFC §13.4): its row in the key index goes, as an
+    event's delete takes it."""
+    if held_key is None or held_key == (
+        event.room_id,
+        event.source.channel_id,
+        event.idempotency_key,
+    ):
+        return
+    conn.execute(
+        "DELETE FROM idempotency WHERE room_id = ? AND channel_id = ? AND key = ?", held_key
+    )
+
+
 def _key_held_by_another(conn: sqlite3.Connection, event: RoomEvent) -> bool:
     """Whether *event*'s rewrite was refused on its key, which its source
     channel holds in the room for another event (RFC §13.4)."""
@@ -1016,6 +1044,7 @@ class SQLiteStore(ConversationStore):
             event.model_dump_json(),
             event.responds_to,
         )
+        held_key = _held_key(conn, event.id) if replace else None
         try:
             conn.execute(self._EVENT_UPSERT if replace else self._EVENT_INSERT, row)
         except sqlite3.IntegrityError as exc:
@@ -1028,6 +1057,7 @@ class SQLiteStore(ConversationStore):
             if replace and _index_held_by_another(conn, event):
                 raise index_taken(event) from exc
             raise
+        _free_moved_key(conn, held_key, event)
         if event.idempotency_key:
             conn.execute(
                 "INSERT OR IGNORE INTO idempotency(room_id, channel_id, key) VALUES(?, ?, ?)",

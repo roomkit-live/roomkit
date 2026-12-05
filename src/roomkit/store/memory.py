@@ -523,12 +523,26 @@ class InMemoryStore(ConversationStore):
         it, as SQLite's does: every index held stays below it."""
         self._refuse_taken_key(event.room_id, event)
         self._refuse_held_index(event)
+        stored = self._events.get(event.id)
         event = self._rewritten(event)
         self._events[event.id] = event
         self._next_event_index[event.room_id] = max(
             self._next_event_index.get(event.room_id, 0), event.index + 1
         )
+        self._move_key(stored, event)
         return event
+
+    def _move_key(self, stored: RoomEvent | None, event: RoomEvent) -> None:
+        """Hold *event*'s key under its channel in the room's key index, and
+        free the one *stored*, the row it rewrites, held there if it is
+        another (RFC §13.4)."""
+        keys = self._idempotency.setdefault(event.room_id, {})
+        if stored is not None and stored.idempotency_key:
+            old = (stored.source.channel_id, stored.idempotency_key)
+            if keys.get(old) == event.id:
+                del keys[old]
+        if event.idempotency_key:
+            keys[(event.source.channel_id, event.idempotency_key)] = event.id
 
     def _rewritten(self, event: RoomEvent) -> RoomEvent:
         """*event* as a rewrite of its stored row writes it: the delivery

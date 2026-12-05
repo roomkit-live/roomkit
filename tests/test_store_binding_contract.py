@@ -1087,6 +1087,42 @@ async def test_a_rewrite_onto_a_key_another_event_holds_is_refused(
         await store.delete_room(room.id)
 
 
+async def test_a_rewrite_to_a_free_key_moves_the_event_s_key(
+    contract_store: ConversationStore,
+) -> None:
+    """RFC §13.4, §14.1: a rewrite that gives its event another key its
+    channel holds for no event moves the event's key: the new one finds the
+    event, by its channel and in the whole room, and the old one is free
+    again for another event."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        event = await store.commit_event(
+            room.id, make_event(room_id=room.id, idempotency_key="k1")
+        )
+        await store.update_event(event.model_copy(update={"idempotency_key": "k2"}))
+
+        found = {
+            (key, channel): await store.check_idempotency(room.id, key, channel_id=channel)
+            for key in ("k1", "k2")
+            for channel in ("ch1", None)
+        }
+        assert found == {
+            ("k1", "ch1"): False,
+            ("k1", None): False,
+            ("k2", "ch1"): True,
+            ("k2", None): True,
+        }
+        keyed = await store.get_event_by_idempotency_key(room.id, "k2", channel_id="ch1")
+        assert keyed is not None and keyed.id == event.id
+        again = await store.commit_event(
+            room.id, make_event(room_id=room.id, idempotency_key="k1")
+        )
+        assert await store.get_event_by_idempotency_key(room.id, "k1", channel_id="ch1") == again
+    finally:
+        await store.delete_room(room.id)
+
+
 async def test_a_delete_marks_its_target_s_edits_deleted(
     contract_store: ConversationStore,
 ) -> None:
