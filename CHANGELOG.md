@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`PersonaPlexRealtimeProvider.connect()` leaves no socket open for a connect that cannot hold** (RMK-2537): a connect of an ended session opened the WebSocket and kept the session id before it raised `VoiceSessionEndedError`, and a connect cancelled, or whose session a disconnect ended, while it waited for the server's handshake left its socket open. The PersonaPlex server serves one session at a time, so that socket blocked the next one. An ended session is now refused before anything opens, and a connect that fails or is cut during the handshake closes its socket and holds no id.
+
 - **A `PersonaPlexRealtimeProvider` connection hung up from one of its callbacks tells nothing more** (RMK-2522): the receive loop runs a word's or a frame's callbacks, and a `disconnect()` there could not stop it. It went on with the message: it opened a response and told audio for the ended session, and armed a response-end timer that later told its last words and its response's end again. A retired connection now opens no response, tells nothing more and arms no timer.
 
 - **Masking a URL's user information, and the URL pieces urllib names in a refusal, takes a time linear in the text's length** (RMK-2525): a Buzz relay or source masks each failure's words, and RoomKit every URL parser refusal it raises again; a long run of a scheme's signs (letters, digits, `+`, `.`, `-`) with no `://` after it, `netloc '` repeated on a line, or a quote then escaped quotes no quote closes, took the square of its length (100,000 letters took about 10 s, 40 KB of escaped quotes 4 s, on the event loop). The masked words are unchanged.

@@ -22,6 +22,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from urllib.parse import quote, urlencode
 
+from roomkit.core.exceptions import VoiceSessionEndedError
 from roomkit.core.task_utils import cancel_and_wait
 from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.personaplex.voices import VOICES as _VOICES
@@ -170,6 +171,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         provider_config: dict[str, Any] | None = None,
     ) -> None:
         self._refuse_session_id_in_use(session, held=session.id in self._states)
+        self._refuse_ended(session)
         import websockets  # lazy import
 
         self._ensure_deps()
@@ -196,12 +198,24 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
                 timeout=30.0,
             )
 
-            # Wait for server handshake (byte 0x00)
-            handshake = await asyncio.wait_for(ws.recv(), timeout=60.0)
-            if not isinstance(handshake, bytes) or not handshake or handshake[0] != _MSG_HANDSHAKE:
-                await ws.close()
-                msg = "PersonaPlex server did not send handshake"
-                raise ConnectionError(msg)
+            try:
+                # Wait for server handshake (byte 0x00)
+                handshake = await asyncio.wait_for(ws.recv(), timeout=60.0)
+                if (
+                    not isinstance(handshake, bytes)
+                    or not handshake
+                    or handshake[0] != _MSG_HANDSHAKE
+                ):
+                    msg = "PersonaPlex server did not send handshake"
+                    raise ConnectionError(msg)
+                # A disconnect during the handshake ended the session.
+                self._refuse_ended(session)
+            except BaseException:
+                # The server serves one session at a time: a connect that
+                # fails or is cancelled closes the socket it opened (RMK-2537).
+                with contextlib.suppress(Exception):
+                    await asyncio.wait_for(ws.close(), timeout=2.0)
+                raise
 
         import sphn  # lazy import
 
@@ -367,6 +381,16 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
                 await self.disconnect(state.session)
 
     # -- Internal helpers --
+
+    @staticmethod
+    def _refuse_ended(session: VoiceSession) -> None:
+        """Raise for a session that ended: nothing opens for it, and no id is
+        held (RFC §12.1, RMK-2537)."""
+        if session.state == VoiceSessionState.ENDED:
+            raise VoiceSessionEndedError(
+                f"Voice session {session.id} has ended; connect a new session for a "
+                "reconnecting participant (RFC §12.1)."
+            )
 
     @staticmethod
     def _ensure_deps() -> None:

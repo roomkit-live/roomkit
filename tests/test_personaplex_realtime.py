@@ -11,6 +11,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import numpy as np
 import pytest
 
+from roomkit import VoiceSessionEndedError
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 
 # Protocol constants (mirror provider)
@@ -409,6 +410,54 @@ async def test_a_frame_the_old_socket_still_held_reaches_no_session(
     assert words == []
     assert new.state == VoiceSessionState.ACTIVE
     await provider.disconnect(new)
+
+
+async def test_a_connect_of_an_ended_session_opens_nothing(
+    provider, mock_ws: MockWebSocket
+) -> None:
+    """RMK-2537: an ended session is refused before a socket opens, and its
+    id stays free for the session that replaces it."""
+    mock_ws.push(bytes([_MSG_HANDSHAKE]))
+    ended = _make_session()
+    ended.state = VoiceSessionState.ENDED
+
+    with pytest.raises(VoiceSessionEndedError):
+        await provider.connect(ended)
+
+    assert sys.modules["websockets"].connect.await_count == 0
+    again = _make_session()
+    await provider.connect(again)
+    assert again.state == VoiceSessionState.ACTIVE
+    await provider.disconnect(again)
+
+
+@pytest.mark.parametrize("cut", ["cancelled", "disconnected"])
+async def test_a_connect_cut_during_its_handshake_closes_its_socket(
+    provider, mock_ws: MockWebSocket, cut: str
+) -> None:
+    """RMK-2537: the server serves one session at a time. A connect cancelled
+    while it waits for the handshake, or whose session a disconnect ended
+    meanwhile, closes the socket it opened and holds no id."""
+    session = _make_session()
+    connecting = asyncio.create_task(provider.connect(session))
+    await _until(lambda: sys.modules["websockets"].connect.await_count == 1)
+
+    if cut == "cancelled":
+        connecting.cancel()
+    else:
+        await provider.disconnect(session)
+        mock_ws.push(bytes([_MSG_HANDSHAKE]))
+    with pytest.raises((asyncio.CancelledError, VoiceSessionEndedError)):
+        await asyncio.wait_for(connecting, 1)
+
+    assert mock_ws.closed
+    second = MockWebSocket()
+    second.push(bytes([_MSG_HANDSHAKE]))
+    sys.modules["websockets"].connect = AsyncMock(return_value=second)
+    again = _make_session()
+    await provider.connect(again)
+    assert again.state == VoiceSessionState.ACTIVE
+    await provider.disconnect(again)
 
 
 async def test_response_start_end(provider, mock_ws: MockWebSocket) -> None:
