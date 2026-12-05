@@ -65,6 +65,24 @@ class _ReleasedStore(InMemoryStore):
         return refused
 
 
+class _HeldContext(InMemoryStore):
+    """A store whose read of the room ``r``'s participants, which a context
+    of it reads, says so and waits for ``go`` once ``held`` is set."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.held = False
+        self.inside = asyncio.Event()
+        self.go = asyncio.Event()
+
+    async def list_participants(self, room_id: str, *args: Any, **kwargs: Any) -> Any:
+        if room_id == "r" and self.held:
+            self.held = False
+            self.inside.set()
+            await self.go.wait()
+        return await super().list_participants(room_id, *args, **kwargs)
+
+
 async def _kit(heard: list[str], **options: Any) -> tuple[RoomKit, _HeldAttach]:
     kit = RoomKit(**options)
     sms = _HeldAttach("sms")
@@ -313,3 +331,29 @@ async def test_a_close_from_the_delegation_s_own_attach_does_not_wait_for_it(
 
     with pytest.raises(KitClosedError):  # the kit closed under it
         await delegating
+
+
+async def test_a_delegation_whose_announcement_read_returns_once_the_store_is_sealed_is_refused(
+    close_grace: float, cut_unwind: float
+) -> None:
+    """Past its setup calls, a delegation's announcement is reading its
+    parent room's context as the close begins: the close waits for that
+    read until its last unwind ran out, then seals the store, the read still
+    running. Once the read returns, the delegation is refused with the
+    close's error, its task never announced: no hook fires, no end is
+    stored past the seal (RFC §12.10.4, RMK-2524)."""
+    heard: list[str] = []
+    store = _HeldContext()
+    kit, sms = await _kit(heard, store=store)
+    sms.go.set()
+    store.held = True
+    delegating = asyncio.create_task(kit.delegate("r", "worker", "Go.", share_channels=["sms"]))
+    await store.inside.wait()
+
+    await asyncio.wait_for(kit.close(), timeout=1.0)
+    store.go.set()
+
+    with pytest.raises(KitClosedError):
+        await asyncio.wait_for(delegating, timeout=1.0)
+    await _let_the_close_read_its_work()
+    assert heard == []

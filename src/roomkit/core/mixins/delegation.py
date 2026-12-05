@@ -237,6 +237,8 @@ class DelegationHost(Protocol):
         _telemetry: Telemetry / tracing provider (optional — mixin
             falls back to ``NoopTelemetryProvider`` when absent).
         _closed: Whether the framework is closing (no delegation starts).
+        _resource_leases_sealed: Whether the close sealed the store (no
+            delegation resuming then announces its task).
         _close_holds: The delegations the framework's close found in one of
             the calls that set their task up, which it holds until each
             one's end has started, within its grace (RFC §23.3).
@@ -262,6 +264,7 @@ class DelegationHost(Protocol):
     _hook_engine: HookEngine
     _telemetry: TelemetryProvider | None
     _closed: bool
+    _resource_leases_sealed: bool
     _close_holds: CloseHolds
     _background_runs: set[asyncio.Task[None]]
     _task_cancels: dict[str, TaskCancel]
@@ -329,6 +332,7 @@ class DelegationMixin(HelpersMixin):
     _channels: dict[str, Channel]
     _task_runner: TaskRunner
     _closed: bool
+    _resource_leases_sealed: bool
     _close_holds: CloseHolds
     _background_runs: set[asyncio.Task[None]]
     _task_cancels: dict[str, TaskCancel]
@@ -693,7 +697,13 @@ class DelegationMixin(HelpersMixin):
                     )
 
     async def _announce_task(self, handle: DelegatedTask) -> None:
-        """Fire ``ON_TASK_DELEGATED`` in the parent room."""
+        """Fire ``ON_TASK_DELEGATED`` in the parent room.
+
+        Refused with :class:`KitClosedError` once the kit's close sealed the
+        store, its context read included when it returns past the seal, the
+        store released under it: work that resumes then announces nothing,
+        fires no hook and stores no end (RFC §12.10.4).
+        """
         room_id, child_room_id = handle.parent_room_id, handle.child_room_id
         agent_id, task = handle.agent_id, handle.task
         # Fire ON_TASK_DELEGATED hook
@@ -717,6 +727,13 @@ class DelegationMixin(HelpersMixin):
             metadata=hook_meta,
         )
         room_context = await self._build_context(room_id)
+        if self._resource_leases_sealed:
+            # The read was in flight as the close sealed the store: it
+            # returned, but the delegation resumes past the seal.
+            raise KitClosedError(
+                "RoomKit.close() sealed the store while the delegation read its parent "
+                "room: its task is not announced"
+            )
         handle._announced = True
         self._hook_engine._start_async_hooks(
             room_id, HookTrigger.ON_TASK_DELEGATED, hook_event, room_context
