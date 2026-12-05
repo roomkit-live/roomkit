@@ -47,7 +47,10 @@ class MCPServers:
                 report = self._reports.report(
                     label or "", process=fixture is not None, server=label is not None
                 )
-                args = [_SERVER, report, json.dumps(spec), *(fixture or {}).get("args", [])]
+                # Written to a file: an argument holds 128 KiB at most.
+                described = Path(f"{report}.spec.json")
+                described.write_text(json.dumps(spec), encoding="utf-8")
+                args = [_SERVER, report, str(described), *(fixture or {}).get("args", [])]
                 provider = MCPToolProvider.from_command(
                     sys.executable,
                     args,

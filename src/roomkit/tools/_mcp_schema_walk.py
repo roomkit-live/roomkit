@@ -29,8 +29,10 @@ jsonschema-rs compiles it, and counts:
 
 Each compile of a subschema beyond its first adds its weight: what
 compiling it weighs (:attr:`~roomkit.tools._mcp_schema_graph.Node.weight`),
-plus what its gatherings count. A subschema of a document other than the
-schema adds its weight at each compile, the first too. A schema declaring
+plus what its gatherings count; its first compile adds what building its
+locations weighs (:attr:`~roomkit.tools._mcp_schema_graph.Node.located`).
+A subschema of a document other than the schema adds its weight at each
+compile, the first too. A schema declaring
 dynamic anchors also adds, for each scope the walk makes, the anchor names
 it binds; for each dynamic resolution, the resources it searches; and for
 each landing in another resource, the names the reference's own declares:
@@ -112,6 +114,8 @@ class _Walk:
         if node in self._seen:
             self._count += self._weights[node]
         else:
+            # Its locations weigh at its first compile too.
+            self._count += self._nodes[node].located
             self._seen.add(node)
 
     def _enter(self, target: Target, scope: int) -> bool:

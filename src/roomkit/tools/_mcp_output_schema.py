@@ -18,6 +18,11 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   that is no URI reference invalidates the schema wherever a subschema writes
   it. One naming a whole document not held fails only where a result reaches
   it;
+- an identifier or an anchor declares something only where the dialect
+  writes subschemas: a reference whose JSON pointer reaches an identifier
+  written elsewhere, or one anchor name two subschemas of one resource
+  declare, invalidates the schema
+  (:mod:`~roomkit.tools._mcp_schema_declarations`);
 - a schema whose gatherings of what was evaluated would cost past a bound
   is refused as it is read (:mod:`~roomkit.tools._mcp_schema_cost`); a
   result whose check runs past its budget fails, the check stopped there
@@ -35,10 +40,11 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urlsplit
 
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
+from roomkit.tools._mcp_schema_declarations import crawled, declared_twice, reaches_outside
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
@@ -148,12 +154,15 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
         _check_written(subschema, keywords)
     resource = specification.create_resource(schema)
     base = resource.id() or ""
+    twice = declared_twice(specification, base, schema)
+    if twice is not None:
+        raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
     try:
         # Anchors found once, not at each lookup.
         try:
             own = Registry().with_resource(base, resource).crawl()
         except (AttributeError, TypeError):
-            own = _crawled(specification, base, schema)
+            own = crawled(specification, base, schema)
         resolver = REGISTRY.combine(own).resolver(base_uri=base)
         _resolve_applied(specification, keywords, resolver, schema)
     except Unresolvable as error:
@@ -161,54 +170,6 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
     return own, resolver
-
-
-def _crawled(specification: Any, base: str, schema: Any) -> Any:
-    """The registry ``referencing``'s crawl builds, for a schema that crawl
-    fails on: Draft 4-7 ``dependencies`` holding a schema before an array, a
-    value no schema where a dialect writes one (``items: true`` in Draft 4,
-    a number in ``$defs``).
-    Every document a subschema embeds is registered at its ``$id``, and
-    every anchor at the document declaring it, as that crawl does, the
-    schemas of ``dependencies`` read whatever the kind of the values beside
-    them."""
-    import attrs
-    from referencing import Registry
-    from rpds import HashTrieMap
-
-    resources = {base: specification.create_resource(schema)}
-    anchors: dict[tuple[str, str], Any] = {}
-    pending: list[tuple[str, Any, Any]] = [(base, specification, schema)]
-    while pending:
-        uri, dialect, contents = pending.pop()
-        if not isinstance(contents, dict):
-            # A boolean declares nothing; anything else is no schema, which
-            # jsonschema reaches, or not, as it checks a result.
-            continue
-        resource = dialect.create_resource(contents)
-        identifier = resource.id()
-        if identifier is not None:
-            uri = urljoin(uri, identifier)
-            resources[uri] = resource
-        for anchor in resource.anchors():
-            anchors[uri, anchor.name] = anchor
-        for each in _written_in(dialect, contents):
-            pending.append((uri, dialect.detect(each), each))
-    # As referencing's crawl builds its registry.
-    return attrs.evolve(Registry(), resources=HashTrieMap(resources), anchors=HashTrieMap(anchors))
-
-
-def _written_in(dialect: Any, contents: dict[str, Any]) -> Iterator[Any]:
-    """The subschemas *contents* writes in *dialect*, as ``referencing``
-    finds them, the object values of Draft 4-7 ``dependencies`` all
-    included."""
-    dependencies = contents.get("dependencies")
-    if dialect.name not in _REF_ALONE or not isinstance(dependencies, dict):
-        yield from dialect.subresources_of(contents)
-        return
-    written = {key: value for key, value in contents.items() if key != "dependencies"}
-    yield from dialect.subresources_of(written)
-    yield from (value for value in dependencies.values() if isinstance(value, dict))
 
 
 def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None:
@@ -242,8 +203,14 @@ def _resolve_applied(
             reference = contents.get(keyword)
             if isinstance(reference, str):
                 reached = _reach(resolver, reference)
-                if reached is not None:
-                    pending.append((reached.resolver, reached.contents))
+                if reached is None:
+                    continue
+                if reaches_outside(specification, resolver, reference):
+                    raise _UnreadError(
+                        "a reference reaches an identifier outside the subschemas"
+                        f" ({reference[:_SHOWN]!r})"
+                    )
+                pending.append((reached.resolver, reached.contents))
         if specification.name in _REF_ALONE and "$ref" in contents:
             # Its siblings are not read in these dialects.
             continue

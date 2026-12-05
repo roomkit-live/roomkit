@@ -14,6 +14,7 @@ from __future__ import annotations
 from collections.abc import Iterator
 from dataclasses import dataclass, field
 from enum import Enum, auto
+from functools import cache
 from typing import Any
 
 LEAF = -1
@@ -21,7 +22,7 @@ LEAF = -1
 other than the schema, a reference that resolves nowhere."""
 
 
-class _Shape(Enum):
+class Shape(Enum):
     """Where a keyword holds its subschemas."""
 
     ONE = auto()  # its value
@@ -31,29 +32,29 @@ class _Shape(Enum):
 
 
 _DRAFT_4 = {
-    "allOf": _Shape.EACH,
-    "anyOf": _Shape.EACH,
-    "oneOf": _Shape.EACH,
-    "not": _Shape.ONE,
-    "properties": _Shape.NAMED,
-    "patternProperties": _Shape.NAMED,
-    "additionalProperties": _Shape.ONE,
-    "items": _Shape.EITHER,
-    "additionalItems": _Shape.ONE,
-    "dependencies": _Shape.NAMED,
+    "allOf": Shape.EACH,
+    "anyOf": Shape.EACH,
+    "oneOf": Shape.EACH,
+    "not": Shape.ONE,
+    "properties": Shape.NAMED,
+    "patternProperties": Shape.NAMED,
+    "additionalProperties": Shape.ONE,
+    "items": Shape.EITHER,
+    "additionalItems": Shape.ONE,
+    "dependencies": Shape.NAMED,
 }
-_DRAFT_6 = {**_DRAFT_4, "propertyNames": _Shape.ONE, "contains": _Shape.ONE}
-_DRAFT_7 = {**_DRAFT_6, "if": _Shape.ONE, "then": _Shape.ONE, "else": _Shape.ONE}
+_DRAFT_6 = {**_DRAFT_4, "propertyNames": Shape.ONE, "contains": Shape.ONE}
+_DRAFT_7 = {**_DRAFT_6, "if": Shape.ONE, "then": Shape.ONE, "else": Shape.ONE}
 _DRAFT_2019 = {
     **{keyword: shape for keyword, shape in _DRAFT_7.items() if keyword != "dependencies"},
-    "dependentSchemas": _Shape.NAMED,
-    "unevaluatedProperties": _Shape.ONE,
-    "unevaluatedItems": _Shape.ONE,
+    "dependentSchemas": Shape.NAMED,
+    "unevaluatedProperties": Shape.ONE,
+    "unevaluatedItems": Shape.ONE,
 }
 _DRAFT_2020 = {
     **{keyword: shape for keyword, shape in _DRAFT_2019.items() if keyword != "additionalItems"},
-    "items": _Shape.ONE,
-    "prefixItems": _Shape.EACH,
+    "items": Shape.ONE,
+    "prefixItems": Shape.EACH,
 }
 _EVERY_DIALECT = {**_DRAFT_2020, **_DRAFT_4, **_DRAFT_2019}
 """Every dialect's keywords at once, ``items`` as either."""
@@ -67,11 +68,27 @@ _APPLIED = {
 }
 """Where each dialect applies subschemas, by its ``referencing`` name."""
 
+DECLARING = {
+    name: {
+        **shapes,
+        "definitions": Shape.NAMED,
+        **(
+            {"$defs": Shape.NAMED, "contentSchema": Shape.ONE}
+            if name.startswith("draft20")
+            else {}
+        ),
+    }
+    for name, shapes in _APPLIED.items()
+}
+"""Where each dialect writes subschemas, applied or not, by its
+``referencing`` name: where an identifier or an anchor declares one, as
+``referencing`` crawls a schema."""
+
 _WRITTEN = {
     **_EVERY_DIALECT,
-    "$defs": _Shape.NAMED,
-    "definitions": _Shape.NAMED,
-    "contentSchema": _Shape.ONE,
+    "$defs": Shape.NAMED,
+    "definitions": Shape.NAMED,
+    "contentSchema": Shape.ONE,
 }
 """Where a schema writes subschemas, applied or not, in any dialect."""
 
@@ -109,6 +126,20 @@ PER_CHARACTERS = 128
 one more value: jsonschema-rs copies them at each compile, about 1 KB in the
 time of a subschema's compile."""
 
+_PER_LOCATED = PER_VALUE * PER_CHARACTERS
+"""How many characters of a subschema's locations weigh as much as compiling it."""
+
+_META_WEIGHTS = (
+    ("https://json-schema.org/draft/2020-12/", 123),
+    ("https://json-schema.org/draft/2019-09/", 114),
+    ("http://json-schema.org/draft-07/", 71),
+    ("http://json-schema.org/draft-06/", 68),
+    ("http://json-schema.org/draft-04/", 68),
+)
+"""What each compile of a subschema of a dialect's meta-schemas weighs,
+whatever the subschema: the objects the dialect's meta-schema reaches, its
+vocabularies included, each once, as jsonschema-rs holds them."""
+
 
 @dataclass(frozen=True, slots=True)
 class Reference:
@@ -138,13 +169,21 @@ class Node:
     """What compiling it weighs, what it applies aside: one, one for each
     boolean subschema it holds, and one for each :data:`PER_VALUE` other
     values it writes outside its subschemas, a string, and a member's name,
-    counting one more for each :data:`PER_CHARACTERS` characters."""
+    counting one more for each :data:`PER_CHARACTERS` characters; and
+    :attr:`located`."""
+    located: int = 0
+    """What building its locations weighs, at each compile, the first too:
+    jsonschema-rs writes its JSON pointer for it and for each keyword it
+    writes. One for each :data:`PER_VALUE` x :data:`PER_CHARACTERS`
+    characters of its pointer from its document's root, once for it and
+    once for each member it writes."""
     landings: bool = False
     """Whether it stands for where a dynamic reference may land, no subschema."""
     held: bool = False
     """Whether it is a subschema of a document other than the schema, one
     jsonschema-rs holds (a dialect's meta-schemas): no subschema read, it
-    weighs the objects it reaches there, at each compile, the first too."""
+    weighs its dialect's :data:`_META_WEIGHTS`, at each compile, the first
+    too."""
     resource: int = -1
     """The resource it is written in: the root, or a subschema whose ``$id``
     starts one."""
@@ -196,7 +235,7 @@ class _Reading:
         self._unscoped = List()
         self._specification = specification
         self._misses = (Unresolvable, ValueError, TypeError, KeyError, AttributeError)
-        self._held, nested = _containers(schema)
+        self._pointers, nested = _containers(schema)
         self._nodes: list[Node] = []
         self._index: dict[int, int] = {}
         self._pending: list[tuple[int, dict[str, Any], Any]] = []
@@ -238,7 +277,7 @@ class _Reading:
 
     def _target(self, contents: Any, resolver: Any) -> int:
         """The node of *contents*, reached at *resolver*."""
-        if not isinstance(contents, dict) or id(contents) not in self._held:
+        if not isinstance(contents, dict) or id(contents) not in self._pointers:
             return LEAF
         node = self._index.get(id(contents))
         if node is None:
@@ -275,7 +314,8 @@ class _Reading:
         node.gathers = sum(
             keyword in self._applied and keyword in contents for keyword in _GATHERING
         )
-        node.weight = _weight(contents)
+        node.located = (1 + len(contents)) * self._pointers[id(contents)] // _PER_LOCATED
+        node.weight = _weight(contents) + node.located
         # Drafts 4 to 7: jsonschema-rs compiles a $ref without its siblings.
         alone = self._alone and "$ref" in contents
         for keyword, value in contents.items():
@@ -309,7 +349,7 @@ class _Reading:
 
     def _branches(self, contents: dict[str, Any], resolver: Any) -> Iterator[int]:
         for branch in ("then", "else"):
-            for subschema in _held(_Shape.ONE, contents.get(branch)):
+            for subschema in _held(Shape.ONE, contents.get(branch)):
                 target = self._child(subschema, resolver)
                 if target != LEAF:
                     yield target
@@ -352,35 +392,10 @@ class _Reading:
         node = self._elsewhere.get(id(resolved.contents))
         if node is None:
             node = self._elsewhere[id(resolved.contents)] = len(self._nodes)
-            weight = self._held_weight(resolved.contents, resolved.resolver)
+            weight = _held_weights().get(id(resolved.contents), _META_WEIGHTS[0][1])
             resource = self._resource(resolved.resolver)
             self._nodes.append(Node(weight=weight, held=True, resource=resource))
         return node
-
-    def _held_weight(self, contents: dict[str, Any], resolver: Any) -> int:
-        """The objects a document other than the schema reaches from
-        *contents*: each it holds, and each its references reach with
-        theirs, once. The documents jsonschema-rs holds embed no other
-        resource: each resolves where its root does."""
-        seen: set[int] = set()
-        pending: list[tuple[Any, Any]] = [(contents, resolver)]
-        while pending:
-            each, at = pending.pop()
-            if isinstance(each, list):
-                pending.extend((item, at) for item in each)
-                continue
-            if not isinstance(each, dict) or id(each) in seen or id(each) in self._held:
-                continue
-            seen.add(id(each))
-            for keyword, value in each.items():
-                reference = isinstance(value, str) and keyword in _EVERY_REFERENCE
-                if not reference:
-                    pending.append((value, at))
-                    continue
-                found = self._lookup(at, "#" if keyword == "$recursiveRef" else value)
-                if found is not None:
-                    pending.append((found.contents, found.resolver))
-        return len(seen)
 
     def _named_resource(self, resolver: Any, document: str) -> int:
         """The resource a reference's *document* names."""
@@ -452,12 +467,12 @@ class _Reading:
                         pending.append((written, at.in_subresource(resource)))
 
 
-def _held(shape: _Shape, value: Any) -> Iterator[Any]:
+def _held(shape: Shape, value: Any) -> Iterator[Any]:
     """What a keyword of *shape* holds in *value* as subschemas: an object or
     a boolean, ``dependencies``' arrays left out."""
-    if shape is _Shape.ONE or (shape is _Shape.EITHER and not isinstance(value, list)):
+    if shape is Shape.ONE or (shape is Shape.EITHER and not isinstance(value, list)):
         many: Any = (value,)
-    elif shape is _Shape.NAMED:
+    elif shape is Shape.NAMED:
         many = value.values() if isinstance(value, dict) else ()
     else:
         many = value if isinstance(value, list) else ()
@@ -474,16 +489,16 @@ def _weight(contents: dict[str, Any]) -> int:
     return 1 + booleans + values // PER_VALUE
 
 
-def _outside(shape: _Shape | None, value: Any) -> tuple[int, int]:
+def _outside(shape: Shape | None, value: Any) -> tuple[int, int]:
     """The boolean subschemas a keyword of *shape* holds in *value*, and the
     other values it writes outside its subschemas: its array or object
     holding them, and whatever is no subschema, each value inside counted."""
     if shape is None:
         return 0, _values(value)
-    if shape is _Shape.ONE or (shape is _Shape.EITHER and not isinstance(value, list)):
+    if shape is Shape.ONE or (shape is Shape.EITHER and not isinstance(value, list)):
         held: Any = (value,)
         values = 0
-    elif shape is _Shape.NAMED:
+    elif shape is Shape.NAMED:
         if not isinstance(value, dict):
             return 0, _values(value)
         held, values = value.values(), 1 + _names(value)
@@ -524,19 +539,45 @@ def _names(members: dict[str, Any]) -> int:
     return sum(len(name) // PER_CHARACTERS for name in members)
 
 
-def _containers(schema: dict[str, Any]) -> tuple[set[int], bool]:
-    """The ids of every object and array *schema* holds, itself included,
-    and whether any object below it has a member named ``$schema``."""
-    held: set[int] = {id(schema)}
+def _containers(schema: dict[str, Any]) -> tuple[dict[int, int], bool]:
+    """The length of the JSON pointer to every object and array *schema*
+    holds, itself included, by id, as jsonschema-rs writes it; and whether
+    any object below it has a member named ``$schema``."""
+    pointers: dict[int, int] = {}
     nested = False
-    pending = list(schema.values())
+    pending: list[tuple[Any, int]] = [(schema, 0)]
     while pending:
-        each = pending.pop()
+        each, length = pending.pop()
         if isinstance(each, dict):
-            held.add(id(each))
-            nested = nested or "$schema" in each
-            pending.extend(each.values())
+            pointers[id(each)] = length
+            nested = nested or ("$schema" in each and each is not schema)
+            pending.extend((value, length + 1 + _escaped(key)) for key, value in each.items())
         elif isinstance(each, list):
-            held.add(id(each))
-            pending.extend(each)
-    return held, nested
+            pointers[id(each)] = length
+            pending.extend((item, length + 1 + len(str(at))) for at, item in enumerate(each))
+    return pointers, nested
+
+
+def _escaped(name: str) -> int:
+    """The length of *name* in a JSON pointer, ``~`` and ``/`` escaped."""
+    return len(name) + name.count("~") + name.count("/")
+
+
+@cache
+def _held_weights() -> dict[int, int]:
+    """What a compile of each object of the meta-schemas jsonschema-rs
+    holds weighs, by id: its dialect's :data:`_META_WEIGHTS`."""
+    from jsonschema_specifications import REGISTRY
+
+    weights: dict[int, int] = {}
+    for uri in REGISTRY:
+        weight = next((each for prefix, each in _META_WEIGHTS if uri.startswith(prefix)), 0)
+        pending = [REGISTRY.contents(uri)] if weight else []
+        while pending:
+            each = pending.pop()
+            if isinstance(each, dict):
+                weights[id(each)] = weight
+                pending.extend(each.values())
+            elif isinstance(each, list):
+                pending.extend(each)
+    return weights

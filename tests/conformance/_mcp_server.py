@@ -146,7 +146,7 @@ async def _serve(spec: dict[str, Any], report: _Report) -> None:
 
 def main() -> None:
     report = _Report(sys.argv[1])
-    spec = json.loads(sys.argv[2])
+    spec = json.loads(Path(sys.argv[2]).read_text(encoding="utf-8"))
     report.write({"event": "start", "argv": sys.argv[3:], "env": {}})
     try:
         anyio.run(_serve, spec, report)

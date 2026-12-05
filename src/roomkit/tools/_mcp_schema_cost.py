@@ -30,8 +30,9 @@ roomkit-rs keeps too:
 To that count adds what compiling subschemas more than once costs, as
 jsonschema-rs does: once for each dynamic scope reaching a reference's
 target, and once for each way of naming it, each compile weighing what the
-subschema holds; and what compiling a meta-schema a reference reaches costs,
-each time (:mod:`~roomkit.tools._mcp_schema_walk`).
+subschema holds; what building each compile's locations costs, the first
+too; and what compiling a meta-schema a reference reaches costs, each time
+(:mod:`~roomkit.tools._mcp_schema_walk`).
 
 The schema is too costly to check when that count passes :data:`BASE` plus
 :data:`PER` for each subschema read, or when a subschema writing either

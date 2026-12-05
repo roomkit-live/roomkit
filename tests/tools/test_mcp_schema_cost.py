@@ -572,6 +572,144 @@ def test_a_meta_schema_is_none_of_the_subschemas_read() -> None:
     )
 
 
+_D6 = "http://json-schema.org/draft-06/schema#"
+
+
+@pytest.mark.parametrize(
+    ("named", "weight"),
+    [
+        (_D2020, 123),
+        (_D2019, 114),
+        (_D7, 71),
+        (_D7 + "/definitions/nonNegativeInteger", 71),
+        (_D6, 68),
+        (_D4, 68),
+        ("https://json-schema.org/draft/2020-12/meta/applicator", 123),
+    ],
+)
+def test_a_reference_into_a_meta_schema_weighs_its_dialect_s_table(
+    named: str, weight: int
+) -> None:
+    # Whatever the pointer or the vocabulary it names: the objects the
+    # dialect's meta-schema reaches, the same count in every implementation.
+    assert _counted({"properties": {"p": {"$ref": named}}}) == weight
+
+
+# A long name copied into the location of each subschema below it, at
+# each compile: the property weighs (1 + 1) x 10,252 characters, each of
+# its four entries (1 + 1) x 10,260, one per 1,024: 20 + 4 x 20.
+_LOCATED = {"properties": {"x" * 10240: {"anyOf": [{"type": "string"} for _ in range(4)]}}}
+
+
+def test_a_compile_weighs_the_locations_the_engine_builds() -> None:
+    assert _counted(_LOCATED) == 100
+
+
+def test_a_long_name_above_many_subschemas_fails_the_call() -> None:
+    # 180 KB, compiled once: about 800 MB of locations in jsonschema-rs.
+    entries = [{"type": "string"} for _ in range(4000)]
+    schema = {"properties": {"x" * 100_000: {"anyOf": entries}}}
+    assert read_schema("count", schema).invalid == (
+        "it is too costly to check (more than 50020 subschema applications)"
+    )
+
+
+# Each schema whose references two engines would resolve apart, and why it
+# is invalid: an identifier written where the dialect writes no subschema,
+# which a reference reaches or crosses; one anchor declared twice in one
+# resource.
+_APART = {
+    "an-identifier-under-an-unknown-keyword": (
+        {
+            "x-lib": {"a": {"$id": _uri("a"), "allOf": [{"$ref": "#/$defs/g"}]}},
+            "$defs": {"g": {"allOf": [{"$ref": "#/$defs/g"}]}},
+            "properties": {"p": {"$ref": "#/x-lib/a", "unevaluatedProperties": False}},
+        },
+        "a reference reaches an identifier outside the subschemas ('#/x-lib/a')",
+    ),
+    "an-identifier-named-from-the-document": (
+        {
+            "$id": _uri("root"),
+            "x-lib": {"a": {"$id": "a"}},
+            "properties": {"p": {"$ref": _uri("root") + "#/x-lib/a"}},
+        },
+        "a reference reaches an identifier outside the subschemas "
+        "('https://schemas.invalid/root#/x-lib/a')",
+    ),
+    "a-draft-4-id-under-defs": (
+        {
+            "$schema": _D4,
+            "$defs": {"a": {"id": _uri("a"), "type": "string"}},
+            "properties": {"p": {"$ref": "#/$defs/a"}},
+        },
+        "a reference reaches an identifier outside the subschemas ('#/$defs/a')",
+    ),
+    "an-anchor-twice": (
+        {
+            "$id": _uri("root"),
+            "$defs": {
+                "a": {"$anchor": "x", "allOf": [{"$ref": "#/$defs/a"}]},
+                "b": {"$anchor": "x"},
+            },
+            "properties": {"p": {"$ref": "#x", "unevaluatedProperties": False}},
+        },
+        "an anchor is declared twice in one resource ('x')",
+    ),
+    "an-anchor-and-a-dynamic-anchor": (
+        {"$defs": {"a": {"$anchor": "x"}, "b": {"$dynamicAnchor": "x"}}},
+        "an anchor is declared twice in one resource ('x')",
+    ),
+    "a-draft-7-fragment-id-twice": (
+        {"$schema": _D7, "definitions": {"a": {"$id": "#x"}, "b": {"$id": "#x"}}},
+        "an anchor is declared twice in one resource ('x')",
+    ),
+    "a-draft-4-fragment-id-twice": (
+        {"$schema": _D4, "definitions": {"a": {"id": "#x"}, "b": {"id": "#x"}}},
+        "an anchor is declared twice in one resource ('x')",
+    ),
+}
+
+
+@pytest.mark.parametrize(("schema", "invalid"), _APART.values(), ids=_APART)
+def test_a_schema_two_engines_would_resolve_apart_is_invalid(
+    schema: dict[str, Any], invalid: str
+) -> None:
+    assert read_schema("count", schema).invalid == invalid
+
+
+_ALIKE = {
+    "an-identifier-where-the-dialect-writes-subschemas": {
+        "$defs": {"a": {"$id": _uri("a"), "type": "string"}},
+        "properties": {"p": {"$ref": "#/$defs/a"}},
+    },
+    # Below an identifier outside the subschemas, one without: resolved
+    # where the reference is written, as both engines do.
+    "an-identifier-in-data-on-the-way": {
+        "$defs": {"d": {"const": {"$id": _uri("c"), "k": {"type": "string"}}}},
+        "properties": {"p": {"$ref": "#/$defs/d/const/k"}},
+    },
+    "no-identifier-under-an-unknown-keyword": {
+        "x-lib": {"a": {"type": "string"}},
+        "properties": {"p": {"$ref": "#/x-lib/a"}},
+    },
+    "an-identifier-outside-no-reference-reaches": {"x-lib": {"a": {"$id": _uri("a")}}},
+    "one-name-in-two-resources": {
+        "$defs": {
+            "a": {"$id": _uri("a"), "$anchor": "x"},
+            "b": {"$id": _uri("b"), "$anchor": "x"},
+        }
+    },
+    "an-anchor-and-a-dynamic-anchor-on-one-subschema": {
+        "$defs": {"a": {"$anchor": "x", "$dynamicAnchor": "x"}}
+    },
+}
+
+
+@pytest.mark.parametrize("schema", _ALIKE.values(), ids=_ALIKE)
+def test_a_schema_both_engines_resolve_alike_is_read(schema: dict[str, Any]) -> None:
+    assert read_schema("count", schema).invalid is None
+
+
 def test_resources_compiled_once_per_scope_fail_the_call_past_the_bound() -> None:
     # 12 levels: jsonschema-rs compiles 16 382 times, no subschema gathering.
     with pytest.raises(RuntimeError) as raised:
@@ -598,7 +736,7 @@ _READ = {
     "a-landing": (
         {
             "$dynamicAnchor": "n",
-            "$defs": {"t": {"$dynamicAnchor": "n"}},
+            "$defs": {"t": {"$id": "t", "$dynamicAnchor": "n"}},
             "properties": {"d": {"$dynamicRef": "#n"}},
         },
         6,
