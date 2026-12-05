@@ -115,6 +115,17 @@ class OpenAILiveHostedDelegationMixin(RealtimeVoiceProvider):
     ) -> None:
         if item.get("type") != "function_call":
             return
+        if self._states.get(state.session.id) is not state:
+            # Its disconnect took the connection, and abandoned its calls,
+            # while the loop reads on until session.closed; the id may be a
+            # newer connection's: the call is told to no session and booked
+            # on no connection (RMK-2521).
+            logger.debug(
+                "[%s] call on a retired connection dropped (session %s)",
+                _LOG_TAG,
+                state.session.id,
+            )
+            return
         name = str(item.get("name") or "")
         if not name:
             # Handed on all the same: the channel refuses it and answers under

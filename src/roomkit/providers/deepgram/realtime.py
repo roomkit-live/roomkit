@@ -301,7 +301,6 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
                 speak=speak,
                 max_prompt_chars=max_prompt_chars,
             )
-            await self._abandon_previous_connection(session)
         self._states[session.id] = state
 
         try:

@@ -651,6 +651,29 @@ class TestReconfigure:
 class TestClientToolBridge:
     """Tools reach the agent through the SDK's ClientTools registry."""
 
+    @pytest.fixture(autouse=True)
+    def connected(self, provider: ElevenLabsRealtimeProvider, session: VoiceSession) -> None:
+        """The session holds its id, as connect() registers it before the
+        SDK can call a tool."""
+        provider._sessions[session.id] = session
+
+    async def test_a_call_the_sdk_hands_on_after_the_disconnect_reaches_no_session(
+        self, provider: ElevenLabsRealtimeProvider, session: VoiceSession
+    ) -> None:
+        """RMK-2521: the SDK hands on a call its conversation received before
+        the session's disconnect. No session is told of it, none books it,
+        and the SDK reads an error."""
+        heard: list[str] = []
+        provider.on_tool_call(lambda _s, call_id, *_: heard.append(call_id))
+        handler = provider._make_tool_handler(session, "lookup")
+        await provider.disconnect(session)
+
+        with pytest.raises(RuntimeError, match="the voice session ended"):
+            await asyncio.wait_for(handler({"tool_call_id": "late"}), 1)
+
+        assert heard == []
+        assert not provider._holds_tool_call(session, "late")
+
     def test_registers_one_handler_per_declared_tool(
         self, provider: ElevenLabsRealtimeProvider, session: VoiceSession
     ) -> None:
@@ -768,6 +791,7 @@ class TestClientToolBridge:
             ElevenLabsRealtimeConfig(api_key="k", agent_id="a", tool_timeout_s=0.01)
         )
         provider.on_tool_call(lambda *_: None)
+        provider._sessions[session.id] = session
         handler = provider._make_tool_handler(session, "slow")
 
         # Raising is what the SDK turns into is_error=True; a returned string
@@ -786,6 +810,7 @@ class TestClientToolBridge:
             ElevenLabsRealtimeConfig(api_key="k", agent_id="a", tool_timeout_s=0.01)
         )
         provider.on_tool_call(lambda *_: None)
+        provider._sessions[session.id] = session
         held: list[set[str]] = []
 
         async def cancelled(session: VoiceSession, call_ids: list[str]) -> None:
@@ -803,6 +828,7 @@ class TestClientToolBridge:
     ) -> None:
         provider = ElevenLabsRealtimeProvider(ElevenLabsRealtimeConfig(api_key="k", agent_id="a"))
         provider.on_tool_call(lambda *_: None)
+        provider._sessions[session.id] = session
         call = asyncio.ensure_future(
             provider._make_tool_handler(session, "slow")({"tool_call_id": "call-1"})
         )

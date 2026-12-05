@@ -168,7 +168,6 @@ class QwenLiveProvider(RealtimeVoiceProvider):
                 "Install Qwen Live dependencies with: pip install roomkit[websocket]"
             ) from exc
 
-        await self._abandon_previous_connection(session)
         ws = await masking_url_refusal_async(
             lambda: connect(
                 f"wss://{self._config.region}.maas.qwencloudapi.com/api-ws/v1/live"

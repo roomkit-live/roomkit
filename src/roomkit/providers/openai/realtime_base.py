@@ -226,7 +226,6 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
                 timeout=_CONNECT_TIMEOUT,
             )
 
-            await self._abandon_previous_connection(session)
         self._connections[session.id] = ws
         self._sessions[session.id] = session
         self._provider_configs[session.id] = pc

@@ -1084,6 +1084,41 @@ class TestLifecycle:
         assert errors == []
         assert session.state == VoiceSessionState.ENDED
 
+    @pytest.mark.parametrize("again", ["during-the-close", "after-it"])
+    async def test_a_call_read_as_its_disconnect_waits_reaches_no_session(
+        self, again: str
+    ) -> None:
+        """RMK-2521: the disconnect takes the id and abandons the calls, then
+        its receive loop reads on until session.closed. A hosted call read
+        then is told to no session and booked on no connection, whether the
+        session connected again during that wait or after it."""
+        provider = _provider(delegation=HostedReasoning(model="gpt-5.6-terra"), close_timeout_s=1)
+        first, second = _FakeWS(), _FakeWS()
+        for ws in (first, second):
+            ws.push(_started())
+        told: list[str] = []
+        provider.on_tool_call(lambda s, call_id, *args: told.append(call_id))
+        tool = {"name": "lookup", "description": "Look up", "parameters": {"type": "object"}}
+        old, new = (
+            VoiceSession(id="s1", room_id="r1", participant_id="u1", channel_id="rt"),
+            (VoiceSession(id="s1", room_id="r1", participant_id="u1", channel_id="rt")),
+        )
+        with patch("websockets.connect", AsyncMock(side_effect=[first, second])):
+            await provider.connect(old, tools=[tool])
+            disconnecting = asyncio.create_task(provider.disconnect(old))
+            await until(lambda: "session.close" in first.types())
+            if again == "during-the-close":
+                await provider.connect(new, tools=[tool])
+            first.push(_function_call("c2", "lookup", "{}"))
+            first.push({"type": "session.closed", "reason": "client"})
+            await asyncio.wait_for(disconnecting, timeout=1.0)
+            if again == "after-it":
+                await provider.connect(new, tools=[tool])
+
+        assert told == []
+        assert not provider._holds_tool_call(new, "c2")
+        await provider.disconnect(new)
+
     @pytest.mark.wallclock
     async def test_acknowledged_close_does_not_wait_for_the_socket(
         self, session: VoiceSession, monkeypatch: pytest.MonkeyPatch

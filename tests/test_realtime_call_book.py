@@ -202,16 +202,12 @@ class _ElevenLabs:
 class _BookedProvider(MockRealtimeProvider):
     """A scripted provider whose calls go through the base class's book, as
     every provider's do: it books what it issues, sends a result only for a
-    call still booked, abandons on its own cancellation and on a second
-    connection under the session's id. It names no vendor's wire."""
+    call still booked, and abandons on its own cancellation. It names no
+    vendor's wire."""
 
     def __init__(self) -> None:
         super().__init__()
         self.sent_ids: list[str] = []
-
-    async def connect(self, session: VoiceSession, **kwargs: Any) -> None:
-        await self._abandon_previous_connection(session)
-        await super().connect(session, **kwargs)
 
     async def issue(self, session: VoiceSession, call_id: str) -> None:
         if self._book_tool_call(session, call_id):

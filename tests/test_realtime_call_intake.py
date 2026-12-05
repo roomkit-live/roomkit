@@ -243,6 +243,7 @@ async def test_elevenlabs_routes_an_unregistered_name_to_the_channel() -> None:
 async def test_an_unregistered_elevenlabs_call_reaches_on_tool_call() -> None:
     provider = ElevenLabsRealtimeProvider(ElevenLabsRealtimeConfig(api_key="k", agent_id="a"))
     session = _session()
+    provider._sessions[session.id] = session  # registered by connect()
     heard: list[tuple[str, str]] = []
 
     def on_call(_s: VoiceSession, call_id: str, name: str, arguments: dict[str, Any]) -> None:

@@ -105,6 +105,7 @@ async def _gemini_cancels() -> tuple[Told, list[str]]:
 async def _elevenlabs_times_out() -> tuple[Told, list[str]]:
     provider = ElevenLabsRealtimeProvider(_ELEVENLABS.model_copy(update={"tool_timeout_s": 0.01}))
     session = _session()
+    provider._sessions[session.id] = session  # registered by connect()
     told = _told(provider)
     handler = provider._make_tool_handler(session, "get_weather")
 
@@ -274,6 +275,7 @@ async def test_an_abandoned_call_is_reported_once(
 async def test_elevenlabs_sends_a_failed_result_as_an_error() -> None:
     provider = ElevenLabsRealtimeProvider(_ELEVENLABS)
     session = _session()
+    provider._sessions[session.id] = session  # registered by connect()
     error = '{"error": "Tool \'get_weather\' is not permitted"}'
     provider.on_tool_call(
         lambda s, call_id, name, args: asyncio.ensure_future(

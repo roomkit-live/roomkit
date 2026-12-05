@@ -848,21 +848,6 @@ class RealtimeVoiceProvider(ABC):
         finally:
             self._connecting_session_ids.discard(session.id)
 
-    async def _abandon_previous_connection(self, session: VoiceSession) -> None:
-        """Before a connection registers under *session*'s id: the calls an
-        earlier connection under that id issued are not the new one's to
-        answer, so they are abandoned and reported once (RFC §12.4). Every
-        provider that books calls takes this step in its ``connect()``; a
-        first connection has none.
-
-        A guard: a connect proceeds on a free id only (RMK-2501), and a
-        teardown takes its connection's calls. A disconnect run from a
-        callback of the receive loop cannot cancel that loop, which may read
-        on what its socket received before the close: a loop that books a
-        call then leaves it here (RMK-2510). The OpenAI base's loop stops
-        once its connection is retired (RMK-2521)."""
-        await self._abandon_open_tool_calls(session)
-
     async def _abandon_open_tool_calls(
         self,
         session: VoiceSession,

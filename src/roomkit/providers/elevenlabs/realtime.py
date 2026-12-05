@@ -256,7 +256,6 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
             callback_end_session=self._make_end_session_cb(session, lambda: conversation),
         )
 
-        await self._abandon_previous_connection(session)
         self._sessions[session.id] = session
         self._conversations[session.id] = conversation
         self._client_tools[session.id] = client_tools
@@ -607,6 +606,11 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
             # The service's id, and the model's arguments whole: a
             # ``tool_call_id`` the model wrote is one of them (sdk_patch).
             call_id, arguments = sdk_patch.split_call(parameters)
+            if self._sessions.get(session.id) is not session:
+                # The SDK hands on a call its conversation received before
+                # the session's disconnect: no session takes it, and the id
+                # may be a newer connection's (RMK-2521).
+                raise RuntimeError(f"Tool call {call_id} abandoned: the voice session ended")
 
             future: asyncio.Future[str] = asyncio.get_running_loop().create_future()
             if not self._book_tool_call(session, call_id, future):
@@ -654,19 +658,6 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
             self._tool_call_callbacks, session, call_id, name, arguments, label="tool_call"
         )
         raise asyncio.CancelledError
-
-    async def _abandon_previous_connection(self, session: VoiceSession) -> None:
-        """The base step, each pending call's SDK handler failed first: the
-        replaced conversation's handler is not left waiting for a result
-        that will never come."""
-        await self._abandon_pending_tools(session, "the voice session connected again")
-
-    async def _abandon_pending_tools(self, session: VoiceSession, reason: str) -> None:
-        """Fail each pending call's SDK handler with *reason*, then abandon
-        and report the calls. ``_fail_session`` and ``disconnect`` keep the
-        two steps apart: they forget the session in between."""
-        abandoned = self._reject_pending_tools(session, reason)
-        await self._abandon_tool_calls(session, abandoned)
 
     def _reject_pending_tools(self, session: VoiceSession, reason: str) -> list[str]:
         """Fail every in-flight call so no SDK handler is left hanging; the

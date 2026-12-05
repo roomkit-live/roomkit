@@ -132,7 +132,6 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
             from websockets.asyncio.client import connect
         except ImportError as exc:
             raise ImportError("Install Rime dependencies with: pip install roomkit[rime]") from exc
-        await self._abandon_previous_connection(session)
         ws = await masking_url_refusal_async(
             lambda: connect(
                 self._config.websocket_url,

@@ -110,6 +110,7 @@ def _patched_elevenlabs() -> tuple[ElevenLabsRealtimeProvider, Any, list[Any], l
     provider builds it: what the channel hears and what goes on the wire."""
     provider = ElevenLabsRealtimeProvider(ElevenLabsRealtimeConfig(api_key="k", agent_id="a"))
     session = _session()
+    provider._sessions[session.id] = session  # registered by connect()
     heard: list[Any] = []
 
     def on_call(s: Any, call_id: str, name: Any, arguments: Any) -> None:
@@ -239,6 +240,7 @@ async def test_the_sdks_own_message_handling_goes_through_the_patch() -> None:
     hand the model's ``tool_call_id`` over as the call's id again."""
     provider, (patched, _), heard, _ = _patched_elevenlabs()
     session = _session()
+    provider._sessions[session.id] = session  # registered by connect()
     provider._register_client_tools(patched.client_tools, session, [{"name": "lookup"}])
     patched._should_stop = threading.Event()
     patched._conversation_id = None
