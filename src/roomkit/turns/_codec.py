@@ -20,6 +20,7 @@ from pydantic_core import ErrorDetails, from_json, to_json, to_jsonable_python
 
 from roomkit.models._mistyped import TELLING_KINDS, mistyped_member
 from roomkit.models.channel import ChannelOutput
+from roomkit.models.event import RoomEvent
 from roomkit.models.response_metadata import ResponseMetadata
 from roomkit.models.streaming import (
     InstructionReadMarker,
@@ -36,7 +37,6 @@ from roomkit.turns._error_codec import ErrorClasses, error_record
 from roomkit.turns.wire import ChannelCall, ChannelControlEnvelope, TurnRequest, WireOutput
 
 if TYPE_CHECKING:
-    from roomkit.models.event import RoomEvent
     from roomkit.turns.wire import ChannelControl
 
 # -- Stream items ---------------------------------------------------------------
@@ -260,12 +260,15 @@ def encode_output(output: ChannelOutput) -> WireOutput:
     and the owner's read of the frame the turn's error. A response's member
     is refused in the store's words (:func:`mistyped_member`, every typed
     member of an event); any other member of the output by its path and
-    what it takes (:func:`_framed`)."""
+    what it takes (:func:`_framed`). The wire output is built without its
+    model's check, which would quote the value of a member of another
+    container (``responded`` an object, ``metadata_updates`` an array):
+    :func:`_framed`'s read back refuses it by its path."""
     for event in output.response_events:
-        if (refusal := mistyped_member(event)) is not None:
+        if isinstance(event, RoomEvent) and (refusal := mistyped_member(event)) is not None:
             raise ValueError(refusal)
     return _framed(
-        WireOutput(
+        WireOutput.model_construct(
             responded=output.responded,
             response_events=output.response_events,
             response_metadata=record_payload(output.response_metadata),

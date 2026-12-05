@@ -209,6 +209,14 @@ def _observation(output: ChannelOutput) -> None:
     output.observations.append(observation)
 
 
+def _responded(output: ChannelOutput) -> None:
+    object.__setattr__(output, "responded", {"token": _SECRET})
+
+
+def _metadata_updates(output: ChannelOutput) -> None:
+    object.__setattr__(output, "metadata_updates", [_SECRET])
+
+
 def _thread_refusal(written: str) -> str:
     return (
         f"channel data's key \"thread_id\" is its member's, which takes a text or null,"
@@ -234,8 +242,22 @@ def _event_refusal(path: str) -> str:
         (_body, _event_refusal("content.body")),
         (_source_channel, _event_refusal("source.channel_id")),
         (_observation, _member_refusal("observations.0.content")),
+        (_responded, "the output's member responded is refused: Input should be a valid boolean"),
+        (
+            _metadata_updates,
+            "the output's member metadata_updates is refused: Input should be an object",
+        ),
     ],
-    ids=["thread-object", "thread-array", "thread-number", "body", "source", "observation"],
+    ids=[
+        "thread-object",
+        "thread-array",
+        "thread-number",
+        "body",
+        "source",
+        "observation",
+        "responded",
+        "metadata-updates",
+    ],
 )
 async def test_an_answer_holding_a_member_of_another_type_fails_the_turn_naming_it(
     change: Callable[[ChannelOutput], None], refusal: str, caplog: pytest.LogCaptureFixture

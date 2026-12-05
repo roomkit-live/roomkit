@@ -57,6 +57,11 @@ _FREE_CONTAINERS: dict[type[BaseModel], tuple[tuple[str, str], ...]] = {
     SystemContent: (("data", _OBJECT),),
     RichContent: (("buttons", _OBJECTS), ("cards", _OBJECTS)),
 }
+# Every member that takes any value has its container here, but a tool
+# call's result, which takes any value whole: the two lists cannot drift.
+assert {(kind, name) for kind, members in FREE_MEMBERS.items() for name, _ in members} - {
+    (ToolCallContent, "result")
+} == {(kind, name) for kind, members in _FREE_CONTAINERS.items() for name, _ in members}
 
 # ChannelData's members, in the order they are written, and what each takes.
 _CHANNEL_DATA_MEMBERS = (
