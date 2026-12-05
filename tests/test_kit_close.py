@@ -1849,6 +1849,45 @@ async def test_a_session_s_stream_hook_that_closes_the_kit_is_spared(
     assert outcome == ["closed"]
 
 
+async def test_a_realtime_session_whose_started_hook_closes_the_kit_is_refused() -> None:
+    """A realtime session's ON_SESSION_STARTED hook, which its start
+    awaits, closes the kit: the close spares the start, and the hook's
+    close returns; the start then resumes into the closed kit and is
+    refused with the close's error, nothing told of it (RFC §12.10.4).
+    The channel's close cancelled the start, and the hook's close with it
+    (RMK-2562)."""
+    kit = RoomKit()
+    await kit.create_room(room_id="r")
+    channel = RealtimeVoiceChannel(
+        "rt",
+        provider=MockRealtimeProvider(),
+        transport=MockRealtimeTransport(),
+        input_sample_rate=24000,
+        output_sample_rate=24000,
+    )
+    kit.register_channel(channel)
+    await kit.attach_channel("r", "rt")
+    outcome: list[str] = []
+
+    @kit.hook(HookTrigger.ON_SESSION_STARTED, execution=HookExecution.ASYNC)
+    async def closes(event: Any, context: Any) -> None:
+        try:
+            await kit.close()
+            outcome.append("closed")
+        except asyncio.CancelledError:
+            outcome.append("cut")
+            raise
+
+    @kit.on("session_started")
+    async def told(event: Any) -> None:
+        outcome.append("session_started")
+
+    with pytest.raises(KitClosedError):
+        await asyncio.wait_for(channel.start_session("r", "u", "ws"), 1.0)
+
+    assert outcome == ["closed"]
+
+
 async def _a_recorded_session(kind: str) -> tuple[RoomKit, MockAudioRecorder, Any]:
     """A kit and a voice channel recording its sessions, a VoiceChannel's or
     a RealtimeVoiceChannel's, and the call that starts a session: its

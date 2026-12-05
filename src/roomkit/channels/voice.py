@@ -29,6 +29,7 @@ from roomkit.channels._voice_turn import VoiceTurnMixin
 from roomkit.channels._voice_unheard import UnheardTurns
 from roomkit.channels.addressing import addressing_of
 from roomkit.channels.base import Channel, FrameworkAwareChannel
+from roomkit.core.exceptions import KitClosedError
 from roomkit.core.task_utils import cancel_and_wait, spared_by_close
 from roomkit.models.channel import ChannelCapabilities
 from roomkit.models.enums import (
@@ -2149,6 +2150,13 @@ class VoiceChannel(
                 TextContent(body=playback.text),
                 metadata=metadata,
                 visibility=Visibility.INTERNAL,
+            )
+        except KitClosedError:
+            # The kit is closing: the record is refused, as every write once
+            # the close started, which is no error (RFC §12.10.4).
+            logger.info(
+                "The kit is closing: the interrupted utterance of session %s is not recorded",
+                session.id,
             )
         except Exception:
             logger.exception(

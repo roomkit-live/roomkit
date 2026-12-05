@@ -92,6 +92,7 @@ from roomkit.channels.base import (
 from roomkit.core._changes import opens_no_turn
 from roomkit.core._participant_channels import record_reached
 from roomkit.core._voice_delivery import held_at_the_limit, injection_depth, injection_silent
+from roomkit.core.exceptions import KitClosedError
 from roomkit.core.task_utils import (
     CLOSE_WAIT_S,
     _finish_cleanup,
@@ -1293,6 +1294,10 @@ class RealtimeVoiceChannel(
                 await RoomHooks(self._framework, room_id).run_async(
                     HookTrigger.ON_SESSION_STARTED, ready_event
                 )
+                # A close one of them called has sealed the kit: the start
+                # resumes into it, refused before anything is told of it
+                # (RFC §12.10.4).
+                self._framework._refuse_once_sealed()
                 await self._framework._emit_framework_event(
                     "session_started",
                     room_id=room_id,
@@ -1301,6 +1306,8 @@ class RealtimeVoiceChannel(
                         "channel_id": self.channel_id,
                     },
                 )
+            except KitClosedError:
+                raise
             except Exception:
                 logger.exception("Error firing ON_SESSION_STARTED hook")
 
@@ -2307,11 +2314,13 @@ class RealtimeVoiceChannel(
         await self._pipeline_quiesce()
         self._closing = True
         connecting = list(self._connecting_sessions.values())
-        acting = acting_tasks()
+        # A start this close is called from, or one awaiting the hook it is
+        # called from (ON_SESSION_STARTED), runs on (RFC §12.10.4).
+        spared = spared_by_close()
         tasks = []
         for pending in connecting:
             pending.disconnected = True
-            if pending.task not in acting and not pending.task.done():
+            if pending.task not in spared and not pending.task.done():
                 if not pending.task.cancelling():
                     pending.task.cancel()
                 tasks.append(pending.task)

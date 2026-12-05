@@ -5,6 +5,7 @@ speak policy reads it and judges whether the agent goes on."""
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncIterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -137,6 +138,30 @@ async def test_the_cut_record_names_the_answer_and_not_the_listener() -> None:
     assert record.metadata["answer_responds_to"] == "q1"
     context = await kit._build_context("r1", recent_limit=10)  # noqa: SLF001
     assert cut_records(context, "ai1") == {"q1": record}
+
+
+async def test_a_cut_while_the_kit_closes_is_not_recorded_and_no_error(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """A barge-in while the kit's close holds other work: the record of the
+    cut answer is refused, the kit closing, and that refusal is no error,
+    logged at INFO (RFC §12.10.4). It was logged at ERROR, "Could not
+    record the interrupted utterance" (RMK-2562)."""
+    caplog.set_level(logging.INFO, logger="roomkit.voice")
+    kit, channel, session = await _speaking(TTSPlaybackState(session_id="", text=FORECAST))
+    released = asyncio.Event()
+    # Work the close gives its grace, which keeps it open meanwhile.
+    kit._hold_channel_work(asyncio.ensure_future(released.wait()))  # noqa: SLF001
+    closing = asyncio.ensure_future(kit.close())
+    for _ in range(5):
+        await asyncio.sleep(0)
+
+    await channel.interrupt(session, reason="barge_in")
+    released.set()
+    await closing
+
+    refusals = [r.levelname for r in caplog.records if "interrupted utterance" in r.getMessage()]
+    assert refusals == ["INFO"]
 
 
 async def test_a_playback_that_answers_nothing_names_no_answer() -> None:
