@@ -97,6 +97,11 @@ class OpenAIRealtimeEventHandlersMixin(RealtimeVoiceProvider):
 
         try:
             async for raw_message in ws:
+                if self._connections.get(session.id) is not ws:
+                    # A disconnect from a callback this loop ran took the
+                    # connection, and the id may be a newer one's: what the
+                    # old socket still yields reaches neither (RMK-2521).
+                    break
                 try:
                     event = json.loads(raw_message)
                     await self._handle_server_event(session, event)

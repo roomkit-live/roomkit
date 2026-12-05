@@ -857,8 +857,10 @@ class RealtimeVoiceProvider(ABC):
 
         A guard: a connect proceeds on a free id only (RMK-2501), and a
         teardown takes its connection's calls. A disconnect run from a
-        callback of the receive loop cannot stop that loop, though, which
-        still books a call it reads before the socket's end (RMK-2510)."""
+        callback of the receive loop cannot cancel that loop, which may read
+        on what its socket received before the close: a loop that books a
+        call then leaves it here (RMK-2510). The OpenAI base's loop stops
+        once its connection is retired (RMK-2521)."""
         await self._abandon_open_tool_calls(session)
 
     async def _abandon_open_tool_calls(

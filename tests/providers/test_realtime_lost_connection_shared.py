@@ -139,39 +139,45 @@ async def test_a_teardown_spares_a_newer_connection_of_its_id(
     await provider.disconnect(new)
 
 
+@pytest.mark.parametrize("again", ["from-its-callback", "after"])
 @pytest.mark.parametrize(("make", "config"), _PROVIDERS)
-async def test_a_call_booked_after_its_connection_s_teardown_is_abandoned_by_the_next(
-    make: Any, config: dict[str, Any]
+async def test_a_call_a_retired_connection_still_reads_reaches_no_session(
+    make: Any, config: dict[str, Any], again: str
 ) -> None:
-    """The application hangs up from a call's callback, which runs in the
-    receive loop: the disconnect cannot stop that loop, which reads a call
-    already on the wire before the socket's end, and books it. The next
-    connection under the id abandons and reports that call: it is not the
-    new connection's to answer (RFC §12.4)."""
+    """RMK-2521: the application hangs up from a call's callback, which runs
+    in the receive loop: the disconnect cannot stop that loop, whose socket
+    still holds a call it received before its close. That call is told to
+    no session and booked on no connection, whether the session connects
+    again from the callback or after it."""
     provider = make()
     first, second = _FakeWS(), _FakeWS()
     websockets = SimpleNamespace(connect=AsyncMock(side_effect=[first, second]))
     provider._import_websockets = lambda: websockets
-    cancelled: list[tuple[VoiceSession, list[str]]] = []
-    provider.on_tool_call_cancelled(lambda session, ids: cancelled.append((session, list(ids))))
+    rates = {"input_sample_rate": 8000, "output_sample_rate": 8000}
+    old, new = _session(), _session()
+    told: list[tuple[str, str]] = []
+    old_loop: list[asyncio.Task[Any] | None] = []
 
     async def hang_up(session: VoiceSession, call_id: str, name: str, arguments: Any) -> None:
+        told.append(("old" if session is old else "new", call_id))
         if call_id == "c1":
+            old_loop.append(asyncio.current_task())
             first.push(_call("c2"))
             await provider.disconnect(session)
+            if again == "from-its-callback":
+                await provider.connect(new, provider_config=config, **rates)
 
     provider.on_tool_call(hang_up)
-    rates = {"input_sample_rate": 8000, "output_sample_rate": 8000}
-    old = _session()
     await provider.connect(old, provider_config=config, **rates)
     first.push(_call("c1"))
-    await until(lambda: provider._holds_tool_call(old, "c2"))
-    assert cancelled == [(old, ["c1"])]
+    await until(lambda: bool(old_loop))
+    [loop] = old_loop
+    assert loop is not None
+    await asyncio.wait_for(loop, timeout=1.0)
+    if again == "after":
+        await provider.connect(new, provider_config=config, **rates)
 
-    new = _session()
-    await provider.connect(new, provider_config=config, **rates)
-
-    assert cancelled == [(old, ["c1"]), (new, ["c2"])]
+    assert told == [("old", "c1")]
     assert not provider._holds_tool_call(new, "c2")
     await provider.disconnect(new)
 
