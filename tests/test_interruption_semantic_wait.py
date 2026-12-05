@@ -5,16 +5,22 @@ partial. While it is transcribing the speech, SEMANTIC waits for those words
 up to ``transcript_wait_ms`` before judging on duration alone, in VAD mode (a
 segment held during playback) and in continuous mode (the energy barge-in
 classifies the words of the burst under way).
+
+The channel measures speech on the media clock (``roomkit._clock``), here a
+``VirtualClock`` that moves 20 ms with each frame the test feeds: a pause of a
+loaded worker is no speech. The STT says its partials when the test asks.
 """
 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
+import pytest
+
+from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, _clock
 from roomkit.channels.voice import TTSPlaybackState
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelType
@@ -32,6 +38,7 @@ from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
 from roomkit.voice.stt.base import STTProvider
 from tests.channel_tasks import settled
+from tests.conformance._clock import VirtualClock
 
 _ONSET = VADEvent(type=VADEventType.SPEECH_START, audio_bytes=b"\x01\x00" * 320)
 _LOUD = AudioFrame(data=(1000).to_bytes(2, "little", signed=True) * 320)  # 20 ms
@@ -80,27 +87,44 @@ class _SlowPartialSTT(STTProvider):
             pass
 
 
-class _RepeatingPartialSTT(STTProvider):
-    """Streaming STT that repeats one partial every 100 ms, as providers do."""
+class _ScriptedSTT(STTProvider):
+    """Streaming STT that says a partial when the test asks.
 
-    def __init__(self, partial: str) -> None:
-        self._partial = partial
+    :meth:`say` returns once the channel has handled the partial: the stream
+    is asked for its next result only when the channel is done with the last.
+    """
+
+    def __init__(self) -> None:
+        self._to_say: asyncio.Queue[str] = asyncio.Queue()
+        self._handled: asyncio.Queue[None] = asyncio.Queue()
 
     @property
     def supports_streaming(self) -> bool:
         return True
 
     async def transcribe(self, audio: Any, *, language: str | None = None) -> TranscriptionResult:
-        return TranscriptionResult(text=self._partial, is_final=True)
+        return TranscriptionResult(text="", is_final=True)
 
     async def transcribe_stream(
         self, audio_stream: AsyncIterator[AudioChunk], *, language: str | None = None
     ) -> AsyncIterator[TranscriptionResult]:
-        async for _ in audio_stream:
+        async for _ in audio_stream:  # the stream opens on its first audio
             break
         while True:
-            await asyncio.sleep(0.1)
-            yield TranscriptionResult(text=self._partial, is_final=False)
+            yield TranscriptionResult(text=await self._to_say.get(), is_final=False)
+            self._handled.put_nowait(None)
+
+    async def say(self, partial: str) -> None:
+        self._to_say.put_nowait(partial)
+        async with asyncio.timeout(2):
+            await self._handled.get()
+
+
+@pytest.fixture
+def clock() -> Iterator[VirtualClock]:
+    clock = VirtualClock()
+    with _clock.installed(clock):
+        yield clock
 
 
 async def _room(
@@ -154,12 +178,19 @@ async def _room(
 
 
 async def _talk(
-    backend: MockVoiceBackend, session: VoiceSession, seconds: float, *, dip_every: int = 0
+    backend: MockVoiceBackend,
+    session: VoiceSession,
+    clock: VirtualClock,
+    frames: int,
+    *,
+    dip_every: int = 0,
 ) -> None:
-    for i in range(int(seconds / 0.02)):
+    """*frames* frames of 20 ms, a quiet one every *dip_every*. The STT gets
+    its first audio with the fifth frame, as the energy check fires."""
+    for i in range(frames):
         dip = dip_every and i % dip_every == dip_every - 1
         await backend.simulate_audio_received(session, _QUIET if dip else _LOUD)
-        await asyncio.sleep(0.02)
+        await clock.advance(20)
 
 
 # The STT loops run as long as their session; everything else the channel
@@ -174,104 +205,106 @@ async def _closed(kit: RoomKit, channel: VoiceChannel) -> None:
     await kit.close()
 
 
-async def _until(predicate: Any, timeout: float = 2.0) -> None:
-    async with asyncio.timeout(timeout):
-        while not predicate():
-            await asyncio.sleep(0.005)
-
-
-# Later than min_speech_ms (50 ms): the words come after the speech is long
-# enough to be judged on its duration.
-_LATE = 0.08
+async def _second_look(clock: VirtualClock) -> None:
+    """Until the channel's second look at the speech waits on the clock."""
+    async with asyncio.timeout(2):
+        while clock.pending() != 1:
+            await asyncio.sleep(0.001)
 
 
 class TestVadMode:
-    async def test_a_slow_backchannel_partial_still_decides(self) -> None:
+    async def test_a_slow_backchannel_partial_still_decides(self, clock: VirtualClock) -> None:
         """The partial lands after min_speech_ms: it is still what decides."""
-        kit, channel, session, backend, seen = await _room(
-            _SlowPartialSTT("uh-huh", delay=_LATE), vad=True
-        )
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(stt, vad=True)
 
         channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
-        await _until(lambda: seen["backchannel"])
+        await _second_look(clock)
+        await clock.advance(80)  # past min_speech_ms (50 ms)
+        await stt.say("uh-huh")
         await _closed(kit, channel)
 
         assert seen["barge_in"] == []
         assert len(seen["backchannel"]) == 1
 
-    async def test_no_words_by_the_cap_judges_on_duration(self) -> None:
+    async def test_no_words_by_the_cap_judges_on_duration(self, clock: VirtualClock) -> None:
         kit, channel, session, backend, seen = await _room(
-            _SlowPartialSTT(None, delay=0), vad=True, transcript_wait_ms=200
+            _ScriptedSTT(), vad=True, transcript_wait_ms=200
         )
 
         channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
-        await asyncio.sleep(0.1)
-        assert seen["barge_in"] == []  # past min_speech_ms, still waiting for words
+        await _second_look(clock)
+        await clock.advance(199)  # past min_speech_ms, still waiting for words
+        assert clock.pending() == 1, "judged before transcript_wait_ms"
 
-        await _until(lambda: seen["barge_in"])
+        await clock.advance(1)
         await _closed(kit, channel)
         assert len(seen["barge_in"]) == 1
 
 
 class TestContinuousMode:
-    async def test_energy_does_not_cut_a_recognized_backchannel(self) -> None:
-        kit, channel, session, backend, seen = await _room(
-            _SlowPartialSTT("uh-huh", delay=_LATE), vad=False
-        )
+    async def test_energy_does_not_cut_a_recognized_backchannel(self, clock: VirtualClock) -> None:
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(stt, vad=False)
 
-        # The energy runs on past the verdict, for more than an energy cut needs.
-        await _talk(backend, session, _LATE + 0.15)
+        # The words come after the speech is long enough to be judged on its
+        # duration (min_speech_ms), and the energy runs on past their verdict
+        # for more than an energy cut needs.
+        await _talk(backend, session, clock, 5)
+        await stt.say("uh-huh")
+        await _talk(backend, session, clock, 6)
         await _closed(kit, channel)
 
         assert seen["barge_in"] == []
         assert len(seen["backchannel"]) == 1
 
-    async def test_a_real_interruption_partial_cuts(self) -> None:
-        kit, channel, session, backend, seen = await _room(
-            _SlowPartialSTT("attends, stop", delay=_LATE), vad=False
-        )
+    async def test_a_real_interruption_partial_cuts(self, clock: VirtualClock) -> None:
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(stt, vad=False)
 
-        await _talk(backend, session, _LATE + 0.06)
-        await _until(lambda: seen["barge_in"])
+        await _talk(backend, session, clock, 5)
+        await stt.say("attends, stop")
         await _closed(kit, channel)
 
         assert len(seen["barge_in"]) == 1
         assert seen["backchannel"] == []
 
-    async def test_energy_without_words_waits_for_the_cap(self) -> None:
+    async def test_energy_without_words_waits_for_the_cap(self, clock: VirtualClock) -> None:
         kit, channel, session, backend, seen = await _room(
-            _SlowPartialSTT(None, delay=0), vad=False, transcript_wait_ms=200
+            _ScriptedSTT(), vad=False, transcript_wait_ms=200
         )
 
-        await _talk(backend, session, 0.12)
+        await _talk(backend, session, clock, 6)
+        await settled(channel, lasting=_STT_LOOPS)
         assert seen["barge_in"] == []  # energy fired and min_speech_ms passed, no words
 
-        await _talk(backend, session, 0.12)
-        await _until(lambda: seen["barge_in"])
+        await _talk(backend, session, clock, 6)  # past transcript_wait_ms
         await _closed(kit, channel)
         assert len(seen["barge_in"]) == 1
 
-    async def test_pauses_between_words_do_not_split_the_utterance(self) -> None:
+    async def test_pauses_between_words_do_not_split_the_utterance(
+        self, clock: VirtualClock
+    ) -> None:
         """A quiet frame ends an energy run, not the utterance: its words and
         its verdict hold, ON_BACKCHANNEL fires once and nothing is cut."""
-        kit, channel, session, backend, seen = await _room(
-            _RepeatingPartialSTT("uh-huh"), vad=False, transcript_wait_ms=200
-        )
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(stt, vad=False, transcript_wait_ms=200)
 
-        await _talk(backend, session, 0.48, dip_every=6)  # four runs, three pauses
+        for _ in range(4):  # four runs, three pauses
+            await _talk(backend, session, clock, 6, dip_every=6)
+            await stt.say("uh-huh")  # repeated, as providers do
         await _closed(kit, channel)
 
         assert len(seen["backchannel"]) == 1
         assert seen["barge_in"] == []
 
-    async def test_transport_barge_in_reads_the_words_heard(self) -> None:
+    async def test_transport_barge_in_reads_the_words_heard(self, clock: VirtualClock) -> None:
+        stt = _ScriptedSTT()
         kit, channel, session, backend, seen = await _room(
-            _RepeatingPartialSTT("uh-huh"),
-            vad=False,
-            capabilities=VoiceCapability.BARGE_IN,
+            stt, vad=False, capabilities=VoiceCapability.BARGE_IN
         )
-        await _talk(backend, session, 0.12)
-        await _until(lambda: seen["backchannel"])
+        await _talk(backend, session, clock, 6)
+        await stt.say("uh-huh")
 
         await backend.simulate_barge_in(session)
         await _closed(kit, channel)
