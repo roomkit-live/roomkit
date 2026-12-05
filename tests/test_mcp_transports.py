@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from roomkit.core.exceptions import ToolFailedError, UnservedToolCallError
-from roomkit.tools.mcp import MCPToolProvider
+from roomkit.tools.mcp import MCPToolProvider, _http_client
 
 pytest.importorskip("mcp.server.mcpserver")
 MCPError = pytest.importorskip("mcp.shared.exceptions").MCPError
@@ -270,6 +270,11 @@ async def test_an_http_server_that_never_answers_is_left_at_the_connect_bound() 
     server = await asyncio.start_server(accept, "127.0.0.1", 0)
     port = server.sockets[0].getsockname()[1]
     provider = MCPToolProvider.from_url(f"http://127.0.0.1:{port}/mcp", connect_timeout=0.05)
+    # The SDK's HTTP client built once before the bound: its first build
+    # imports the HTTP stack, which a fresh environment compiles in more than
+    # the bound (RMK-2529). The bound then measures the connection alone.
+    async with _http_client():
+        pass
     try:
         with pytest.raises(TimeoutError, match="within 0.05 s"):
             await provider.__aenter__()
