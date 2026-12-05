@@ -681,31 +681,47 @@ class TestClosingFromTheOpeningAnnouncement:
     never written.
     """
 
-    async def test_closing_from_the_handler_does_not_recurse(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        # The close waits for the writer's backlog, which waits for the very
-        # announcement the close runs in: that wait ends on the budget.
-        monkeypatch.setattr(activity_module, "DRAIN_TIMEOUT_S", 0.1)
+    @pytest.mark.parametrize("closes", ["the-channel", "the-kit"])
+    async def test_closing_from_the_handler_does_not_recurse(self, closes: str) -> None:
+        # The close does not wait for the writer's backlog: the writer holds
+        # its frames until the announcement the close runs in ends, so they
+        # are audio from before consent, dropped (RMK-2549). The close waited
+        # out its budget for them (DRAIN_TIMEOUT_S, 5 s), the kit's close too,
+        # whatever the kit's grace. A kit sealed by then tells no
+        # recording_started.
         kit, channel, backend, recorder = await _recording_conference()
         failures: list[BaseException] = []
+        told: list[str] = []
+        returned = asyncio.Event()
+
+        @kit.on("recording_started")
+        async def _told(event: object) -> None:
+            told.append("recording_started")
 
         @kit.hook(HookTrigger.ON_RECORDING_STARTED, execution=HookExecution.ASYNC)
         async def _close_it(event: object, ctx: object) -> None:
             try:
-                await channel.close()
+                closing = channel.close() if closes == "the-channel" else kit.close()
+                await asyncio.wait_for(closing, 1.0)
             except BaseException as error:  # noqa: BLE001 — the point is to see it
                 failures.append(error)
+            finally:
+                returned.set()
 
         await backend.simulate_participant_joined(ROOM, "p-alice")
         alice = await backend.simulate_track_published(ROOM, "p-alice")
         await backend.simulate_audio(alice, speech_frame())
+        await asyncio.wait_for(returned.wait(), 10.0)
         await _until(lambda: recorder.results != [] or failures != [], timeout=10.0)
+        for _ in range(20):
+            await asyncio.sleep(0)
 
         assert failures == []
         assert [result.id for result in recorder.results] == [
             handle.id for handle in recorder.handles
         ]
+        assert recorder.chunks == []
+        assert told == ([] if closes == "the-kit" else ["recording_started"])
 
     async def test_the_frame_that_opened_the_recording_is_still_written(self) -> None:
         """The frame waits out the announcement rather than racing it — no

@@ -279,10 +279,13 @@ class TrackWriter:
     async def _aclose(self, timeout: float) -> MediaRecordingResult | None:
         """Run the stages of a close, in order. See :meth:`aclose`."""
         await self._settle_announcement(timeout)
-        try:
-            await _clock.wait_for(self._backlog.join(), timeout)
-        except TimeoutError:
-            self._give_up_on_queued(timeout)
+        if self._closed_from_its_announcement():
+            self._drop_unconsented()
+        else:
+            try:
+                await _clock.wait_for(self._backlog.join(), timeout)
+            except TimeoutError:
+                self._give_up_on_queued(timeout)
         await cancel_and_wait(self._task)
         await self._settle_open(timeout)
         await self._settle_in_flight(timeout)
@@ -547,6 +550,39 @@ class TrackWriter:
     # -------------------------------------------------------------------------
     # Closing
     # -------------------------------------------------------------------------
+
+    def _closed_from_its_announcement(self) -> bool:
+        """Whether this close runs inside the recording's own opening
+        announcement, which has not ended: see :meth:`_settle_announcement`."""
+        announcement = self._announcement
+        return (
+            announcement is not None and not announcement.done() and self._id in _announcing.get()
+        )
+
+    def _drop_unconsented(self) -> None:
+        """Drop the frames queued while the announcement this close runs in
+        is still being heard, and count them as dropped.
+
+        The writer holds every frame until ON_RECORDING_STARTED has been
+        heard (RFC 17.6), and the announcement cannot end before this close
+        does: the queue never drains, and waiting for it spent the whole
+        budget (RMK-2549). Those frames are audio from before consent, which
+        a handler closing the recording refuses, as one refusing at the start
+        does (:meth:`_run`): dropped, never written.
+        """
+        stale = self._backlog.take_ready()
+        if not stale:
+            return
+        self._backlog.discard(len(stale))
+        self._backlog.task_done(len(stale))
+        logger.info(
+            "Conference recording %s (track=%s) is closed from its start announcement; "
+            "the %d frame(s) buffered while it was heard were dropped, and are counted "
+            "as dropped frames",
+            self._handle_id(),
+            self._track.id,
+            len(stale),
+        )
 
     def _give_up_on_queued(self, timeout: float) -> None:
         """Count and announce the frames the flush budget did not reach."""

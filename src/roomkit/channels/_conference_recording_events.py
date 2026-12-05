@@ -23,6 +23,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 
 from roomkit.channels._room_hooks import RoomHooks
+from roomkit.core.exceptions import KitClosedError
 from roomkit.models.enums import HookTrigger
 
 if TYPE_CHECKING:
@@ -179,12 +180,18 @@ class ConferenceRecordingEvents:
         framework event is the cross-channel echo of it; both are ASYNC, so
         neither can refuse a recording that has already been written. A start
         awaits its hooks, the consent point; a stop does not (RFC §9.3).
+
+        A start whose hooks closed the kit is told no further: the close has
+        closed this channel's recordings, and ``recording_started`` would be
+        work resumed into the sealed kit, refused (RFC §12.10.4, RMK-2549).
         """
         framework = self._framework
         if framework is None:
             return
 
         async def reported() -> None:
+            if trigger is HookTrigger.ON_RECORDING_STARTED:
+                framework._refuse_once_sealed()
             await framework._emit_framework_event(
                 framework_event,
                 room_id=room_id,
@@ -194,5 +201,11 @@ class ConferenceRecordingEvents:
 
         try:
             await RoomHooks(framework, room_id).fire(trigger, event, then=reported)
+        except KitClosedError:
+            logger.info(
+                "Conference recording %s: the kit closed during its start announcement; "
+                "recording_started is not told",
+                data.get("id"),
+            )
         except Exception:
             logger.exception("Error announcing conference recording (%s)", trigger.value)
