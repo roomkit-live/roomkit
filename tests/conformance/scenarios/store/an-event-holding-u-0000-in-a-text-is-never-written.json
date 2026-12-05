@@ -5,6 +5,9 @@
   "rules": [
     "§14.3"
   ],
+  "requirements": [
+    "RK-14.3-033"
+  ],
   "notes": "Python: tests/test_store_binding_contract.py::test_a_text_a_store_cannot_keep_is_never_written (RMK-2543, HITL ba05cb9d); roomkit-rs testing::check_conversation_store. Postgres keeps no U+0000, in a text column or a JSON document; the in-memory stores and SQLite kept it. The writes are an add, an add at the next index, two commits (a metadata key, an idempotency key), an update, a change's target written alone, a commit's target and a delivery record; after them the room holds the first event alone, unchanged, and its next index is 1. A lone surrogate, which only a Python text can hold, is the Python test's alone.",
   "steps": [
     {
