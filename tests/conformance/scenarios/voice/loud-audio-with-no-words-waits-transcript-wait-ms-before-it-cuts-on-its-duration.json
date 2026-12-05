@@ -1,14 +1,14 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "voice/loud-audio-with-no-words-waits-transcript-wait-ms-before-it-cuts-on-its-duration",
-  "title": "While the echo guard is open, a run of loud audio with no words yet cuts the reply on its duration only once transcript_wait_ms passed",
+  "title": "While the echo guard is open, a run of loud audio with no words yet cuts the reply on its duration only once its audio lasted transcript_wait_ms",
   "rules": [
     "§12.3.13"
   ],
   "requirements": [
     "RK-12.3.13-035"
   ],
-  "notes": "Continuous mode, IMMEDIATE: five loud frames start the run; 900 ms into it the run still waits, the guard open (the session has played less than echo_guard_ms); by 1100 ms its duration cuts the reply.",
+  "notes": "Continuous mode, IMMEDIATE, frames of 10 ms: five loud frames start the run; the loop then stalls 1100 ms and five more come at once, the run 100 ms of audio: it still waits, the guard open (the session has played less than echo_guard_ms). A run lasts the audio of its frames, never the time they took to arrive. At 900 ms of audio it still waits; by 1100 ms its duration cuts the reply.",
   "requires_features": [
     "voice"
   ],
@@ -73,7 +73,7 @@
     },
     {
       "call": "clock.advance",
-      "ms": 900
+      "ms": 1100
     },
     {
       "call": "voice.feed",
@@ -81,7 +81,8 @@
       "participant_id": "alice",
       "frames": [
         "6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6AM="
-      ]
+      ],
+      "repeat": 5
     },
     {
       "call": "voice.settle",
@@ -99,8 +100,28 @@
       }
     },
     {
-      "call": "clock.advance",
-      "ms": 200
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6AM="
+      ],
+      "repeat": 80
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 0
+          }
+        }
+      }
     },
     {
       "call": "voice.feed",
@@ -108,7 +129,8 @@
       "participant_id": "alice",
       "frames": [
         "6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6AM="
-      ]
+      ],
+      "repeat": 20
     },
     {
       "call": "voice.settle",

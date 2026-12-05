@@ -8,7 +8,7 @@
   "requirements": [
     "RK-12.3.13-033"
   ],
-  "notes": "Continuous mode, the pipeline's canceller ending the playback as soon as it was sent. The utterance's partial is the first reply's echo, and its stream never closes it. 10.5 s after that playback ended, a run of loud audio over the next reply finds no words: it waits transcript_wait_ms, as a run without words does, then cuts on its duration. Words left over would have cut it at once: they are no echo of the next reply. The timeline holds the reply the run cut, no turn of the user's.",
+  "notes": "Continuous mode, the pipeline's canceller ending the playback as soon as it was sent. The utterance's partial is the first reply's echo, and its stream never closes it. 10.5 s after that playback ended, a run of loud audio over the next reply finds no words: it waits until its audio lasted transcript_wait_ms, as a run without words does (five frames of 20 ms: it waits; fifty more, 1100 ms in all: it cuts), then cuts on its duration. Words left over would have cut it at once: they are no echo of the next reply. The timeline holds the reply the run cut, no turn of the user's.",
   "requires_features": [
     "voice"
   ],
@@ -125,16 +125,13 @@
       }
     },
     {
-      "call": "clock.advance",
-      "ms": 1100
-    },
-    {
       "call": "voice.feed",
       "channel_id": "phone",
       "participant_id": "alice",
       "frames": [
         "6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoA+gD6APoAw=="
-      ]
+      ],
+      "repeat": 50
     },
     {
       "call": "voice.settle",
