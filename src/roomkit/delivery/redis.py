@@ -35,6 +35,7 @@ from roomkit.delivery.base import (
     retry_delay,
 )
 from roomkit.delivery.worker import run_worker_loop
+from roomkit.store.base import refuse_negative
 
 if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
@@ -332,6 +333,10 @@ class RedisDeliveryBackend(DeliveryBackend):
         return int(queued) + int(waiting)
 
     async def get_dead_letter_items(self, limit: int = 50) -> list[DeliveryItem]:
+        refuse_negative(limit=limit)
+        if limit == 0:
+            # redis-py refuses a count of 0; none is what the other backends list.
+            return []
         entries = await self._client.xrevrange(self._dl_key, "+", "-", count=limit)
         items: list[DeliveryItem] = []
         for _entry_id, fields in entries:

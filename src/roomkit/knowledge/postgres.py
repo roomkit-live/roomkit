@@ -27,6 +27,7 @@ from uuid import uuid4
 
 from roomkit.knowledge.base import KnowledgeResult, KnowledgeSource
 from roomkit.store._withheld import values_withheld
+from roomkit.store.base import refuse_negative
 
 logger = logging.getLogger("roomkit.knowledge.postgres")
 
@@ -150,8 +151,10 @@ class PostgresKnowledgeSource(KnowledgeSource):
             ValueError: the database refuses one of its values (a lone
                 surrogate in the query or the room id): named by the
                 document and the SQLSTATE, never the value, as the stores'
-                reads refuse it (RFC §14.3).
+                reads refuse it (RFC §14.3); a negative *limit*, before
+                anything is read, as by every read taking one.
         """
+        refuse_negative(limit=limit)
         pool = self._ensure_pool()
         async with pool.acquire(timeout=self._acquire_timeout) as conn:
             with values_withheld("a document", self._asyncpg.DataError):

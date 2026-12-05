@@ -56,7 +56,10 @@ class KnowledgeSource(ABC):
         Args:
             query: The search query text.
             room_id: Optional room scope for filtering results.
-            limit: Maximum number of results to return.
+            limit: Maximum number of results to return; a negative one is
+                refused before anything is read
+                (:func:`~roomkit.store.base.refuse_negative`), as by every
+                read taking one.
 
         Returns:
             A list of :class:`KnowledgeResult` ordered by relevance.

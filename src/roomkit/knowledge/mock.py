@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from roomkit.knowledge.base import KnowledgeResult, KnowledgeSource
+from roomkit.store.base import refuse_negative
 
 
 @dataclass
@@ -50,6 +51,7 @@ class MockKnowledgeSource(KnowledgeSource):
         room_id: str | None = None,
         limit: int = 5,
     ) -> list[KnowledgeResult]:
+        refuse_negative(limit=limit)
         self.search_calls.append(_SearchCall(query=query, room_id=room_id, limit=limit))
         return list(self._results[:limit])
 

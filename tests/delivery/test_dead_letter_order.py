@@ -46,3 +46,22 @@ async def test_the_most_recent_dead_letters_come_first(backend: DeliveryBackend)
     newest = await backend.get_dead_letter_items(limit=3)
 
     assert [item.content for item in newest] == ["msg-4", "msg-3", "msg-2"]
+
+
+async def test_a_negative_limit_is_refused(backend: DeliveryBackend) -> None:
+    """Refused before anything is read, as a store's read refuses it
+    (RMK-2582): the in-memory backend raised islice's own ValueError, Redis
+    redis-py's DataError (RMK-2586)."""
+    with pytest.raises(ValueError) as refused:
+        await backend.get_dead_letter_items(limit=-1)
+    assert str(refused.value) == "limit must not be negative, got -1"
+
+
+async def test_a_limit_of_zero_lists_none(backend: DeliveryBackend) -> None:
+    """Redis raised redis-py's DataError for a count of 0, where the
+    in-memory backend listed none (RMK-2586)."""
+    await backend.enqueue(DeliveryItem(room_id="r1", content="msg"))
+    [item] = await backend.dequeue("w1", timeout=1.0)
+    await backend.dead_letter(item.id, "error")
+
+    assert await backend.get_dead_letter_items(limit=0) == []

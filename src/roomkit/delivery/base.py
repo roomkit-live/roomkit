@@ -129,7 +129,9 @@ class DeliveryBackend(ABC):
     @abstractmethod
     async def get_dead_letter_items(self, limit: int = 50) -> list[DeliveryItem]:
         """Return up to *limit* items of the dead-letter queue, the most
-        recently dead-lettered first."""
+        recently dead-lettered first. A negative *limit* is refused before
+        anything is read (:func:`~roomkit.store.base.refuse_negative`), as
+        by every read taking one."""
 
     # -- Lifecycle (optional overrides) -----------------------------------
 

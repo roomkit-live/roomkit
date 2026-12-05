@@ -36,6 +36,17 @@ class TestCompletedTaskCache:
         result = cache.get("room-1", "agent-a", "search for cats")
         assert result == {"status": "done"}
 
+    def test_a_negative_limit_is_refused(self) -> None:
+        """Refused before anything is read, as a store's read refuses it
+        (RMK-2582): the cache sliced with it, every task but the oldest
+        (RMK-2586)."""
+        cache = CompletedTaskCache()
+        cache.put("r1", "a1", "first", {"ok": True})
+        cache.put("r1", "a1", "second", {"ok": True})
+        with pytest.raises(ValueError) as refused:
+            cache.recent_context("r1", limit=-1)
+        assert str(refused.value) == "limit must not be negative, got -1"
+
     def test_get_returns_none_when_missing(self) -> None:
         cache = CompletedTaskCache()
         assert cache.get("room-1", "agent-a", "unknown task") is None

@@ -21,6 +21,7 @@ from roomkit.delivery.base import (
     retry_delay,
 )
 from roomkit.delivery.worker import run_worker_loop
+from roomkit.store.base import refuse_negative
 
 if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
@@ -176,6 +177,7 @@ class InMemoryDeliveryBackend(DeliveryBackend):
         return self._queue.qsize() + len(self._delayed)
 
     async def get_dead_letter_items(self, limit: int = 50) -> list[DeliveryItem]:
+        refuse_negative(limit=limit)
         return list(islice(reversed(self._dead_letter), limit))
 
     # -- Lifecycle --------------------------------------------------------

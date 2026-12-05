@@ -19,6 +19,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from roomkit import _clock
+from roomkit.store.base import refuse_negative
 
 
 @dataclass(frozen=True)
@@ -151,8 +152,11 @@ class CompletedTaskCache:
 
         Returns task descriptions from newest to oldest, up to *limit*, each
         once, whatever its case and outer spaces, however many times it ran.
-        Expired entries are skipped.
+        Expired entries are skipped. A negative *limit* is refused before
+        anything is read (:func:`~roomkit.store.base.refuse_negative`), as
+        by every read taking one.
         """
+        refuse_negative(limit=limit)
         return self._recent(room_id, limit)
 
     def _recent_of(self, room_id: str, caller: str, limit: int) -> list[str]:
