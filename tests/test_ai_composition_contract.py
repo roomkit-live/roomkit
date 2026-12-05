@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 import pytest
 
 from roomkit import AIChannel, RoomKit
+from roomkit.channels._mark_copies import compile_mark_patterns
 from roomkit.models.steering import Cancel
 from roomkit.providers.ai import (
     AIContext,
@@ -80,6 +81,10 @@ async def test_interrupted_composition_closes_on_the_public_bus(cancel: bool) ->
         thinking_coalesce_ms=0,
         tool_loop_timeout_seconds=5 if cancel else 0.05,
     )
+    # The waits below measure the turn, not the cold compilation of the mark
+    # patterns its channel's attach runs, which takes most of their bound
+    # (RMK-2556).
+    await compile_mark_patterns()
     turn = asyncio.create_task(_run_turn(kit, ai))
     try:
         await asyncio.wait_for(ready.wait(), 2)
@@ -143,6 +148,8 @@ async def test_abandoned_composition_closes_on_the_public_bus(later_thinking: bo
     kit = RoomKit()
     ai = AIChannel("ai1", provider=Provider(streaming=True), thinking_coalesce_ms=0)
     await kit.realtime.subscribe_to_room("r1", record)
+    # As above: the waits measure the turn, not the cold compilation.
+    await compile_mark_patterns()
     turn = asyncio.create_task(_run_turn(kit, ai))
     try:
         await asyncio.wait_for(opened.wait(), 2)
