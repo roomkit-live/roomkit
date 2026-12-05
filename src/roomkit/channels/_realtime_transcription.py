@@ -14,6 +14,7 @@ from roomkit.core._reentrance import within_turn
 from roomkit.core.exceptions import ChannelNotFoundError, KitClosedError
 from roomkit.models.enums import HookTrigger
 from roomkit.models.event import TextContent
+from roomkit.telemetry.redaction import log_content
 from roomkit.voice.base import VoiceSessionState
 from roomkit.voice.realtime._answer_depth import AnswerDepth
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
@@ -329,10 +330,12 @@ class RealtimeTranscriptionMixin:
         """
         assert self._framework is not None
         participant_id = session.participant_id if role == "user" else None
-        logger.info(
-            "Emitting transcription as RoomEvent: role=%s, text=%s",
+        log_content(
+            logger,
+            logging.INFO,
+            "Emitting transcription as RoomEvent: role=%s",
             role,
-            final_text,
+            content=final_text,
         )
         created_at = None
         if role == "user":

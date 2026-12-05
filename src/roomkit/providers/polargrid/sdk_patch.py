@@ -34,6 +34,8 @@ from typing import Any
 
 from pydantic import ValidationError as PydanticValidationError
 
+from roomkit.telemetry.redaction import redact
+
 logger = logging.getLogger("roomkit.providers.polargrid")
 
 
@@ -52,7 +54,7 @@ def _chunk(sdk: ModuleType, raw: dict[str, Any]) -> Any | None:
     try:
         return sdk.ChatCompletionChunk(**raw)
     except PydanticValidationError:
-        logger.debug("PolarGrid stream line skipped: %s", raw)
+        logger.debug("PolarGrid stream line skipped: %s", redact(raw))
         return None
 
 

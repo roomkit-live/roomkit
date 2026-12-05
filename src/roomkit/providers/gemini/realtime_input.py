@@ -16,6 +16,7 @@ from roomkit._provider_marks import CONTEXT_UPDATE_MARK, SAID_BEFORE_MARK
 from roomkit._text import fence, open_frame
 from roomkit.providers.gemini.realtime_config import genai_types
 from roomkit.providers.gemini.realtime_state import _GeminiSessionState
+from roomkit.telemetry.redaction import redact
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
@@ -214,14 +215,14 @@ class GeminiLiveInputMixin(RealtimeVoiceProvider):
             )
         logger.debug(
             "inject_text session %s: role=%s (original=%s), silent=%s, "
-            "realtime=%s, len=%d, preview=%.200s",
+            "realtime=%s, len=%d, preview=%s",
             state.session.id,
             effective_role,
             role,
             silent,
             state.realtime_input_sent,
             len(text),
-            text,
+            redact(text[:200]),
         )
 
         if not state.realtime_input_sent:

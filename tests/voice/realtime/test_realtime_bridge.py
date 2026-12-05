@@ -241,6 +241,15 @@ def _call(name: str = "call-1") -> VoiceSession:
     return VoiceSession(id=name, room_id="r", participant_id="p", channel_id="voice")
 
 
+_CALLER = "+15145550123"  # a caller's number reaches no record above DEBUG (RMK-2589)
+
+
+def _call_from_a_number() -> VoiceSession:
+    call = _call()
+    call.metadata["caller"] = _CALLER
+    return call
+
+
 async def _connect_hung_up_meanwhile(
     bridge: RealtimeAVBridge, provider: _GatedProvider, backend: MockVoiceBackend
 ) -> tuple[asyncio.Task[VoiceSession], asyncio.Event]:
@@ -2098,7 +2107,8 @@ class TestRealtimeAVBridgeIncomingCall:
         """A call answered after close(), or whose connect fails, is
         declined: hung up, logged at INFO, never handed to ``on_call``.
         Left up, its caller heard silence, and the backend logged an
-        ERROR. A failed hang-up is logged as a warning."""
+        ERROR. A failed hang-up is logged as a warning. The caller's number
+        is in none of those records."""
         caplog.set_level(logging.INFO)
         provider = _GatedProvider(
             connect_error=ConnectionError("handshake refused")
@@ -2113,12 +2123,13 @@ class TestRealtimeAVBridgeIncomingCall:
         if refusal == "closed":
             await bridge.close()
 
-        await asyncio.wait_for(backend.answer(_call()), 1)
+        await asyncio.wait_for(backend.answer(_call_from_a_number()), 1)
         await bridge.close()
 
         assert [c.args["session_id"] for c in backend.calls if c.method == "disconnect"] == [
             "call-1"
         ]
+        assert _CALLER not in caplog.text
         assert handed == []
         declined = [r for r in caplog.records if "declined the call" in r.getMessage()]
         assert [r.levelno for r in declined] == [logging.INFO]
@@ -2126,17 +2137,24 @@ class TestRealtimeAVBridgeIncomingCall:
         failed_hang_up = "hanging up the declined call" in caplog.text
         assert failed_hang_up is hang_up_fails
 
-    async def test_a_call_the_bridge_connects_is_handed_to_on_call(self) -> None:
-        """A call the bridge connects is handed to ``on_call`` and stays up."""
+    async def test_a_call_the_bridge_connects_is_handed_to_on_call(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A call the bridge connects is handed to ``on_call`` and stays up;
+        its INFO records name the call, not its caller's number."""
+        caplog.set_level(logging.INFO)
         backend = _AnsweringBackend()
         handed: list[str] = []
         bridge = RealtimeAVBridge(_GatedProvider(), backend, on_call=lambda s: handed.append(s.id))
 
-        await asyncio.wait_for(backend.answer(_call()), 1)
+        await asyncio.wait_for(backend.answer(_call_from_a_number()), 1)
 
         assert handed == ["call-1"]
         assert not [c for c in backend.calls if c.method == "disconnect"]
         await bridge.close()
+        connected = [r.getMessage() for r in caplog.records if "Bridge connected" in r.msg]
+        assert len(connected) == 1
+        assert _CALLER not in caplog.text
 
     async def test_a_handler_cancelled_while_the_call_connects_hangs_nothing_up(self) -> None:
         """A cancellation of the handler is no refusal: it propagates,

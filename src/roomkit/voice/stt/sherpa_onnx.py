@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar
 
 from roomkit.local_models import SHERPA_ONNX_STT, FromLocalModel
+from roomkit.telemetry.redaction import redact
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.stt.base import STTProvider
 
@@ -352,9 +353,9 @@ class SherpaOnnxSTTProvider(STTProvider):
                 if text and text != last_text:
                     is_endpoint = recognizer.is_endpoint(stream)
                     if is_endpoint:
-                        logger.debug("STT stream endpoint: text=%r", text)
+                        logger.debug("STT stream endpoint: text=%s", redact(text))
                     else:
-                        logger.debug("STT stream partial: text=%r", text)
+                        logger.debug("STT stream partial: text=%s", redact(text))
                     yield TranscriptionResult(
                         text=text,
                         is_final=is_endpoint,
@@ -377,9 +378,9 @@ class SherpaOnnxSTTProvider(STTProvider):
 
         final_text = await asyncio.to_thread(_finalize)
         logger.debug(
-            "STT stream finalize: text=%r last_text=%r",
-            final_text,
-            last_text,
+            "STT stream finalize: text=%s last_text=%s",
+            redact(final_text),
+            redact(last_text),
         )
         if final_text:
             yield TranscriptionResult(text=final_text, is_final=True)

@@ -33,6 +33,7 @@ from aiortc import (
 from aiortc.contrib.media import AudioFrame, VideoFrame  # type: ignore
 from aiortc.mediastreams import VIDEO_CLOCK_RATE, VIDEO_TIME_BASE, MediaStreamError
 from numpy import typing as npt
+from roomkit.telemetry.redaction import redact
 
 from .utils import (
     AdditionalOutputs,
@@ -368,7 +369,7 @@ class StreamHandlerBase(ABC):
         """
         if self.channel:
             self.channel.send(msg)
-            logger.debug("Sent msg %s", msg)
+            logger.debug("Sent msg %s", redact(msg))
 
     def send_message_sync(self, msg: str):
         """
@@ -381,7 +382,7 @@ class StreamHandlerBase(ABC):
         """
         try:
             asyncio.run_coroutine_threadsafe(self.send_message(msg), self.loop).result()
-            logger.debug("Sent msg %s", msg)
+            logger.debug("Sent msg %s", redact(msg))
         except Exception as e:
             logger.debug("Exception sending msg %s", e)
 
@@ -392,7 +393,7 @@ class StreamHandlerBase(ABC):
         Args:
             args: A list of arguments.
         """
-        logger.debug("setting args in audio callback %s", args)
+        logger.debug("setting args in audio callback %s", redact(args))
         if not isinstance(args, list):
             raise TypeError("args must be a list")
         if not args:

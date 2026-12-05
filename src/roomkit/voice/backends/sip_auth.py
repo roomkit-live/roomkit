@@ -9,6 +9,7 @@ import time
 from collections.abc import Awaitable, Callable
 from typing import Any, Protocol, runtime_checkable
 
+from roomkit.telemetry.redaction import redact
 from roomkit.voice.backends._sip_types import NONCE_TTL, compute_digest, logger, resolve_local_ip
 
 # Sweep expired nonces only once the set is this large. Each entry is a hex
@@ -198,7 +199,8 @@ class SIPAuthMixin:
             try:
                 password = self._auth_resolver(username)
             except Exception:
-                logger.exception("SIP auth resolver raised for username=%s", username)
+                logger.exception("SIP auth resolver raised for call_id=%s", call.call_id)
+                logger.debug("SIP auth resolver raised for %s", redact(username))
                 password = None
         if password is None and self._auth_users:
             password = self._auth_users.get(username)
@@ -216,7 +218,8 @@ class SIPAuthMixin:
             call.reject(403, "Forbidden")
             return False
 
-        logger.info("SIP INVITE authenticated: user=%s, call_id=%s", username, call.call_id)
+        logger.info("SIP INVITE authenticated: call_id=%s", call.call_id)
+        logger.debug("SIP INVITE %s authenticated as %s", call.call_id, redact(username))
         return True
 
     def _send_auth_challenge(self, call: Any) -> None:

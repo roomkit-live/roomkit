@@ -12,6 +12,7 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
+import logging
 from dataclasses import replace
 from types import SimpleNamespace
 from typing import Any
@@ -675,6 +676,29 @@ class TestDelegation:
 
         await provider.submit_tool_result(session, "call_1", "{}")
         assert len(ws.of_type("response.create")) == 1
+
+    async def test_an_unnamed_call_s_arguments_reach_no_record_above_debug(
+        self, session: VoiceSession, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """A function call item without a name is handed on all the same; the
+        warning names the item's id and type, and its arguments, which can
+        carry what the user said, go to DEBUG through redact() (RMK-2589)."""
+        provider = _provider(delegation=HostedReasoning(model="gpt-5.6-terra"))
+        recorder = _Recorder(provider)
+        ws, _ = await _connect(provider, session, tools=[TOOL])
+        unnamed = _function_call("call_1", "", '{"note": "meet me at Zanzibar"}')
+        unnamed["event"]["item"]["id"] = "item_7"
+
+        with caplog.at_level(logging.DEBUG, logger="roomkit"):
+            ws.push(_response_event({"type": "response.created"}))
+            ws.push(unnamed)
+            await _settle()
+
+        assert [call_id for call_id, *_ in recorder.tools] == ["call_1"]
+        above_debug = [r.getMessage() for r in caplog.records if r.levelno > logging.DEBUG]
+        assert [m for m in above_debug if "Zanzibar" in m] == []
+        assert any("item_7" in m and "without a name" in m for m in above_debug), above_debug
+        await provider.disconnect(session)
 
     async def test_text_only_response_needs_no_continuation(self, session: VoiceSession) -> None:
         provider = _provider(delegation=HostedReasoning(model="gpt-5.6-terra"))

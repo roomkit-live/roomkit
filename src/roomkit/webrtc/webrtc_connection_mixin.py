@@ -28,6 +28,7 @@ from aiortc import (
 from aiortc.contrib.media import MediaRelay  # type: ignore
 from anyio.to_thread import run_sync
 from fastapi.responses import JSONResponse
+from roomkit.telemetry.redaction import redact
 
 from .tracks import (
     AudioCallback,
@@ -489,7 +490,7 @@ class WebRTCConnectionMixin:
 
             @channel.on("message")
             def _(message):
-                logger.debug(f"Received message: {message}")
+                logger.debug("Received message: %s", redact(message))
                 if channel.readyState == "open":
                     channel.send(create_message("log", data=f"Server received: {message}"))
 

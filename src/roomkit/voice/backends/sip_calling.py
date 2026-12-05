@@ -11,6 +11,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from roomkit.core.task_utils import _finish_cleanup, log_task_exception
 from roomkit.models.trace import ProtocolTrace
+from roomkit.telemetry.redaction import redact
 from roomkit.voice.backends._sip_types import (
     CODEC_INFO,
     PT_PCMU,
@@ -366,11 +367,11 @@ class SIPCallingMixin:
         session_id = call.session_id or call.call_id
         if session_id in self._session_states or session_id in self._reserved_session_ids:
             logger.warning(
-                "Rejecting INVITE: session id %s is already in use (call_id=%s, from=%s)",
+                "Rejecting INVITE: session id %s is already in use (call_id=%s)",
                 session_id,
                 call.call_id,
-                call.caller,
             )
+            logger.debug("The rejected INVITE %s came from %s", call.call_id, redact(call.caller))
             call.reject(486, "Busy Here")
             return None
         self._reserved_session_ids.add(session_id)
@@ -962,10 +963,9 @@ class SIPCallingMixin:
                         )
 
             logger.info(
-                "SIP outbound call established: session=%s, to=%s, call_id=%s, "
+                "SIP outbound call established: session=%s, call_id=%s, "
                 "local_rtp=%s:%d, remote_rtp=%s:%d, codec=%s(%dHz), clock=%dHz",
                 session.id,
-                to_uri,
                 out_call.call_id,
                 bind_ip,
                 rtp_port,
@@ -975,6 +975,7 @@ class SIPCallingMixin:
                 actual_codec_rate,
                 actual_clock_rate,
             )
+            logger.debug("SIP outbound call %s went to %s", out_call.call_id, redact(to_uri))
 
             if self._trace_emitter is not None:
                 self._trace_emitter(

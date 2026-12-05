@@ -6,14 +6,24 @@ import asyncio
 import base64
 import contextlib
 import json
+import logging
 import sys
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from roomkit import content_logging_enabled, set_content_logging
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from tests.private_module import load_private_copy
+
+
+@pytest.fixture
+def content_logging_off():
+    original = content_logging_enabled()
+    set_content_logging(False)
+    yield
+    set_content_logging(original)
 
 
 def _make_session(sid: str = "s1") -> VoiceSession:
@@ -918,7 +928,11 @@ class TestOpenAIRealtimeProvider:
         )
         assert transcriptions == [("Hello", "assistant", False)]
 
-    async def test_handle_user_transcription_completed(self):
+    @pytest.mark.usefixtures("content_logging_off")
+    async def test_handle_user_transcription_completed(self, caplog: pytest.LogCaptureFixture):
+        """The transcript reaches the callback; with content logging off, the
+        DEBUG dump of the server event holds its length, not its words
+        (RMK-2589)."""
         mod = _load_provider()
         provider, _, session = _make_connected_provider(mod)
 
@@ -927,14 +941,20 @@ class TestOpenAIRealtimeProvider:
             lambda s, text, role, final: transcriptions.append((text, role, final))
         )
 
-        await provider._handle_server_event(
-            session,
-            {
-                "type": "conversation.item.input_audio_transcription.completed",
-                "transcript": "What is the weather?",
-            },
-        )
-        assert transcriptions == [("What is the weather?", "user", True)]
+        with caplog.at_level(logging.DEBUG, logger="roomkit"):
+            await provider._handle_server_event(
+                session,
+                {
+                    "type": "conversation.item.input_audio_transcription.completed",
+                    "transcript": "What is the weather in Zanzibar?",
+                },
+            )
+        assert transcriptions == [("What is the weather in Zanzibar?", "user", True)]
+        assert "Zanzibar" not in caplog.text
+        assert any(
+            "conversation.item.input_audio_transcription.completed <redacted:" in r.getMessage()
+            for r in caplog.records
+        ), caplog.text
 
     async def test_handle_assistant_transcription_done(self):
         mod = _load_provider()

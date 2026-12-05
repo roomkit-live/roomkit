@@ -35,6 +35,7 @@ from roomkit.realtime.base import EphemeralEvent, EphemeralEventType
 from roomkit.tasks._room_tasks import HOST_REACH, why_not_cancelled
 from roomkit.tasks.background import BACKGROUND_TOOL
 from roomkit.tasks.status import room_task_lines
+from roomkit.telemetry.redaction import redact
 
 if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
@@ -213,7 +214,8 @@ class DiscussionConsole:
             else:
                 await self.say(text)
         except Exception as exc:
-            logger.exception("The console could not handle %r", text)
+            logger.exception("The console could not handle what was typed (%d chars)", len(text))
+            logger.debug("The console could not handle: %s", redact(text))
             self.view.note(f"failed: {type(exc).__name__}: {exc}")
 
     async def _command(self, line: str) -> None:

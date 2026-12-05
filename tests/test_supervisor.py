@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock, patch
 
@@ -939,6 +940,17 @@ class TestParseVerdict:
         assert v["approved"] is False
         assert v["next_task"] is None
         assert v["feedback"]  # tells the worker what to redo
+
+    def test_a_review_s_words_reach_no_record_above_debug(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # The warning says the review was unreadable, with its length; the
+        # review's words go to DEBUG through redact() (RMK-2589).
+        with caplog.at_level(logging.DEBUG, logger="roomkit.orchestration"):
+            _parse_verdict("Looks good to me, Zanzibar!")
+
+        above_debug = [r.getMessage() for r in caplog.records if r.levelno > logging.DEBUG]
+        assert above_debug == ["No supervisor verdict; rejecting by default (27 chars)"]
 
 
 class TestReviewUsesTheVerdictTool:

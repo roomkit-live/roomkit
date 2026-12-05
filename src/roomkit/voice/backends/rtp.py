@@ -32,6 +32,7 @@ from collections.abc import AsyncIterator, Callable
 from typing import Any
 
 from roomkit.core.task_utils import await_interruptible
+from roomkit.telemetry.redaction import log_content
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.base import (
     AudioReceivedCallback,
@@ -377,7 +378,7 @@ class RTPVoiceBackend(VoiceBackend):
     ) -> None:
         """Log transcription text (no UI channel in RTP mode)."""
         label = "User" if role == "user" else "Assistant"
-        logger.info("[%s] %s", label, text)
+        log_content(logger, logging.INFO, "[%s] transcription", label, content=text)
 
     # -------------------------------------------------------------------------
     # Callbacks

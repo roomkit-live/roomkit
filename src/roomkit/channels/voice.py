@@ -42,6 +42,7 @@ from roomkit.models.enums import (
     HookTrigger,
     Visibility,
 )
+from roomkit.telemetry.redaction import log_content
 from roomkit.voice.base import VoiceCapability
 from roomkit.voice.bridge import AudioBridge, AudioBridgeConfig, BridgeFrameFilter
 from roomkit.voice.interruption import InterruptionConfig, InterruptionDecision
@@ -1967,7 +1968,13 @@ class VoiceChannel(
                 # between must see the user's turn, not echo to discard.
                 self._suppressed_sessions.discard(session.id)
             self._cancel_barge_in_confirmation(session.id)
-            logger.info("Barge-in on held transcript %r (session %s)", text, session.id)
+            log_content(
+                logger,
+                logging.INFO,
+                "Barge-in on held transcript (session %s)",
+                session.id,
+                content=text,
+            )
             self._schedule(
                 self._cut_in(session, playback, room_id, restart_stt=False),
                 name=f"barge_in:{session.id}",
@@ -2002,7 +2009,13 @@ class VoiceChannel(
         )
         if decision.should_interrupt:
             self._cancel_barge_in_confirmation(session.id)
-            logger.info("Barge-in on the turn's words %r (session %s)", text, session.id)
+            log_content(
+                logger,
+                logging.INFO,
+                "Barge-in on the turn's words (session %s)",
+                session.id,
+                content=text,
+            )
             self._schedule(
                 self._handle_barge_in(session, playback, room_id),
                 name=f"barge_in:{session.id}",
@@ -2259,7 +2272,13 @@ class VoiceChannel(
                 first = self._echo_bursts.get(session_id) is not playback
                 self._echo_bursts[session_id] = playback
             if first:  # once per utterance: the energy path asks at every frame
-                logger.info("Taken for the response's echo: %r (pos=%dms)", speech_text, played)
+                log_content(
+                    logger,
+                    logging.INFO,
+                    "Taken for the response's echo (pos=%dms)",
+                    played,
+                    content=speech_text,
+                )
         return decision
 
     def _note_pending_words(

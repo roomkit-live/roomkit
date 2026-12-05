@@ -15,6 +15,7 @@ sites log at DEBUG level, so the log level is a second gate.
 
 from __future__ import annotations
 
+import logging
 import os
 from urllib.parse import urlsplit, urlunsplit
 
@@ -46,6 +47,23 @@ def redact(value: object) -> str:
     if _content_logging:
         return text
     return f"<redacted:{len(text)} chars>"
+
+
+def log_content(
+    logger: logging.Logger, level: int, message: str, *args: object, content: object
+) -> None:
+    """Log *message* at *level* with the length of *content*, never
+    *content* itself, which goes to DEBUG through :func:`redact`: what a
+    person said or an agent wrote reaches no record above DEBUG, and one at
+    DEBUG only with content logging enabled (RMK-2589). The records name
+    the caller's line."""
+    if content is None:
+        size = "<none>"
+    else:
+        size = f"{len(content if isinstance(content, str) else str(content))} chars"
+    logger.log(level, f"{message} ({size})", *args, stacklevel=2)
+    if logger.isEnabledFor(logging.DEBUG):
+        logger.debug(f"{message}: %s", *args, redact(content), stacklevel=2)
 
 
 def safe_url(url: str) -> str:

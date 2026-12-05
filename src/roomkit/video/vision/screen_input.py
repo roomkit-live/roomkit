@@ -38,7 +38,7 @@ from typing import TYPE_CHECKING, Any
 from roomkit._text import quoted
 from roomkit.core.exceptions import UnservedToolCallError
 from roomkit.providers.ai.response_schema import ResponseSchemaError
-from roomkit.telemetry.redaction import redact
+from roomkit.telemetry.redaction import log_content, redact
 from roomkit.video.vision.screen_tool import capture_screen_frame
 
 if TYPE_CHECKING:
@@ -324,7 +324,7 @@ def _parse_json_response(text: str) -> dict[str, Any] | None:
             found,
             cx_match.group(1),
             cy_match.group(1),
-            label,
+            redact(label),
         )
         return {
             "found": found,
@@ -354,10 +354,12 @@ async def _locate(vision: VisionProvider, frame: Any, prompt: str) -> dict[str, 
         return json.loads(result.description)
     result = await vision.analyze_frame(frame, prompt=prompt)
     raw = result.description or ""
-    logger.debug("Vision locate raw: %s", raw[:500])
+    logger.debug("Vision locate raw: %s", redact(raw[:500]))
     parsed = _parse_json_response(raw)
     if parsed is None:
-        logger.warning("Vision locate answer has no locate document: %s", raw[:300])
+        log_content(
+            logger, logging.WARNING, "Vision locate answer has no locate document", content=raw
+        )
     return parsed
 
 
@@ -378,7 +380,8 @@ async def _find_element(
     prompt = _locate_prompt(element, frame.width, frame.height)
     parsed = await _locate(vision, frame, prompt)
     if parsed is None or not parsed.get("found"):
-        logger.warning("Element not found: %s (answer: %s)", element, str(parsed)[:300])
+        log_content(logger, logging.WARNING, "Element not found", content=element)
+        logger.debug("Element not found, the answer: %s", redact(str(parsed)[:300]))
         return None
 
     parsed = _denormalize(parsed, frame.width, frame.height)
@@ -396,25 +399,29 @@ async def _find_element(
     else:
         cx, cy = int(parsed["cx"]), int(parsed["cy"])
 
-    logger.info(
-        "locate '%s': center=(%d,%d) box=%s (img %dx%d)",
-        element,
+    log_content(
+        logger,
+        logging.INFO,
+        "locate: center=(%d,%d) box=%s (img %dx%d)",
         cx,
         cy,
         box,
         frame.width,
         frame.height,
+        content=element,
     )
 
     # Reject coordinates outside the captured image bounds
     if cx < 0 or cx >= frame.width or cy < 0 or cy >= frame.height:
-        logger.warning(
-            "locate '%s': coordinates (%d,%d) outside image bounds (%dx%d)",
-            element,
+        log_content(
+            logger,
+            logging.WARNING,
+            "locate: coordinates (%d,%d) outside image bounds (%dx%d)",
             cx,
             cy,
             frame.width,
             frame.height,
+            content=element,
         )
         return None
 
@@ -422,15 +429,17 @@ async def _find_element(
     screen_x = int(cx * scale_x)
     screen_y = int(cy * scale_y)
 
-    logger.info(
-        "click_element(%s) → img(%d,%d) → screen(%d,%d) label=%s",
-        element,
+    log_content(
+        logger,
+        logging.INFO,
+        "click_element → img(%d,%d) → screen(%d,%d)",
         cx,
         cy,
         screen_x,
         screen_y,
-        parsed.get("label", ""),
+        content=element,
     )
+    logger.debug("click_element label: %s", redact(str(parsed.get("label", ""))))
     return screen_x, screen_y
 
 
@@ -614,11 +623,13 @@ class ScreenInputTools:
         button = args.get("button", "left")
         double = args.get("double", False)
 
-        logger.info(
-            "click_element(%r, button=%s, double=%s)",
-            element,
+        log_content(
+            logger,
+            logging.INFO,
+            "click_element(button=%s, double=%s)",
             button,
             double,
+            content=element,
         )
         coords = await _find_element(self._vision, element, self._monitor)
         if coords is None:

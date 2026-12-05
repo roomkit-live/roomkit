@@ -905,22 +905,32 @@ class TestSessionIdFixation:
     """
 
     async def test_second_invite_on_a_live_session_id_is_refused(
-        self, backend: Any, mock_rtp_bridge: MagicMock
+        self, backend: Any, mock_rtp_bridge: MagicMock, caplog: pytest.LogCaptureFixture
     ) -> None:
+        """The second INVITE is refused; its WARNING names the session and
+        the call, and its caller's address, which can be a number, reaches
+        no record above DEBUG (RMK-2589)."""
         victim = _make_mock_incoming_call(call_id="call-1", session_id="caller-123")
-        attacker = _make_mock_incoming_call(call_id="call-2", session_id="caller-123")
+        attacker = _make_mock_incoming_call(
+            call_id="call-2", session_id="caller-123", caller="sip:+15145550123@pbx.example"
+        )
 
         await backend._handle_invite(victim)
         assert "caller-123" in backend._session_states
         established = backend._session_states["caller-123"]
 
-        await backend._handle_invite(attacker)
+        with caplog.at_level(logging.DEBUG, logger="roomkit"):
+            await backend._handle_invite(attacker)
 
         attacker.reject.assert_called_once()
         assert attacker.reject.call_args[0][0] == 486
         attacker.accept.assert_not_called()
         # The established session is untouched, not displaced.
         assert backend._session_states["caller-123"] is established
+        above_debug = [r.getMessage() for r in caplog.records if r.levelno > logging.DEBUG]
+        assert above_debug == [
+            "Rejecting INVITE: session id caller-123 is already in use (call_id=call-2)"
+        ]
 
     async def test_refused_invite_leaks_no_rtp_port(
         self, backend: Any, mock_rtp_bridge: MagicMock

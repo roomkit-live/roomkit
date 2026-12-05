@@ -31,6 +31,7 @@ from roomkit.tasks.models import (
     task_end_reason,
     task_work,
 )
+from roomkit.telemetry.redaction import log_content
 
 if TYPE_CHECKING:
     from roomkit.channels.ai import AIChannel
@@ -355,10 +356,12 @@ class DelegateHandler:
                 room_id, agent_id, task_text, passed, calling_agent_id
             )
             if cached is not None:
-                logger.info(
-                    "Returning cached result for task '%s' -> agent '%s'",
-                    task_text[:60],
+                log_content(
+                    logger,
+                    logging.INFO,
+                    "Returning cached result for a task -> agent '%s'",
                     agent_id,
+                    content=task_text,
                 )
                 return {**cached, "from_cache": True}
 

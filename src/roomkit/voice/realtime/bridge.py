@@ -35,6 +35,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import cancel_and_wait, log_task_exception
+from roomkit.telemetry.redaction import redact
 from roomkit.video.pipeline.engine import VideoPipeline
 from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
@@ -429,7 +430,7 @@ class RealtimeAVBridge:
                 return
             self._calls[state.backend_session.id] = state
             try:
-                await self._connect_call(state, state.provider_session.participant_id)
+                await self._connect_call(state)
             except BaseException:
                 self._drop_call(state)
                 raise
@@ -527,7 +528,7 @@ class RealtimeAVBridge:
             end()
             raise
 
-    async def _connect_call(self, state: _CallState, caller: str) -> None:
+    async def _connect_call(self, state: _CallState) -> None:
         """Start the avatar, then connect *state*'s call to the provider."""
         backend_session = state.backend_session
         since = _cancel_requests()
@@ -564,9 +565,8 @@ class RealtimeAVBridge:
             return
 
         logger.info(
-            "Bridge connected: %s (%s) in %.0fms",
+            "Bridge connected: %s in %.0fms",
             backend_session.id[:8],
-            caller,
             (time.monotonic() - t0) * 1000,
         )
 
@@ -785,7 +785,8 @@ class RealtimeAVBridge:
         by its session id, which a new call of the caller may hold already:
         a decline would hang that call up."""
         caller = sip_session.metadata.get("caller", "unknown")
-        logger.info("Incoming call from %s", caller)
+        logger.info("Incoming call: %s", sip_session.id[:8])
+        logger.debug("Incoming call %s from %s", sip_session.id[:8], redact(caller))
 
         state = _new_call(sip_session, caller)
         try:
@@ -810,13 +811,16 @@ class RealtimeAVBridge:
         application rejects one right after accepting it: left up, its
         caller would hear silence. The refusal is the bridge's answer to
         the call, logged as such, not an error of the backend's handler."""
-        logger.info("RealtimeAVBridge declined the call from %s, hanging up: %s", caller, refusal)
+        logger.info(
+            "RealtimeAVBridge declined the call %s, hanging up: %s", session.id[:8], refusal
+        )
+        logger.debug("The declined call %s came from %s", session.id[:8], redact(caller))
         try:
             await self._backend.disconnect(session)
         except Exception:
             logger.warning(
-                "RealtimeAVBridge: hanging up the declined call from %s failed",
-                caller,
+                "RealtimeAVBridge: hanging up the declined call %s failed",
+                session.id[:8],
                 exc_info=True,
             )
 

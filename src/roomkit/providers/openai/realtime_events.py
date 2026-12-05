@@ -20,6 +20,7 @@ from typing import Any, ClassVar
 
 from roomkit.providers.ai.tool_calls import realtime_call_arguments
 from roomkit.providers.openai.response_calls import PendingResponse
+from roomkit.telemetry.redaction import redact
 from roomkit.voice._g711 import _G711Codec
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
@@ -150,12 +151,12 @@ class OpenAIRealtimeEventHandlersMixin(RealtimeVoiceProvider):
         event_type = event.get("type", "")
 
         # Protocol-level log: show every event except high-frequency audio deltas.
-        if event_type not in _NOISY_EVENTS:
+        if event_type not in _NOISY_EVENTS and logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[%s ←] %s %s",
                 self._log_tag,
                 event_type,
-                {k: v for k, v in event.items() if k not in ("type", "delta", "audio")},
+                redact({k: v for k, v in event.items() if k not in ("type", "delta", "audio")}),
             )
 
         handler_name = self._EVENT_HANDLERS.get(event_type)

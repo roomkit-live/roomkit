@@ -33,6 +33,7 @@ from typing import Any
 
 from roomkit._text import fence
 from roomkit.core.exceptions import UnservedToolCallError
+from roomkit.telemetry.redaction import log_content
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import VisionProvider
 from roomkit.video.vision.encode import frame_to_jpeg
@@ -375,11 +376,7 @@ class DescribeWebcamTool:
         query = str(arguments.get("query", "Describe what you see through the webcam."))
         raw_device = arguments.get("device")
         device = int(raw_device) if raw_device is not None else None
-        logger.info(
-            "describe_webcam(query='%s', device=%s)",
-            query[:100],
-            device,
-        )
+        log_content(logger, logging.INFO, "describe_webcam(device=%s)", device, content=query)
         result = await self.analyze(query, device=device)
-        logger.info("describe_webcam result: %s", result[:200])
+        log_content(logger, logging.INFO, "describe_webcam result", content=result)
         return result

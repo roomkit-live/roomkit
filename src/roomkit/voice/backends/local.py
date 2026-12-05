@@ -38,6 +38,7 @@ import uuid
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import await_interruptible
+from roomkit.telemetry.redaction import log_content
 from roomkit.voice._device_clock import CAPTURED_AT, capture_metadata
 from roomkit.voice._sounddevice import import_sounddevice
 from roomkit.voice.audio_frame import AudioFrame
@@ -753,7 +754,7 @@ class LocalAudioBackend(VoiceBackend):
     ) -> None:
         """Log transcription text (no UI in local mode)."""
         label = "User" if role == "user" else "Assistant"
-        logger.info("[%s] %s", label, text)
+        log_content(logger, logging.INFO, "[%s] transcription", label, content=text)
 
     # -------------------------------------------------------------------------
     # Callbacks

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import time
 from collections.abc import AsyncIterator
 from typing import Any, Protocol, runtime_checkable
@@ -11,6 +12,7 @@ from roomkit.core.task_utils import await_interruptible, log_task_exception
 from roomkit.models.trace import ProtocolTrace
 from roomkit.telemetry.base import Attr, SpanKind
 from roomkit.telemetry.noop import NoopTelemetryProvider
+from roomkit.telemetry.redaction import log_content
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends._sip_types import (
     STATS_INTERVAL,
@@ -795,7 +797,7 @@ class SIPAudioMixin:
     ) -> None:
         """Log transcription text (no UI channel in SIP mode)."""
         label = "User" if role == "user" else "Assistant"
-        logger.info("[%s] %s", label, text)
+        log_content(logger, logging.INFO, "[%s] transcription", label, content=text)
 
     async def cancel_audio(self, session: VoiceSession) -> bool:
         state = self._session_states.get(session.id)

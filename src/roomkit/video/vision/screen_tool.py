@@ -25,6 +25,7 @@ import logging
 from typing import Any
 
 from roomkit.core.exceptions import UnservedToolCallError
+from roomkit.telemetry.redaction import log_content
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import VisionProvider
 
@@ -149,7 +150,7 @@ class DescribeScreenTool:
             raise UnservedToolCallError(f"tool {name!r} is not served here")
 
         query = str(arguments.get("query", "Describe what is on this screen."))
-        logger.info("describe_screen(query='%s')", query[:100])
+        log_content(logger, logging.INFO, "describe_screen", content=query)
         result = await self.analyze(query)
-        logger.info("describe_screen result: %s", result[:200])
+        log_content(logger, logging.INFO, "describe_screen result", content=result)
         return result

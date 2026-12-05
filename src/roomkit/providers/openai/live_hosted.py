@@ -30,6 +30,7 @@ from roomkit.providers.openai.live_events import (
 )
 from roomkit.providers.openai.response_calls import PendingResponse
 from roomkit.telemetry.base import Attr
+from roomkit.telemetry.redaction import redact
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
@@ -130,7 +131,13 @@ class OpenAILiveHostedDelegationMixin(RealtimeVoiceProvider):
         if not name:
             # Handed on all the same: the channel refuses it and answers under
             # its id (RFC §12.4).
-            logger.warning("[%s] function call item without a name: %s", _LOG_TAG, item)
+            logger.warning(
+                "[%s] function call item %s without a name (type %s)",
+                _LOG_TAG,
+                item.get("id"),
+                item.get("type"),
+            )
+            logger.debug("[%s] the unnamed function call item: %s", _LOG_TAG, redact(item))
         call_id = str(item.get("call_id") or "")
         # A call the output cap cut is handed on too, as OpenAI Realtime's: it
         # runs when its argument text reads, else the channel refuses it as

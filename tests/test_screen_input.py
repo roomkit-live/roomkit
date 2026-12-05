@@ -7,6 +7,7 @@ from unittest.mock import patch
 
 import pytest
 
+from roomkit import content_logging_enabled, set_content_logging
 from roomkit.providers.ai.response_schema import ResponseSchemaError
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.mock import MockVisionProvider
@@ -168,13 +169,28 @@ async def test_the_mock_spends_a_description_that_fails_the_check() -> None:
     assert json.loads(answer.description)["cx"] == 10
 
 
+@pytest.fixture
+def content_logging_off():
+    original = content_logging_enabled()
+    set_content_logging(False)
+    yield
+    set_content_logging(original)
+
+
+@pytest.mark.usefixtures("content_logging_off")
 async def test_locate_logs_a_free_answer_it_cannot_read(caplog: pytest.LogCaptureFixture) -> None:
+    """A WARNING says the answer was unreadable, with its length; the answer,
+    the model's words about a screen, goes to DEBUG through redact(), so
+    with content logging off no record holds it, a DEBUG one included
+    (RMK-2589)."""
     vision = MockVisionProvider(["I see no such button"])
 
-    with caplog.at_level("WARNING", logger="roomkit.video.vision.screen_input"):
+    with caplog.at_level("DEBUG", logger="roomkit.video.vision.screen_input"):
         assert await _locate(vision, _FRAME, "find OK") is None
 
-    assert "I see no such button" in caplog.text
+    above_debug = [r.getMessage() for r in caplog.records if r.levelname != "DEBUG"]
+    assert above_debug == ["Vision locate answer has no locate document (20 chars)"]
+    assert "no such button" not in caplog.text
 
 
 async def test_locate_repairs_a_free_answer_from_a_provider_without_schemas() -> None:

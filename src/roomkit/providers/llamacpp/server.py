@@ -19,6 +19,7 @@ from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import ProviderError
 from roomkit.providers.llamacpp.binary import LlamaBinary, resolve_binary
 from roomkit.providers.llamacpp.config import LlamaCppConfig
+from roomkit.telemetry.redaction import redact
 
 logger = logging.getLogger("roomkit.providers.llamacpp")
 
@@ -136,7 +137,7 @@ class LlamaServer:
             line = raw.decode(errors="replace").rstrip()
             if line:
                 self._tail.append(line)
-                logger.debug("llama-server: %s", line)
+                logger.debug("llama-server: %s", redact(line))
 
     async def _drain_output(self) -> None:
         """Let the reader take the last lines of a process that just exited."""

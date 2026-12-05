@@ -26,6 +26,7 @@ from roomkit._text import fence
 from roomkit.channels._realtime_tool_calls import RealtimeToolCall
 from roomkit.channels._realtime_tool_executor import ToolCallHost, run_tool_call
 from roomkit.telemetry.base import SpanKind
+from roomkit.telemetry.redaction import log_content
 from roomkit.tools._outcome import OutcomeKind, ToolOutcome
 from roomkit.tools.result import result_text
 from roomkit.voice.base import VoiceSessionState
@@ -137,12 +138,14 @@ class RealtimeToolRecoveryMixin:
         prefix = text[: match.start()].strip()
         remaining = prefix if prefix else None
 
-        logger.warning(
-            "Recovered tool call from assistant text: tool=%s, args=%s, session=%s, raw=%.300s",
+        log_content(
+            logger,
+            logging.WARNING,
+            "Recovered tool call from assistant text: tool=%s, args=%s, session=%s",
             tool_name,
             list(arguments.keys()),
             session.id,
-            text,
+            content=text,
         )
 
         # Dispatch asynchronously — mirrors _on_provider_tool_call pattern.

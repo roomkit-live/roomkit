@@ -30,6 +30,7 @@ from roomkit.providers.openai.live_events import (
     NOISY_EVENTS,
 )
 from roomkit.telemetry.base import Attr
+from roomkit.telemetry.redaction import redact
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 from roomkit.voice.utils import pcm16_has_activity
@@ -69,12 +70,12 @@ class OpenAILiveEventHandlersMixin(RealtimeVoiceProvider):
 
     async def _handle_server_event(self, state: _LiveSession, event: dict[str, Any]) -> None:
         event_type = str(event.get("type", ""))
-        if event_type not in NOISY_EVENTS:
+        if event_type not in NOISY_EVENTS and logger.isEnabledFor(logging.DEBUG):
             logger.debug(
                 "[%s ←] %s %s",
                 _LOG_TAG,
                 event_type,
-                {k: v for k, v in event.items() if k not in ("type", "delta", "audio")},
+                redact({k: v for k, v in event.items() if k not in ("type", "delta", "audio")}),
             )
         if state.close_sent and event_type not in _READ_WHILE_CLOSING:
             # Its disconnect told the session's last words, then asked for

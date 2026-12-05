@@ -8,6 +8,7 @@ delegation or kit access.
 from __future__ import annotations
 
 import json
+import logging
 from typing import Any
 
 from roomkit.core._requester import task_heading
@@ -15,6 +16,7 @@ from roomkit.orchestration.result import ResultTool
 from roomkit.orchestration.strategies.supervisor._common import logger
 from roomkit.providers.ai.base import AITool
 from roomkit.tasks.handback import worker_block
+from roomkit.telemetry.redaction import log_content
 from roomkit.tools.fence import fence
 
 _VERDICT_INSTRUCTIONS = (
@@ -105,7 +107,9 @@ def _parse_verdict(raw: str) -> dict[str, Any]:
     except (TypeError, ValueError):
         obj = None
     if not isinstance(obj, dict) or "approved" not in obj:
-        logger.warning("No supervisor verdict; rejecting by default: %r", str(raw)[:200])
+        log_content(
+            logger, logging.WARNING, "No supervisor verdict; rejecting by default", content=raw
+        )
         return _no_verdict()
     return _normalize_verdict(obj)
 

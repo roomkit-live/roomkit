@@ -334,9 +334,12 @@ def parsed_auth(monkeypatch: pytest.MonkeyPatch) -> StubAuth:
 class TestInboundAuthValidation:
     """Test digest credential validation."""
 
-    def test_valid_credentials_accepted(self, parsed_auth: StubAuth) -> None:
+    def test_valid_credentials_accepted(self, parsed_auth: StubAuth, caplog: Any) -> None:
+        """The INVITE is accepted; its INFO record names the call, and the
+        username, which can be a phone number, goes to DEBUG through
+        redact() (RMK-2589)."""
         backend = _make_backend(
-            auth_users={"alice": "pass123"},
+            auth_users={"+15145550123": "pass123"},
             auth_realm="test.com",
         )
 
@@ -346,18 +349,18 @@ class TestInboundAuthValidation:
 
         # Compute the expected digest
         uri = "sip:bot@example.com"
-        digest = _compute_digest("alice", "test.com", "pass123", "INVITE", uri, nonce)
+        digest = _compute_digest("+15145550123", "test.com", "pass123", "INVITE", uri, nonce)
 
         call = FakeIncomingCall()
         auth_value = (
-            f'Digest username="alice", realm="test.com", nonce="{nonce}", '
+            f'Digest username="+15145550123", realm="test.com", nonce="{nonce}", '
             f'uri="{uri}", response="{digest}", algorithm=MD5'
         )
         call.invite.set_header("authorization", auth_value)
 
         parsed_auth(
             {
-                "username": "alice",
+                "username": "+15145550123",
                 "realm": "test.com",
                 "nonce": nonce,
                 "uri": uri,
@@ -366,11 +369,15 @@ class TestInboundAuthValidation:
             }
         )
 
-        result = backend._validate_invite_auth(call)
+        with caplog.at_level("INFO", logger="roomkit.voice.sip"):
+            result = backend._validate_invite_auth(call)
         assert result is True
         assert not call._rejected
         # Nonce consumed (one-time use)
         assert nonce not in backend._auth_nonces
+        assert [r.getMessage() for r in caplog.records] == [
+            "SIP INVITE authenticated: call_id=test-call-1"
+        ]
 
     def test_invalid_password_rejected(self, parsed_auth: StubAuth) -> None:
         backend = _make_backend(
@@ -640,11 +647,12 @@ class TestAuthResolver:
         )
         assert backend._validate_invite_auth(call) is True
 
-    def test_resolver_exception_denies(self, parsed_auth: StubAuth) -> None:
+    def test_resolver_exception_denies(self, parsed_auth: StubAuth, caplog: Any) -> None:
         """A raising resolver is caught and treated as a denied user.
 
         Otherwise a buggy lookup callback would crash the SIP message
-        loop and disconnect every other call on the backend.
+        loop and disconnect every other call on the backend. The error
+        record names the call, not the username (RMK-2589).
         """
         backend = _make_backend(auth_users=None, auth_realm="test.com")
 
@@ -660,15 +668,19 @@ class TestAuthResolver:
         call.invite.set_header("authorization", "Digest ...")
         parsed_auth(
             {
-                "username": "alice",
+                "username": "+15145550123",
                 "nonce": nonce,
                 "uri": "sip:bot@example.com",
                 "response": "whatever",
             }
         )
-        assert backend._validate_invite_auth(call) is False
+        with caplog.at_level("INFO", logger="roomkit.voice.sip"):
+            assert backend._validate_invite_auth(call) is False
         assert call._rejected
         assert call._reject_code == 403
+        assert [r.getMessage() for r in caplog.records] == [
+            "SIP auth resolver raised for call_id=test-call-1"
+        ]
 
     def test_has_auth_reflects_both_sources(self) -> None:
         """``has_auth`` is True iff at least one credential source exists."""

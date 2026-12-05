@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 import sys
 import types
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -141,12 +142,21 @@ class TestDescribeScreenTool:
             result = await tool.analyze("What is on screen?")
         assert "No screen frame available" in result
 
-    async def test_handler_routes_describe_screen(self) -> None:
+    async def test_handler_routes_describe_screen(self, caplog: pytest.LogCaptureFixture) -> None:
+        """The handler answers with the description; its INFO records give
+        the query's and the description's lengths, never their words
+        (RMK-2589)."""
         tool = DescribeScreenTool(MockVisionProvider(descriptions=["x"]))
-        tool.analyze = AsyncMock(return_value="desc")  # type: ignore[method-assign]
+        tool.analyze = AsyncMock(return_value="a letter to Zanzibar")  # type: ignore[method-assign]
 
-        result = await tool.handler("describe_screen", {"query": "q"})
-        assert result == "desc"
+        with caplog.at_level(logging.INFO, logger="roomkit.video.vision"):
+            result = await tool.handler("describe_screen", {"query": "read my mail"})
+
+        assert result == "a letter to Zanzibar"
+        assert [r.getMessage() for r in caplog.records] == [
+            "describe_screen (12 chars)",
+            "describe_screen result (20 chars)",
+        ]
 
     async def test_handler_returns_unknown(self) -> None:
         tool = DescribeScreenTool(MockVisionProvider(descriptions=["x"]))

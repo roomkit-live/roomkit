@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from roomkit.telemetry.redaction import log_content
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.stt.base import STTProvider
 
@@ -272,9 +273,11 @@ class GradiumSTTProvider(STTProvider):
                     if current_partial:
                         segments.append(current_partial)
                         current_partial = ""
-                        logger.info(
-                            "STT segment complete, accumulated: %s",
-                            " ".join(segments),
+                        log_content(
+                            logger,
+                            logging.INFO,
+                            "STT segment complete, accumulated",
+                            content=" ".join(segments),
                         )
 
                 elif type_ == "step":
@@ -305,11 +308,13 @@ class GradiumSTTProvider(STTProvider):
                 now = time.monotonic()
                 turn_ms = int((now - first_text_at) * 1000) if first_text_at else 0
                 silence_ms = int((now - last_text_at) * 1000) if last_text_at else 0
-                logger.info(
-                    "Turn complete (turn=%dms, silence=%dms): %s",
+                log_content(
+                    logger,
+                    logging.INFO,
+                    "Turn complete (turn=%dms, silence=%dms)",
                     turn_ms,
                     silence_ms,
-                    text,
+                    content=text,
                 )
                 yield TranscriptionResult(text=text, is_final=True)
         finally:

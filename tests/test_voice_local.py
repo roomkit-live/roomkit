@@ -674,12 +674,22 @@ class TestLocalAudioSpeakerPlayback:
 
 
 class TestLocalAudioTranscription:
-    async def test_send_transcription_does_not_raise(self) -> None:
+    async def test_send_transcription_logs_no_words_above_debug(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The backend has no UI: it logs each transcription, its length at
+        INFO and its words at DEBUG through redact() (RMK-2589); it logged
+        the words at INFO."""
         backend, _ = _make_backend()
         session = await backend.connect("room-1", "user-1", "voice-1")
-        # Should just log, no crash
-        await backend.send_transcription(session, "Hello", "user")
-        await backend.send_transcription(session, "Hi there!", "assistant")
+        with caplog.at_level(logging.DEBUG, logger="roomkit.voice"):
+            await backend.send_transcription(session, "Hello Zanzibar", "user")
+            await backend.send_transcription(session, "Hi there!", "assistant")
+
+        shown = [(r.levelname, r.getMessage()) for r in caplog.records]
+        assert ("INFO", "[User] transcription (14 chars)") in shown
+        assert ("INFO", "[Assistant] transcription (9 chars)") in shown
+        assert not [m for level, m in shown if level != "DEBUG" and "Zanzibar" in m]
 
 
 # ---------------------------------------------------------------------------

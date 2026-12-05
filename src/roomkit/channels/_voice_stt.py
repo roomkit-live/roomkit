@@ -22,7 +22,7 @@ from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.enums import HookTrigger
 from roomkit.telemetry.base import Attr, SpanKind, TelemetryProvider
 from roomkit.telemetry.noop import NoopTelemetryProvider
-from roomkit.telemetry.redaction import redact
+from roomkit.telemetry.redaction import log_content, redact
 from roomkit.voice.base import AudioChunk, SpeakerSegment, TranscriptionResult
 from roomkit.voice.events import SpeakerChangeEvent, TranscriptionEvent
 from roomkit.voice.interruption import echoes, echoes_nearly
@@ -785,7 +785,13 @@ class VoiceSTTMixin:
                 return False
             if voice in alone or not echoes_nearly(text, over.text):
                 return False
-        logger.info("Discarding the agent's own voice (%s over its response): %r", voice, text)
+        log_content(
+            logger,
+            logging.INFO,
+            "Discarding the agent's own voice (%s over its response)",
+            voice,
+            content=text,
+        )
         return True
 
     def _drop_echo_verdict(self, session_id: str) -> None:
@@ -834,7 +840,7 @@ class VoiceSTTMixin:
             )
         if not decision.should_interrupt:
             return False
-        logger.info("Barge-in on a final judged whole: %r", text)
+        log_content(logger, logging.INFO, "Barge-in on a final judged whole", content=text)
         self._schedule(
             self._handle_barge_in(session, playback, room_id),
             name=f"barge_in:{session.id}",
@@ -1103,12 +1109,14 @@ class VoiceSTTMixin:
                             self._forget_burst_words(session.id)
                             last_tts = self._last_tts_ended_at.get(session.id, 0.0)
                             since_tts_now = _clock.monotonic() - last_tts if last_tts else -1.0
-                            logger.info(
-                                "STT final: %r (playing=%s, barge_in=%s, since_tts=%.1fs)",
-                                result.text,
+                            log_content(
+                                logger,
+                                logging.INFO,
+                                "STT final (playing=%s, barge_in=%s, since_tts=%.1fs)",
                                 playing,
                                 barge_in_fired,
                                 since_tts_now,
+                                content=result.text,
                             )
                             # During playback (and no barge-in), this is
                             # almost certainly TTS echo leaking through AEC.
@@ -1130,10 +1138,12 @@ class VoiceSTTMixin:
                                 barge_in_fired = True
                                 barge_in_playback = playback
                             if not barge_in_fired and (playback or echo_of_response):
-                                logger.info(
-                                    "Discarding echo transcription %s: %r",
+                                log_content(
+                                    logger,
+                                    logging.INFO,
+                                    "Discarding echo transcription %s",
                                     "during playback" if playback else "of the response",
-                                    result.text,
+                                    content=result.text,
                                 )
                                 if keep_stream:
                                     continue  # the stream, and its labels, stay
@@ -1216,11 +1226,13 @@ class VoiceSTTMixin:
                                         self._report_burst_backchannel(
                                             session, result.text, room_id
                                         )
-                                    logger.info(
-                                        "Barge-in eval: partial=%r pos=%dms interrupt=%s",
-                                        result.text,
+                                    log_content(
+                                        logger,
+                                        logging.INFO,
+                                        "Barge-in eval on a partial (pos=%dms interrupt=%s)",
                                         playback.played_ms,
                                         decision.should_interrupt,
+                                        content=result.text,
                                     )
                                     if decision.should_interrupt:
                                         barge_in_fired = True
@@ -1392,17 +1404,21 @@ class VoiceSTTMixin:
             since_tts = _clock.monotonic() - last_tts_end if last_tts_end else -1.0
 
             if playback and not cut_playback:
-                logger.warning(
-                    "Discarding echo during playback: %r (pos=%dms)",
-                    text,
+                log_content(
+                    logger,
+                    logging.WARNING,
+                    "Discarding echo during playback (pos=%dms)",
                     playback.played_ms,
+                    content=text,
                 )
                 return
 
-            logger.info(
-                "Transcription: %s (since_tts_end=%.1fs)",
-                text,
+            log_content(
+                logger,
+                logging.INFO,
+                "Transcription (since_tts_end=%.1fs)",
                 since_tts,
+                content=text,
             )
 
             backend = self._resolve_session_backend(session)
@@ -1573,8 +1589,12 @@ class VoiceSTTMixin:
                 logger.debug("Held speech of %s ended without a turn in it: discarded", session.id)
                 self._release_unheard_turn(session.id)
                 return
-            logger.info(
-                "Held speech judged on its final words %r (session %s)", redact(words), session.id
+            log_content(
+                logger,
+                logging.INFO,
+                "Held speech judged on its final words (session %s)",
+                session.id,
+                content=words,
             )
             with self._state_lock:
                 playback = self._playing_sessions.get(session.id)

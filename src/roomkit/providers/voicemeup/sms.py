@@ -30,6 +30,7 @@ from roomkit.providers.sms.meta import (
 )
 from roomkit.providers.utils import http_timeout
 from roomkit.providers.voicemeup.config import VoiceMeUpConfig
+from roomkit.telemetry.redaction import redact
 
 logger = logging.getLogger(__name__)
 
@@ -194,7 +195,7 @@ class VoiceMeUpSMSProvider(SMSProvider):
             with contextlib.suppress(RuntimeError):
                 task = asyncio.get_running_loop().create_task(self._handle_mms_timeout(key))
                 task.add_done_callback(log_task_exception)
-            logger.debug("VoiceMeUp MMS: buffered first part for %s", key)
+            logger.debug("VoiceMeUp MMS: buffered first part for %s", redact(key))
             return None
 
         # Second part — merge with buffered first part
@@ -206,7 +207,7 @@ class VoiceMeUpSMSProvider(SMSProvider):
             first_hash = pending.payload.get("sms_hash", "")
             second_hash = payload.get("sms_hash", "")
             merged_payload["sms_hash"] = f"{first_hash}+{second_hash}"
-            logger.debug("VoiceMeUp MMS: merged text + media for %s", key)
+            logger.debug("VoiceMeUp MMS: merged text + media for %s", redact(key))
             return _build_inbound_message(merged_payload, channel_id)
 
         # Regular SMS or standalone MMS
@@ -227,15 +228,18 @@ class VoiceMeUpSMSProvider(SMSProvider):
         message = _build_inbound_message(payload_copy, pending.channel_id)
 
         if self._mms_on_timeout:
-            logger.debug("VoiceMeUp MMS timeout: invoking callback for %s", key)
+            logger.debug("VoiceMeUp MMS timeout: invoking callback for %s", redact(key))
             result = self._mms_on_timeout(message)
             if asyncio.iscoroutine(result):
                 await result
         else:
             logger.warning(
-                "VoiceMeUp MMS timeout: discarding orphaned text from %s "
-                "(set on_timeout via configure_mms to handle this)",
-                pending.payload.get("source_number"),
+                "VoiceMeUp MMS timeout: discarding orphaned text "
+                "(set on_timeout via configure_mms to handle this)"
+            )
+            logger.debug(
+                "VoiceMeUp MMS timeout: the orphaned text came from %s",
+                redact(pending.payload.get("source_number")),
             )
 
     async def send(self, event: RoomEvent, to: str, from_: str | None = None) -> ProviderResult:
