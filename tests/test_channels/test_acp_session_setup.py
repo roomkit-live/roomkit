@@ -14,7 +14,7 @@ import asyncio
 import contextlib
 import logging
 import socket
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Callable
 from typing import Any
 from unittest.mock import patch
 
@@ -485,6 +485,9 @@ class TestARefusedValueFailsClosed:
                 await asyncio.wait_for(first, 1)
 
                 second = asyncio.create_task(_say(kit, "again"))
+                # Its turn waits for the close, holding the room: only then does
+                # the bounded wait below see a reopening it would have made.
+                await _until(lambda: channel._prompting(ROOM))
                 # Nothing can be awaited for a request that must not come: bounded.
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(agent.reopened.wait(), 0.05)
@@ -582,7 +585,11 @@ class TestOneOpeningAtATime:
         gate = self._gated(connection)
 
         setting = asyncio.create_task(channel.set_config_option(ROOM, "model", "sonnet"))
-        await asyncio.sleep(0.01)
+        # The opening holds the room's opening lock; a fixed wait let
+        # close_session() take the room first (RMK-2579).
+        await _until(
+            lambda: (lock := channel._opening_locks.get(ROOM)) is not None and lock.locked()
+        )
         closing = asyncio.create_task(channel.close_session(ROOM))
         await asyncio.sleep(0.01)
         assert not closing.done()  # it waits for the opening rather than miss it
@@ -912,6 +919,9 @@ class TestACancelReachesATurnWhileItsSessionOpens:
                 await asyncio.wait_for(first, 1)  # the agent still holds the close
 
                 second = asyncio.create_task(_say(kit, "again"))
+                # Its turn holds the room once it waits for the close; a fixed
+                # wait let close_session() take the room first (RMK-2579).
+                await _until(lambda: channel._prompting(ROOM))
                 # Nothing can be awaited for a request that must not come: bounded.
                 with pytest.raises(TimeoutError):
                     await asyncio.wait_for(agent.reopened.wait(), 0.05)
@@ -934,6 +944,14 @@ class TestACancelReachesATurnWhileItsSessionOpens:
 
 async def _drain(stream: Any) -> None:
     [chunk async for chunk in stream]
+
+
+async def _until(condition: Callable[[], bool]) -> None:
+    """Until *condition* holds, within a bound: a state of the channel that
+    no event signals, such as a turn or an opening holding the room."""
+    async with asyncio.timeout(1):
+        while not condition():
+            await asyncio.sleep(0.001)
 
 
 class _CutSetupAgent(acp.Agent):
