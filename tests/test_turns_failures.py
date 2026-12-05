@@ -290,7 +290,13 @@ async def test_an_answer_holding_a_member_of_another_type_fails_the_turn_naming_
     assert [event.source.channel_id for event in stored if event.type == EventType.MESSAGE] == [
         "sms"
     ]
-    assert [str(warning.message) for warning in warned] == []
+    # Another test's connection or socket, collected while this turn ran,
+    # warns as unclosed: that is no warning of this turn's.
+    assert [
+        str(warning.message)
+        for warning in warned
+        if not issubclass(warning.category, ResourceWarning)
+    ] == []
     assert _SECRET not in caplog.text
 
 
