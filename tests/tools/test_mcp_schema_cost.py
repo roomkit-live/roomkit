@@ -232,12 +232,12 @@ def _resources(levels: int, gathering: bool = False) -> dict[str, Any]:
     return {"$id": _uri("root"), "$defs": defs, "$ref": "a0"}
 
 
-def _holding(written: dict[str, Any]) -> dict[str, Any]:
-    """Two levels of resources two by two, a2 and b2 each writing
-    *written*: each compiled twice."""
-    schema = _resources(2)
+def _holding(written: dict[str, Any], levels: int = 2) -> dict[str, Any]:
+    """*levels* levels of resources two by two, the last two each writing
+    *written*: each compiled once per scope reaching it."""
+    schema = _resources(levels)
     for side in "ab":
-        schema["$defs"][f"{side}2"].update(written)
+        schema["$defs"][f"{side}{levels}"].update(written)
     return schema
 
 
@@ -255,12 +255,12 @@ def _related(*pairs: tuple[str, str]) -> dict[str, Any]:
     return {"$id": _uri("root"), "$ref": names[0], "$defs": defs}
 
 
-def _anchored(first: str) -> dict[str, Any]:
+def _anchored(first: str, levels: int = 1) -> dict[str, Any]:
     """A ``$ref`` naming o's ``$dynamicAnchor``, written in m, which the
     root reaches straight and through x, x declaring that anchor too; the
-    root's property *first* written first. o applies a two-level diamond of
-    resources."""
-    defs = _resources(1)["$defs"]
+    root's property *first* written first. o applies resources two by two
+    over *levels* levels below the first."""
+    defs = _resources(levels)["$defs"]
     defs["x"] = {"$id": _uri("x"), "$dynamicAnchor": "n", "properties": {"c": {"$ref": "m"}}}
     defs["m"] = {"$id": _uri("m"), "properties": {"d": {"$ref": "o#n"}}}
     diamond = [{"$ref": "a0"}, {"$ref": "b0"}]
