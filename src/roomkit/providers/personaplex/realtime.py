@@ -429,7 +429,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         await self._end_lost_connection(state, "connection_closed", "WebSocket closed")
 
     async def _handle_message(self, state: _SessionState, msg_type: int, payload: bytes) -> None:
-        if self._states.get(state.session.id) is not state:
+        if self._retired(state):
             # A disconnect from a callback this loop ran took the connection,
             # and the id may be a newer one's: what the old socket still
             # yields is told to neither (RMK-2510).
@@ -452,6 +452,8 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         if not state.responding:
             state.responding = True
             await self._fire(self._response_start_callbacks, state.session, label="response_start")
+            if self._retired(state):
+                return
         # sphn.append_bytes returns decoded PCM directly in some versions;
         # in others it buffers and read_pcm() drains.  Try both.
         pcm_float = state.opus_reader.append_bytes(opus_data)
@@ -484,6 +486,8 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
             False,
             label="transcription",
         )
+        if self._retired(state):
+            return
         if not state.responding:
             state.responding = True
             await self._fire(self._response_start_callbacks, state.session, label="response_start")
@@ -501,7 +505,15 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
 
     # -- Response end debounce --
 
+    def _retired(self, state: _SessionState) -> bool:
+        """Whether *state*'s connection was taken off its session id: its
+        disconnect, from a callback its receive loop ran, has run."""
+        return self._states.get(state.session.id) is not state
+
     def _schedule_response_end(self, state: _SessionState) -> None:
+        if self._retired(state):
+            # Its teardown ended the response: none is left to time.
+            return
         if state.response_end_task is not None:
             state.response_end_task.cancel()
         state.response_end_task = asyncio.create_task(

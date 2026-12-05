@@ -339,6 +339,41 @@ async def test_a_connect_whose_start_fails_frees_the_session_id(provider) -> Non
     await provider.disconnect(again)
 
 
+@pytest.mark.parametrize("hang_up_on", ["transcription", "response_start", "audio"])
+async def test_a_hang_up_from_a_callback_leaves_nothing_told_after_the_end(
+    provider, mock_ws: MockWebSocket, hang_up_on: str
+) -> None:
+    """RMK-2522: the application hangs up from a callback a word or a frame
+    fires. The receive loop goes on past that callback: the connection it
+    retired opens no response, tells no audio and schedules no response
+    end, so nothing more is told of the session once its disconnect ended
+    it."""
+    mock_ws.push(bytes([_MSG_HANDSHAKE]))
+    session = _make_session()
+    heard: list[tuple[str, VoiceSessionState]] = []
+
+    async def hear(what: str, s: VoiceSession) -> None:
+        heard.append((what, s.state))
+        if what == hang_up_on and s.state == VoiceSessionState.ACTIVE:
+            await provider.disconnect(s)
+
+    provider.on_transcription(lambda s, *_: hear("transcription", s))
+    provider.on_response_start(lambda s: hear("response_start", s))
+    provider.on_audio(lambda s, _: hear("audio", s))
+    provider.on_response_end(lambda s: hear("response_end", s))
+    await provider.connect(session)
+    if hang_up_on == "transcription":
+        mock_ws.push(bytes([_MSG_TEXT]) + b"Hi")
+    else:
+        mock_ws.push(bytes([_MSG_AUDIO]) + np.array([0.5], dtype=np.float32).tobytes())
+    mock_ws.push_close()
+    await _until(lambda: session.state == VoiceSessionState.ENDED)
+    tasks = [t for t in asyncio.all_tasks() if t.get_name().startswith("personaplex_")]
+    await asyncio.wait_for(asyncio.gather(*tasks), 1)
+
+    assert [what for what, state in heard if state == VoiceSessionState.ENDED] == []
+
+
 async def test_a_frame_the_old_socket_still_held_reaches_no_session(
     provider, mock_ws: MockWebSocket
 ) -> None:
