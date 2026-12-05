@@ -346,12 +346,14 @@ class _RestartsItself(BaseSourceProvider):
     same object, as a "/restart" command its emit would run), then ends as
     *outcome* says: it ``waits`` to be stopped, ``raises`` as a run whose
     connection the stop closed, ``returns``, or ``ignores`` its stop and
-    goes on until it is cut. ``starts`` counts its starts, ``most`` the
-    most runs it had at once, ``running`` the runs not over."""
+    goes on until it is cut. With *stop_hangs*, its ``stop()`` never
+    returns once it stopped the run. ``starts`` counts its starts, ``most``
+    the most runs it had at once, ``running`` the runs not over."""
 
-    def __init__(self, outcome: str) -> None:
+    def __init__(self, outcome: str, *, stop_hangs: bool = False) -> None:
         super().__init__()
         self.outcome = outcome
+        self.stop_hangs = stop_hangs
         self.restart: Callable[[], Awaitable[None]] | None = None
         self.starts = self.running = self.most = 0
 
@@ -377,6 +379,11 @@ class _RestartsItself(BaseSourceProvider):
             await self._stop_event.wait()
         finally:
             self.running -= 1
+
+    async def stop(self) -> None:
+        await super().stop()
+        if self.stop_hangs:
+            await asyncio.Event().wait()
 
 
 class _Burst(BaseSourceProvider):
@@ -763,6 +770,44 @@ class TestSourceClose:
         finally:
             await kit.close()
 
+        assert (run.done(), source.running) == (True, 0)
+
+    @pytest.mark.parametrize("detacher", ["the-close", "its-own-run"])
+    async def test_a_detach_cut_as_its_stop_hangs_still_tells_the_detach(
+        self, detacher: str
+    ) -> None:
+        # RMK-2548: a source whose stop() never returns is detached, by the
+        # close or from its own run, and the close cuts that detach at its
+        # grace. Its end is told whole within the close's unwind:
+        # source_disconnected, then source_detached. The close cut the
+        # end's own task as it was told, after source_disconnected, and
+        # source_detached never came (RFC §8.2).
+        kit = RoomKit(close_grace=0.05)
+        source = _RestartsItself("waits", stop_hangs=True)
+        events: list[str] = []
+
+        async def detach() -> None:
+            await until(lambda: "connected" in events)
+            await kit.detach_source("ch1")
+
+        if detacher == "its-own-run":
+            source.restart = detach
+        for name in ("attached", "connected", "disconnected", "detached", "error"):
+
+            @kit.on(f"source_{name}")
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        try:
+            await kit.attach_source("ch1", source)
+            run = kit._source_tasks["ch1"]
+            await until(lambda: "connected" in events)
+            if detacher == "its-own-run":
+                await until(lambda: "ch1" not in kit.list_sources())
+        finally:
+            await kit.close()
+
+        assert events == ["attached", "connected", "disconnected", "detached"]
         assert (run.done(), source.running) == (True, 0)
 
     async def test_close_stops_all_sources(self) -> None:

@@ -278,14 +278,18 @@ class SourceOpsMixin(HelpersMixin):
             raise SourceNotFoundError(f"No source attached to channel {channel_id}")
         announcer = self._stop_announcing(channel_id, source)
         announcer.drop()
+        cut = False
         try:
             await self._stop_source(channel_id, source, task)
+        except asyncio.CancelledError:
+            cut = True
+            raise
         finally:
             self._note_unwinding(source, task)
             # Told after the news being told, from a task the detach does not
             # wait for: a handler of that news may need what the detacher
             # holds, its room's lock or the app's own (RMK-2195).
-            self._tell_end(channel_id, source, announcer)
+            self._tell_end(channel_id, source, announcer, cut=cut)
 
     def _note_unwinding(self, source: SourceProvider, task: asyncio.Task[None] | None) -> None:
         """*source*'s run *task*, which a detach called from that run's own
@@ -443,13 +447,19 @@ class SourceOpsMixin(HelpersMixin):
         self._tell_end(channel_id, source, self._stop_announcing(channel_id, source))
 
     def _tell_end(
-        self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer
+        self,
+        channel_id: str,
+        source: SourceProvider,
+        announcer: _ConnectionAnnouncer,
+        *,
+        cut: bool = False,
     ) -> None:
         """Tell the end of *source*, out of the kit's sources, from a task
         of its own (:meth:`_announce_end`): the kit's running work, which
-        the close waits for or cuts (RFC §12.10.4)."""
+        the close waits for or cuts (RFC §12.10.4). The end of a detach
+        that was *cut* is told whole all the same (:meth:`_announce_end`)."""
         task = start_named(
-            self._announce_end(channel_id, source, announcer),
+            self._announce_end(channel_id, source, announcer, whole=cut),
             name=f"roomkit-source-ended-{channel_id}",
         )
         announcer.ending(task)
@@ -464,12 +474,36 @@ class SourceOpsMixin(HelpersMixin):
             del self._source_announcers[channel_id]
 
     async def _announce_end(
-        self, channel_id: str, source: SourceProvider, announcer: _ConnectionAnnouncer
+        self,
+        channel_id: str,
+        source: SourceProvider,
+        announcer: _ConnectionAnnouncer,
+        *,
+        whole: bool = False,
     ) -> None:
         """Emit ``source_disconnected`` after the news of *source*'s
         statuses, if a connection is announced, then ``source_detached``
-        (RFC §8.2): the source is out of the kit's sources."""
-        await announcer.run_ended(left=True)
+        (RFC §8.2): the source is out of the kit's sources.
+
+        The kit's close cuts this task as its running work, with the news
+        before it. Told *whole*, the end of a detach the close cut (a
+        ``stop()`` that never returned) is told all the same: the
+        connection, if still announced, then the detach. That end starts
+        as the close cuts what is left, which cuts it in turn; cut once, it
+        is not cut again, and the close's unwind waits for it (RFC
+        §12.10.4, RMK-2548)."""
+        try:
+            await announcer.run_ended(left=True)
+        except asyncio.CancelledError:
+            if not (whole and self._closed):
+                raise
+            await announcer.end_cut()
+            await self._emit_source_detached(channel_id, source)
+            raise
+        await self._emit_source_detached(channel_id, source)
+
+    async def _emit_source_detached(self, channel_id: str, source: SourceProvider) -> None:
+        """Emit ``source_detached`` for *source*, out of *channel_id*."""
         await self._emit_framework_event(
             "source_detached",
             channel_id=channel_id,
@@ -727,6 +761,22 @@ class _ConnectionAnnouncer:
         callers = self.kit._shutdown_callers
         while not news.done() and news not in {*callers.acting, *callers.under}:
             await asyncio.wait({news, callers.joined()}, return_when=asyncio.FIRST_COMPLETED)
+
+    async def end_cut(self) -> None:
+        """The kit's close cut the source's end as it was told: once the
+        news before it and the attachment ended, cut too, the connection,
+        if still announced, is told over (RFC §8.2, RMK-2548)."""
+        if self._last is not None:
+            await asyncio.wait({self._last})
+        await self._after_attachment()
+        if not self.connected:
+            return
+        self.connected = False
+        await self.kit._emit_framework_event(
+            "source_disconnected",
+            channel_id=self._channel_id,
+            data={"source_name": self._source.name},
+        )
 
     async def run_ended(self, *, left: bool = False) -> None:
         """A run of the source ended: the connection announced, if any, is
