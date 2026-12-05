@@ -161,7 +161,8 @@ _ON_EACH_STORE = (
 # operations fail or hold (``setup.kit.store_faults``), a voice delivery's
 # reservation, which each store keeps itself (§14.1, §22.1), and a rewrite of an
 # event onto an index or a key another event holds, which each store refuses
-# itself (§8.1, §13.4, §14.3).
+# itself (§8.1, §13.4, §14.3), as it reads a change's key and refuses its target
+# first (RMK-2557).
 _ON_POSTGRES = (
     "executors/a-failed-state-discard-is-retried-before-the-next-turn",
     "executors/the-kit-s-own-executor-serves-every-organization",
@@ -188,6 +189,8 @@ _ON_POSTGRES = (
     "store/a-rewrite-onto-a-key-another-event-holds-is-refused-nothing-written",
     "store/a-change-under-the-key-its-target-takes-is-refused-nothing-written",
     "store/a-rewrite-that-moves-its-event-s-index-keeps-the-room-s-next-index-past-it",
+    "store/a-change-takes-the-key-its-target-gives-up-in-its-commit",
+    "store/a-change-s-target-is-refused-before-its-key",
     "tenancy/a-deleted-room-s-",
     "discussion/a-discussion-regeneration-carries-its-selection-lock-release-error",
     "reentrancy/a-before-ai-generation-handler-",
