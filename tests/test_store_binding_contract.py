@@ -1280,7 +1280,9 @@ async def test_an_event_at_a_held_index_is_refused(contract_store: ConversationS
 
 
 # A member an assignment after construction set to a type it does not
-# take: where it sits, its name, the value, and the store's refusal.
+# take: where it sits, its name, the value, and the store's refusal. The
+# channel data itself is refused when it is no ChannelData, even a dict
+# whose members are well typed, which the stores read three ways.
 _MISTYPED: dict[str, tuple[str, str, object, str]] = {
     "thread_id": (
         "channel_data",
@@ -1308,6 +1310,25 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         "participant_id",
         5,
         "an event source's participant_id takes a text or null, not a number",
+    ),
+    "channel_data": (
+        "event",
+        "channel_data",
+        {"thread_id": "t1"},
+        "an event's channel_data takes a ChannelData, not a value of type dict",
+    ),
+    "no channel_data": (
+        "event",
+        "channel_data",
+        None,
+        "an event's channel_data takes a ChannelData, not null",
+    ),
+    "thread_id bytes": (
+        "channel_data",
+        "thread_id",
+        b"t1",
+        "channel data's key \"thread_id\" is its member's, which takes a text or null,"
+        " not a value of type bytes",
     ),
 }
 

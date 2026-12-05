@@ -9,6 +9,11 @@ when built. The refusal names the member, what it takes and the JSON type
 it got, never the value: a provider's payload or a secret put there
 reaches no error and no log. Its words are roomkit-rs's, whose stores and
 hook results refuse the same channel data members.
+
+The channel data itself is refused when an assignment replaced it with
+anything but a ``ChannelData``, a dict whose members are well typed
+included, which the stores read three ways. Rust's types cannot hold such
+a value, so these words are Python's own.
 """
 
 from __future__ import annotations
@@ -47,7 +52,14 @@ def json_type(value: object) -> str:
         return "an object"
     if isinstance(value, list | tuple | set | frozenset):
         return "an array"
-    return f"a {type(value).__name__}"
+    return _of_type(value)
+
+
+def _of_type(value: object) -> str:
+    """*value*'s Python type, as a refusal names it: null for None."""
+    if value is None:
+        return "null"
+    return f"a value of type {type(value).__name__}"
 
 
 def _takes(what: str, value: object) -> bool:
@@ -60,14 +72,15 @@ def mistyped_member(event: RoomEvent) -> str | None:
     """The refusal of *event*'s first member that holds a type it does not
     take, or None when each takes what it holds."""
     data = event.channel_data
-    if isinstance(data, ChannelData):
-        for name, takes in _CHANNEL_DATA_MEMBERS:
-            value = getattr(data, name)
-            if not _takes(takes, value):
-                return (
-                    f"channel data's key \"{name}\" is its member's, which takes {takes},"
-                    f" not {json_type(value)}"
-                )
+    if not isinstance(data, ChannelData):
+        return f"an event's channel_data takes a ChannelData, not {_of_type(data)}"
+    for name, takes in _CHANNEL_DATA_MEMBERS:
+        value = getattr(data, name)
+        if not _takes(takes, value):
+            return (
+                f"channel data's key \"{name}\" is its member's, which takes {takes},"
+                f" not {json_type(value)}"
+            )
     if not _takes(_OBJECT, event.metadata):
         return f"an event's metadata takes an object, not {json_type(event.metadata)}"
     participant_id = event.source.participant_id

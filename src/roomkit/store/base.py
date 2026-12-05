@@ -735,6 +735,12 @@ class ConversationStore(ABC):
         database refuses it with its own error, and the in-memory store does
         not check it.
 
+        An *event* one of whose members an assignment after its
+        construction set to a type the member does not take, or whose channel
+        data is no ``ChannelData``, raises ``ValueError`` naming the member,
+        what it takes and the type it got, never the value, nothing written
+        (:func:`refuse_mistyped`, RFC §5.4).
+
         On a room a kit serves, an index this takes at or past the room's next opens a
         hole in the delivery cursor that no lane runs: the room's next delivery waits
         ``delivery_gap_timeout`` before it skips it (RFC §13.5, HITL ab765c3d).
@@ -755,6 +761,12 @@ class ConversationStore(ABC):
         §14.3), so a copy read before a delivery set was recorded never
         erases its outcome. A change's target that :meth:`commit_event` or
         :meth:`write_change_target` writes keeps them alike.
+
+        An *event* one of whose members an assignment after its
+        construction set to a type the member does not take, or whose channel
+        data is no ``ChannelData``, raises ``ValueError`` naming the member,
+        what it takes and the type it got, never the value, nothing written
+        (:func:`refuse_mistyped`, RFC §5.4).
         """
         ...
 
@@ -960,6 +972,8 @@ class ConversationStore(ABC):
         The default implementation reads the count and writes in two steps.
         Backends should override this with an atomic implementation (e.g.
         a single SQL transaction) to prevent race conditions on the index.
+        An override refuses an *event* holding a member of another type as
+        :meth:`add_event` does, before an index is taken.
         """
         count = await self.get_event_count(room_id)
         indexed = event.model_copy(update={"index": count})
@@ -1013,6 +1027,12 @@ class ConversationStore(ABC):
         meets it. An event under an id the store holds is refused by the
         database with its own error, which is not this one.
 
+        An *event* or a *target* one of whose members an assignment after its
+        construction set to a type the member does not take, or whose channel
+        data is no ``ChannelData``, raises ``ValueError`` naming the member,
+        what it takes and the type it got, never the value, nothing written
+        and no index taken (:func:`refuse_mistyped`, RFC §5.4).
+
         The converse does not hold, and that is deliberate. ``event_count`` is
         the running tally RFC §10.1 step 12 describes — ``event_count += 1``,
         never a recount — and deletion adjusts no counter (the RFC prescribes
@@ -1046,6 +1066,12 @@ class ConversationStore(ABC):
         A target *room_id* no longer holds raises
         :class:`~roomkit.core.exceptions.EventNotFoundError`, nothing
         written.
+
+        A *target* one of whose members an assignment after its
+        construction set to a type the member does not take, or whose channel
+        data is no ``ChannelData``, raises ``ValueError`` naming the member,
+        what it takes and the type it got, never the value, nothing written
+        (:func:`refuse_mistyped`, RFC §5.4).
 
         The default is **NOT atomic**: it writes through :meth:`update_event`
         and marks the edits through the store's own reads and writes. A store

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Callable
 from uuid import uuid4
 
 import pytest
@@ -53,6 +54,18 @@ def _with_a_numbered_thread(event: RoomEvent) -> RoomEvent:
     """A copy of *event* whose thread id an assignment set past its model's check."""
     changed = event.model_copy(deep=True, update={"id": uuid4().hex})
     changed.channel_data.thread_id = 5  # type: ignore[assignment]
+    return changed
+
+
+# What a store refuses for channel data an assignment set to a dict (RFC §5.4).
+_CHANNEL_DATA_AS_A_DICT = "an event's channel_data takes a ChannelData, not a value of type dict"
+
+
+def _with_channel_data_as_a_dict(event: RoomEvent) -> RoomEvent:
+    """A copy of *event* whose channel data an assignment set to a dict,
+    its members well typed, past its model's check."""
+    changed = event.model_copy(deep=True, update={"id": uuid4().hex})
+    changed.channel_data = {"thread_id": "t1"}  # type: ignore[assignment]
     return changed
 
 
@@ -180,15 +193,24 @@ class TestInbound:
         finally:
             await kit.close()
 
-    @pytest.mark.parametrize("held", ["modify", "injection"])
+    @pytest.mark.parametrize(
+        ("held", "change", "refusal"),
+        [
+            ("modify", _with_a_numbered_thread, _MISTYPED_THREAD),
+            ("injection", _with_a_numbered_thread, _MISTYPED_THREAD),
+            ("modify", _with_channel_data_as_a_dict, _CHANNEL_DATA_AS_A_DICT),
+        ],
+        ids=["modify", "injection", "channel data as a dict"],
+    )
     async def test_a_result_holding_a_mistyped_member_is_the_hook_s_failure(
-        self, held: str
+        self, held: str, change: Callable[[RoomEvent], RoomEvent], refusal: str
     ) -> None:
         """RFC §5.4, §9.3: a member an assignment set to a type it does not
         take, in a hook's replacement or in an event it injects, fails the
         hook as its model would have failed it when built: a ``hook_error``
         naming the member, never the value, nothing of the result applied,
-        and the event goes out and is stored as it was (fail-open)."""
+        and the event goes out and is stored as it was (fail-open). Channel
+        data that is no ChannelData fails it alike."""
         kit = RoomKit()
         sender, peer = SimpleChannel("sms1"), SimpleChannel("ws1")
         for channel in (sender, peer):
@@ -203,7 +225,7 @@ class TestInbound:
             errors.append(event)
 
         async def tag(event: RoomEvent, ctx: RoomContext) -> HookResult:
-            changed = _with_a_numbered_thread(event)
+            changed = change(event)
             if held == "modify":
                 return HookResult.modify(changed)
             return HookResult.allow([InjectedEvent(event=changed, target_channel_ids=["ws1"])])
@@ -216,7 +238,7 @@ class TestInbound:
             )
 
             assert result.blocked is False
-            assert [error.data for error in errors] == [{"hook": "tag", "error": _MISTYPED_THREAD}]
+            assert [error.data for error in errors] == [{"hook": "tag", "error": refusal}]
             assert [event.channel_data.thread_id for event in peer.delivered] == [None]
             events = await kit.store.list_events("r1")
             messages = [event for event in events if isinstance(event.content, TextContent)]
