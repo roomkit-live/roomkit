@@ -46,7 +46,12 @@ _REFUSED_URL_PIECE = re.compile(
 # urllib's refusal of a host in brackets in which no address reads, which
 # ipaddress words: the host as repr() writes it, then these words. An
 # unencoded "@" and "[" in a password leave its tail there.
-_NOT_AN_ADDRESS = re.compile(rf"(?:{_REPR})( does not appear to be an IPv4 or IPv6 address)")
+_NOT_AN_ADDRESS = " does not appear to be an IPv4 or IPv6 address"
+# A quote, and for each the head of a string repr() writes in it: the quote
+# and what follows up to the quote that closes it, or up to where none can
+# (a backslash before a line feed, the end of the text).
+_QUOTE = re.compile("['\"]")
+_REPR_HEAD = {quote: re.compile(rf"{quote}(?:[^{quote}\\]|\\.)*") for quote in "'\""}
 # urllib's refusal of an authority NFKC turns a character of into a delimiter,
 # which writes the authority between bare quotes, whatever it holds (a quote,
 # a closing backslash): up to the last quote the words that end it follow on
@@ -139,10 +144,39 @@ def without_refused_url_pieces(text: str) -> str:
     would leave the password's head before it.
     """
     text = _REFUSED_URL_PIECE.sub(r"\1'***'", text)
-    text = _NOT_AN_ADDRESS.sub(r"'***'\1", text)
+    text = _without_not_an_address(text)
     text = _without_nfkc_refused_netloc(text)
     text = _NONNUMERIC_PORT.sub("nonnumeric port: '***'", text)
     return _UNKNOWN_PROXY_SCHEME.sub(_proxy_without_user_information, text)
+
+
+def _without_not_an_address(text: str) -> str:
+    """*text* with each host urllib names as no address written ``'***'``:
+    a string as ``repr()`` writes it, then ipaddress's words, as the
+    leftmost string ending right before the words would match it.
+
+    Each quote is read once (RMK-2525). A quote within a string read from an
+    earlier quote of its kind is one that string escaped: the string read
+    from it ends where that one does, and is not read again."""
+    written: list[str] = []
+    kept = 0
+    # For each quote, where the last string read from one of its kind ends.
+    read_to = dict.fromkeys("'\"", 0)
+    quote = _QUOTE.search(text)
+    while quote is not None:
+        start, sign = quote.start(), quote.group()
+        if start >= read_to[sign]:
+            # The head always reads, from the quote it opens with.
+            head = _REPR_HEAD[sign].match(text, start)
+            read_to[sign] = closing = len(text) if head is None else head.end()
+            if text.startswith(sign + _NOT_AN_ADDRESS, closing):
+                written.append(f"{text[kept:start]}'***'{_NOT_AN_ADDRESS}")
+                kept = closing + len(sign + _NOT_AN_ADDRESS)
+                quote = _QUOTE.search(text, kept)
+                continue
+        quote = _QUOTE.search(text, start + 1)
+    written.append(text[kept:])
+    return "".join(written)
 
 
 def _without_nfkc_refused_netloc(text: str) -> str:

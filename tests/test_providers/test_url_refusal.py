@@ -15,6 +15,7 @@ from roomkit.providers._url_refusal import (
 )
 
 NFKC = " contains invalid characters under NFKC normalization"
+NOT_AN_ADDRESS = " does not appear to be an IPv4 or IPv6 address"
 
 
 def said(text: str) -> str:
@@ -24,7 +25,9 @@ def said(text: str) -> str:
 # A URL's user information runs from its scheme's "://" to the last "@"
 # before a whitespace, "/", "?" or "#"; its scheme is the run of a scheme's
 # signs before the "://", from its first letter. urllib's NFKC refusal runs
-# from "netloc '" to the last quote its words follow on the line.
+# from "netloc '" to the last quote its words follow on the line. A host
+# named as no address is the leftmost string repr() writes that ends right
+# before ipaddress's words.
 @pytest.mark.parametrize(
     ("text", "masked"),
     [
@@ -38,6 +41,8 @@ def said(text: str) -> str:
         (f"x netloc 'a'{NFKC}'{NFKC} tail", f"x netloc '***'{NFKC} tail"),
         (f"netloc 'a'{NFKC}\nnetloc 'b'{NFKC}", f"netloc '***'{NFKC}\nnetloc '***'{NFKC}"),
         (f"netloc 'a\nb'{NFKC}", f"netloc 'a\nb'{NFKC}"),
+        (f"x'a'b'{NOT_AN_ADDRESS}", f"x'a'***'{NOT_AN_ADDRESS}"),
+        (f"'a\\\nb'{NOT_AN_ADDRESS}", f"'a\\\nb'{NOT_AN_ADDRESS}"),
     ],
     ids=[
         "a_scheme_from_its_first_letter",
@@ -50,6 +55,8 @@ def said(text: str) -> str:
         "nfkc_up_to_the_last_quote",
         "nfkc_on_each_line",
         "nfkc_on_one_line",
+        "no_address_from_the_string_that_ends_before_the_words",
+        "no_address_with_a_backslash_before_a_line_feed",
     ],
 )
 def test_a_text_is_masked_as_the_rule_reads_it(text: str, masked: str) -> None:
@@ -57,13 +64,14 @@ def test_a_text_is_masked_as_the_rule_reads_it(text: str, masked: str) -> None:
 
 
 # Each took seconds as a regular expression, the square of its length
-# (RMK-2525): a run of a scheme's signs no "://" ends, and "netloc '"
-# repeated on a line the refusal's words do not end.
+# (RMK-2525): a run of a scheme's signs no "://" ends, "netloc '" repeated
+# on a line the refusal's words do not end, and a quote then escaped quotes
+# no quote closes.
 @pytest.mark.wallclock
 @pytest.mark.parametrize(
     "text",
-    ["x" * 60_000, "netloc '" * 25_000],
-    ids=["a_run_of_a_scheme_s_signs", "netloc_repeated_on_a_line"],
+    ["x" * 60_000, "netloc '" * 25_000, "'" + "\\'" * 20_000],
+    ids=["a_run_of_a_scheme_s_signs", "netloc_repeated_on_a_line", "escaped_quotes"],
 )
 def test_a_long_text_is_masked_in_a_time_its_length_bounds(text: str) -> None:
     started = time.perf_counter()

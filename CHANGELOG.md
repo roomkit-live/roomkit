@@ -60,7 +60,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **Masking a URL's user information, and urllib's NFKC refusal, takes a time linear in the text's length** (RMK-2525): a Buzz relay or source masks each failure's words, and RoomKit every URL parser refusal it raises again; a long run of a scheme's signs (letters, digits, `+`, `.`, `-`) with no `://` after it, or `netloc '` repeated on a line, took the square of its length (100,000 letters took about 10 s, on the event loop). The masked words are unchanged.
+- **Masking a URL's user information, and the URL pieces urllib names in a refusal, takes a time linear in the text's length** (RMK-2525): a Buzz relay or source masks each failure's words, and RoomKit every URL parser refusal it raises again; a long run of a scheme's signs (letters, digits, `+`, `.`, `-`) with no `://` after it, `netloc '` repeated on a line, or a quote then escaped quotes no quote closes, took the square of its length (100,000 letters took about 10 s, 40 KB of escaped quotes 4 s, on the event loop). The masked words are unchanged.
 
 - **WhatsApp Personal names a send failure that says nothing by its class** (RMK-2509): neonize raises httpx's `ReadError`, which has no words, when the server of a media link it fetches resets the connection, and `WhatsAppPersonalProvider` wrote its `str()`: the result's `error` was `""`, for a composite's media failing after another went out too. It is now `"ReadError"`, as the other delivery providers write it since RMK-2469.
 
