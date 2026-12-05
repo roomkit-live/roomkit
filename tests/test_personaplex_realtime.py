@@ -460,6 +460,44 @@ async def test_a_connect_cut_during_its_handshake_closes_its_socket(
     await provider.disconnect(again)
 
 
+async def test_silent_frames_neither_open_nor_prolong_a_response(
+    provider, mock_ws: MockWebSocket
+) -> None:
+    """RMK-2539: the server answers every frame it reads with one, silence
+    included. A silent frame reaches on_audio but opens no response, and a
+    stream of them lets the response end after its silence."""
+    mock_ws.push(bytes([_MSG_HANDSHAKE]))
+    events: list[str] = []
+    frames: list[bytes] = []
+    provider.on_response_start(lambda _s: events.append("start"))
+    provider.on_response_end(lambda _s: events.append("end"))
+    provider.on_audio(lambda _s, audio: frames.append(audio))
+    session = _make_session()
+    await provider.connect(session)
+    silence = bytes([_MSG_AUDIO]) + np.zeros(480, dtype=np.float32).tobytes()
+    speech = bytes([_MSG_AUDIO]) + np.full(480, 0.2, dtype=np.float32).tobytes()
+
+    for _ in range(3):
+        mock_ws.push(silence)
+    await _until(lambda: len(frames) == 3)
+    assert events == []
+
+    mock_ws.push(speech)
+
+    async def stream_silence() -> None:
+        while True:
+            mock_ws.push(silence)
+            await asyncio.sleep(0.005)
+
+    streaming = asyncio.create_task(stream_silence())
+    try:
+        await _until(lambda: "end" in events)
+    finally:
+        streaming.cancel()
+    assert events == ["start", "end"]
+    await provider.disconnect(session)
+
+
 async def test_response_start_end(provider, mock_ws: MockWebSocket) -> None:
     """response_start fires on first audio, response_end after silence."""
     mock_ws.push(bytes([_MSG_HANDSHAKE]))

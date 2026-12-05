@@ -62,6 +62,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **A `PersonaPlexRealtimeProvider` response ends after its silence** (RMK-2539): the PersonaPlex server answers every audio frame it reads with one, silence included, and every frame opened a response and pushed back its end: in a live session `response_end` never came, the transcript stayed partial, and the room got its only final transcription when the session ended. Only a frame above a silence floor (-50 dBFS RMS), or a text token, now opens or prolongs a response; a silent frame still reaches `on_audio`.
+
 - **`PersonaPlexRealtimeProvider.connect()` leaves no socket open for a connect that cannot hold** (RMK-2537): a connect of an ended session opened the WebSocket and kept the session id before it raised `VoiceSessionEndedError`, and a connect cancelled, or whose session a disconnect ended, while it waited for the server's handshake left its socket open. The PersonaPlex server serves one session at a time, so that socket blocked the next one. An ended session is now refused before anything opens, and a connect that fails or is cut during the handshake closes its socket and holds no id.
 
 - **A `PersonaPlexRealtimeProvider` connection hung up from one of its callbacks tells nothing more** (RMK-2522): the receive loop runs a word's or a frame's callbacks, and a `disconnect()` there could not stop it. It went on with the message: it opened a response and told audio for the ended session, and armed a response-end timer that later told its last words and its response's end again. A retired connection now opens no response, tells nothing more and arms no timer.

@@ -44,6 +44,10 @@ else:
 logger = logging.getLogger("roomkit.providers.personaplex.realtime")
 
 # PersonaPlex binary protocol message types
+# The RMS below which a decoded frame is silence: -50 dBFS, under any speech
+# and above the decoder's noise on the silent frames the server streams.
+_SILENCE_FLOOR = 10 ** (-50 / 20)
+
 _MSG_HANDSHAKE = 0x00
 _MSG_AUDIO = 0x01
 _MSG_TEXT = 0x02
@@ -76,6 +80,11 @@ class _SessionState:
     text_buffer: list[str] = field(default_factory=list)
     response_end_timeout: float = 1.0
     _logged_first_frame: bool = False
+
+
+def _above_silence(pcm: Any) -> bool:
+    """Whether the float PCM frame *pcm* is louder than the silence floor."""
+    return bool(np.sqrt(np.mean(np.square(pcm, dtype=np.float64))) > _SILENCE_FLOOR)
 
 
 class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
@@ -473,17 +482,22 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
     async def _handle_audio(self, state: _SessionState, opus_data: bytes) -> None:
         if not opus_data:
             return
-        if not state.responding:
-            state.responding = True
-            await self._fire(self._response_start_callbacks, state.session, label="response_start")
-            if self._retired(state):
-                return
         # sphn.append_bytes returns decoded PCM directly in some versions;
         # in others it buffers and read_pcm() drains.  Try both.
         pcm_float = state.opus_reader.append_bytes(opus_data)
         if pcm_float is None or not hasattr(pcm_float, "shape") or pcm_float.shape[-1] == 0:
             pcm_float = state.opus_reader.read_pcm()
-        if pcm_float is not None and hasattr(pcm_float, "shape") and pcm_float.shape[-1] > 0:
+        heard = pcm_float is not None and hasattr(pcm_float, "shape") and pcm_float.shape[-1] > 0
+        # The server answers every frame it reads with one, silence included:
+        # only a frame above the silence floor is the model speaking, and
+        # opens or prolongs its response (RMK-2539).
+        speaking = heard and _above_silence(pcm_float)
+        if speaking and not state.responding:
+            state.responding = True
+            await self._fire(self._response_start_callbacks, state.session, label="response_start")
+            if self._retired(state):
+                return
+        if heard:
             if not state._logged_first_frame:
                 state._logged_first_frame = True
                 logger.info(
@@ -496,7 +510,8 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
             await self._fire(
                 self._audio_callbacks, state.session, pcm_int16.tobytes(), label="audio"
             )
-        self._schedule_response_end(state)
+        if speaking:
+            self._schedule_response_end(state)
 
     async def _handle_text(self, state: _SessionState, payload: bytes) -> None:
         token = payload.decode("utf-8", errors="replace")
