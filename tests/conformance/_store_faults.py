@@ -186,6 +186,10 @@ class FaultingStore(ConversationStore):
         return self._inner.is_process_local
 
     @property
+    def records_delivery_results_alone(self) -> bool:  # ty: ignore[invalid-method-override]
+        return self._inner.records_delivery_results_alone
+
+    @property
     def _telemetry(self) -> Any:
         return getattr(self._inner, "_telemetry", None)
 

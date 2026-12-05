@@ -851,6 +851,7 @@ def _ensure_schema(conn: sqlite3.Connection) -> None:
 class SQLiteStore(ConversationStore):
     """Single-file persistent store backed by stdlib ``sqlite3`` + FTS5."""
 
+    records_delivery_results_alone = True
     _close_timeout: float = 1.0
 
     def __init__(self, path: str | Path = "roomkit.db") -> None:

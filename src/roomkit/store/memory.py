@@ -80,6 +80,7 @@ class InMemoryStore(ConversationStore):
     """
 
     is_process_local = True
+    records_delivery_results_alone = True
 
     def __init__(self) -> None:
         self._rooms: dict[str, Room] = {}

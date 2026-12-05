@@ -698,6 +698,8 @@ class PostgresStore(ConversationStore):
         pool: An asyncpg pool of the caller's, which stays theirs.
     """
 
+    records_delivery_results_alone = True
+
     def __init__(
         self,
         dsn: str | None = None,

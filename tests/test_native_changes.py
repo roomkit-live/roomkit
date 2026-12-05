@@ -6,6 +6,8 @@ cannot be made there."""
 from __future__ import annotations
 
 import asyncio
+import contextlib
+from typing import Any
 
 import pytest
 
@@ -37,6 +39,7 @@ from roomkit.models.hook import HookResult, InjectedEvent
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.http_errors import fully_sent, partly_sent
 from roomkit.store.base import ConversationStore
+from roomkit.store.memory import InMemoryStore
 from tests.test_framework import SimpleChannel
 
 _BY_ID = ChannelCapabilities(
@@ -357,3 +360,81 @@ async def test_an_edit_is_native_whichever_pass_commits_it(make, ids: list[str])
     [edit] = [c for c in platform.sent if isinstance(c, EditContent)]
     assert edit.target_provider_message_ids == ids
     assert [c.target_provider_message_ids for c in stored] == [None]
+
+
+class _NaiveStore(InMemoryStore):
+    """A third-party store on the default ``record_delivery_results``: its
+    ``update_event`` writes the row as given, the one store the default
+    serves. Once the edit is committed, it lets the record's write go on,
+    so that the record has read the message before the edit and writes it
+    after."""
+
+    record_delivery_results = ConversationStore.record_delivery_results
+    records_delivery_results_alone = False
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.recording = asyncio.Event()
+        self.edit_committed = asyncio.Event()
+
+    async def commit_event(self, room_id: str, event: RoomEvent, **kwargs: Any) -> RoomEvent:
+        committed = await super().commit_event(room_id, event, **kwargs)
+        if event.type == EventType.EDIT:
+            self.edit_committed.set()
+        return committed
+
+    async def update_event(self, event: RoomEvent) -> RoomEvent:
+        if event.delivery_results and not self.edit_committed.is_set():
+            # The record's write, once its read: the edit may commit now.
+            self.recording.set()
+            with contextlib.suppress(TimeoutError):
+                await asyncio.wait_for(self.edit_committed.wait(), 0.05)
+        self._events[event.id] = event
+        return event
+
+
+class _RewritingStore(_NaiveStore):
+    """A store with a record of its own that reads the event and writes it
+    back whole, as the default does, and does not say it writes the map
+    alone."""
+
+    async def record_delivery_results(
+        self, room_id: str, event_id: str, results: dict[str, Any]
+    ) -> None:
+        stored = await self.get_event(event_id)
+        if stored is not None and stored.room_id == room_id:
+            await self.update_event(stored.model_copy(update={"delivery_results": results}))
+
+
+@pytest.mark.parametrize(
+    "store_class", [_NaiveStore, _RewritingStore], ids=["default-record", "own-record"]
+)
+async def test_a_store_whose_record_rewrites_the_event_loses_no_edit_meanwhile(
+    store_class: type[_NaiveStore],
+) -> None:
+    """RFC §5.13: a store whose record does not write the map alone
+    (``records_delivery_results_alone`` false), the default's or its own,
+    reads the event and writes it back whole. Its record of the ids is
+    written under the room lock, once the set has left the lane: an edit
+    committed meanwhile is never written over. Written under the claim, it
+    was (RMK-2456 review)."""
+    store = store_class()
+    platform = Platform()
+    kit = RoomKit(store=store)
+    kit.register_channel(SimpleChannel("in"))
+    kit.register_channel(
+        TransportChannel("tg", ChannelType.SMS, provider=platform, capabilities=_BY_ID)
+    )
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "in")
+    await kit.attach_channel("r1", "tg", metadata={"phone_number": "+15550000009"})
+
+    hello = asyncio.create_task(_say(kit, TextContent(body="Hello")))
+    await store.recording.wait()
+    [target] = [e for e in await store.list_events("r1") if e.type == EventType.MESSAGE]
+    await _say(kit, _edit(target))
+    await hello
+    stored = await kit.store.get_event(target.id)
+    await kit.close()
+
+    assert stored is not None and stored.content == TextContent(body="Hi")

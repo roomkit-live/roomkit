@@ -268,6 +268,16 @@ class ConversationStore(ABC):
     # backend types.
     is_process_local: bool = False
 
+    records_delivery_results_alone: bool = False
+    """Whether :meth:`record_delivery_results` writes the map alone, in one
+    write no change of the event can come between (RFC §5.13): the
+    framework then records the platform ids a delivery set keeps under the
+    set's claim, before the set leaves its place in the room's lane. False
+    by default, as the default record reads the event and writes it back
+    whole: the ids are then recorded under the room lock once the set has
+    left its place, and a change right behind the message takes its text
+    form. A store whose record writes the map alone says so."""
+
     async def get_voice_delivery(self, room_id: str, key_hash: str) -> VoiceDeliveryRecord | None:
         """Read an injection reservation; unsupported stores fail before sending."""
         raise NotImplementedError("This store does not support voice delivery reservations")
@@ -790,7 +800,9 @@ class ConversationStore(ABC):
         and under the room's delivery claim, without the room lock, for the
         ids a channel that changes a message by the platform's id needs
         (RFC §6.6, §13.5): a store's record writes the map alone, so that it
-        never races a change's commit.
+        never races a change's commit, when the store says so
+        (:attr:`records_delivery_results_alone`); otherwise under the room
+        lock, once the set has left its place in the room's lane (RFC §5.13).
 
         The default reads the stored event and writes it back with the
         results through :meth:`update_event`, which is safe only under the

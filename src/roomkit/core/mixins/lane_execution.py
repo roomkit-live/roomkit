@@ -812,7 +812,7 @@ class LaneExecutionMixin(HelpersMixin):
             return BroadcastResult()
         await read_change_deliveries(self._store, plan)
         result = await self._get_router().execute_plan(plan, cascade=cascade)
-        if not plan.rerun:
+        if not plan.rerun and self._store.records_delivery_results_alone:
             # Before the lane moves on, so that a change delivered next in
             # the room, in any process, reads them (RFC §5.13, §6.6). Under
             # the claim, never with the room lock (§13.5): the store's record
@@ -821,6 +821,19 @@ class LaneExecutionMixin(HelpersMixin):
             if ids:
                 await self._write_delivery_record(plan.event, ids, under_room_lock=False)
         return result
+
+    async def _record_ids_under_room_lock(
+        self, plan: DeliveryPlan, result: BroadcastResult
+    ) -> None:
+        """Write the ids *plan*'s set keeps (RFC §5.13) on a store whose
+        record does not write the map alone, once the set has left its place
+        in the lane: under the room lock, as a failed set's record, since
+        such a record reads the event and writes it back whole."""
+        if plan.rerun or self._store.records_delivery_results_alone:
+            return
+        ids = ids_to_record(plan.event, _delivery_results(result), plan.targets)
+        if ids:
+            await self._write_delivery_record(plan.event, ids, under_room_lock=True)
 
     async def _refuse_closed_rerun(self, plan: DeliveryPlan) -> bool:
         """Whether the room closed while a regeneration waited in its lane:
@@ -939,6 +952,8 @@ class LaneExecutionMixin(HelpersMixin):
         event = plan.event
         context = plan.context
         room_id = event.room_id
+        # Before a failed set's record, which writes the whole map over it.
+        await self._record_ids_under_room_lock(plan, result)
 
         if plan.mutation_hook is not None:
             trigger, target = plan.mutation_hook
