@@ -34,7 +34,7 @@ from __future__ import annotations
 import dataclasses
 import json
 from collections.abc import Iterable, Iterator, Mapping
-from datetime import datetime
+from datetime import UTC, datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
@@ -71,6 +71,8 @@ def _formed(value: object) -> tuple[object, str | None]:
         formed = _ANY.dump_python(_instants_in_utc(value), mode="json")
     except (PydanticSerializationError, UnicodeDecodeError):
         return None, _first_unwritable(value)
+    except _NoUtcFormError:
+        return None, "a value of type datetime"
     try:
         json.dumps(formed, allow_nan=False)
     except ValueError:
@@ -148,21 +150,34 @@ def _first_colliding_key(value: object) -> str | None:
     return None
 
 
+class _NoUtcFormError(Exception):
+    """An instant whose UTC falls outside the years a datetime holds."""
+
+
 def _instants_in_utc(value: object) -> object:
     """*value* with each instant it holds, at any depth, in UTC
-    (:func:`~roomkit.models._time.in_utc`); *value* itself when it holds
-    none."""
-    if not any(isinstance(found, datetime) for found in _held(value)):
+    (:func:`~roomkit.models._time.in_utc`); *value* itself when each already
+    is, so a map of instants in UTC is not rebuilt. :class:`_NoUtcFormError` for
+    one with no UTC form."""
+    if not any(_off_utc(found) for found in _held(value)):
         return value
     return _in_utc_throughout(value)
 
 
+def _off_utc(found: object) -> bool:
+    """Whether *found* is an instant that is not in UTC."""
+    return isinstance(found, datetime) and found.tzinfo is not UTC
+
+
 def _in_utc_throughout(value: object) -> object:
-    """*value*, an instant in UTC, or a container, a model or a dataclass
-    holding its instants in UTC, of its own kind so that it is written as it
-    would be; itself when nothing in it changes."""
+    """*value*, an instant in UTC, or a container or a model holding its
+    instants in UTC, of its own kind so that it is written as it would be, a
+    dataclass as the map of its fields; itself when nothing in it changes."""
     if isinstance(value, datetime):
-        return in_utc(value)
+        try:
+            return in_utc(value)
+        except ValueError:
+            raise _NoUtcFormError from None
     if isinstance(value, dict):
         keys = [_in_utc_throughout(key) for key in value]
         items = [_in_utc_throughout(item) for item in value.values()]
@@ -178,9 +193,10 @@ def _in_utc_throughout(value: object) -> object:
         update = _changed_fields(value.__dict__)
         return value.model_copy(update=update) if update else value
     if dataclasses.is_dataclass(value) and not isinstance(value, type):
-        fields = {f.name: getattr(value, f.name) for f in dataclasses.fields(value) if f.init}
-        update = _changed_fields(fields)
-        return dataclasses.replace(value, **update) if update else value
+        # Its fields as pydantic writes them, never built again: a
+        # dataclass's construction may change what it is handed, or take
+        # what it does not keep.
+        return _in_utc_throughout(_ANY.dump_python(value, mode="python"))
     return value
 
 

@@ -7996,8 +7996,8 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   with `ValueError` before anything is written, naming where it sits and its
   type, never the value: an object pydantic cannot write (`an event's metadata
   holds a value of type Token, which has no JSON form`), bytes that are no
-  UTF-8, `NaN` or an infinity at any depth, a model's or a dataclass's field
-  included, and a key whose JSON form another key of its map has
+  UTF-8, an instant whose UTC falls outside the years 1 to 9999, `NaN` or an
+  infinity at any depth, a model's or a dataclass's field included, and a key whose JSON form another key of its map has
   (`{1: "a", "1": "b"}`), which the form would drop.
 - Each write of a record writes its typed instants (an event's `created_at`, a
   room's, a participant's `joined_at`, a binding's `attached_at`…) in UTC, one

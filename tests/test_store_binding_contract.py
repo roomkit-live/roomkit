@@ -9,7 +9,7 @@ import sqlite3
 import time
 import warnings
 from collections.abc import AsyncIterator, Iterator
-from dataclasses import dataclass
+from dataclasses import InitVar, dataclass, field
 from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, IntEnum, StrEnum
@@ -1662,6 +1662,19 @@ class _Stamped(BaseModel):
 
 
 @dataclass
+class _Built:
+    """A dataclass whose construction takes what it does not keep, and
+    records each time it runs."""
+
+    at: datetime
+    seed: InitVar[int]
+    runs: list[int] = field(default_factory=list)
+
+    def __post_init__(self, seed: int) -> None:
+        self.runs.append(seed)
+
+
+@dataclass
 class _Box:
     size: float
 
@@ -1957,6 +1970,14 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         'channel data\'s key "extra" holds a key of type datetime that is another key in JSON,'
         " which has no JSON form",
     ),
+    # An instant whose UTC falls outside the years 1 to 9999 has no form:
+    # an OverflowError escaped.
+    "metadata's instant past UTC's years": (
+        "event",
+        "metadata",
+        {"at": datetime.min.replace(tzinfo=timezone(timedelta(hours=2)))},
+        "an event's metadata holds a value of type datetime, which has no JSON form",
+    ),
     # The event's other members that take any value (RMK-2543).
     "raw_payload's object": (
         "source",
@@ -2108,6 +2129,10 @@ _JSON_FORMS: dict[str, tuple[object, object]] = {
         "2026-01-02T03:04:05Z",
     ),
     "datetime without an offset": (datetime(2026, 1, 2, 3, 4, 5), "2026-01-02T03:04:05Z"),
+    "a dataclass's datetime": (
+        _Built(at=datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2))), seed=1),
+        {"at": "2026-01-02T03:04:05Z", "runs": [1]},
+    ),
     "a model's datetime": (
         _Stamped(at=datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2)))),
         {"at": "2026-01-02T03:04:05Z"},
@@ -2655,6 +2680,80 @@ async def test_a_record_s_metadata_without_a_json_form_is_refused(
     ]
     assert read is not None and read.metadata == {"kept": 1}
     assert written == [[], [], [], []]
+
+
+async def test_a_value_is_written_without_building_it_again(
+    contract_store: ConversationStore,
+) -> None:
+    """A dataclass a free member holds is written in its JSON form, its
+    instant in UTC, without running its construction again: the caller's
+    object stays as it was. Rebuilt with dataclasses.replace, it ran its
+    __post_init__ a second time, and one taking an InitVar refused."""
+    built = _Built(at=datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2))), seed=1)
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        event = make_event(room_id=room.id)
+        event.metadata = {"built": built}
+        written = await contract_store.commit_event(room.id, event)
+    finally:
+        await contract_store.delete_room(room.id)
+
+    assert written.metadata == {"built": {"at": "2026-01-02T03:04:05Z", "runs": [1]}}
+    assert built.runs == [1]
+
+
+async def _create_room_at(store: ConversationStore, room: Room, at: datetime) -> object:
+    fresh = Room(id=uuid4().hex)
+    fresh.created_at = at
+    return await store.create_room(fresh)
+
+
+async def _commit_event_at(store: ConversationStore, room: Room, at: datetime) -> object:
+    fresh = make_event(room_id=room.id)
+    fresh.created_at = at
+    return await store.commit_event(room.id, fresh)
+
+
+@pytest.mark.parametrize(
+    ("write", "refusal"),
+    [
+        (
+            _create_room_at,
+            "Room.created_at holds a value of type datetime, which has no JSON form",
+        ),
+        # An event's members are read back by its model first (RMK-2530).
+        (
+            _commit_event_at,
+            "an event's member created_at is refused (value_error), not a value of type datetime",
+        ),
+    ],
+    ids=["room", "event"],
+)
+@pytest.mark.parametrize(
+    "at",
+    [
+        datetime.min.replace(tzinfo=timezone(timedelta(hours=2))),
+        datetime.max.replace(tzinfo=timezone(timedelta(hours=-2))),
+    ],
+    ids=["before year 1", "past year 9999"],
+)
+async def test_an_instant_with_no_utc_form_is_refused(
+    contract_store: ConversationStore, write: Any, refusal: str, at: datetime
+) -> None:
+    """RFC §1.4: a typed instant set past its record's check whose UTC falls
+    outside the years 1 to 9999 has no form, and each store refuses it with
+    ``ValueError`` naming where it sits and its type, nothing written. An
+    OverflowError escaped."""
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        with pytest.raises(ValueError) as refused:
+            await write(contract_store, room, at)
+        events = await contract_store.list_events(room.id)
+    finally:
+        await contract_store.delete_room(room.id)
+
+    assert str(refused.value) == refusal
+    assert events == []
 
 
 @pytest.mark.usefixtures("local_time_not_utc")
