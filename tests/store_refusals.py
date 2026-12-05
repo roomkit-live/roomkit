@@ -3,7 +3,8 @@
 
 A text no UTF-8 holds, a lone surrogate, and a JSON text Postgres's JSONB
 cannot hold, a NUL, given to each door of a store: a record's write, delete
-and read. :func:`refused_writes` and :func:`refused_reads` name each door
+and read. Every store refuses a write holding either before its driver, in
+its own words (RMK-2564). :func:`refused_writes` and :func:`refused_reads` name each door
 and Postgres's words for its refusal; :func:`seed` stores what they reach.
 """
 
@@ -59,9 +60,10 @@ def refused_writes(
 ) -> dict[str, tuple[Callable[[], Awaitable[Any]], str]]:
     """Each record write given a value Postgres refuses, a record's deletes
     and the read of an identity by an address included, and what the
-    refusal says. The room *room_id* holds participant ``p1``, binding
-    ``c1`` and task ``<room_id>-t1``; identity ``<room_id>-held`` is
-    stored."""
+    refusal says: a write holding a text no store keeps is refused before
+    the driver, in the store's words (RMK-2564), a delete in Postgres's.
+    The room *room_id* holds participant ``p1``, binding ``c1`` and task
+    ``<room_id>-t1``; identity ``<room_id>-held`` is stored."""
 
     async def held_room() -> Room:
         room = await store.get_room(room_id)
@@ -94,81 +96,84 @@ def refused_writes(
         return await store.update_task(held.model_copy(update={"metadata": {"v": NUL}}))
 
     refused = "holds a value the database refuses"
+    # A text no store keeps: refused before the driver (RMK-2564).
+    lone = "holds a lone surrogate, which a store cannot keep"
+    nul = "holds the character U+0000, which a store cannot keep"
     sms = ChannelType.SMS
     return {
         "create_room": (
             lambda: store.create_room(Room(id=uuid4().hex, organization_id=LONE)),
-            f"a room's organization_id {refused} (22000)",
+            f"a room's organization_id {lone}",
         ),
-        "update_room": (update_room, f"a room's organization_id {refused} (22000)"),
-        "update_room_if": (update_room_if, f"a room {refused} (22P05)"),
+        "update_room": (update_room, f"a room's organization_id {lone}"),
+        "update_room_if": (update_room_if, f"a room's metadata {nul}"),
         "patch_room_metadata": (
             lambda: store.patch_room_metadata(room_id, {"v": NUL}),
-            f"a room {refused} (22P05)",
+            f"a room's metadata {nul}",
         ),
         "set_private_state": (
             lambda: store.set_private_state(room_id, "k", {"v": NUL}),
-            f"a room's private state {refused} (22P05)",
+            f"a room's private state {nul}",
         ),
         "add_participant": (
             lambda: store.add_participant(
                 Participant(id="p2", room_id=room_id, channel_id="sms", display_name=LONE)
             ),
-            f"a participant's display_name {refused} (22000)",
+            f"a participant's display_name {lone}",
         ),
-        "update_participant": (update_participant, f"a participant {refused} (22P05)"),
+        "update_participant": (update_participant, f"a participant's metadata {nul}"),
         "add_binding": (
             lambda: store.add_binding(
                 ChannelBinding(
                     room_id=room_id, channel_id="c2", channel_type=sms, participant_id=LONE
                 )
             ),
-            f"a binding's participant_id {refused} (22000)",
+            f"a binding's participant_id {lone}",
         ),
-        "update_binding": (update_binding, f"a binding {refused} (22P05)"),
+        "update_binding": (update_binding, f"a binding's metadata {nul}"),
         "create_identity": (
             lambda: store.create_identity(Identity(id=f"{room_id}-i", display_name=LONE)),
-            f"an identity's display_name {refused} (22000)",
+            f"an identity's display_name {lone}",
         ),
         "put_verification": (
             lambda: store.put_verification(
                 Verification(identity_id=f"{room_id}-i", organization_id=LONE)
             ),
-            f"a verification's organization_id {refused} (22000)",
+            f"a verification's organization_id {lone}",
         ),
         "put_verification's record": (
             lambda: store.put_verification(Verification(identity_id=f"{room_id}-i", method=NUL)),
-            f"a verification {refused} (22P05)",
+            f"a verification's method {nul}",
         ),
         "create_verification_request": (
             lambda: store.create_verification_request(
                 verification_request(room_id, organization_id=LONE)
             ),
-            f"a verification request's organization_id {refused} (22000)",
+            f"a verification request's organization_id {lone}",
         ),
         "update_verification_request": (
             lambda: store.update_verification_request(verification_request(room_id, method=NUL)),
-            f"a verification request {refused} (22P05)",
+            f"a verification request's method {nul}",
         ),
         "add_task": (
             lambda: store.add_task(Task(id=f"{room_id}-t2", room_id=room_id, title=LONE)),
-            f"a task's title {refused} (22000)",
+            f"a task's title {lone}",
         ),
-        "update_task": (update_task, f"a task {refused} (22P05)"),
+        "update_task": (update_task, f"a task's metadata {nul}"),
         "add_observation": (
             lambda: store.add_observation(
                 Observation(id=f"{room_id}-o", room_id=room_id, channel_id="c1", content=LONE)
             ),
-            f"an observation's content {refused} (22000)",
+            f"an observation's content {lone}",
         ),
         # A sender's address, its phone number or its email.
         "link_address": (
             lambda: store.link_address(f"{room_id}-held", "sms", LONE),
-            f"an identity {refused} (22000)",
+            f"an identity's address {lone}",
         ),
         "link_address's NUL": (
             lambda: store.link_address(f"{room_id}-held", "sms", NUL),
-            f"an identity {refused} (22021)",
+            f"an identity's address {nul}",
         ),
         "unlink_address": (
             lambda: store.unlink_address(f"{room_id}-held", "sms", LONE),
@@ -180,11 +185,11 @@ def refused_writes(
         ),
         "mark_read": (
             lambda: store.mark_read(room_id, "c1", LONE),
-            f"a read marker's event_id {refused} (22000)",
+            f"a read marker's event_id {lone}",
         ),
         "mark_all_read": (
             lambda: store.mark_all_read(room_id, LONE),
-            f"a read marker's channel_id {refused} (22000)",
+            f"a read marker's channel_id {lone}",
         ),
         "delete_room": (lambda: store.delete_room(LONE), f"a room's id {refused} (22000)"),
         "delete_participant": (
@@ -299,7 +304,13 @@ def refused_reads(store: Any, room_id: str) -> dict[str, tuple[Callable[[], Awai
             "a voice delivery",
         ),
     }
-    return {door: (read, f"{record} {refused}") for door, (read, record) in rows.items()}
+    said = {door: f"{record} {refused}" for door, (_, record) in rows.items()}
+    # A record the store writes whole is refused before its driver, by its
+    # member, as a text no store keeps (RMK-2564).
+    said["claim_voice_delivery"] = (
+        "a voice delivery's session_id holds a lone surrogate, which a store cannot keep"
+    )
+    return {door: (read, said[door]) for door, (read, _) in rows.items()}
 
 
 # The records a refusal names, the longest first: "a verification request"
@@ -350,3 +361,159 @@ def quotes_the_value(error: BaseException) -> bool:
         repr(error_record(error)),
     )
     return any(WITHHELD in text for text in seen)
+
+
+def unkept_writes(
+    store: Any, room_id: str, char: str
+) -> dict[str, tuple[Callable[[], Awaitable[Any]], str]]:
+    """Each record write but an event's given *char*, U+0000 or a lone
+    surrogate, which no store keeps (RFC §14.3, RMK-2564), and the member a
+    refusal names. The room *room_id* is :func:`seed`'s."""
+
+    async def held_room() -> Room:
+        room = await store.get_room(room_id)
+        assert room is not None
+        return room
+
+    async def update_room() -> Any:
+        room = await held_room()
+        return await store.update_room(room.model_copy(update={"metadata": {"v": char}}))
+
+    async def update_room_if() -> Any:
+        room = await held_room()
+        return await store.update_room_if(
+            room.model_copy(update={"organization_id": f"o{char}"}),
+            status=room.status,
+            paused_at=room.paused_at,
+            last_activity_at=room.timers.last_activity_at,
+        )
+
+    async def update_participant() -> Any:
+        held = await store.get_participant(room_id, "p1")
+        return await store.update_participant(held.model_copy(update={"metadata": {"v": char}}))
+
+    async def update_binding() -> Any:
+        held = await store.get_binding(room_id, "c1")
+        return await store.update_binding(held.model_copy(update={"metadata": {"v": char}}))
+
+    async def update_task() -> Any:
+        held = await store.get_task(f"{room_id}-t1")
+        return await store.update_task(held.model_copy(update={"metadata": {"v": char}}))
+
+    def voice(**fields: Any) -> VoiceDeliveryRecord:
+        given = {
+            "room_id": room_id,
+            "channel_id": "voice",
+            "session_id": "s",
+            "idempotency_key": "k",
+            "content_hash": "h",
+        }
+        return VoiceDeliveryRecord(**{**given, **fields})
+
+    sms = ChannelType.SMS
+    return {
+        "create_room": (
+            lambda: store.create_room(Room(id=uuid4().hex, organization_id=f"o{char}")),
+            "a room's organization_id",
+        ),
+        "update_room": (update_room, "a room's metadata"),
+        "update_room_if": (update_room_if, "a room's organization_id"),
+        "patch_room_metadata": (
+            lambda: store.patch_room_metadata(room_id, {"v": [char]}),
+            "a room's metadata",
+        ),
+        "set_private_state": (
+            lambda: store.set_private_state(room_id, "k", {"v": char}),
+            "a room's private state",
+        ),
+        "set_private_state's key": (
+            lambda: store.set_private_state(room_id, f"k{char}", {"v": 1}),
+            "a room's private state's key",
+        ),
+        "add_participant": (
+            lambda: store.add_participant(
+                Participant(id="p2", room_id=room_id, channel_id="sms", display_name=char)
+            ),
+            "a participant's display_name",
+        ),
+        "update_participant": (update_participant, "a participant's metadata"),
+        "add_binding": (
+            lambda: store.add_binding(
+                ChannelBinding(
+                    room_id=room_id, channel_id="c2", channel_type=sms, participant_id=char
+                )
+            ),
+            "a binding's participant_id",
+        ),
+        "update_binding": (update_binding, "a binding's metadata"),
+        "create_identity": (
+            lambda: store.create_identity(Identity(id=f"{room_id}-i", display_name=char)),
+            "an identity's display_name",
+        ),
+        "link_address": (
+            lambda: store.link_address(f"{room_id}-held", "sms", f"+1555{char}"),
+            "an identity's address",
+        ),
+        "put_verification": (
+            lambda: store.put_verification(Verification(identity_id=f"{room_id}-i", method=char)),
+            "a verification's method",
+        ),
+        "create_verification_request": (
+            lambda: store.create_verification_request(verification_request(room_id, method=char)),
+            "a verification request's method",
+        ),
+        "update_verification_request": (
+            lambda: store.update_verification_request(verification_request(room_id, method=char)),
+            "a verification request's method",
+        ),
+        "add_task": (
+            lambda: store.add_task(Task(id=f"{room_id}-t2", room_id=room_id, title=char)),
+            "a task's title",
+        ),
+        "update_task": (update_task, "a task's metadata"),
+        "add_observation": (
+            lambda: store.add_observation(
+                Observation(id=f"{room_id}-o", room_id=room_id, channel_id="c1", content=char)
+            ),
+            "an observation's content",
+        ),
+        "mark_read": (
+            lambda: store.mark_read(room_id, "c1", f"e{char}"),
+            "a read marker's event_id",
+        ),
+        "mark_all_read": (
+            lambda: store.mark_all_read(room_id, f"c{char}"),
+            "a read marker's channel_id",
+        ),
+        "claim_voice_delivery": (
+            lambda: store.claim_voice_delivery(voice(session_id=char)),
+            "a voice delivery's session_id",
+        ),
+        "complete_voice_delivery": (
+            lambda: store.complete_voice_delivery(
+                voice(outcome=DeliveryOutcome(status="failed", reason=char))
+            ),
+            "a voice delivery's outcome",
+        ),
+    }
+
+
+async def written_records(store: ConversationStore, room_id: str) -> dict[str, Any]:
+    """What :func:`unkept_writes` could have written, as the store reads it
+    back."""
+    room = await store.get_room(room_id)
+    identity = await store.get_identity(f"{room_id}-held")
+    return {
+        "room": room.model_dump() if room is not None else None,
+        "private state": await store.get_private_state(room_id, "k"),
+        "participants": [p.model_dump() for p in await store.list_participants(room_id)],
+        "bindings": [b.model_dump() for b in await store.list_bindings(room_id)],
+        "identities": (
+            identity.model_dump() if identity is not None else None,
+            await store.get_identity(f"{room_id}-i"),
+        ),
+        "verification": await store.get_verification(f"{room_id}-i"),
+        "tasks": [t.model_dump() for t in await store.list_tasks(room_id)],
+        "observations": await store.list_observations(room_id),
+        "read markers": await store.list_read_markers(room_id),
+    }

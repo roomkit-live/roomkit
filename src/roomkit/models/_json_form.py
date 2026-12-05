@@ -40,7 +40,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_core import PydanticSerializationError
 
-from roomkit.models._kept_text import unkept_results
+from roomkit.models._kept_text import unkept_record, unkept_results, unkept_value
 from roomkit.models._time import in_utc, in_utc_times
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.event import (
@@ -314,7 +314,11 @@ def json_formed_record[M: BaseModel](record: M) -> M:
     in UTC (:func:`~roomkit.models._time.in_utc_times`) and each member that
     takes any value (its metadata, a binding's capabilities' ``custom``) in
     its JSON form, refused as :func:`json_formed` refuses, nothing written
-    (RFC §1.4, HITL 511eeb91)."""
+    (RFC §1.4, HITL 511eeb91). A record one of whose texts holds U+0000 or
+    a lone surrogate, which no store keeps, is refused by its member
+    (:func:`~roomkit.models._kept_text.unkept_record`, RFC §14.3)."""
+    if (refusal := unkept_record(record)) is not None:
+        raise ValueError(refusal)
     record = in_utc_times(record)
     members = next((free for kind, free in _FREE_MAPS.items() if isinstance(record, kind)), ())
     for path, where in members:
@@ -334,10 +338,14 @@ def _with_member_formed[M: BaseModel](model: M, path: list[str], where: str) -> 
 def json_formed_private_state(value: dict[str, Any]) -> dict[str, Any]:
     """*value*, a room's private state a store keeps under a key, in its
     JSON form, refused as :func:`json_formed_record` refuses (RMK-2542)."""
+    if (refusal := unkept_value("a room's private state", value)) is not None:
+        raise ValueError(refusal)
     return _json_formed_as(value, "a room's private state")
 
 
 def json_formed_room_metadata(patch: dict[str, Any]) -> dict[str, Any]:
     """*patch*, the keys a write merges into a room's metadata, in its JSON
     form, refused as :func:`json_formed_record` refuses."""
+    if (refusal := unkept_value("a room's metadata", patch)) is not None:
+        raise ValueError(refusal)
     return _json_formed_as(patch, "a room's metadata")

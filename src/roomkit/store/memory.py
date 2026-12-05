@@ -47,6 +47,7 @@ from roomkit.store.base import (
     participant_missing,
     participant_names,
     reached_as,
+    refuse_unkept,
     refuse_unwritable,
     room_holds,
     room_taken,
@@ -189,6 +190,11 @@ class InMemoryStore(ConversationStore):
     async def complete_voice_delivery(self, record: VoiceDeliveryRecord) -> bool:
         if record.outcome is None:
             raise ValueError("Completion requires an outcome")
+        # Its outcome alone is written, its inbound result left out.
+        refuse_unkept(
+            "a voice delivery",
+            outcome=record.outcome.model_copy(update={"inbound": None}),
+        )
         key = (record.room_id, record.key_hash)
         current = self._voice_deliveries.get(key)
         if current is None or current.attempt_id != record.attempt_id:
@@ -254,7 +260,10 @@ class InMemoryStore(ConversationStore):
         last_activity_at: datetime | None,
     ) -> Room | None:
         """Atomic compare-and-set: under the per-room lock :meth:`commit_event`
-        takes, so no commit lands between the comparison and the write."""
+        takes, so no commit lands between the comparison and the write. The
+        room is refused, as SQLite and Postgres refuse it, before it is
+        compared (``json_formed_record``)."""
+        room = json_formed_record(room)
         async with self._lock_for(room.id):
             current = self._rooms.get(room.id)
             if current is None or not room_holds(current, status, paused_at, last_activity_at):
@@ -271,6 +280,7 @@ class InMemoryStore(ConversationStore):
     async def set_private_state(
         self, room_id: str, key: str, value: dict[str, Any] | None
     ) -> None:
+        refuse_unkept("a room's private state", room_id=room_id, key=key)
         if value is not None:
             value = json_formed_private_state(value)
         room = self._rooms.get(room_id)
@@ -976,11 +986,13 @@ class InMemoryStore(ConversationStore):
         markers[channel_id] = max(index, markers.get(channel_id, index))
 
     async def mark_read(self, room_id: str, channel_id: str, event_id: str) -> None:
+        refuse_unkept("a read marker", room_id=room_id, channel_id=channel_id, event_id=event_id)
         event = self._events.get(event_id)
         if event is not None and event.room_id == room_id:
             self._raise_read_marker(room_id, channel_id, event.index)
 
     async def mark_all_read(self, room_id: str, channel_id: str) -> None:
+        refuse_unkept("a read marker", room_id=room_id, channel_id=channel_id)
         indexes = self._room_indexes(room_id)
         if indexes:
             self._raise_read_marker(room_id, channel_id, max(indexes))
@@ -1044,6 +1056,13 @@ class InMemoryStore(ConversationStore):
         address: str,
         organization_id: str | None = None,
     ) -> None:
+        refuse_unkept(
+            "an identity",
+            identity_id=identity_id,
+            channel_type=channel_type,
+            address=address,
+            organization_id=organization_id,
+        )
         identity = link_target(self._identities.get(identity_id), identity_id, organization_id)
         # The empty string stands for "no organization" so the key shape is the
         # same either way — and so an unscoped registration cannot be found by

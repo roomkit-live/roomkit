@@ -22,8 +22,8 @@ from roomkit.core.exceptions import (
     ParticipantNotFoundError,
     RoomAlreadyExistsError,
 )
-from roomkit.models._json_form import json_formed_results
-from roomkit.models._kept_text import unkept_text
+from roomkit.models._json_form import json_formed_results, json_formed_room_metadata
+from roomkit.models._kept_text import unkept_members, unkept_text
 from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventType, RoomStatus
@@ -196,6 +196,17 @@ def refuse_mistyped(*events: RoomEvent | None) -> None:
     for event in events:
         if event is not None and (refusal := mistyped_member(event)) is not None:
             raise ValueError(refusal)
+
+
+def refuse_unkept(record: str, **members: object) -> None:
+    """Refuse a write of *record* (``"a read marker"``) whose *members*, the
+    texts a door takes beside a record, hold U+0000 or a lone surrogate,
+    which no store keeps (RFC §14.3, RMK-2564): the ``ValueError`` names the
+    record and the member, never the value; nothing is written. A record a
+    door takes whole is refused alike as it is written
+    (``json_formed_record``)."""
+    if (refusal := unkept_members(record, members.items())) is not None:
+        raise ValueError(refusal)
 
 
 def refuse_unwritable(*events: RoomEvent | None) -> None:
@@ -544,6 +555,8 @@ class ConversationStore(ABC):
         shared across processes MUST override this with a single storage-level
         partial update (e.g. a JSONB merge).
         """
+        # Refused as the SQL stores refuse it, whether the room is held or not.
+        patch = json_formed_room_metadata(patch)
         room = await self.get_room(room_id)
         if room is None:
             return None

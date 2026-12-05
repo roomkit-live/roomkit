@@ -53,6 +53,7 @@ from roomkit.store.base import (
     participant_exists,
     participant_missing,
     participant_names,
+    refuse_unkept,
     refuse_unwritable,
     room_holds,
     room_taken,
@@ -832,6 +833,11 @@ class PostgresStore(ConversationStore):
         with self._values_withheld("a voice delivery"):
             if record.outcome is None:
                 raise ValueError("Completion requires an outcome")
+            # Its outcome alone is written, its inbound result left out.
+            refuse_unkept(
+                "a voice delivery",
+                outcome=record.outcome.model_copy(update={"inbound": None}),
+            )
             async with self._acquire() as conn, conn.transaction():
                 row = await conn.fetchrow(
                     "SELECT * FROM voice_deliveries WHERE room_id = $1 AND key_hash = $2"
@@ -1375,6 +1381,7 @@ class PostgresStore(ConversationStore):
     ) -> None:
         """One statement: the value written beside the room, or the key
         removed, and the copy the room's metadata may still hold removed."""
+        refuse_unkept("a room's private state", room_id=room_id, key=key)
         if value is not None:
             value = json_formed_private_state(value)
         with (
@@ -2326,6 +2333,7 @@ class PostgresStore(ConversationStore):
     # ── Read tracking ────────────────────────────────────────────
 
     async def mark_read(self, room_id: str, channel_id: str, event_id: str) -> None:
+        refuse_unkept("a read marker", room_id=room_id, channel_id=channel_id, event_id=event_id)
         # An event of another room, or none, marks nothing; a marker is a
         # high-water mark, it never moves back.
         with self._values_withheld("a read marker", "mark_read"):
@@ -2341,6 +2349,7 @@ class PostgresStore(ConversationStore):
                 )
 
     async def mark_all_read(self, room_id: str, channel_id: str) -> None:
+        refuse_unkept("a read marker", room_id=room_id, channel_id=channel_id)
         # An empty room gets no marker: a marker at 0 would read its first
         # event, index 0, before it arrives.
         with self._values_withheld("a read marker", "mark_all_read"):
@@ -2493,6 +2502,13 @@ class PostgresStore(ConversationStore):
         address: str,
         organization_id: str | None = None,
     ) -> None:
+        refuse_unkept(
+            "an identity",
+            identity_id=identity_id,
+            channel_type=channel_type,
+            address=address,
+            organization_id=organization_id,
+        )
         with self._values_withheld("an identity"):
             async with self._acquire() as conn, conn.transaction():
                 ch_addr = await _locked_addresses(conn, identity_id, organization_id)

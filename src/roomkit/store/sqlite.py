@@ -72,6 +72,7 @@ from roomkit.store.base import (
     participant_exists,
     participant_missing,
     participant_names,
+    refuse_unkept,
     refuse_unwritable,
     room_holds,
     room_taken,
@@ -945,6 +946,11 @@ class SQLiteStore(ConversationStore):
     async def complete_voice_delivery(self, record: VoiceDeliveryRecord) -> bool:
         if record.outcome is None:
             raise ValueError("Completion requires an outcome")
+        # Its outcome alone is written, its inbound result left out.
+        refuse_unkept(
+            "a voice delivery",
+            outcome=record.outcome.model_copy(update={"inbound": None}),
+        )
 
         def complete() -> bool:
             conn = self._db()
@@ -1348,6 +1354,7 @@ class SQLiteStore(ConversationStore):
     async def set_private_state(
         self, room_id: str, key: str, value: dict[str, Any] | None
     ) -> None:
+        refuse_unkept("a room's private state", room_id=room_id, key=key)
         written = json.dumps(json_formed_private_state(value)) if value is not None else None
         with self._values_withheld("a room's private state"):
             await self._run(self._x_set_private_state, room_id, key, written)
@@ -2308,6 +2315,7 @@ class SQLiteStore(ConversationStore):
     # -- Read tracking -----------------------------------------------------
 
     async def mark_read(self, room_id: str, channel_id: str, event_id: str) -> None:
+        refuse_unkept("a read marker", room_id=room_id, channel_id=channel_id, event_id=event_id)
         with self._values_withheld("a read marker"):
             await self._run(self._x_mark_read, room_id, channel_id, event_id)
 
@@ -2323,6 +2331,7 @@ class SQLiteStore(ConversationStore):
         )
 
     async def mark_all_read(self, room_id: str, channel_id: str) -> None:
+        refuse_unkept("a read marker", room_id=room_id, channel_id=channel_id)
         with self._values_withheld("a read marker"):
             await self._run(self._x_mark_all_read, room_id, channel_id)
 
@@ -2541,6 +2550,13 @@ class SQLiteStore(ConversationStore):
         address: str,
         organization_id: str | None = None,
     ) -> None:
+        refuse_unkept(
+            "an identity",
+            identity_id=identity_id,
+            channel_type=channel_type,
+            address=address,
+            organization_id=organization_id,
+        )
         with self._values_withheld("an identity"):
             await self._run(
                 self._x_link_address, identity_id, channel_type, address, organization_id or ""

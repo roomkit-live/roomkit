@@ -3389,9 +3389,10 @@ async def test_a_value_postgres_refuses_is_named_by_its_record(store) -> None:
     provider's message id included, that Postgres refuses, a text
     asyncpg cannot encode or a JSON text JSONB cannot hold, is refused with
     ``ValueError`` naming the record, the column where the driver names the
-    argument, and the SQLSTATE (RMK-2542). That the refusal holds nothing of
-    the value, on every store: test_store_binding_contract's
-    ``test_a_value_a_store_refuses_is_never_quoted``."""
+    argument, and the SQLSTATE (RMK-2542); a write holding a text no store
+    keeps is refused before the driver, by its member (RMK-2564). That the
+    refusal holds nothing of the value, on every store:
+    test_store_binding_contract's ``test_a_value_a_store_refuses_is_never_quoted``."""
     room_id = await seed(store)
     outcomes = {}
     doors = {**refused_writes(store, room_id), **refused_reads(store, room_id)}

@@ -75,6 +75,8 @@ from tests.store_refusals import (
     refused_reads,
     refused_writes,
     seed,
+    unkept_writes,
+    written_records,
 )
 
 
@@ -3236,7 +3238,7 @@ def test_a_store_commits_and_advances_the_cursor_atomically_itself() -> None:
 def _event_writes(store: Any, room_id: str) -> dict[str, tuple[Any, str]]:
     """An event's writes given a text no UTF-8 holds, in its body or its
     key, and the record a refusal names. Every store refuses that event
-    before its driver, by the member (:data:`_KEPT_BY_NO_STORE`, RMK-2543);
+    before its driver, by the member (:data:`_REFUSED_HOW`, RMK-2543);
     a delivery record of an event whose id holds one meets the driver."""
 
     async def update_event() -> Any:
@@ -3266,9 +3268,45 @@ def _event_writes(store: Any, room_id: str) -> dict[str, tuple[Any, str]]:
     }
 
 
-# The refusal of an event holding a text no store keeps, by its member,
-# before any driver (RMK-2543).
-_KEPT_BY_NO_STORE = re.compile(r"an event's \w+ holds a lone surrogate, which a store cannot keep")
+# How a refusal of a value says it: in the database's words, or, for a text
+# no store keeps, in the store's own, before any driver (RMK-2543, RMK-2564).
+_REFUSED_HOW = (
+    r"(a value the database refuses \(\w+\)"
+    r"|(the character U\+0000|a lone surrogate), which a store cannot keep)"
+)
+
+
+@pytest.mark.parametrize("unkept", list(_UNKEPT))
+async def test_a_record_holding_a_text_no_store_keeps_is_never_written(
+    contract_store: ConversationStore, unkept: str
+) -> None:
+    """RFC §14.3, RMK-2564: a record but an event, a room, a participant, a
+    binding, an identity and its address, a verification and its request, a
+    task, an observation, a read marker, a room's private state and a voice
+    delivery, holding U+0000 or a lone surrogate in any of its texts is
+    refused by each of its writes, as an event is: ``ValueError`` naming the
+    record and its member, never the value, nothing written. Postgres
+    refused it in its driver's words; the in-memory store kept both, SQLite
+    kept a U+0000 and refused a lone surrogate in its driver's words."""
+    char, what = _UNKEPT[unkept]
+    room_id = await seed(contract_store)
+    try:
+        before = await written_records(contract_store, room_id)
+        doors = unkept_writes(contract_store, room_id, char)
+        outcomes: dict[str, str] = {}
+        for door, (write, _) in doors.items():
+            try:
+                await write()
+                outcomes[door] = "written"
+            except Exception as error:
+                outcomes[door] = f"{type(error).__name__}: {error}"
+        assert outcomes == {
+            door: f"ValueError: {where} holds {what}, which a store cannot keep"
+            for door, (_, where) in doors.items()
+        }
+        assert await written_records(contract_store, room_id) == before
+    finally:
+        await contract_store.delete_room(room_id)
 
 
 async def test_a_value_a_store_refuses_is_never_quoted(
@@ -3303,9 +3341,9 @@ async def test_a_value_a_store_refuses_is_never_quoted(
             await call()
         except Exception as error:
             named = re.fullmatch(
-                rf"{re.escape(record)}('s \w+)? holds a value the database refuses \(\w+\)",
+                rf"{re.escape(record)}('s [\w ']+)? holds {_REFUSED_HOW}",
                 str(error),
-            ) or (record == "an event" and _KEPT_BY_NO_STORE.fullmatch(str(error)))
+            )
             refused[door] = (
                 type(error) is ValueError and named is not None,
                 quotes_the_value(error),
