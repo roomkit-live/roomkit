@@ -642,7 +642,28 @@ def test_nothing_between_a_name_s_letters_reads_as_one_of_them() -> None:
         assert not re.findall(glyphs, in_a_tag + separators, re.IGNORECASE), run
 
 
-@pytest.mark.stress  # every code point through six patterns: about two seconds
+def _code_points(chars: set[str]) -> list[str]:
+    """*chars* named by their code points, in order."""
+    return [f"U+{ord(char):04X}" for char in sorted(chars)]
+
+
+def test_the_letter_forms_as_ranges_are_the_letter_forms() -> None:
+    """The letter forms written as ranges read, as a class, what the class
+    listing them reads, over the code points they span and one on each side:
+    a range one code point too long or too short reads one more or one less
+    (RMK-2558). The stress test below reads each gap that holds them over
+    every code point."""
+    codes = sorted(map(ord, _letter_form_chars()))
+    span = "".join(map(chr, range(codes[0] - 1, codes[-1] + 2)))
+
+    ranged = set(re.findall(f"[{_letter_forms()}]", span, re.IGNORECASE))
+    listed = set(re.findall(f"[{re.escape(_letter_form_chars())}]", span, re.IGNORECASE))
+
+    assert listed
+    assert _code_points(ranged ^ listed) == []
+
+
+@pytest.mark.stress  # every code point through six patterns: a few seconds
 @pytest.mark.parametrize(
     "built",
     [mark_gap, bracket_gap, lambda: _spaced("", bracketed=False)],
@@ -658,11 +679,13 @@ def test_the_letter_forms_as_ranges_read_what_listing_them_reads(built: Callable
     listed = ranged.replace(_letter_forms(), re.escape(_letter_form_chars()))
     assert listed != ranged
 
-    def read(pattern: str) -> list[str]:
+    def read(pattern: str) -> set[str]:
         gap = re.compile(pattern, re.IGNORECASE)
-        return [char for char in map(chr, range(sys.maxunicode + 1)) if gap.fullmatch(char + " ")]
+        return {char for char in map(chr, range(sys.maxunicode + 1)) if gap.fullmatch(char + " ")}
 
-    assert read(ranged) == read(listed) != []
+    read_listed = read(listed)
+    assert read_listed
+    assert _code_points(read(ranged) ^ read_listed) == []
 
 
 def test_a_turn_without_a_name_is_labelled_by_its_channel() -> None:
