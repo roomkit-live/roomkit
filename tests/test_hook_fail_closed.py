@@ -246,6 +246,58 @@ class TestInbound:
         finally:
             await kit.close()
 
+    async def test_a_payload_changed_in_place_is_refused_by_the_store(self) -> None:
+        """RFC §5.4, HITL 1771591f: a hook that sets a member of the event it
+        was handed to a type the member does not take, and allows, fails
+        nothing at the hook: the store's write refuses the event, and
+        ``process_inbound`` raises that ``ValueError``. Nothing is stored or
+        delivered, no index is taken, and the room's next message goes in."""
+        kit = RoomKit()
+        sender, peer = SimpleChannel("sms1"), SimpleChannel("ws1")
+        for channel in (sender, peer):
+            kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        for channel in (sender, peer):
+            await kit.attach_channel("r1", channel.channel_id)
+        errors: list[FrameworkEvent] = []
+
+        @kit.on("hook_error")
+        async def failed(event: FrameworkEvent) -> None:
+            errors.append(event)
+
+        async def tag(event: RoomEvent, ctx: RoomContext) -> HookResult:
+            if event.content == TextContent(body="hi"):
+                event.channel_data.thread_id = 5  # type: ignore[assignment]
+            return HookResult.allow()
+
+        kit.hook(HookTrigger.BEFORE_BROADCAST, name="tag")(tag)
+        try:
+            before = await kit.store.list_events("r1")
+            with pytest.raises(ValueError) as raised:
+                await kit.process_inbound(
+                    InboundMessage(
+                        channel_id="sms1", sender_id="u1", content=TextContent(body="hi")
+                    ),
+                    room_id="r1",
+                )
+
+            assert str(raised.value) == _MISTYPED_THREAD
+            assert errors == []
+            assert peer.delivered == []
+            assert await kit.store.list_events("r1") == before
+            result = await kit.process_inbound(
+                InboundMessage(
+                    channel_id="sms1", sender_id="u1", content=TextContent(body="again")
+                ),
+                room_id="r1",
+            )
+            assert result.blocked is False
+            after = await kit.store.list_events("r1")
+            assert [event.index for event in after] == list(range(len(before) + 1))
+            assert after[-1].content == TextContent(body="again")
+        finally:
+            await kit.close()
+
     async def test_timed_out_check_blocks_the_message(self) -> None:
         kit = RoomKit()
         sender, peer = SimpleChannel("sms1"), SimpleChannel("ws1")

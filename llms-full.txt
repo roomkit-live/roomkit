@@ -1713,10 +1713,28 @@ with the original, `None` keeps the original and `internal` reads as `none`.
 
 A hook that does not produce a usable result — it raises, it exceeds its
 timeout, it returns something that is not a `HookResult`, it returns a
-`modify` whose payload is the wrong type for the trigger, or its replacement
-or an event it injects holds more than five composite levels (RFC §5.3) — is
+`modify` whose payload is the wrong type for the trigger, its replacement
+or an event it injects holds more than five composite levels (RFC §5.3), or
+one of them holds a member of a type the member does not take (RFC §5.4) — is
 treated as **allow**, and the error is logged. A broken hook must not be able to take a
 room down, so the event goes through.
+
+A member of another type is one an assignment set after the model was built,
+which pydantic does not check (`changed.channel_data.thread_id = 5`), or
+channel data that is no `ChannelData`. The hook fails as if building the
+model had raised: a `hook_error` naming the member, what it takes and the
+type it got, never the value (`channel data's key "thread_id" is its
+member's, which takes a text or null, not a number`).
+
+**An event changed in place is not checked at the hook.** A `BEFORE_BROADCAST`
+hook is handed the pipeline's own event. A hook that sets a member of that
+event to a type the member does not take, and returns `allow`, fails nothing
+in the hook chain: the store's write refuses the event, and `process_inbound`
+raises that `ValueError`. Nothing is stored or delivered, no index is taken,
+and the room's next message goes through. Change an event through a copy
+returned with `HookResult.modify()` (`event.model_copy(update=...)`): a copy
+holding such a member fails the hook instead, and the event goes on as it
+came.
 
 **Three triggers invert that**, because their payload is content a hook may
 exist to withhold, or an action it may exist to prevent:
