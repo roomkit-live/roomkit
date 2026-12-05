@@ -63,9 +63,15 @@ class _FakeLive:
                 self.read_cancelled.set()
                 await self.read_stops.wait()
                 raise
+            if message is None:
+                return
             if isinstance(message, BaseException):
                 raise message
             yield message
+
+    def end(self) -> None:
+        """The socket closes: its stream of messages ends."""
+        self.messages.put_nowait(None)
 
     def call(self, call_id: str) -> None:
         call = SimpleNamespace(id=call_id, name="lookup", args={})
@@ -214,3 +220,32 @@ async def test_a_connection_lost_for_good_spares_a_newer_one_of_its_id(
         assert old.state == VoiceSessionState.ENDED
         assert len(errors) == 1 and errors[0][0] is old and errors[0][1] == loss
     await provider.disconnect(new)
+
+
+async def test_a_session_connected_again_from_its_own_call_has_one_reader() -> None:
+    """RMK-2521: a call's callback, which runs in the receive loop, hangs up
+    and connects the same session again. The old loop reads on once the
+    callback returns, until its socket ends: it then reads for no newer
+    connection, which keeps the one reader its connect started."""
+    provider, opened = _provider()
+    session = _session()
+    old_loop: list[asyncio.Task[Any] | None] = []
+
+    async def hang_up_and_call_again(s: VoiceSession, call_id: str, *args: Any) -> None:
+        old_loop.append(asyncio.current_task())
+        await provider.disconnect(s)
+        s.renegotiate()
+        await provider.connect(s, tools=[_TOOL])
+        opened[0].end()
+
+    provider.on_tool_call(hang_up_and_call_again)
+    await provider.connect(session, tools=[_TOOL])
+    opened[0].call("c1")
+    await until(lambda: bool(old_loop))
+    [loop] = old_loop
+    assert loop is not None
+    await asyncio.wait_for(asyncio.wait([loop]), timeout=1.0)
+
+    assert session.state == VoiceSessionState.ACTIVE
+    assert opened[1].receivers == 1
+    await provider.disconnect(session)

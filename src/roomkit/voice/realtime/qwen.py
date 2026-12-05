@@ -249,7 +249,7 @@ class QwenLiveProvider(RealtimeVoiceProvider):
     async def send_event(self, session: VoiceSession, event: dict[str, Any]) -> None:
         state = self._state_of(session)
         if state is None:
-            raise KeyError(session.id)
+            raise RuntimeError("Qwen Live session is not connected")
         await state.ws.send(json.dumps({"event_id": uuid4().hex, **event}))
 
     async def disconnect(self, session: VoiceSession) -> None:

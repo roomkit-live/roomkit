@@ -531,7 +531,7 @@ async def test_a_stale_session_s_calls_reach_not_the_newer_connection(
     await provider.send_audio(old, b"\x01\x02")
     injected = await provider.inject_text(old, "Hello")
     await provider.submit_tool_result(old, "c1", "37")
-    with pytest.raises(KeyError):
+    with pytest.raises(RuntimeError, match="not connected"):
         await provider.send_event(old, {"type": "session.item.create"})
 
     assert injected.status == "not_sent"

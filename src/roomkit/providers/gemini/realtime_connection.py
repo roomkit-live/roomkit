@@ -172,10 +172,14 @@ class GeminiLiveConnectionMixin(RealtimeVoiceProvider):
         reconnect up to ``_MAX_RECONNECTS`` times with exponential back-off.
         """
         reconnect_count = 0
+        # The loop reads for the connection it was started for: once that is
+        # off the id, what its socket still yields reaches no session, and a
+        # newer connection under the id has a reader of its own (RMK-2521).
+        own = self._sessions.get(session.id)
 
         while True:
             state = self._sessions.get(session.id)
-            if state is None:
+            if state is None or state is not own:
                 return
 
             # If the session was closed by the user, stop the loop
@@ -234,6 +238,8 @@ class GeminiLiveConnectionMixin(RealtimeVoiceProvider):
                     continue
 
                 async for response in live_session.receive():
+                    if self._sessions.get(session.id) is not state:
+                        return
                     reconnect_count = 0
                     await self._handle_server_response(session, response)
 

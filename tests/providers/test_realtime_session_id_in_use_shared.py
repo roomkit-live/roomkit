@@ -156,9 +156,11 @@ class _OpenAIWire(_Wire):
         self.opened[index].end()
 
     async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
-        await self._heard(
-            provider.on_tool_call, lambda: self.opened[index].push(_function_call_done("c1"))
-        )
+        await self._heard(provider.on_tool_call, lambda: self.call(index, "c1"))
+
+    def call(self, index: int, call_id: str) -> None:
+        """The service issues a tool call on connection *index*."""
+        self.opened[index].push(_function_call_done(call_id))
 
 
 class _XAIWire(_OpenAIWire):
@@ -254,10 +256,12 @@ class _GeminiWire(_Wire):
         self.opened[index].said.put_nowait(_PolicyViolationError("policy violation"))
 
     async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
-        call = SimpleNamespace(id="c1", name="lookup", args={})
+        await self._heard(provider.on_tool_call, lambda: self.call(index, "c1"))
+
+    def call(self, index: int, call_id: str) -> None:
+        call = SimpleNamespace(id=call_id, name="lookup", args={})
         message = SimpleNamespace(tool_call=SimpleNamespace(function_calls=[call]))
-        said = self.opened[index].said
-        await self._heard(provider.on_tool_call, lambda: said.put_nowait(message))
+        self.opened[index].said.put_nowait(message)
 
 
 class _ElevenLabsWire(_Wire):
@@ -345,9 +349,13 @@ class _DeepgramWire(_Wire):
         self.opened[index].finish()
 
     async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
-        function = {"id": "c1", "name": "lookup", "arguments": "{}", "client_side": True}
-        request = json.dumps({"type": "FunctionCallRequest", "functions": [function]})
-        await self._heard(provider.on_tool_call, lambda: self.opened[index].push(request))
+        await self._heard(provider.on_tool_call, lambda: self.call(index, "c1"))
+
+    def call(self, index: int, call_id: str) -> None:
+        function = {"id": call_id, "name": "lookup", "arguments": "{}", "client_side": True}
+        self.opened[index].push(
+            json.dumps({"type": "FunctionCallRequest", "functions": [function]})
+        )
 
 
 class _AnamSession:
@@ -901,3 +909,56 @@ async def test_a_stale_session_s_call_reaches_not_the_newer_connection(
         assert outcome.status == "not_sent"
     assert new.state == VoiceSessionState.ACTIVE and not wire.closed(1)
     await provider.disconnect(new)
+
+
+@pytest.mark.parametrize("again", ["from-its-callback", "after"])
+@pytest.mark.parametrize(
+    "make",
+    [
+        pytest.param(_OpenAIWire, id="openai"),
+        pytest.param(_XAIWire, id="xai"),
+        pytest.param(_GeminiWire, id="gemini"),
+        pytest.param(_DeepgramWire, id="deepgram"),
+    ],
+)
+async def test_a_call_a_retired_connection_still_reads_reaches_no_session(
+    make: type[_Wire], again: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """RMK-2521: the application hangs up from a call's callback, which runs
+    in the receive loop: the disconnect cannot stop that loop, whose socket
+    still holds a call it received before its close. That call is told to
+    no session and booked on no connection, whether the session connects
+    again from the callback or after it."""
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    old, new = _session(), _session()
+    told: list[tuple[str, str]] = []
+    cancelled: list[tuple[str, list[str]]] = []
+    old_loop: list[asyncio.Task[Any] | None] = []
+
+    async def hang_up(session: VoiceSession, call_id: str, name: str, arguments: Any) -> None:
+        told.append(("old" if session is old else "new", call_id))
+        if call_id == "c1":
+            old_loop.append(asyncio.current_task())
+            wire.call(0, "c2")  # type: ignore[attr-defined]
+            await provider.disconnect(session)
+            if again == "from-its-callback":
+                await wire.connect(provider, new)
+
+    provider.on_tool_call(hang_up)
+    provider.on_tool_call_cancelled(
+        lambda session, ids: cancelled.append(("old" if session is old else "new", list(ids)))
+    )
+    await wire.connect(provider, old)
+    wire.call(0, "c1")  # type: ignore[attr-defined]
+    await until(lambda: bool(old_loop))
+    [loop] = old_loop
+    assert loop is not None
+    await asyncio.wait_for(asyncio.wait([loop]), timeout=1.0)
+    if again == "after":
+        await wire.connect(provider, new)
+
+    assert told == [("old", "c1")]
+    assert not provider._holds_tool_call(new, "c2")
+    await provider.disconnect(new)
+    assert [ids for who, ids in cancelled if who == "new"] == []
