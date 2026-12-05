@@ -114,6 +114,7 @@ from roomkit.core.mixins import (
 from roomkit.core.mixins.helpers import _refuses_writes
 from roomkit.core.task_utils import (
     CLOSE_GRACE_S,
+    CLOSE_WAIT_S,
     CUT_UNWIND_S,
     Callers,
     acting_tasks,
@@ -620,6 +621,10 @@ class RoomKit(
         # speech end), which close() cuts at once, as a model turn (RFC
         # §12.10.4 step 3).
         self._channel_turns: set[asyncio.Task[None]] = set()
+        # The reports of the recordings the channels' closes stop (their
+        # ON_RECORDING_STOPPED hooks, then recording_stopped): close() waits
+        # for every channel's at once, once they closed (RFC §12.10.4).
+        self._recording_reports: set[asyncio.Task[Any]] = set()
         # The writes past a call's decision, run to their end whatever becomes
         # of its caller (core.task_utils.run_to_its_end, RFC §13.6): close()
         # gives them its grace, then cuts them (RFC §12.10.4).
@@ -1036,6 +1041,25 @@ class RoomKit(
         if self._closed:
             cut_once_started(task)
 
+    def _hold_recording_report(self, task: asyncio.Task[Any]) -> None:
+        """Hold *task*, the report of a recording a channel's close stopped
+        (its ON_RECORDING_STOPPED hooks, then ``recording_stopped``): the
+        kit's close waits for it with every channel's, then cuts what is
+        left, so the integrator learns where each file was written (RFC
+        §12.10.4)."""
+        self._recording_reports.add(task)
+        task.add_done_callback(self._recording_reports.discard)
+
+    async def _await_recording_reports(self, until: float) -> None:
+        """Wait until *until*, one deadline for every channel's, set once
+        they all closed, for the reports of the recordings the channels'
+        closes stopped, but one the close is called from; what is left then
+        is cut with the rest."""
+        timeout = max(0.0, until - asyncio.get_running_loop().time())
+        await wait_for_unspared(
+            lambda: self._recording_reports - spared_by_close(), timeout=timeout
+        )
+
     def _spare_turns_run_under(self) -> None:
         """The turns the closing call runs in, on this kit's own executor:
         cut, they end for their owner at once, while the call runs on."""
@@ -1221,6 +1245,10 @@ class RoomKit(
         if self._voice:
             await self._voice.close()
         await self._realtime.close()
+        # The reports of the recordings the channels stopped, waited for once
+        # every channel has closed: one wait for every channel's, which does
+        # not add up per channel, and which a slow close does not spend.
+        await self._await_recording_reports(loop.time() + CLOSE_WAIT_S)
         # What the channels' closes started is cut before the store is
         # released: their grace is over. The operations the store and the
         # lock manager already have end within the same unwind, and the

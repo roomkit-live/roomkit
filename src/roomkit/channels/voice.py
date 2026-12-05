@@ -1186,8 +1186,10 @@ class VoiceChannel(
     def _recording_span(self, session: VoiceSession) -> str | None:
         return self._voice_session_spans.get(session.id)
 
-    def _schedule_recording_hook(self, coro: Coroutine[Any, Any, Any], *, name: str) -> None:
-        self._schedule(coro, name=name, kit_work=True)
+    def _schedule_recording_hook(
+        self, coro: Coroutine[Any, Any, Any], *, name: str
+    ) -> asyncio.Task[Any] | None:
+        return self._schedule(coro, name=name, kit_work=True)
 
     # -------------------------------------------------------------------------
     # Helpers
@@ -1200,12 +1202,13 @@ class VoiceChannel(
         name: str,
         kit_work: bool = False,
         turn: bool = False,
-    ) -> None:
-        """Schedule *coro* as a fire-and-forget task.
+    ) -> asyncio.Task[Any] | None:
+        """Schedule *coro* as a fire-and-forget task, and return it.
 
         Works from both the event-loop thread and foreign threads (e.g.
         PortAudio audio callbacks).  On foreign threads we use
-        ``call_soon_threadsafe`` to dispatch to the cached event loop.
+        ``call_soon_threadsafe`` to dispatch to the cached event loop, and
+        return ``None``: the task does not exist yet.
         """
         try:
             loop = asyncio.get_running_loop()
@@ -1216,10 +1219,10 @@ class VoiceChannel(
                 cached.call_soon_threadsafe(self._create_task, coro, name, kit_work, turn)
             else:
                 coro.close()
-            return
+            return None
         # Cache the loop for future cross-thread calls.
         self._event_loop = loop
-        self._create_task(coro, name, kit_work, turn)
+        return self._create_task(coro, name, kit_work, turn)
 
     def _create_task(
         self,
@@ -2450,7 +2453,8 @@ class VoiceChannel(
         self._scheduled_tasks.clear()
         # 3. Close the pipeline (its DSP pool was drained at step 0). It stops
         #    the sessions' recordings and reports each: their ON_RECORDING_STOPPED
-        #    hooks are waited for, within a bound (RMK-2561).
+        #    hooks are waited for within a bound, by the kit's close when it
+        #    closes the channel (RMK-2561).
         if self._pipeline is not None:
             self._pipeline.close()
             await self._settle_recording_stops()

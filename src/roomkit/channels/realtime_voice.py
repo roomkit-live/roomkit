@@ -9,7 +9,7 @@ import inspect
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping
+from collections.abc import Awaitable, Callable, Coroutine, Mapping, Set
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -2298,13 +2298,16 @@ class RealtimeVoiceChannel(
             custom={"realtime": True, "server_vad": True},
         )
 
-    async def _cancel_scheduled_tasks(self) -> None:
+    async def _cancel_scheduled_tasks(
+        self, *, leave: Set[asyncio.Task[Any]] = frozenset()
+    ) -> None:
         """Cancel the tasks the channel still runs at its close, and wait for
         them within the close's bound: a call an ending spared is first waited
         for, then cut and reported, and the call whose handler is closing the
-        channel runs on (RFC §12.4)."""
+        channel runs on (RFC §12.4). The kit's work the close *leaves* to
+        the kit (its recordings' reports) is neither cut nor waited for."""
         await self._spared_calls.settle(self, SESSION_ENDED)
-        tasks = cut_tasks(list(self._scheduled_tasks))
+        tasks = cut_tasks([task for task in self._scheduled_tasks if task not in leave])
         if tasks:
             pending = await wait_for_cut(tasks, CLOSE_WAIT_S)
             if pending:
@@ -2351,11 +2354,11 @@ class RealtimeVoiceChannel(
 
         # What the ended sessions left is settled first: the sweep below would
         # cut it. Their recordings' ON_RECORDING_STOPPED hooks among it, within
-        # a bound (RMK-2561).
-        await self._settle_recording_stops()
+        # a bound; the kit's close waits for them itself (RMK-2561).
+        reports_left = await self._settle_recording_stops()
         await self._settle_ended_sessions()
 
-        await self._cancel_scheduled_tasks()
+        await self._cancel_scheduled_tasks(leave=reports_left)
 
         # Queued resampler close jobs still run; sessions are already ended
         # so nothing new can be queued.
@@ -2439,8 +2442,12 @@ class RealtimeVoiceChannel(
         with self._state_lock:
             return self._session_spans.get(session.id)
 
-    def _schedule_recording_hook(self, coro: Coroutine[Any, Any, Any], *, name: str) -> None:
-        """Run a recording hook as a tracked task, from the loop or a foreign thread."""
+    def _schedule_recording_hook(
+        self, coro: Coroutine[Any, Any, Any], *, name: str
+    ) -> asyncio.Task[Any] | None:
+        """Run a recording hook as a tracked task, from the loop or a foreign
+        thread, and return it, but from a foreign thread: it does not exist
+        yet."""
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
@@ -2451,8 +2458,8 @@ class RealtimeVoiceChannel(
                 )
             else:
                 coro.close()
-            return
-        self._track_kit_work(loop, coro, name=name)
+            return None
+        return self._track_kit_work(loop, coro, name=name)
 
     def _track_kit_work(
         self, loop: asyncio.AbstractEventLoop, coro: Coroutine[Any, Any, Any], *, name: str

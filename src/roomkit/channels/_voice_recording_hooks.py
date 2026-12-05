@@ -48,7 +48,8 @@ class RecordingHooksHost(Protocol):
             ``None`` when the session is no longer known. Called for the stop
             too, so it must still answer while the session is ending.
         _recording_span: The telemetry span to parent the hooks under.
-        _schedule_recording_hook: Run a hook coroutine as a tracked task.
+        _schedule_recording_hook: Run a hook coroutine as a tracked task, and
+            return it, but from a foreign thread.
         _scheduled_tasks: The tasks the channel tracks, the recording hooks'
             among them.
     """
@@ -61,7 +62,9 @@ class RecordingHooksHost(Protocol):
 
     def _recording_span(self, session: VoiceSession) -> str | None: ...
 
-    def _schedule_recording_hook(self, coro: Coroutine[Any, Any, Any], *, name: str) -> None: ...
+    def _schedule_recording_hook(
+        self, coro: Coroutine[Any, Any, Any], *, name: str
+    ) -> asyncio.Task[Any] | None: ...
 
 
 class VoiceRecordingHooksMixin:
@@ -78,7 +81,9 @@ class VoiceRecordingHooksMixin:
 
     def _recording_span(self, session: VoiceSession) -> str | None: ...
 
-    def _schedule_recording_hook(self, coro: Coroutine[Any, Any, Any], *, name: str) -> None: ...
+    def _schedule_recording_hook(
+        self, coro: Coroutine[Any, Any, Any], *, name: str
+    ) -> asyncio.Task[Any] | None: ...
 
     def _wire_recording_hooks(self, pipeline: AudioPipeline) -> None:
         """Subscribe to *pipeline*'s recording start and stop."""
@@ -98,24 +103,35 @@ class VoiceRecordingHooksMixin:
         room_id = self._recording_room(session)
         if room_id is None or not self._framework:
             return
-        self._schedule_recording_hook(
+        report = self._schedule_recording_hook(
             self._fire_recording_stopped_hook(session, result, room_id),
             name=f"{_STOPPED}{session.id}",
         )
+        if report is not None and self._framework._closed:
+            # Stopped by the kit's close: waited for with every channel's.
+            self._framework._hold_recording_report(report)
 
-    async def _settle_recording_stops(self) -> None:
-        """Wait, within :data:`CLOSE_WAIT_S`, for the ON_RECORDING_STOPPED
-        announcements the channel's close started as it stopped its sessions'
-        recordings, so the integrator learns where each file was written
-        (RFC §12.10.4). What still runs then is left to the close's cut; one
-        a close is called from is not waited for."""
+    async def _settle_recording_stops(self) -> set[asyncio.Task[Any]]:
+        """Settle the ON_RECORDING_STOPPED announcements the channel's close
+        started as it stopped its sessions' recordings, so the integrator
+        learns where each file was written (RFC §12.10.4). The kit's close
+        waits for them itself, every channel's at once, once the channels
+        closed; a channel closed on its own waits for its own, within
+        :data:`CLOSE_WAIT_S`. One a close is called from is not waited for.
+
+        Returns:
+            The announcements still running: the kit's work, which the
+            channel's close leaves to the kit, never cut nor waited for again.
+        """
         stops = {
             task
             for task in self._scheduled_tasks
             if not task.done() and task.get_name().startswith(_STOPPED)
         }
-        if stops:
-            await wait_for_unspared(lambda: stops - spared_by_close(), timeout=CLOSE_WAIT_S)
+        if not stops or (self._framework is not None and self._framework._closed):
+            return stops
+        await wait_for_unspared(lambda: stops - spared_by_close(), timeout=CLOSE_WAIT_S)
+        return {task for task in stops if not task.done()}
 
     @contextmanager
     def _recording_span_ctx(self, session: VoiceSession) -> Generator[None, None, None]:

@@ -59,7 +59,7 @@ from roomkit import (
     VideoChannel,
     VoiceChannel,
 )
-from roomkit.channels import _ai_steering
+from roomkit.channels import _ai_steering, _voice_recording_hooks, realtime_voice
 from roomkit.channels.agent import Agent
 from roomkit.channels.voice import TTSPlaybackState
 from roomkit.core import framework, task_utils
@@ -2158,13 +2158,15 @@ async def test_a_realtime_session_whose_started_hook_closes_the_kit_is_refused()
     assert outcome == ["closed"]
 
 
-async def _a_recorded_session(kind: str) -> tuple[RoomKit, MockAudioRecorder, Any]:
-    """A kit and a voice channel recording its sessions, a VoiceChannel's or
-    a RealtimeVoiceChannel's, and the call that starts a session: its
-    recording starts with it."""
+async def _a_recorded_session(
+    kind: str, *, kit: RoomKit | None = None
+) -> tuple[RoomKit, MockAudioRecorder, Any]:
+    """A kit, *kit* when given, and a voice channel recording its sessions,
+    a VoiceChannel's or a RealtimeVoiceChannel's, and the call that starts a
+    session: its recording starts with it."""
     recorder = MockAudioRecorder()
     pipeline = AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig())
-    kit = RoomKit()
+    kit = kit or RoomKit()
     await kit.create_room(room_id="r")
     if kind == "voice":
         kit.register_channel(VoiceChannel("voice", backend=MockVoiceBackend(), pipeline=pipeline))
@@ -2207,6 +2209,130 @@ async def test_a_session_s_recording_is_reported_stopped_at_the_close(kind: str)
 
     [result] = recorder.stopped
     assert stopped == [f"hook {result.id}", "recording_stopped"]
+
+
+def _waits_for_stopped_hooks(monkeypatch: pytest.MonkeyPatch, wait: float) -> None:
+    """A channel's close waits *wait* for its recordings' stopped hooks, and
+    a realtime channel's for the tasks it cuts, where it waits 5 s."""
+    monkeypatch.setattr(_voice_recording_hooks, "CLOSE_WAIT_S", wait)
+    monkeypatch.setattr(realtime_voice, "CLOSE_WAIT_S", wait)
+    # The kit's one wait for them all; raising=False: absent before RMK-2561.
+    monkeypatch.setattr(framework, "CLOSE_WAIT_S", wait, raising=False)
+
+
+@pytest.mark.wallclock
+async def test_the_stopped_hooks_of_every_channel_share_one_wait(
+    close_grace: float, cut_unwind: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kit's close waits for its recordings' ON_RECORDING_STOPPED hooks
+    within one bound, whatever the number of channels: the channels close
+    one at a time, and each waited its own, so a hook that hangs held the
+    close one bound per channel (RFC §12.10.4, RMK-2561)."""
+    wait = 0.2
+    _waits_for_stopped_hooks(monkeypatch, wait)
+    kit = RoomKit()
+    for n in range(3):
+        await kit.create_room(room_id=f"r{n}")
+        pipeline = AudioPipelineConfig(
+            recorder=MockAudioRecorder(), recording_config=RecordingConfig()
+        )
+        kit.register_channel(
+            VoiceChannel(f"voice{n}", backend=MockVoiceBackend(), pipeline=pipeline)
+        )
+        await kit.attach_channel(f"r{n}", f"voice{n}")
+        await kit.join(f"r{n}", f"voice{n}", participant_id="u")
+    cut: list[str] = []
+
+    @kit.hook(HookTrigger.ON_RECORDING_STOPPED, execution=HookExecution.ASYNC)
+    async def hangs(event: Any, context: Any) -> None:
+        try:
+            await asyncio.Event().wait()
+        except asyncio.CancelledError:
+            cut.append(event.room_id)
+            raise
+
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    await kit.close()
+    took = loop.time() - started
+
+    assert (sorted(cut), took < 1.6 * wait) == (["r0", "r1", "r2"], True), took
+
+
+class _SlowToClose(SimpleChannel):
+    """A channel whose close takes *takes* seconds: a conference's
+    teardown, say."""
+
+    def __init__(self, channel_id: str, takes: float) -> None:
+        super().__init__(channel_id)
+        self.takes = takes
+
+    async def close(self) -> None:
+        await asyncio.sleep(self.takes)
+        await super().close()
+
+
+async def test_a_stopped_hook_gets_its_wait_after_a_slow_channel_s_close(
+    close_grace: float, cut_unwind: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The kit's one wait for the recordings' reports starts once every
+    channel has closed: a channel that closes after a slow one still has
+    its ON_RECORDING_STOPPED hooks run, and recording_stopped told (RFC
+    §12.10.4). The wait counted from the first channel's close, so a slow
+    close spent it, and the hook never ran (RMK-2561)."""
+    wait = 0.05
+    _waits_for_stopped_hooks(monkeypatch, wait)
+    kit = RoomKit()
+    kit.register_channel(_SlowToClose("slow", takes=wait * 1.2))
+    kit, _recorder, start_session = await _a_recorded_session("voice", kit=kit)
+    told: list[str] = []
+
+    @kit.hook(HookTrigger.ON_RECORDING_STOPPED, execution=HookExecution.ASYNC)
+    async def uploads(event: Any, context: Any) -> None:
+        await asyncio.sleep(0)  # an upload's first step, say
+        told.append("hook ended")
+
+    @kit.on("recording_stopped")
+    async def stopped(event: Any) -> None:
+        told.append("recording_stopped")
+
+    await start_session()
+    await kit.close()
+
+    assert told == ["hook ended", "recording_stopped"]
+
+
+@pytest.mark.wallclock
+async def test_a_realtime_stopped_hook_ignoring_its_cut_is_waited_for_once(
+    close_grace: float, cut_unwind: float, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A RealtimeVoiceChannel's close waits for an ON_RECORDING_STOPPED hook
+    within the bound, then leaves it to the kit's cut, which abandons it
+    once its unwind ran out (RFC §12.10.4). The channel then cut it again
+    and waited a second bound for it (RMK-2561)."""
+    wait = 0.2
+    _waits_for_stopped_hooks(monkeypatch, wait)
+    kit, _recorder, start_session = await _a_recorded_session("realtime")
+    released, ignored = asyncio.Event(), []
+
+    @kit.hook(HookTrigger.ON_RECORDING_STOPPED, execution=HookExecution.ASYNC)
+    async def stubborn(event: Any, context: Any) -> None:
+        while not released.is_set():
+            try:
+                await released.wait()
+            except asyncio.CancelledError:
+                ignored.append("a cut")
+
+    await start_session()
+    loop = asyncio.get_running_loop()
+    started = loop.time()
+    try:
+        await kit.close()
+        took = loop.time() - started
+    finally:
+        released.set()
+
+    assert (ignored[:1], took < 1.6 * wait) == (["a cut"], True), took
 
 
 @pytest.mark.parametrize("kind", ["voice", "realtime"])
