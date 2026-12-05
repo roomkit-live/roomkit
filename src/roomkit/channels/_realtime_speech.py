@@ -73,6 +73,8 @@ class RealtimeSpeechHost(Protocol):
 
     def _track_task(self, loop: Any, coro: Any, *, name: str) -> Any: ...
 
+    def _track_kit_work(self, loop: Any, coro: Any, *, name: str) -> Any: ...
+
     async def _send_client_message(self, session: Any, message: dict[str, Any]) -> None: ...
 
     def _update_idle_event(self, session_id: str) -> None: ...
@@ -111,6 +113,7 @@ class RealtimeSpeechMixin:
     _transport: VoiceBackend
 
     _track_task: Any  # see RealtimeSpeechHost — cross-mixin
+    _track_kit_work: Any  # see RealtimeSpeechHost — cross-mixin
     _send_client_message: Any  # see RealtimeSpeechHost — cross-mixin
     _update_idle_event: Any  # see RealtimeSpeechHost — cross-mixin
     _rt_span_ctx: Any  # see RealtimeSpeechHost — cross-mixin
@@ -141,7 +144,7 @@ class RealtimeSpeechMixin:
                 loop = asyncio.get_running_loop()
             except RuntimeError:
                 return
-            self._track_task(
+            self._track_kit_work(
                 loop,
                 self._handle_speech_event(session, "start"),
                 name=f"rt_speech_start:{session.id}",
@@ -180,7 +183,7 @@ class RealtimeSpeechMixin:
                 name=f"rt_barge_in:{session.id}",
             )
 
-        self._track_task(
+        self._track_kit_work(
             loop,
             self._handle_speech_event(session, "start"),
             name=f"rt_speech_start:{session.id}",
@@ -198,7 +201,7 @@ class RealtimeSpeechMixin:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        self._track_task(
+        self._track_kit_work(
             loop,
             self._handle_speech_event(session, "end"),
             name=f"rt_speech_end:{session.id}",
@@ -244,7 +247,7 @@ class RealtimeSpeechMixin:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
-        self._track_task(
+        self._track_kit_work(
             loop,
             self._fire_speaker_change_hook(session, result),
             name=f"rt_speaker_change:{session.id}",
@@ -363,7 +366,7 @@ class RealtimeSpeechMixin:
         trigger: HookTrigger,
     ) -> None:
         """Create the audio level hook task (must be called on the event loop thread)."""
-        self._track_task(
+        self._track_kit_work(
             asyncio.get_running_loop(),
             self._fire_audio_level(session, level_db, room_id, trigger),
             name=f"rt_audio_level:{session.id}",

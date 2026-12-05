@@ -7,6 +7,7 @@ from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.hooks import SyncPipelineResult
+from roomkit.core.task_utils import awaited_by_the_current_task
 
 if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
@@ -36,14 +37,16 @@ class RoomHooks:
         return once they have ended: a trigger of a session's stream (a
         speech boundary, a partial, a barge-in, what the agent said) is
         observed in order with the stream's next triggers, its SYNC ones
-        included (RFC §9.3)."""
+        included (RFC §9.3). The current task awaits them: a ``close()`` one
+        of them calls spares it (RFC §12.10.4)."""
         engine = self._framework.hook_engine
         if not engine.has_hooks(trigger):
             return
         context = await self._context()
-        await engine.run_async_hooks(
-            self._room_id, trigger, event, context, skip_event_filter=True
-        )
+        with awaited_by_the_current_task():
+            await engine.run_async_hooks(
+                self._room_id, trigger, event, context, skip_event_filter=True
+            )
 
     async def fire(
         self,

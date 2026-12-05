@@ -84,9 +84,16 @@ from roomkit.turns.base import TurnTimeouts
 from roomkit.turns.memory import InMemoryTurnBackend
 from roomkit.video.backends.mock import MockVideoBackend
 from roomkit.voice.backends.mock import MockVoiceBackend
-from roomkit.voice.pipeline import AudioPipelineConfig, MockAudioRecorder, RecordingConfig
+from roomkit.voice.pipeline import (
+    AudioPipelineConfig,
+    MockAudioRecorder,
+    MockVADProvider,
+    RecordingConfig,
+)
+from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 from roomkit.voice.stt.mock import MockSTTProvider
+from roomkit.voice.testing import ScenarioVoiceBackend, tone
 from tests import redis_turn_mode
 from tests.conftest import kits_close_with
 from tests.loop_clock import HeldClock
@@ -1733,6 +1740,113 @@ async def test_a_session_s_end_handler_ending_within_the_grace_ends(
     await kit.close()
 
     assert steps == ["ended"]
+
+
+async def _a_session_stream(kind: str) -> tuple[RoomKit, Callable[[], Awaitable[Any]]]:
+    """A kit with a voice session on a VoiceChannel, its VAD scripted to
+    hear speech start, then silence, or on a RealtimeVoiceChannel, and the
+    call that makes the session speak: the triggers of its stream
+    (ON_SPEECH_START, ON_VAD_SILENCE, ON_SPEECH_END) fire."""
+    kit = RoomKit()
+    await kit.create_room(room_id="r")
+    if kind == "voice":
+        backend = ScenarioVoiceBackend()
+        vad = MockVADProvider(
+            events=[
+                VADEvent(type=VADEventType.SPEECH_START),
+                VADEvent(type=VADEventType.SILENCE, duration_ms=300),
+            ]
+        )
+        pipeline = AudioPipelineConfig(vad=vad)
+        kit.register_channel(VoiceChannel("voice", backend=backend, pipeline=pipeline))
+        await kit.attach_channel("r", "voice")
+        session = await kit.connect_voice("r", "u", "voice")
+        return kit, lambda: backend.play(session, tone(40), realtime=False)
+    provider = MockRealtimeProvider()
+    channel = RealtimeVoiceChannel(
+        "rt",
+        provider=provider,
+        transport=MockRealtimeTransport(),
+        input_sample_rate=24000,
+        output_sample_rate=24000,
+    )
+    kit.register_channel(channel)
+    await kit.attach_channel("r", "rt")
+    session = await channel.start_session("r", "u", "ws")
+
+    async def speak() -> None:
+        await provider.simulate_speech_start(session)
+        await provider.simulate_speech_end(session)
+
+    return kit, speak
+
+
+_STREAM_HOOKS = [
+    ("voice", HookTrigger.ON_SPEECH_START),
+    ("voice", HookTrigger.ON_VAD_SILENCE),
+    ("realtime", HookTrigger.ON_SPEECH_START),
+    ("realtime", HookTrigger.ON_SPEECH_END),
+]
+
+
+@pytest.mark.parametrize(("kind", "trigger"), _STREAM_HOOKS)
+async def test_a_session_s_stream_hook_ending_within_the_grace_ends(
+    kind: str, trigger: HookTrigger, close_grace: float
+) -> None:
+    """A voice channel runs a session's stream hooks on a task of its own:
+    the kit's work, which the close gives the grace, as any running hook
+    (RFC §12.10.4). It cut them at once (RMK-2561)."""
+    kit, speak = await _a_session_stream(kind)
+    entered, steps = asyncio.Event(), []
+
+    @kit.hook(trigger, execution=HookExecution.ASYNC)
+    async def observed(event: Any, context: Any) -> None:
+        if entered.is_set():
+            return
+        entered.set()
+        try:
+            await asyncio.sleep(close_grace / 5)  # a meter's update, say
+            steps.append("ended")
+        except asyncio.CancelledError:
+            steps.append("cut")
+            raise
+
+    await speak()
+    await asyncio.wait_for(entered.wait(), 1.0)
+    await kit.close()
+
+    assert steps == ["ended"]
+
+
+@pytest.mark.parametrize(("kind", "trigger"), _STREAM_HOOKS)
+async def test_a_session_s_stream_hook_that_closes_the_kit_is_spared(
+    kind: str, trigger: HookTrigger
+) -> None:
+    """A session's stream hook closes the kit. The task running the hook
+    awaits it, so the close spares that task: the hook's close returns
+    (RFC §12.10.4). The channel's close cancelled the task, and the hook's
+    close with it (RMK-2561)."""
+    kit, speak = await _a_session_stream(kind)
+    outcome: list[str] = []
+    returned = asyncio.Event()
+
+    @kit.hook(trigger, execution=HookExecution.ASYNC)
+    async def closes(event: Any, context: Any) -> None:
+        if returned.is_set() or outcome:
+            return
+        try:
+            await kit.close()
+            outcome.append("closed")
+        except asyncio.CancelledError:
+            outcome.append("cut")
+            raise
+        finally:
+            returned.set()
+
+    await speak()
+    await asyncio.wait_for(returned.wait(), 1.0)
+
+    assert outcome == ["closed"]
 
 
 async def _a_recorded_session(kind: str) -> tuple[RoomKit, MockAudioRecorder, Any]:

@@ -835,6 +835,7 @@ class VoiceChannel(
                         self._schedule(
                             self._fire_backchannel_hook(session, "", room_id),
                             name=f"backchannel:{session.id}",
+                            kit_work=True,
                         )
                     else:
                         # No interruption (yet) — suppress STT so TTS echo
@@ -866,6 +867,7 @@ class VoiceChannel(
                 self._schedule(
                     self._fire_speech_start_hooks(session, room_id),
                     name=f"speech_start:{session.id}",
+                    kit_work=True,
                 )
         elif vad_event.type == VADEventType.SPEECH_END:
             # ON_SPEECH_END hooks are fired by _process_speech_end() to
@@ -876,6 +878,7 @@ class VoiceChannel(
             self._schedule(
                 self._fire_vad_silence_hook(session, int(vad_event.duration_ms or 0), room_id),
                 name=f"vad_silence:{session.id}",
+                kit_work=True,
             )
         elif vad_event.type == VADEventType.AUDIO_LEVEL:
             self._schedule(
@@ -886,6 +889,7 @@ class VoiceChannel(
                     room_id,
                 ),
                 name=f"vad_audio_level:{session.id}",
+                kit_work=True,
             )
 
     def _on_processed_frame_for_level(self, session: VoiceSession, frame: AudioFrame) -> None:
@@ -919,6 +923,7 @@ class VoiceChannel(
         self._schedule(
             self._fire_audio_level_hook(session, rms_db(data), binding_info[0], trigger),
             name=f"{trigger.value.removeprefix('on_')}:{session.id}",
+            kit_work=True,
         )
 
     def _on_audio_played_for_level(self, session: VoiceSession, frame: AudioFrame) -> None:
@@ -1145,6 +1150,7 @@ class VoiceChannel(
         self._schedule(
             self._fire_speaker_change_hook(session, result, room_id),
             name=f"speaker_change:{session.id}",
+            kit_work=True,
         )
 
     def _on_pipeline_dtmf(self, session: VoiceSession, dtmf_event: Any) -> None:
@@ -1164,6 +1170,7 @@ class VoiceChannel(
         self._schedule(
             self._fire_dtmf_hook(session, dtmf_event, room_id),
             name=f"dtmf:{session.id}",
+            kit_work=True,
         )
 
     def _recording_room(self, session: VoiceSession) -> str | None:
@@ -1884,6 +1891,7 @@ class VoiceChannel(
         self._schedule(
             self._fire_backchannel_hook(session, text, room_id),
             name=f"backchannel:{session.id}",
+            kit_work=True,
         )
 
     async def _cut_in(

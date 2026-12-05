@@ -776,6 +776,7 @@ class VoiceSTTMixin:
             self._schedule(
                 self._fire_backchannel_hook(session, text, room_id),
                 name=f"backchannel:{session.id}",
+                kit_work=True,
             )
         if not decision.should_interrupt:
             return False
@@ -796,6 +797,7 @@ class VoiceSTTMixin:
         self._schedule(
             self._fire_backchannel_hook(session, text, room_id),
             name=f"backchannel:{session.id}",
+            kit_work=True,
         )
 
     def _on_processed_frame_for_stt(self, session: VoiceSession, frame: AudioFrame) -> None:
@@ -1028,6 +1030,7 @@ class VoiceSTTMixin:
                             self._schedule(
                                 self._fire_speech_start_hooks(session, room_id),
                                 name=f"speech_start:{session.id}",
+                                kit_work=True,
                             )
 
                         if result.is_final and result.text:
@@ -1477,6 +1480,7 @@ class VoiceSTTMixin:
         self._schedule(
             self._fire_speaker_change_event(session, event, room_id),
             name=f"speaker_change:{session.id}",
+            kit_work=True,
         )
 
     # -----------------------------------------------------------------
