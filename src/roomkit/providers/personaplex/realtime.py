@@ -419,7 +419,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
                 if not isinstance(raw, bytes) or not raw:
                     continue
                 try:
-                    await self._handle_message(session_id, raw[0], raw[1:])
+                    await self._handle_message(state, raw[0], raw[1:])
                 except Exception:
                     logger.exception("Error handling message (session %s)", session_id)
         except asyncio.CancelledError:
@@ -428,9 +428,11 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
             logger.debug("PersonaPlex socket failed (session %s)", session_id, exc_info=True)
         await self._end_lost_connection(state, "connection_closed", "WebSocket closed")
 
-    async def _handle_message(self, session_id: str, msg_type: int, payload: bytes) -> None:
-        state = self._states.get(session_id)
-        if state is None:
+    async def _handle_message(self, state: _SessionState, msg_type: int, payload: bytes) -> None:
+        if self._states.get(state.session.id) is not state:
+            # A disconnect from a callback this loop ran took the connection,
+            # and the id may be a newer one's: what the old socket still
+            # yields is told to neither (RMK-2510).
             return
         dispatch = {
             _MSG_AUDIO: self._handle_audio,
@@ -442,7 +444,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         if handler:
             await handler(state, payload)
         else:
-            logger.debug("Unknown message type 0x%02x (session %s)", msg_type, session_id)
+            logger.debug("Unknown message type 0x%02x (session %s)", msg_type, state.session.id)
 
     async def _handle_audio(self, state: _SessionState, opus_data: bytes) -> None:
         if not opus_data:

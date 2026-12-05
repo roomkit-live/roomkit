@@ -339,6 +339,43 @@ async def test_a_connect_whose_start_fails_frees_the_session_id(provider) -> Non
     await provider.disconnect(again)
 
 
+async def test_a_frame_the_old_socket_still_held_reaches_no_session(
+    provider, mock_ws: MockWebSocket
+) -> None:
+    """RMK-2510: the application hangs up from the callback a server error
+    fires, and connects the session again under its id. A word the old
+    socket received before its close, which its receive loop still reads,
+    reaches neither session: the old connection is retired, and the new one
+    is not the old loop's."""
+    second = MockWebSocket()
+    sys.modules["websockets"].connect = AsyncMock(side_effect=[mock_ws, second])
+    for ws in (mock_ws, second):
+        ws.push(bytes([_MSG_HANDSHAKE]))
+    old, new = _make_session(), _make_session()
+    words: list[tuple[VoiceSession, str]] = []
+    old_loop: list[asyncio.Task[Any] | None] = []
+
+    async def hang_up_and_call_again(s: VoiceSession, code: str, message: str) -> None:
+        old_loop.append(asyncio.current_task())
+        await provider.disconnect(s)
+        await provider.connect(new)
+
+    provider.on_error(hang_up_and_call_again)
+    provider.on_transcription(lambda s, text, role, final: words.append((s, text)))
+    await provider.connect(old)
+    mock_ws.push(bytes([_MSG_ERROR]) + b"overloaded")
+    mock_ws.push(bytes([_MSG_TEXT]) + b"late")
+    mock_ws.push_close()
+    await _until(lambda: bool(old_loop))
+    [loop] = old_loop
+    assert loop is not None
+    await asyncio.wait_for(loop, 1)
+
+    assert words == []
+    assert new.state == VoiceSessionState.ACTIVE
+    await provider.disconnect(new)
+
+
 async def test_response_start_end(provider, mock_ws: MockWebSocket) -> None:
     """response_start fires on first audio, response_end after silence."""
     mock_ws.push(bytes([_MSG_HANDSHAKE]))
