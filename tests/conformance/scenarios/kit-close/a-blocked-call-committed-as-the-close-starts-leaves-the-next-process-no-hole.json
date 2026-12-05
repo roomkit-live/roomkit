@@ -1,0 +1,162 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-blocked-call-committed-as-the-close-starts-leaves-the-next-process-no-hole",
+  "title": "A call its hook blocked, committed as its process's close starts, has no delivery set: its index moves the room's delivery cursor, and the next process's lane skips nothing",
+  "rules": [
+    "§12.10.4",
+    "§13.5"
+  ],
+  "requirements": [
+    "RK-12.10.4-051",
+    "RK-13.5-032"
+  ],
+  "notes": "The process p1 takes `late`, which its BEFORE_BROADCAST room hook blocks: the call stores it BLOCKED, index 0, an index with no delivery set. Its commit answered, the call holds at `landed` as p1's close starts, then goes on within the grace (5 s by default). Its index reaches p1's lane all the same and moves the room's delivery cursor to 0 (RK-13.5-032): it is no hole, unlike a set the close refused its lane (kit-close/a-set-the-close-refused-its-lane-holds-the-cursor-until-the-next-process-skips-it). The run's kit, over the same store, then takes `next`, index 1: its lane waits on nothing, emits no delivery_skipped, delivers `next` and moves the cursor to 1. The framework events are the run's kit's; p1's are not recorded.",
+  "setup": {
+    "kit": {
+      "delivery_gap_timeout_ms": 50,
+      "store_faults": true
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "processes": [
+      {
+        "id": "p1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "add_room_hook",
+      "kit": "p1",
+      "room_id": "room-1",
+      "hook": {
+        "name": "refuses",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "late"
+            },
+            "result": {
+              "action": "block",
+              "reason": "no"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "store_fault": "commit_event",
+      "room_id": "room-1",
+      "gate": "landed"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "late"
+        }
+      },
+      "kit": "p1",
+      "background": true,
+      "as": "late"
+    },
+    {
+      "wait_for": "landed"
+    },
+    {
+      "call": "close",
+      "kit": "p1",
+      "background": true,
+      "as": "closing"
+    },
+    {
+      "open": "landed"
+    },
+    {
+      "await": "late",
+      "expect": {
+        "result": {
+          "event": {
+            "index": 0
+          },
+          "blocked": true
+        }
+      }
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "+15551234567",
+        "content": {
+          "type": "text",
+          "body": "next"
+        }
+      },
+      "expect": {
+        "result": {
+          "event": {
+            "index": 1
+          },
+          "delivery_results": {
+            "ws": {
+              "status": "sent"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "delivery_succeeded",
+          "channel_id": "ws"
+        },
+        "event_processed"
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "latest_index": 1,
+        "delivered_index": 1
+      }
+    }
+  }
+}
