@@ -1,0 +1,256 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "edits/a-delete-of-a-message-sent-as-several-deletes-each-and-its-edit-is-its-text-form",
+  "title": "A delete of a message a channel sent as several platform messages deletes each, one that failed part way through deleting those that went out, and an edit of either is its text form",
+  "rules": [
+    "§5.13",
+    "§6.6"
+  ],
+  "requirements": [
+    "RK-5.13-009",
+    "RK-6.6-043"
+  ],
+  "notes": "Long went out as p-1, p-2 and p-3 (sent_message_ids); Cut went out as p-4, then the platform refused the rest (a refusal naming p-4, not retryable). An edit is one platform message changed to one text: either edit reaches phone as its text form. A delete reaches it natively with every id that went out.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      },
+      {
+        "id": "phone",
+        "type": "pager",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1",
+                    "p-2",
+                    "p-3"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "refuse": {
+              "error": "too long",
+              "retryable": false,
+              "provider_message_id": "p-4"
+            }
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "phone"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Long"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Cut"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "text",
+            "body": "Long, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#1",
+          "new_content": {
+            "type": "text",
+            "body": "Cut, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "delete",
+          "target_event_id": "room-1#0"
+        },
+        "event_type": "delete"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "delete",
+          "target_event_id": "room-1#1"
+        },
+        "event_type": "delete"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "phone": [
+          {
+            "content": {
+              "type": "text",
+              "body": "Long"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Cut"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Correction: Long, fixed"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Correction: Cut, fixed"
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_event_id": "room-1#0",
+              "target_provider_message_ids": [
+                "p-1",
+                "p-2",
+                "p-3"
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_event_id": "room-1#1",
+              "target_provider_message_ids": [
+                "p-4"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

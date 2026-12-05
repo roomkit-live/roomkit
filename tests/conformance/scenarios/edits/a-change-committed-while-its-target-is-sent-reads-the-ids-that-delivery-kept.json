@@ -1,0 +1,193 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "edits/a-change-committed-while-its-target-is-sent-reads-the-ids-that-delivery-kept",
+  "title": "An edit committed while its target is still being sent reaches a channel that changes by the platform's id natively, with the ids the target's delivery kept once it ended",
+  "rules": [
+    "§5.13",
+    "§6.6",
+    "§13.5"
+  ],
+  "requirements": [
+    "RK-5.13-010",
+    "RK-6.6-043"
+  ],
+  "notes": "phone holds the send of Hello at the gate sending. The edit's before_broadcast hook holds it at the gate hooks, then its commit's read of its target is held at the gate read once answered, so the commit has read Hello without ids before Hello's send returns. The edit's set runs behind Hello's in the room's lane and reads Hello's record when its turn comes, not at its commit: Hello's set keeps its ids before it leaves its place.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      },
+      {
+        "id": "phone",
+        "type": "pager",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "gate": "sending",
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "phone"
+          }
+        ]
+      }
+    ],
+    "kit": {
+      "store_faults": true
+    },
+    "hooks": [
+      {
+        "name": "moderator",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "type": "edit"
+            },
+            "gate": "hooks"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "background": true,
+      "as": "hello",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      }
+    },
+    {
+      "wait_for": "sending"
+    },
+    {
+      "call": "process_inbound",
+      "background": true,
+      "as": "fix",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "text",
+            "body": "Hello, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      }
+    },
+    {
+      "wait_for": "hooks"
+    },
+    {
+      "store_fault": "get_event",
+      "gate": "read"
+    },
+    {
+      "open": "hooks"
+    },
+    {
+      "wait_for": "read"
+    },
+    {
+      "open": "sending"
+    },
+    {
+      "open": "read"
+    },
+    {
+      "await": "hello",
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "await": "fix",
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "phone": [
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello"
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "target_event_id": "room-1#0",
+              "new_content": {
+                "type": "text",
+                "body": "Hello, fixed"
+              },
+              "target_provider_message_ids": [
+                "p-1"
+              ]
+            }
+          }
+        ]
+      }
+    }
+  }
+}

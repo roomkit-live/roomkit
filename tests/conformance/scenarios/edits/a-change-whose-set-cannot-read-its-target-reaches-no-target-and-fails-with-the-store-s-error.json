@@ -1,0 +1,200 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "edits/a-change-whose-set-cannot-read-its-target-reaches-no-target-and-fails-with-the-store-s-error",
+  "title": "A change whose set cannot read its target's record reaches no target, a channel that changes by the event's id included, and the call reports the store's error",
+  "rules": [
+    "§5.13",
+    "§6.6",
+    "§13.5"
+  ],
+  "requirements": [
+    "RK-6.6-043",
+    "RK-6.6-044"
+  ],
+  "notes": "The edit's before_broadcast hook holds it at the gate hooks; the next read of an event, the commit's read of its target, is held at the gate read, and the read after it, the edit's delivery set reading its target's record, fails. The set fails as a set whose store fails: no target is handed the edit, and the call reports the error. The error is matched by the store's words, which an implementation may follow the words of its own store failure with.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      },
+      {
+        "id": "phone",
+        "type": "pager",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "kiosk",
+        "type": "kiosk",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "phone"
+          },
+          {
+            "channel_id": "kiosk"
+          }
+        ]
+      }
+    ],
+    "kit": {
+      "store_faults": true
+    },
+    "hooks": [
+      {
+        "name": "moderator",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "type": "edit"
+            },
+            "gate": "hooks"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "background": true,
+      "as": "fix",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "text",
+            "body": "Hello, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      }
+    },
+    {
+      "wait_for": "hooks"
+    },
+    {
+      "store_fault": "get_event",
+      "gate": "read"
+    },
+    {
+      "open": "hooks"
+    },
+    {
+      "wait_for": "read"
+    },
+    {
+      "store_fault": "get_event",
+      "fail": "store down"
+    },
+    {
+      "open": "read"
+    },
+    {
+      "await": "fix",
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": {
+            "$contains": "store down"
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "phone": [
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello"
+            }
+          }
+        ],
+        "kiosk": [
+          {
+            "content": {
+              "type": "text",
+              "body": "Hello"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

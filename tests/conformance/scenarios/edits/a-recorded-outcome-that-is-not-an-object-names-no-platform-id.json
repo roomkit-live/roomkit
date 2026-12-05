@@ -1,0 +1,234 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "edits/a-recorded-outcome-that-is-not-an-object-names-no-platform-id",
+  "title": "A recorded outcome that is not an object, or whose provider result is not one, names no platform id: a change of its message reaches the channel as its text form",
+  "rules": [
+    "§6.6"
+  ],
+  "requirements": [
+    "RK-5.13-009",
+    "RK-6.6-043"
+  ],
+  "notes": "Each message's record is overwritten with an outcome a store could hold: a string, then an object whose provider_result is a string beside a provider_message_id. Neither names an id.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      },
+      {
+        "id": "phone",
+        "type": "pager",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-2",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-2"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-3",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-3"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "phone"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Odd"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Odd too"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "store.record_delivery_results",
+      "room_id": "room-1",
+      "event_id": "room-1#0",
+      "results": {
+        "phone": "sent"
+      }
+    },
+    {
+      "call": "store.record_delivery_results",
+      "room_id": "room-1",
+      "event_id": "room-1#1",
+      "results": {
+        "phone": {
+          "status": "sent",
+          "provider_message_id": "p-7",
+          "provider_result": "x"
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "text",
+            "body": "Odd, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#1",
+          "new_content": {
+            "type": "text",
+            "body": "Odd too, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "phone": [
+          {
+            "content": {
+              "type": "text",
+              "body": "Odd"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Odd too"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Correction: Odd, fixed"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Correction: Odd too, fixed"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

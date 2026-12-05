@@ -1,0 +1,272 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "edits/a-change-that-arrives-naming-platform-ids-is-stored-and-handed-without-them",
+  "title": "A change that arrives naming platform ids is stored without them and handed each target with the ids its target's delivery to it kept, or none",
+  "rules": [
+    "§6.6"
+  ],
+  "requirements": [
+    "RK-6.6-043"
+  ],
+  "notes": "The edit and the delete arrive naming the id forged. The stored edit names none; kiosk, which changes by the event's id, is handed both without ids; phone, whose delivery of Hello kept two ids, is handed the edit as its text form and the delete with its two ids; pager2 both with q-1.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      },
+      {
+        "id": "phone",
+        "type": "pager",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1",
+                    "p-2"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "pager2",
+        "type": "pager2",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "q-1"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "kiosk",
+        "type": "kiosk",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "k-1"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "phone"
+          },
+          {
+            "channel_id": "pager2"
+          },
+          {
+            "channel_id": "kiosk"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "text",
+            "body": "Hello, fixed"
+          },
+          "edit_source": "sender",
+          "target_provider_message_ids": [
+            "forged"
+          ]
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "room-1#1",
+      "expect": {
+        "result": {
+          "content": {
+            "type": "edit",
+            "target_provider_message_ids": null
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "delete",
+          "target_event_id": "room-1#0",
+          "target_provider_message_ids": [
+            "forged"
+          ]
+        },
+        "event_type": "delete"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "phone": [
+          {
+            "content": {
+              "body": "Hello"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Correction: Hello, fixed"
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_provider_message_ids": [
+                "p-1",
+                "p-2"
+              ]
+            }
+          }
+        ],
+        "pager2": [
+          {
+            "content": {
+              "body": "Hello"
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "target_provider_message_ids": [
+                "q-1"
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_provider_message_ids": [
+                "q-1"
+              ]
+            }
+          }
+        ],
+        "kiosk": [
+          {
+            "content": {
+              "body": "Hello"
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "target_provider_message_ids": null
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_provider_message_ids": null
+            }
+          }
+        ]
+      }
+    }
+  }
+}

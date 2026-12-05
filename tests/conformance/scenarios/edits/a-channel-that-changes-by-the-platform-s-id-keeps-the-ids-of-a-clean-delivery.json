@@ -1,0 +1,149 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "edits/a-channel-that-changes-by-the-platform-s-id-keeps-the-ids-of-a-clean-delivery",
+  "title": "A channel that changes a message by the platform's id keeps the ids its delivery left, a success included, and no other channel's clean delivery is recorded",
+  "rules": [
+    "§5.13",
+    "§6.6",
+    "§14.3"
+  ],
+  "requirements": [
+    "RK-5.13-009",
+    "RK-5.13-010",
+    "RK-5.8-009"
+  ],
+  "notes": "phone changes a message by the id the platform gave it (changes_by_provider_message_id): its successful delivery is recorded on the event, its receipt whole, so that a later change of the message finds the ids. kiosk changes a message by the event's id and records nothing of its clean delivery, as before (RK-5.13-006).",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      },
+      {
+        "id": "phone",
+        "type": "pager",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1"
+                  ]
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "kiosk",
+        "type": "kiosk",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "k-1"
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "phone"
+          },
+          {
+            "channel_id": "kiosk"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "content": {
+            "body": "Hello"
+          },
+          "delivery_results": {
+            "phone": {
+              "status": "sent",
+              "provider_message_id": "p-1",
+              "provider_result": {
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1"
+                  ]
+                }
+              }
+            },
+            "kiosk": {
+              "$absent": true
+            },
+            "console": {
+              "$absent": true
+            }
+          }
+        }
+      ]
+    }
+  }
+}

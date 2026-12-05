@@ -1,0 +1,321 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "edits/a-change-is-native-with-the-ids-its-target-s-delivery-kept-and-its-text-form-without",
+  "title": "An edit or a delete reaches a channel that changes by the platform's id natively, the ids its delivery of the target kept set on it, and as its text form for a target whose delivery kept no id; a channel that changes by the event's id receives both natively",
+  "rules": [
+    "§6.6"
+  ],
+  "requirements": [
+    "RK-10.3-065",
+    "RK-5.13-010",
+    "RK-6.6-027",
+    "RK-6.6-043"
+  ],
+  "notes": "First went out as p-1; Second went out with no id the channel could change it by (sent before the channel kept ids, or by a platform that names none). The edit and the delete of First reach phone natively with [p-1]; those of Second reach it as \"Correction: Second, fixed\" and \"[Message deleted]\". kiosk changes by the event's id: every change reaches it natively, with no platform id.",
+  "setup": {
+    "channels": [
+      {
+        "id": "console",
+        "type": "chat",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      },
+      {
+        "id": "phone",
+        "type": "pager",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true,
+          "changes_by_provider_message_id": true
+        },
+        "deliver": [
+          {
+            "output": {
+              "provider_result": {
+                "success": true,
+                "provider_message_id": "p-1",
+                "metadata": {
+                  "sent_message_ids": [
+                    "p-1"
+                  ]
+                }
+              }
+            }
+          },
+          {
+            "output": {
+              "provider_result": {
+                "success": true
+              }
+            }
+          }
+        ]
+      },
+      {
+        "id": "kiosk",
+        "type": "kiosk",
+        "category": "transport",
+        "capabilities": {
+          "media_types": [
+            "text"
+          ],
+          "supports_edit": true,
+          "supports_delete": true
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "console"
+          },
+          {
+            "channel_id": "phone"
+          },
+          {
+            "channel_id": "kiosk"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "First"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Second"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#0",
+          "new_content": {
+            "type": "text",
+            "body": "First, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "edit",
+          "target_event_id": "room-1#1",
+          "new_content": {
+            "type": "text",
+            "body": "Second, fixed"
+          },
+          "edit_source": "sender"
+        },
+        "event_type": "edit"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "delete",
+          "target_event_id": "room-1#1"
+        },
+        "event_type": "delete"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "console",
+        "sender_id": "alice",
+        "content": {
+          "type": "delete",
+          "target_event_id": "room-1#0"
+        },
+        "event_type": "delete"
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "deliveries": {
+      "room-1": {
+        "phone": [
+          {
+            "content": {
+              "type": "text",
+              "body": "First"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Second"
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "target_event_id": "room-1#0",
+              "new_content": {
+                "type": "text",
+                "body": "First, fixed"
+              },
+              "target_provider_message_ids": [
+                "p-1"
+              ]
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Correction: Second, fixed"
+            }
+          },
+          {
+            "content": {
+              "body": "[Message deleted]"
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_event_id": "room-1#0",
+              "target_provider_message_ids": [
+                "p-1"
+              ]
+            }
+          }
+        ],
+        "kiosk": [
+          {
+            "content": {
+              "type": "text",
+              "body": "First"
+            }
+          },
+          {
+            "content": {
+              "type": "text",
+              "body": "Second"
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "target_event_id": "room-1#0",
+              "target_provider_message_ids": {
+                "$absent": true
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "edit",
+              "target_event_id": "room-1#1",
+              "target_provider_message_ids": {
+                "$absent": true
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_event_id": "room-1#1",
+              "target_provider_message_ids": {
+                "$absent": true
+              }
+            }
+          },
+          {
+            "content": {
+              "type": "delete",
+              "target_event_id": "room-1#0",
+              "target_provider_message_ids": {
+                "$absent": true
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
