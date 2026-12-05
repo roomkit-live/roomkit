@@ -20,6 +20,7 @@ from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
 from roomkit.channels.voice import TTSPlaybackState
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelType
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, TranscriptionResult, VoiceSession
 from roomkit.voice.interruption import InterruptionConfig, InterruptionStrategy
@@ -36,6 +37,7 @@ from roomkit.voice.stt.base import STTProvider
 from tests.channel_tasks import settled
 
 _ONSET = VADEvent(type=VADEventType.SPEECH_START, audio_bytes=b"\x01\x00" * 320)
+_SPEECH = AudioFrame(data=b"\x01\x00" * 320)  # 20 ms of the speech under way
 
 
 class _KeywordDetector(BackchannelDetector):
@@ -275,6 +277,8 @@ async def test_without_streaming_stt_semantic_falls_back_to_confirmed() -> None:
     kit, channel, session, detector, seen = await _room(_BatchSTT(), min_speech_ms=50)
 
     channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
+    for _ in range(3):  # 60 ms of speech, as the pipeline hands it over
+        channel._on_pipeline_speech_frame(session, _SPEECH)  # noqa: SLF001
     await asyncio.sleep(0.02)
     assert seen["barge_in"] == []
 

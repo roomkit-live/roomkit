@@ -402,9 +402,13 @@ class VoiceChannel(
         self._queued_speech: dict[
             str, list[tuple[bytes, Future[SpeakerAttribution | None] | None]]
         ] = {}
-        # Monotonic timestamp of the current speech onset per session, used to
-        # measure sustained speech for the CONFIRMED strategy (RFC §12.6)
+        # Monotonic timestamp of the current speech onset per session: whether
+        # a segment is under way (its sustained speech is _speech_heard_us)
         self._speech_started_at: dict[str, float] = {}
+        # The audio of the current VAD segment's speech frames per session
+        # (microseconds): its sustained speech, what a duration-based strategy
+        # measures (RFC §12.3.13, §12.6), never the time the frames took to come
+        self._speech_heard_us: dict[str, int] = {}
         # Armed re-evaluations for CONFIRMED (session_id -> task)
         self._confirm_tasks: dict[str, asyncio.Task[Any]] = {}
         # Track delivered event IDs to prevent duplicate TTS delivery
@@ -707,7 +711,8 @@ class VoiceChannel(
         # unless the strategy is DISABLED, which queues it for after playback
         # (RFC §12.6) rather than throwing it away.
         with self._state_lock:
-            onset = self._speech_started_at.pop(session.id, None)
+            self._speech_started_at.pop(session.id, None)
+            heard_us = self._speech_heard_us.pop(session.id, 0)
             was_suppressed = session.id in self._suppressed_sessions
             self._suppressed_sessions.discard(session.id)
             held = self._held_for_transcript.pop(session.id, None)
@@ -733,7 +738,9 @@ class VoiceChannel(
             if held is False:
                 # SEMANTIC holds it for its words and none came before the
                 # speech ended: its final transcript decides (RFC §12.3.13).
-                self._settle_wordless_held_speech(session, audio, onset, speaker_claim, dtmf_seen)
+                self._settle_wordless_held_speech(
+                    session, audio, heard_us // 1000, speaker_claim, dtmf_seen
+                )
                 return
             if held:
                 # Classified as a backchannel: its words go nowhere (RFC §12.6
@@ -795,9 +802,10 @@ class VoiceChannel(
             suppress_speech = False
             with self._state_lock:
                 playback = self._playing_sessions.get(session.id)
-                # Speech onset: the clock the CONFIRMED strategy measures
-                # sustained speech against (RFC §12.6).
+                # Speech onset: from here, the segment's frames count as the
+                # sustained speech a duration-based strategy measures (§12.6).
                 self._speech_started_at[session.id] = _clock.monotonic()
+                self._speech_heard_us[session.id] = 0
             # A measured playback with no chunk out yet has said nothing; any
             # other one may be audible, and its echo is guarded as usual.
             nothing_played = playback is None or (
@@ -1582,6 +1590,7 @@ class VoiceChannel(
         self._voices_heard_alone.pop(session_id, None)
         self._session_played_ms.pop(session_id, None)
         self._speech_started_at.pop(session_id, None)
+        self._speech_heard_us.pop(session_id, None)
         self._barge_in_energy_count.pop(session_id, None)
         self._barge_in_energy_audio_us.pop(session_id, None)
         self._suppressed_sessions.discard(session_id)
@@ -1840,13 +1849,12 @@ class VoiceChannel(
             if session.id not in self._held_for_transcript:
                 return
             playback = self._playing_sessions.get(session.id)
-            onset = self._speech_started_at.get(session.id)
+            duration_ms = self._speech_heard_us.get(session.id, 0) // 1000
         if playback is None:
             return
         done_ev = self._playback_done_events.get(session.id)
         if done_ev is not None and done_ev.is_set():
             return
-        duration_ms = int((_clock.monotonic() - onset) * 1000) if onset is not None else 0
         decision = self._judge_barge_in(
             session.id,
             playback,
@@ -1878,18 +1886,18 @@ class VoiceChannel(
         self,
         session: VoiceSession,
         audio: bytes,
-        onset: float | None,
+        duration_ms: int,
         speaker_claim: Future[SpeakerAttribution | None] | None,
         dtmf_seen: bool,
     ) -> None:
-        """Have a held segment that ended before its first word judged on its final words."""
+        """Have a held segment that ended before its first word judged on its
+        final words; *duration_ms* is the speech it was heard saying."""
         stream_state = self._end_stt_stream(session.id)
         with self._state_lock:
             binding_info = self._session_bindings.get(session.id)
         if stream_state is None or not binding_info or not self._framework:
             self._release_unheard_turn(session.id)
             return
-        duration_ms = int((_clock.monotonic() - onset) * 1000) if onset is not None else 0
         self._schedule(
             self._judge_held_speech(
                 session,
@@ -1938,6 +1946,13 @@ class VoiceChannel(
         await self._fire_speech_start_hooks(session, room_id)
         await self._handle_barge_in(session, playback, room_id)
 
+    def _speech_heard_ms(self, session_id: str) -> int:
+        """The speech the current VAD segment was heard saying (ms): the audio
+        of its frames since its onset. Frames a stalled loop held up come in a
+        burst; their wait is no speech."""
+        with self._state_lock:
+            return self._speech_heard_us.get(session_id, 0) // 1000
+
     def _playback_to_confirm(self, session_id: str, *, from_vad: bool) -> TTSPlaybackState | None:
         """The playback a pending interruption may still cut, or None."""
         with self._state_lock:
@@ -1968,8 +1983,10 @@ class VoiceChannel(
     ) -> None:
         """Re-evaluate a pending interruption once the speech has sustained.
 
-        *onset* is ``_clock.monotonic_ns()`` at the arming. The duration is
-        counted in nanoseconds: measured off float seconds, speech that lasted
+        The speech a VAD segment sustained is the audio of its frames
+        (``_speech_heard_ms``). A transport's detection carries no audio: its
+        speech is measured from *onset*, ``_clock.monotonic_ns()`` at the
+        arming, in nanoseconds: measured off float seconds, speech that lasted
         exactly the strategy's minimum can come out a millisecond short of it,
         and the second look then waits that millisecond more (RMK-2411).
         """
@@ -1984,7 +2001,11 @@ class VoiceChannel(
                 if playback is None:
                     return
                 words, transcript_expected = self._barge_in_words(session.id)
-                speech_duration_ms = (_clock.monotonic_ns() - onset) // 1_000_000
+                speech_duration_ms = (
+                    self._speech_heard_ms(session.id)
+                    if from_vad
+                    else (_clock.monotonic_ns() - onset) // 1_000_000
+                )
                 # The words of speech still under way: its last may be cut.
                 decision = self._judge_barge_in(
                     session.id,

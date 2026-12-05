@@ -238,8 +238,12 @@ class TestVadMode:
         )
 
         channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
+        channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
         await _second_look(clock)
-        await clock.advance(199)  # past min_speech_ms, still waiting for words
+        for _ in range(9):  # said in real time: 200 ms of speech by 180 ms on
+            await clock.advance(20)
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+        await clock.advance(19)  # past min_speech_ms, still waiting for words
         assert clock.pending() == 1, "judged before transcript_wait_ms"
 
         await clock.advance(1)

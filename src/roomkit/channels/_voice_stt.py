@@ -237,6 +237,7 @@ class STTHost(Protocol):
     _barge_in_energy_count: dict[str, int]
     _barge_in_energy_audio_us: dict[str, int]
     _speech_started_at: dict[str, float]
+    _speech_heard_us: dict[str, int]
     _burst_words: dict[str, str]
     _burst_backchannel: dict[str, str]
     _burst_pending: dict[str, str]
@@ -281,6 +282,7 @@ class VoiceSTTMixin:
     _barge_in_energy_count: dict[str, int]
     _barge_in_energy_audio_us: dict[str, int]
     _speech_started_at: dict[str, float]
+    _speech_heard_us: dict[str, int]
     _burst_words: dict[str, str]
     _burst_backchannel: dict[str, str]
     _burst_pending: dict[str, str]
@@ -393,6 +395,10 @@ class VoiceSTTMixin:
         """
         from .voice import _STT_STREAM_BUFFER_BYTES
 
+        with self._state_lock:
+            # The segment's sustained speech (RFC §12.3.13, §12.6).
+            if session.id in self._speech_heard_us:
+                self._speech_heard_us[session.id] += _frame_us(frame)
         stream_state = self._stt_streams.get(session.id)
         if stream_state is None or stream_state.cancelled:
             return

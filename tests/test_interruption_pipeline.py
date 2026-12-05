@@ -17,6 +17,7 @@ from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, _clock
 from roomkit.channels.voice import TTSPlaybackState
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelType
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.interruption import InterruptionConfig, InterruptionStrategy
@@ -48,6 +49,23 @@ async def _settled(channel: VoiceChannel) -> None:
     await settled(channel)
 
 
+_SPEECH = AudioFrame(data=(1000).to_bytes(2, "little", signed=True) * 320)  # 20 ms
+
+
+def _heard(channel: VoiceChannel, session: VoiceSession, frames: int = 1) -> None:
+    """*frames* 20 ms frames of the speech under way, as the pipeline hands
+    them over after the VAD's onset (the onset's own frame first)."""
+    for _ in range(frames):
+        channel._on_pipeline_speech_frame(session, _SPEECH)
+
+
+async def _second_look(clock: VirtualClock) -> None:
+    """Until the channel's second look at the speech waits on the clock."""
+    async with asyncio.timeout(5):
+        while clock.pending() != 1:
+            await asyncio.sleep(0.001)
+
+
 def _playing(channel: VoiceChannel, session_id: str) -> None:
     channel._playing_sessions[session_id] = TTSPlaybackState(
         session_id=session_id,
@@ -71,6 +89,7 @@ class TestConfirmedStrategyInterrupts:
 
         _playing(channel, session.id)
         channel._on_pipeline_vad_event(session, VADEvent(type=VADEventType.SPEECH_START))
+        _heard(channel, session, 3)  # 60 ms of speech
 
         # Onset: nothing yet, and the speech is held as possible echo.
         await asyncio.sleep(0.01)
@@ -89,9 +108,71 @@ class TestConfirmedStrategyInterrupts:
 
         await kit.close()
 
-    async def test_speech_sustained_for_the_minimum_on_the_media_clock_confirms(self) -> None:
+    async def test_speech_heard_for_the_minimum_confirms(self) -> None:
         """The second look comes once ``min_speech_ms`` has passed on the media
-        clock, and the speech it measures has lasted that long: it confirms."""
+        clock, and the speech heard has lasted that long: it confirms."""
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            kit, channel, session = await _voice_room(
+                InterruptionConfig(strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300)
+            )
+            barge_ins: list[object] = []
+
+            @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+            async def on_barge_in(event, context):
+                barge_ins.append(event)
+
+            _playing(channel, session.id)
+            channel._on_pipeline_vad_event(session, VADEvent(type=VADEventType.SPEECH_START))
+            _heard(channel, session)
+            await _second_look(clock)
+            for _ in range(14):  # said in real time: 300 ms of speech by 280 ms on
+                await clock.advance(20)
+                _heard(channel, session)
+            await clock.advance(19)
+            assert barge_ins == []
+            assert clock.pending() == 1, "the second look came before min_speech_ms"
+
+            await clock.advance(1)
+            async with asyncio.timeout(5):
+                while not barge_ins:
+                    await asyncio.sleep(0.001)
+            await kit.close()
+
+    async def test_a_stall_is_no_speech(self) -> None:
+        """The speech a segment sustained is the audio of its frames, never the
+        time they took to come (RMK-2580): the loop stalls past
+        ``min_speech_ms`` after the onset of an 80 ms "mm", and the rest of it,
+        its end included, comes in a burst after the second look. Nothing is
+        cut."""
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            kit, channel, session = await _voice_room(
+                InterruptionConfig(strategy=InterruptionStrategy.CONFIRMED, min_speech_ms=300)
+            )
+            barge_ins: list[object] = []
+
+            @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
+            async def on_barge_in(event, context):
+                barge_ins.append(event)
+
+            _playing(channel, session.id)
+            channel._on_pipeline_vad_event(session, VADEvent(type=VADEventType.SPEECH_START))
+            _heard(channel, session)
+            await _second_look(clock)
+            await clock.advance(300)  # the stall: the second look falls due first
+            _heard(channel, session, 3)
+            channel._on_pipeline_speech_end(session, _SPEECH.data * 4)
+            await clock.advance(300)
+
+            assert session.id in channel._playing_sessions
+            await kit.close()
+            assert barge_ins == []
+
+    async def test_a_transport_s_speech_sustained_for_the_minimum_confirms(self) -> None:
+        """A transport's detection carries no audio: its second look measures
+        the media clock since it was reported, and confirms once
+        ``min_speech_ms`` has passed on it."""
         # A start at which 300 ms measured off float seconds comes out short of
         # 300: 3000.301234567 - 3000.001234567 is 299.9999999997 ms (RMK-2411).
         clock = VirtualClock(start_ns=3_000_001_234_567)
@@ -106,10 +187,8 @@ class TestConfirmedStrategyInterrupts:
                 barge_ins.append(event)
 
             _playing(channel, session.id)
-            channel._on_pipeline_vad_event(session, VADEvent(type=VADEventType.SPEECH_START))
-            async with asyncio.timeout(5):
-                while clock.pending() != 1:
-                    await asyncio.sleep(0.001)
+            channel._on_backend_barge_in(session)
+            await _second_look(clock)
             await clock.advance(299)
             assert barge_ins == []
             assert clock.pending() == 1, "the second look came before min_speech_ms"
