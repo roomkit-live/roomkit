@@ -40,7 +40,7 @@ from pydantic import ValidationError
 
 from roomkit.core._changes import is_deleted
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
-from roomkit.models._json_form import json_formed
+from roomkit.models._json_form import json_formed, json_formed_results
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventStatus, RoomStatus, VerificationStatus
 from roomkit.models.event import RoomEvent, ThreadSummary
@@ -1650,6 +1650,7 @@ class SQLiteStore(ConversationStore):
     async def record_delivery_results(
         self, room_id: str, event_id: str, results: dict[str, Any]
     ) -> None:
+        results = json_formed_results(results)
         await self._run(self._x_record_delivery_results, room_id, event_id, results)
 
     def _x_record_delivery_results(

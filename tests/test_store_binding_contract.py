@@ -37,10 +37,14 @@ from roomkit.models.enums import (
 )
 from roomkit.models.event import (
     ChannelData,
+    CompositeContent,
     DeleteContent,
     EditContent,
+    RichContent,
     RoomEvent,
+    SystemContent,
     TextContent,
+    ToolCallContent,
 )
 from roomkit.models.participant import Participant
 from roomkit.models.room import Room
@@ -885,6 +889,36 @@ async def test_a_hard_delete_takes_every_removed_event_s_changes(
         await contract_store.delete_room(room.id)
 
 
+async def test_a_delivery_record_is_written_in_its_json_form(
+    contract_store: ConversationStore,
+) -> None:
+    """RFC §1.4 (RMK-2543): ``record_delivery_results`` writes the results
+    in their JSON form, as each write of an event does: a datetime as its
+    text, read back the same from each store. One holding a value with no
+    JSON form is refused, nothing written, naming the member and its type,
+    never the value. The in-memory store kept the objects, SQLite failed on
+    one, and Postgres refused it with the value in its error."""
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        target = await contract_store.commit_event(room.id, make_event(room_id=room.id))
+        at = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+        await contract_store.record_delivery_results(room.id, target.id, {"sms": {"at": at}})
+        with pytest.raises(ValueError) as refused:
+            await contract_store.record_delivery_results(
+                room.id, target.id, {"sms": {"token": _Secret()}}
+            )
+
+        stored = await contract_store.get_event(target.id)
+        assert stored is not None
+        assert repr(stored.delivery_results) == repr({"sms": {"at": "2026-01-02T03:04:05Z"}})
+        assert str(refused.value) == (
+            "an event's delivery_results holds a value of type _Secret, which has no JSON form"
+        )
+    finally:
+        await contract_store.delete_room(room.id)
+
+
 async def test_only_a_delivery_record_writes_the_results(
     contract_store: ConversationStore,
 ) -> None:
@@ -1622,6 +1656,66 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         "an event's metadata holds a key of type int that is another key in JSON,"
         " which has no JSON form",
     ),
+    # The event's other members that take any value (RMK-2543).
+    "raw_payload's object": (
+        "source",
+        "raw_payload",
+        {"token": _Secret()},
+        "an event source's raw_payload holds a value of type _Secret, which has no JSON form",
+    ),
+    "delivery_results' object": (
+        "event",
+        "delivery_results",
+        {"sms": {"token": _Secret()}},
+        "an event's delivery_results holds a value of type _Secret, which has no JSON form",
+    ),
+    "tool arguments' NaN": (
+        "event",
+        "content",
+        ToolCallContent(tool_name="t", tool_id="c1", arguments={"score": math.nan}),
+        "a tool call's arguments holds a non-finite number, which has no JSON form",
+    ),
+    "tool result's object": (
+        "event",
+        "content",
+        ToolCallContent(tool_name="t", tool_id="c1", result=[{"token": _Secret()}]),
+        "a tool call's result holds a value of type _Secret, which has no JSON form",
+    ),
+    "structured content's colliding key": (
+        "event",
+        "content",
+        ToolCallContent(
+            tool_name="t", tool_id="c1", structured_content={"inner": {1: "a", "1": "b"}}
+        ),
+        "a tool call's structured_content holds a key of type int that is another key in JSON,"
+        " which has no JSON form",
+    ),
+    "system data's object": (
+        "event",
+        "content",
+        SystemContent(body="x", data={"token": _Secret()}),
+        "a system content's data holds a value of type _Secret, which has no JSON form",
+    ),
+    "button's infinity": (
+        "event",
+        "content",
+        RichContent(body="x", buttons=[{"weight": math.inf}]),
+        "a rich content's buttons holds a non-finite number, which has no JSON form",
+    ),
+    "card's object": (
+        "event",
+        "content",
+        RichContent(body="x", cards=[{"token": _Secret()}]),
+        "a rich content's cards holds a value of type _Secret, which has no JSON form",
+    ),
+    "composite part's object": (
+        "event",
+        "content",
+        CompositeContent(
+            parts=[TextContent(body="a"), SystemContent(body="b", data={"t": _Secret()})]
+        ),
+        "a system content's data holds a value of type _Secret, which has no JSON form",
+    ),
 }
 
 
@@ -1764,6 +1858,122 @@ async def test_a_value_with_a_json_form_is_written_in_it(
             door: repr([written] * (1 + (door not in targets) + 2 * (door not in rewrites)))
             for door in writes
         }
+    finally:
+        await contract_store.delete_room(room.id)
+
+
+def _in_content(content: Any) -> Any:
+    """A setter that puts its value where *content*, a function of it,
+    holds it, as the event's content."""
+
+    def put(event: RoomEvent, value: Any) -> None:
+        event.content = content(value)
+
+    return put
+
+
+def _in_source(event: RoomEvent, value: Any) -> None:
+    event.source.raw_payload = value
+
+
+def _in_results(event: RoomEvent, value: Any) -> None:
+    event.delivery_results = {"sms": value}
+
+
+# Each member of an event, past metadata and extra, that takes any value
+# (RMK-2543): how a value is put there, and read back.
+_FREE: dict[str, tuple[Any, Any]] = {
+    "raw_payload": (_in_source, lambda e: e.source.raw_payload),
+    "delivery_results": (_in_results, lambda e: e.delivery_results["sms"]),
+    "tool arguments": (
+        _in_content(lambda v: ToolCallContent(tool_name="t", tool_id="c1", arguments=v)),
+        lambda e: e.content.arguments,
+    ),
+    "tool result": (
+        _in_content(lambda v: ToolCallContent(tool_name="t", tool_id="c1", result=v)),
+        lambda e: e.content.result,
+    ),
+    "structured content": (
+        _in_content(lambda v: ToolCallContent(tool_name="t", tool_id="c1", structured_content=v)),
+        lambda e: e.content.structured_content,
+    ),
+    "system data": (
+        _in_content(lambda v: SystemContent(body="x", data=v)),
+        lambda e: e.content.data,
+    ),
+    "buttons": (
+        _in_content(lambda v: RichContent(body="x", buttons=[v])),
+        lambda e: e.content.buttons[0],
+    ),
+    "cards": (
+        _in_content(lambda v: RichContent(body="x", cards=[v])),
+        lambda e: e.content.cards[0],
+    ),
+    "composite part": (
+        _in_content(
+            lambda v: CompositeContent(
+                parts=[TextContent(body="a"), SystemContent(body="b", data=v)]
+            )
+        ),
+        lambda e: e.content.parts[1].data,
+    ),
+    "edit's new content": (
+        _in_content(
+            lambda v: EditContent(
+                target_event_id="elsewhere", new_content=SystemContent(body="b", data=v)
+            )
+        ),
+        lambda e: e.content.new_content.data,
+    ),
+}
+
+
+@pytest.mark.parametrize("member", list(_FREE))
+async def test_each_member_that_takes_any_value_is_written_in_its_json_form(
+    contract_store: ConversationStore, member: str
+) -> None:
+    """RFC §1.4: every member of an event that takes any value (its
+    source's raw payload, its delivery results, a tool call's arguments,
+    result and structured content, a system content's data, a rich
+    content's buttons and cards, in a composite's part or an edit's new
+    content too) is written in its JSON form by each store, so that what
+    the write returns and what a read gives are the same from each. The
+    in-memory store kept the objects, SQLite returned them, and Postgres
+    refused a raw payload's or delivery results' with the value in its
+    error."""
+    put, read_back = _FREE[member]
+    value = {"at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC), "of": {1: ("a", _Shade.RED)}}
+    written = {"at": "2026-01-02T03:04:05Z", "of": {"1": ["a", "red"]}}
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        kept = await contract_store.commit_event(room.id, make_event(room_id=room.id))
+
+        def holding(event: RoomEvent) -> RoomEvent:
+            put(event, value)
+            return event
+
+        writes = {
+            "add_event": lambda: contract_store.add_event(
+                holding(make_event(room_id=room.id, index=7))
+            ),
+            "add_event_auto_index": lambda: contract_store.add_event_auto_index(
+                room.id, holding(make_event(room_id=room.id))
+            ),
+            "commit_event": lambda: contract_store.commit_event(
+                room.id, holding(make_event(room_id=room.id))
+            ),
+        }
+        if member != "delivery_results":  # a rewrite keeps the stored results
+            writes["update_event"] = lambda: contract_store.update_event(
+                holding(kept.model_copy(deep=True))
+            )
+        found = {}
+        for door, write in writes.items():
+            returned = await write()
+            read = await contract_store.get_event(returned.id)
+            assert read is not None
+            found[door] = repr([read_back(returned), read_back(read)])
+        assert found == dict.fromkeys(writes, repr([written, written]))
     finally:
         await contract_store.delete_room(room.id)
 

@@ -33,7 +33,15 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_core import PydanticSerializationError
 
-from roomkit.models.event import RoomEvent
+from roomkit.models.event import (
+    CompositeContent,
+    EditContent,
+    EventContent,
+    RichContent,
+    RoomEvent,
+    SystemContent,
+    ToolCallContent,
+)
 
 # NaN and the infinities kept as such in the form, which the check then
 # refuses: pydantic's default writes some of them as null, silently.
@@ -126,20 +134,75 @@ def _first_colliding_key(value: object) -> str | None:
     return None
 
 
+def _json_formed_as(value: Any, where: str) -> Any:
+    """*value*, a member *where* names, in its JSON form; ``ValueError``,
+    naming where it sits and its type, never the value, when it holds a
+    value with no faithful JSON form."""
+    formed, what = _formed(value)
+    if what is not None:
+        raise ValueError(f"{where} holds {what}, which has no JSON form")
+    return formed
+
+
+# The members of a content that take any value, by its type, and how a
+# refusal names each.
+_FREE_MEMBERS: dict[type[BaseModel], tuple[tuple[str, str], ...]] = {
+    ToolCallContent: (
+        ("arguments", "a tool call's arguments"),
+        ("result", "a tool call's result"),
+        ("structured_content", "a tool call's structured_content"),
+    ),
+    SystemContent: (("data", "a system content's data"),),
+    RichContent: (("buttons", "a rich content's buttons"), ("cards", "a rich content's cards")),
+}
+
+
+def _json_formed_content(content: EventContent) -> EventContent:
+    """*content* with each member that takes any value in its JSON form, a
+    composite's parts and an edit's new content included."""
+    if isinstance(content, CompositeContent):
+        parts = [_json_formed_content(part) for part in content.parts]
+        return content.model_copy(update={"parts": parts})
+    if isinstance(content, EditContent):
+        return content.model_copy(
+            update={"new_content": _json_formed_content(content.new_content)}
+        )
+    members = _FREE_MEMBERS.get(type(content), ())
+    if not members:
+        return content
+    update = {name: _json_formed_as(getattr(content, name), where) for name, where in members}
+    return content.model_copy(update=update)
+
+
+def json_formed_results(results: dict[str, Any]) -> dict[str, Any]:
+    """*results*, the outcome of an event's delivery set a store records, in
+    its JSON form, refused as :func:`json_formed` refuses."""
+    return _json_formed_as(results, "an event's delivery_results")
+
+
 def json_formed[E: RoomEvent | None](event: E) -> E:
-    """*event* with its metadata and its channel data's ``extra`` in their
-    JSON form, as a store writes them: an enum member that equals its value
-    is written as that value too. Raises ``ValueError``, nothing written,
-    when either holds a value with no faithful JSON form, naming where it
-    sits and its type, never the value."""
+    """*event* with each of its members that take any value in their JSON
+    form, as a store writes them: its metadata, its channel data's
+    ``extra``, its source's ``raw_payload``, its delivery results, and its
+    content's (a tool call's arguments, result and structured content, a
+    system content's data, a rich content's buttons and cards), an enum
+    member that equals its value written as that value too. Raises
+    ``ValueError``, nothing written, when one holds a value with no faithful
+    JSON form, naming where it sits and its type, never the value."""
     if event is None:
         return event
-    metadata, what = _formed(event.metadata)
-    if what is not None:
-        raise ValueError(f"an event's metadata holds {what}, which has no JSON form")
+    metadata = _json_formed_as(event.metadata, "an event's metadata")
     data = event.channel_data
-    extra, what = _formed(data.extra)
-    if what is not None:
-        raise ValueError(f'channel data\'s key "extra" holds {what}, which has no JSON form')
-    formed = data.model_copy(update={"extra": extra})
-    return event.model_copy(update={"metadata": metadata, "channel_data": formed})
+    extra = _json_formed_as(data.extra, 'channel data\'s key "extra"')
+    raw_payload = _json_formed_as(event.source.raw_payload, "an event source's raw_payload")
+    content = _json_formed_content(event.content)
+    delivery_results = json_formed_results(event.delivery_results)
+    return event.model_copy(
+        update={
+            "metadata": metadata,
+            "channel_data": data.model_copy(update={"extra": extra}),
+            "source": event.source.model_copy(update={"raw_payload": raw_payload}),
+            "content": content,
+            "delivery_results": delivery_results,
+        }
+    )

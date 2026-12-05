@@ -9,7 +9,7 @@ from typing import Any
 
 from roomkit.channels.addressing import written_recipient
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
-from roomkit.models._json_form import json_formed
+from roomkit.models._json_form import json_formed, json_formed_results
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import RoomStatus, VerificationStatus
 from roomkit.models.event import DeleteContent, EditContent, RoomEvent, ThreadSummary
@@ -589,11 +589,10 @@ class InMemoryStore(ConversationStore):
     async def record_delivery_results(
         self, room_id: str, event_id: str, results: dict[str, Any]
     ) -> None:
+        results = json_formed_results(results)
         stored = self._events.get(event_id)
         if stored is not None and stored.room_id == room_id:
-            self._events[event_id] = stored.model_copy(
-                update={"delivery_results": copy.deepcopy(results)}
-            )
+            self._events[event_id] = stored.model_copy(update={"delivery_results": results})
 
     async def delete_event(
         self, room_id: str, event_id: str, *, cascade_replies: bool = True

@@ -22,7 +22,7 @@ from roomkit.core.exceptions import (
     RoomNotFoundError,
     TaskNotFoundError,
 )
-from roomkit.models._json_form import json_formed
+from roomkit.models._json_form import json_formed, json_formed_results
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventStatus, RoomStatus, VerificationStatus
 from roomkit.models.event import RoomEvent, ThreadSummary
@@ -34,6 +34,7 @@ from roomkit.models.task import Observation, Task
 from roomkit.models.verification import Verification, VerificationRequest
 from roomkit.models.voice_delivery import VoiceDeliveryRecord
 from roomkit.store._pg_pool import close_own_pool
+from roomkit.store._withheld import values_withheld
 from roomkit.store.base import (
     ConversationStore,
     address_linked,
@@ -176,7 +177,65 @@ def _refuses_the_index(exc: Exception) -> bool:
     )
 
 
-async def _insert_event(conn: Any, event: RoomEvent) -> None:
+# The columns of each event write, in their parameters' order: what a
+# refusal of one names in place of the value the driver's message carries.
+_INSERT_COLUMNS = (
+    "id",
+    "room_id",
+    "type",
+    "content",
+    "source_channel_id",
+    "source_channel_type",
+    "source_direction",
+    "source_participant_id",
+    "source_provider",
+    "source_extra",
+    "status",
+    "visibility",
+    "addressed_to",
+    "response_visibility",
+    "index",
+    "chain_depth",
+    "correlation_id",
+    "parent_event_id",
+    "idempotency_key",
+    "blocked_by",
+    "metadata",
+    "channel_data",
+    "created_at",
+    "responds_to",
+    "delivery_results",
+)
+_UPDATE_COLUMNS = (
+    "id",
+    "type",
+    "content",
+    "source_channel_id",
+    "source_channel_type",
+    "source_direction",
+    "source_participant_id",
+    "source_provider",
+    "source_extra",
+    "status",
+    "visibility",
+    "addressed_to",
+    "response_visibility",
+    "index",
+    "chain_depth",
+    "correlation_id",
+    "parent_event_id",
+    "idempotency_key",
+    "blocked_by",
+    "metadata",
+    "channel_data",
+    "created_at",
+    "responds_to",
+    "room_id",
+)
+_RECORD_COLUMNS = ("id", "room_id", "delivery_results")
+
+
+async def _insert_event(conn: Any, event: RoomEvent, refused: type[Exception]) -> None:
     """Run the canonical ``events`` INSERT on *conn*.
 
     Shared by :meth:`PostgresStore.add_event`, ``add_event_auto_index`` and
@@ -184,10 +243,13 @@ async def _insert_event(conn: Any, event: RoomEvent) -> None:
     between the three write paths. An event under a key its channel holds in
     the room raises :class:`~roomkit.core.exceptions.IdempotencyKeyTakenError`,
     one at an index another event holds
-    :class:`~roomkit.core.exceptions.EventIndexTakenError`.
+    :class:`~roomkit.core.exceptions.EventIndexTakenError`. A value the
+    driver refuses, an error of *refused*, is raised without it
+    (:func:`values_withheld`).
     """
     try:
-        await _execute_insert(conn, event)
+        with values_withheld("an event", refused, _INSERT_COLUMNS):
+            await _execute_insert(conn, event)
     except Exception as exc:
         if _refuses_the_key(exc):
             raise key_taken(event) from exc
@@ -235,7 +297,9 @@ async def _execute_insert(conn: Any, event: RoomEvent) -> None:
     )
 
 
-async def _update_event_row(conn: Any, event: RoomEvent, *, room_id: str) -> bool:
+async def _update_event_row(
+    conn: Any, event: RoomEvent, refused: type[Exception], *, room_id: str
+) -> bool:
     """Rewrite *event*'s stored row in *room_id* on *conn*, whose caller
     holds that room first (:func:`_hold_room_first`, the order of a commit and
     a deletion); whether a row was written. Shared by ``update_event`` and the
@@ -245,9 +309,11 @@ async def _update_event_row(conn: Any, event: RoomEvent, *, room_id: str) -> boo
     the room's sequence moved past it. The stored delivery results stay:
     only ``record_delivery_results`` writes them (RFC §10.3). An index or a
     key another event holds in the room is refused as an insert refuses it
-    (:func:`_insert_event`)."""
+    (:func:`_insert_event`). A value the driver refuses, an error of
+    *refused*, is raised without it (:func:`values_withheld`)."""
     try:
-        status = await _execute_update(conn, event, room_id)
+        with values_withheld("an event", refused, _UPDATE_COLUMNS):
+            status = await _execute_update(conn, event, room_id)
     except Exception as exc:
         if _refuses_the_key(exc):
             raise key_taken(event) from exc
@@ -1418,7 +1484,7 @@ class PostgresStore(ConversationStore):
                 conn.transaction(),
             ):
                 await _observe_event_index(conn, event.room_id, event.index)
-                await _insert_event(conn, event)
+                await _insert_event(conn, event, self._asyncpg.DataError)
         return event
 
     async def get_event(self, event_id: str) -> RoomEvent | None:
@@ -1437,7 +1503,9 @@ class PostgresStore(ConversationStore):
         with self._query_span("update_event", "events"):
             async with self._acquire() as conn, conn.transaction():
                 held = await _hold_room_first(conn, event.room_id)
-                if not held or not await _update_event_row(conn, event, room_id=event.room_id):
+                if not held or not await _update_event_row(
+                    conn, event, self._asyncpg.DataError, room_id=event.room_id
+                ):
                     raise target_gone(event)
         return event
 
@@ -1450,7 +1518,9 @@ class PostgresStore(ConversationStore):
             async with self._acquire() as conn, conn.transaction():
                 if not await _hold_room_first(conn, room_id):
                     raise target_gone(target)
-                if not await _update_event_row(conn, target, room_id=room_id):
+                if not await _update_event_row(
+                    conn, target, self._asyncpg.DataError, room_id=room_id
+                ):
                     raise target_gone(target)
                 if is_marked_deleted(target):
                     await _mark_edits_deleted(conn, room_id, target.id)
@@ -1460,14 +1530,16 @@ class PostgresStore(ConversationStore):
     ) -> None:
         # The column alone: the rest of the row, a change committed since
         # included, stays as stored.
+        results = json_formed_results(results)
         with self._query_span("record_delivery_results", "events"):
             async with self._acquire() as conn:
-                await conn.execute(
-                    "UPDATE events SET delivery_results = $3 WHERE id = $1 AND room_id = $2",
-                    event_id,
-                    room_id,
-                    results,
-                )
+                with values_withheld("an event", self._asyncpg.DataError, _RECORD_COLUMNS):
+                    await conn.execute(
+                        "UPDATE events SET delivery_results = $3 WHERE id = $1 AND room_id = $2",
+                        event_id,
+                        room_id,
+                        results,
+                    )
 
     async def delete_event(
         self, room_id: str, event_id: str, *, cascade_replies: bool = True
@@ -1740,7 +1812,7 @@ class PostgresStore(ConversationStore):
             ):
                 next_idx = await _reserve_event_index(conn, room_id)
                 indexed = event.model_copy(update={"index": next_idx})
-                await _insert_event(conn, indexed)
+                await _insert_event(conn, indexed, self._asyncpg.DataError)
         return indexed
 
     async def commit_event(
@@ -1777,14 +1849,14 @@ class PostgresStore(ConversationStore):
                     room_id,
                 )
                 if target is not None and not await _update_event_row(
-                    conn, target, room_id=room_id
+                    conn, target, self._asyncpg.DataError, room_id=room_id
                 ):
                     raise target_gone(target)
                 if target is not None and deletes_edits(event, target):
                     await _mark_edits_deleted(conn, room_id, target.id)
                 next_idx = await _reserve_event_index(conn, room_id)
                 indexed = event.model_copy(update={"index": next_idx})
-                await _insert_event(conn, indexed)
+                await _insert_event(conn, indexed, self._asyncpg.DataError)
                 if room_row is not None:
                     room = _row_to_room(room_row)
                     room = room.model_copy(update=committed_state(room, activity))

@@ -14,6 +14,7 @@ import logging
 import os
 import socket
 import struct
+import traceback
 from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -3314,3 +3315,63 @@ async def test_migrate_in_a_second_schema_drops_its_own_tables_only(store, secon
         )
     assert report["action"] == "migrated"
     assert kept
+
+
+_SECRET = "s3cr3t-token"
+
+
+def _with_channel_id_dict(event: RoomEvent) -> RoomEvent:
+    event.source.channel_id = {"token": _SECRET}  # past the model's check
+    return event
+
+
+def _with_lone_surrogate(event: RoomEvent) -> RoomEvent:
+    source = event.source.model_copy(update={"provider": f"{_SECRET}\ud800"})
+    return event.model_copy(update={"source": source})
+
+
+def _with_nul(event: RoomEvent) -> RoomEvent:
+    source = event.source.model_copy(update={"raw_payload": {"v": f"{_SECRET}\x00"}})
+    return event.model_copy(update={"source": source})
+
+
+@pytest.mark.parametrize(
+    ("change", "refusal"),
+    [
+        (
+            _with_channel_id_dict,
+            "an event's source_channel_id holds a value the database refuses (22000)",
+        ),
+        (
+            _with_lone_surrogate,
+            "an event's source_provider holds a value the database refuses (22000)",
+        ),
+        (_with_nul, "an event holds a value the database refuses (22P05)"),
+    ],
+    ids=["an-object-in-a-text-column", "a-lone-surrogate", "a-nul-in-a-json-text"],
+)
+async def test_a_value_the_driver_refuses_in_an_event_write_is_never_shown(
+    store, change: Callable[[RoomEvent], RoomEvent], refusal: str
+) -> None:
+    """RMK-2543: asyncpg's client shows the argument it cannot encode
+    (``invalid input for query argument $9: 's3cr3t-token\\ud800' ...``),
+    and the server's error the JSON text it could not take, in its context.
+    An event's insert and its rewrite so refused raise the store's
+    ``ValueError`` (``values_withheld``), naming the column where the
+    driver names one and the SQLSTATE, never the value, nothing of the
+    driver's error kept; nothing is written."""
+    await store.create_room(Room(id="r1"))
+    kept = await store.add_event_auto_index("r1", _make_event())
+    errors: list[BaseException] = []
+    for write in (
+        lambda: store.add_event_auto_index("r1", change(_make_event())),
+        lambda: store.update_event(change(kept.model_copy(deep=True))),
+    ):
+        with pytest.raises(ValueError) as raised:
+            await write()
+        errors.append(raised.value)
+    assert [str(error) for error in errors] == [refusal, refusal]
+    shown = "".join("".join(traceback.format_exception(error)) for error in errors)
+    assert _SECRET not in shown
+    assert [error.__context__ for error in errors] == [None, None]
+    assert await store.list_events("r1") == [kept]

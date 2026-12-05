@@ -241,18 +241,27 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   key under the room lock first, so only a direct caller meets it. An event
   under an id the store holds is the database's own error
   (`asyncpg.UniqueViolationError`, `sqlite3.IntegrityError`).
-- Each write of an event writes its `metadata` and its channel data's `extra`
-  in their JSON form (RFC §1.4), pydantic's: a datetime as its ISO 8601
-  text, with its offset when it has one, a UUID or a `Decimal` as its text,
-  a set or a tuple as an array, an enum member as its value (a `StrEnum`'s
-  and an `IntEnum`'s included), an integer key as a text. What the write
-  returns and what a read gives are that form, from each shipped store. A
-  value with no faithful JSON form is refused with `ValueError` before
-  anything is written, naming where it sits and its type, never the value:
-  an object pydantic cannot write (`an event's metadata holds a value of type
-  Token, which has no JSON form`), `NaN` or an infinity at any depth, a
-  model's or a dataclass's field included, and a key whose JSON form another
-  key of its map has (`{1: "a", "1": "b"}`), which the form would drop.
+- Each write of an event writes each member that takes any value in its JSON
+  form (RFC §1.4), pydantic's: its `metadata`, its channel data's `extra`, its
+  source's `raw_payload`, its `delivery_results` (and
+  `record_delivery_results()` its results), a tool call's `arguments`,
+  `result` and `structured_content`, a system content's `data`, a rich
+  content's `buttons` and `cards`, in a composite's part or an edit's new
+  content too: a datetime as its ISO 8601 text, with its offset when it has
+  one, a UUID or a `Decimal` as its text, a set or a tuple as an array, an
+  enum member as its value (a `StrEnum`'s and an `IntEnum`'s included), an
+  integer key as a text. What the write returns and what a read gives are that
+  form, from each shipped store. A value with no faithful JSON form is refused
+  with `ValueError` before anything is written, naming where it sits and its
+  type, never the value: an object pydantic cannot write (`an event's metadata
+  holds a value of type Token, which has no JSON form`), `NaN` or an infinity
+  at any depth, a model's or a dataclass's field included, and a key whose
+  JSON form another key of its map has (`{1: "a", "1": "b"}`), which the form
+  would drop. A value the database's driver still refuses in an event's write
+  (Postgres: a lone surrogate in a text, a NUL in a JSON text) raises
+  `ValueError` naming the column where the driver names one and the SQLSTATE,
+  never the value: `an event's source_provider holds a value the database
+  refuses (22000)`.
 - `update_room_if(room, *, status, paused_at, last_activity_at)` writes the
   room as `update_room()` does only if the stored room still holds that
   status, `paused_at` and `last_activity_at`, else writes nothing and returns

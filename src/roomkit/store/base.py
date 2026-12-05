@@ -22,6 +22,7 @@ from roomkit.core.exceptions import (
     ParticipantNotFoundError,
     RoomAlreadyExistsError,
 )
+from roomkit.models._json_form import json_formed_results
 from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventType, RoomStatus
@@ -794,6 +795,7 @@ class ConversationStore(ABC):
         the results were not written it raises :class:`NotImplementedError`
         saying so, rather than record nothing.
         """
+        results = json_formed_results(results)
         stored = await self.get_event(event_id)
         if stored is None or stored.room_id != room_id:
             return
