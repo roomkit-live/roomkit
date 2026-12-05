@@ -95,6 +95,33 @@ def test_a_round_ends_on_a_stop_reason_of_the_contract(
 _MODEL = {"rounds": []}
 
 
+_MISTYPED = {"channel_data": {"thread_id": 5}}
+
+
+@pytest.mark.parametrize(
+    ("door", "record", "problems"),
+    [
+        ("parse", "event", []),
+        ("on_event", "respond", []),
+        ("deliver", "respond", []),
+        ("parse", "respond", ["setup.channels[0].parse[0].unchecked.respond"]),
+        ("deliver", "event", ["setup.channels[0].deliver[0].unchecked.event"]),
+        ("close", "event", ["setup.channels[0].close[0].unchecked.event"]),
+    ],
+)
+def test_a_channel_s_unchecked_names_a_record_its_door_builds(
+    door: str, record: str, problems: list[str]
+) -> None:
+    """A parse's ``unchecked`` names its event, an answer's its responses
+    (README, Reactions): any other name is refused when the scenario is
+    read, never met as a KeyError mid-run nor ignored; roomkit-rs's
+    shape::tests reads the same cases."""
+    reaction = {"unchecked": {record: _MISTYPED}}
+    channel = {"id": "c", "type": "websocket", door: [reaction]}
+    found = unknown_members({"setup": {"channels": [channel]}})
+    assert [problem.split(":")[0] for problem in found] == problems
+
+
 @pytest.mark.parametrize(
     ("channel", "valid"),
     [

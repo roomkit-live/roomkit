@@ -567,6 +567,13 @@ REACTION = {
     "on_cut",
     "spawn",
 }
+# The records a channel's reaction builds, which its ``unchecked`` may name
+# (README, Reactions): the event its parse builds, the responses it answers.
+UNCHECKED_RECORDS = {
+    "parse": frozenset({"event"}),
+    "on_event": frozenset({"respond"}),
+    "deliver": frozenset({"respond"}),
+}
 # A task the call starts and does not wait for (README, Reactions).
 SPAWN = {"gate", "delay_ms", "do", "after_do_gate"}
 INVALID_RESULT = {"kind", "tasks", "observations", "injected_events"}
@@ -1124,7 +1131,8 @@ def _channel(channel: Mapping[str, Any], path: str, found: list[str]) -> None:
         "close",
     ):
         for index, reaction in enumerate(channel.get(kind, [])):
-            _reaction(reaction, f"{path}.{kind}[{index}]", found)
+            at = f"{path}.{kind}[{index}]"
+            _reaction(reaction, at, found, unchecked=UNCHECKED_RECORDS.get(kind, frozenset()))
     if "realtime" in channel:
         _realtime(channel["realtime"], f"{path}.realtime", found)
     if channel.get("model") is not None:
@@ -1505,6 +1513,7 @@ def _hook(hook: Mapping[str, Any], path: str, found: list[str], members: set[str
             f"{path}.reactions[{index}]",
             found,
             invalid_return=_invalid_return_kinds(hook),
+            unchecked=frozenset({"event"}),
         )
     if "router" in hook:
         _router(hook["router"], f"{path}.router", found)
@@ -1541,8 +1550,14 @@ def _reaction(
     found: list[str],
     *,
     invalid_return: frozenset[str] = frozenset(),
+    unchecked: frozenset[str] = frozenset(),
 ) -> None:
+    """A reaction's members; *unchecked*, the records its ``unchecked``
+    may name, those it builds (README, Reactions)."""
     _members(reaction, REACTION, path, found)
+    for name in reaction.get("unchecked", {}):
+        if name not in unchecked:
+            found.append(f"{path}.unchecked.{name}: no record this reaction builds")
     if "close_while_reading" in reaction:
         abandon = reaction["close_while_reading"]
         at = f"{path}.close_while_reading"
