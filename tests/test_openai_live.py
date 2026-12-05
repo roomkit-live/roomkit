@@ -1084,6 +1084,44 @@ class TestLifecycle:
         assert errors == []
         assert session.state == VoiceSessionState.ENDED
 
+    async def test_what_streams_in_before_the_close_is_asked_is_in_the_last_words(
+        self, session: VoiceSession
+    ) -> None:
+        """RMK-2541: the disconnect abandons the open calls and tells the
+        session's last words before it asks for the close. A word the service
+        streams while the abandoned call is reported is one of them; a call
+        it issues then reaches no session (RMK-2521)."""
+        provider = _provider(close_timeout_s=1.0)
+        finals: list[str] = []
+        provider.on_transcription(
+            lambda s, text, role, final: finals.append(f"{role}:{text}") if final else None
+        )
+        tool = {"name": "lookup", "description": "Look up", "parameters": {"type": "object"}}
+        ws, _ = await _connect(provider, session, tools=[tool])
+        called = asyncio.Event()
+        calls: list[str] = []
+        provider.on_tool_call(lambda s, call_id, *args: (calls.append(call_id), called.set()))
+        ws.push({"type": "session.output_transcript.delta", "delta": "Hello "})
+        ws.push(_function_call("c1", "lookup", "{}"))
+        await asyncio.wait_for(called.wait(), 1)
+        streamed = asyncio.Event()
+
+        async def a_word_streams_in(s: VoiceSession, ids: Any) -> None:
+            ws.push({"type": "session.output_transcript.delta", "delta": "World"})
+            ws.push(_function_call("c2", "lookup", "{}"))
+            await until(lambda: ws._queue.empty())
+            streamed.set()
+
+        provider.on_tool_call_cancelled(a_word_streams_in)
+        disconnecting = asyncio.create_task(provider.disconnect(session))
+        await until(lambda: "session.close" in ws.types())
+        ws.push({"type": "session.closed", "reason": "client"})
+        await asyncio.wait_for(disconnecting, timeout=1.0)
+
+        assert streamed.is_set()
+        assert finals == ["assistant:Hello World"]
+        assert calls == ["c1"] and not provider._holds_tool_call(session, "c2")
+
     async def test_what_streams_in_as_its_disconnect_waits_reaches_no_session(
         self, session: VoiceSession
     ) -> None:

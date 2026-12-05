@@ -152,6 +152,9 @@ class _LiveSession:
     #: API's complaints are about work this teardown interrupted, not faults
     #: of the call (see ``_on_error``).
     closing: bool = False
+    #: Set as the disconnect sends ``session.close``, its last words told:
+    #: what the service streams from then on reaches no session.
+    close_sent: bool = False
     start_error: str | None = None
     receive_task: asyncio.Task[None] | None = None
     responding: bool = False

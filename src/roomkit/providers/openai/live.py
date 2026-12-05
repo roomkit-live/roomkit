@@ -530,6 +530,7 @@ class OpenAILiveProvider(
 
         if state.started.is_set() and not state.closed.is_set():
             logger.debug("[%s →] session.close (session %s)", _LOG_TAG, session.id)
+            state.close_sent = True
             with contextlib.suppress(Exception):
                 await state.ws.send(json.dumps({"type": EVT_SESSION_CLOSE}))
             if self._close_timeout_s > 0:

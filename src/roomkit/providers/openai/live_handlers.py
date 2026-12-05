@@ -76,7 +76,7 @@ class OpenAILiveEventHandlersMixin(RealtimeVoiceProvider):
                 event_type,
                 {k: v for k, v in event.items() if k not in ("type", "delta", "audio")},
             )
-        if state.closing and event_type not in _READ_WHILE_CLOSING:
+        if state.close_sent and event_type not in _READ_WHILE_CLOSING:
             # Its disconnect told the session's last words, then asked for
             # the close: what the service still streams reaches no session
             # (RMK-2541).
