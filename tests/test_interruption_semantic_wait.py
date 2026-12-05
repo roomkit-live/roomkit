@@ -14,6 +14,7 @@ loaded worker is no speech. The STT says its partials when the test asks.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 from collections.abc import AsyncIterator, Iterator
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -133,19 +134,23 @@ async def _room(
     vad: bool,
     transcript_wait_ms: int = 1000,
     capabilities: VoiceCapability = VoiceCapability.NONE,
+    **interruption: Any,
 ) -> tuple[RoomKit, VoiceChannel, VoiceSession, MockVoiceBackend, dict[str, list[Any]]]:
+    """A bound session over a reply that plays; *interruption* overrides
+    the SEMANTIC configuration's fields."""
     backend = MockVoiceBackend(capabilities=capabilities)
+    config = InterruptionConfig(
+        strategy=InterruptionStrategy.SEMANTIC,
+        backchannel_detector=_KeywordDetector(),
+        min_speech_ms=50,
+        transcript_wait_ms=transcript_wait_ms,
+    )
     channel = VoiceChannel(
         "voice-1",
         stt=stt,
         backend=backend,
         pipeline=AudioPipelineConfig(vad=MockVADProvider()) if vad else AudioPipelineConfig(),
-        interruption=InterruptionConfig(
-            strategy=InterruptionStrategy.SEMANTIC,
-            backchannel_detector=_KeywordDetector(),
-            min_speech_ms=50,
-            transcript_wait_ms=transcript_wait_ms,
-        ),
+        interruption=dataclasses.replace(config, **interruption),
     )
     kit = RoomKit(voice=backend)
     kit.register_channel(channel)
@@ -269,9 +274,19 @@ class TestContinuousMode:
         assert len(seen["barge_in"]) == 1
         assert seen["backchannel"] == []
 
-    async def test_energy_without_words_waits_for_the_cap(self, clock: VirtualClock) -> None:
+    # Two guards hold a run without words, each alone in one case: SEMANTIC's
+    # own wait for the words (RFC §12.3.13 timing constraint), with the echo
+    # guard off, and the echo guard's, whatever the strategy (RK-12.3.13-035).
+    @pytest.mark.parametrize(
+        "interruption",
+        [{"echo_guard_ms": 0}, {"strategy": InterruptionStrategy.IMMEDIATE}],
+        ids=["semantic, no echo guard", "echo guard, immediate"],
+    )
+    async def test_energy_without_words_waits_for_the_cap(
+        self, clock: VirtualClock, interruption: dict[str, Any]
+    ) -> None:
         kit, channel, session, backend, seen = await _room(
-            _ScriptedSTT(), vad=False, transcript_wait_ms=200
+            _ScriptedSTT(), vad=False, transcript_wait_ms=200, **interruption
         )
 
         await _talk(backend, session, clock, 6)
