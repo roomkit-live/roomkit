@@ -133,6 +133,42 @@ def _gateway_page(request: httpx2.Request) -> httpx2.Response:
     return httpx2.Response(504, content=b"<html>Gateway Timeout</html>", request=request)
 
 
+class _ScriptedTransport(httpx2.AsyncBaseTransport):
+    """Answers each request with the next of *answers*, in order."""
+
+    def __init__(self, *answers: Callable[[httpx2.Request], httpx2.Response]) -> None:
+        self._answers = list(answers)
+        self.requests: list[httpx2.Request] = []
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return self._answers.pop(0)(request)
+
+
+def _telegram_says(description: str) -> Callable[[httpx2.Request], httpx2.Response]:
+    """Telegram's refusal of a request, in *description*."""
+
+    def refused(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(400, json=_error_response(400, description), request=request)
+
+    return refused
+
+
+def _sent_70(request: httpx2.Request) -> httpx2.Response:
+    return httpx2.Response(200, json=_ok_response(70), request=request)
+
+
+# What Telegram's Bot API server answers a change already made
+# (tdlib/telegram-bot-api, Client.cpp): an edit to the text the message
+# holds, MESSAGE_NOT_MODIFIED; a delete of a message it cannot find, the
+# check of "message to delete".
+_NOT_MODIFIED = (
+    "Bad Request: message is not modified: specified new message content and reply markup "
+    "are exactly the same as a current content and reply markup of the message"
+)
+_NOT_FOUND = "Bad Request: message to delete not found"
+
+
 def _event(content: EventContent) -> RoomEvent:
     return RoomEvent(
         room_id="r1",
@@ -1268,6 +1304,109 @@ class TestTelegramChanges:
             list(range(1, 101)),
             [101],
         ]
+
+    @pytest.mark.parametrize(
+        ("change", "answer"),
+        [
+            (EditContent(target_event_id="e1", new_content=TextContent(body="Hi")), _NOT_MODIFIED),
+            (DeleteContent(target_event_id="e1"), _NOT_FOUND),
+        ],
+        ids=["an-edit-not-modified", "a-delete-not-found"],
+    )
+    async def test_a_change_retried_after_a_timeout_that_telegram_says_is_made_succeeds(
+        self, change: EditContent | DeleteContent, answer: str
+    ) -> None:
+        """HITL 27ccc950: a change whose try timed out may have been made;
+        its retry then meets Telegram's answer to a change already made,
+        which is its success."""
+        transport = _ScriptedTransport(_timed_out, _telegram_says(answer))
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        event = _event(change.model_copy(update={"target_provider_message_ids": ["70"]}))
+
+        first = await provider.send(event, to="9")
+        retried = await provider.send(event, to="9")
+        await provider.close()
+
+        assert (first.success, first.error) == (False, "timeout")
+        assert (retried.success, retried.provider_message_id, retried.error) == (True, "70", None)
+
+    @pytest.mark.parametrize("answer", [_NOT_MODIFIED, _NOT_FOUND], ids=["edit", "delete"])
+    async def test_a_timeout_to_one_chat_makes_no_retry_to_another(self, answer: str) -> None:
+        """One provider sends the same change to two chats (two channels
+        sharing it): chat 9's try times out, and chat 10's first try, which
+        retries nothing, meets Telegram's answer to a change already made: it
+        is the refusal it says. Chat 9's retry still reads it as made."""
+        change: EditContent | DeleteContent = (
+            EditContent(target_event_id="e1", new_content=TextContent(body="Hi"))
+            if answer == _NOT_MODIFIED
+            else DeleteContent(target_event_id="e1")
+        )
+        transport = _ScriptedTransport(_timed_out, _telegram_says(answer), _telegram_says(answer))
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        event = _event(change.model_copy(update={"target_provider_message_ids": ["70"]}))
+
+        await provider.send(event, to="9")
+        other_chat = await provider.send(event, to="10")
+        retried = await provider.send(event, to="9")
+        await provider.close()
+
+        assert (other_chat.success, other_chat.error) == (False, "telegram_400")
+        assert (retried.success, retried.provider_message_id) == (True, "70")
+
+    @pytest.mark.parametrize(
+        "before",
+        [None, _unavailable, _telegram_says(_NOT_MODIFIED)],
+        ids=["no-try-before", "a-refusal-before", "the-answer-before"],
+    )
+    @pytest.mark.parametrize("answer", [_NOT_MODIFIED, _NOT_FOUND], ids=["edit", "delete"])
+    async def test_that_answer_without_a_timeout_before_is_a_refusal(
+        self, before: Callable[[httpx2.Request], httpx2.Response] | None, answer: str
+    ) -> None:
+        """Only a retry after a timeout reads Telegram's answer as a change
+        already made: otherwise it is the refusal it says."""
+        change: EditContent | DeleteContent = (
+            EditContent(target_event_id="e1", new_content=TextContent(body="Hi"))
+            if answer == _NOT_MODIFIED
+            else DeleteContent(target_event_id="e1")
+        )
+        tries = [before, _telegram_says(answer)] if before else [_telegram_says(answer)]
+        transport = _ScriptedTransport(*tries)
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        event = _event(change.model_copy(update={"target_provider_message_ids": ["70"]}))
+
+        for _ in tries:
+            result = await provider.send(event, to="9")
+        await provider.close()
+
+        assert (result.success, result.error) == (False, "telegram_400")
+        assert result.metadata["description"] == answer
+
+    async def test_an_edit_whose_try_timed_out_is_made_once_through_the_kit(self) -> None:
+        """End to end: the kit retries the edit whose try timed out, Telegram
+        answers that the message already holds its text, and the edit's
+        delivery succeeds: nothing is recorded as failed."""
+        transport = _ScriptedTransport(_sent_70, _timed_out, _telegram_says(_NOT_MODIFIED))
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        kit = await _kit_sending_to(provider)
+
+        hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
+        edit = EditContent(target_event_id=hello.id, new_content=TextContent(body="Hello, fixed"))
+        edited = await kit.send_event(
+            "r1", "app", edit, event_type=EventType.EDIT, participant_id="u1"
+        )
+        stored = await kit.store.get_event(edited.id)
+        await kit.close()
+
+        assert [request.url.path.rsplit("/", 1)[-1] for request in transport.requests] == [
+            "sendMessage",
+            "editMessageText",
+            "editMessageText",
+        ]
+        assert stored is not None and stored.delivery_results == {}
 
     @pytest.mark.parametrize(
         "change",

@@ -1047,6 +1047,14 @@ the provider's `send()` natively, those ids in the change's
 - a delete of every message the send left, a send that failed part way through
   included (`deleteMessage(s)`, `deleteActivity`, neonize's `revoke_message`).
 
+A change whose try timed out may have been made. When it is tried again, by
+the delivery's retry or by botbuilder's client, and the platform answers that
+it is already made, the change succeeds: Telegram's `message is not modified`
+for an edit and `message to delete not found` for a delete of one message,
+Teams' 404 `ActivityNotFoundInConversation` for a delete. Without a timeout
+before it, the same answer is the refusal it says. WhatsApp answers no such
+thing: its server cannot read an edit or a revoke, which it relays again.
+
 Any other change, or a change of a message whose delivery kept no id (sent
 before, through another channel, or never sent), reaches it as its text form.
 The ids are recorded before the room's next delivery on a store whose

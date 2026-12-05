@@ -31,9 +31,11 @@ from roomkit.models.event import (
     TextContent,
     VideoContent,
 )
+from roomkit.providers._timed_out_changes import TimedOutChanges
 from roomkit.providers.http_errors import final_refusal, fully_sent, partly_sent
 from roomkit.providers.telegram.api import TelegramBotAPI
 from roomkit.providers.telegram.base import TelegramProvider
+from roomkit.providers.telegram.config import TelegramConfig
 from roomkit.providers.utils import parse_data_uri
 
 # Code blocks with fewer lines than this stay inline as a monospace block;
@@ -53,6 +55,13 @@ _FileContent = MediaContent | VideoContent | AudioContent
 # The most messages one deleteMessages call takes.
 _DELETE_BATCH = 100
 
+# What Telegram's Bot API server answers a change already made
+# (tdlib/telegram-bot-api, Client.cpp): an edit to the text the message holds
+# (MESSAGE_NOT_MODIFIED), and a delete of a message it cannot find (the check
+# of "message to delete"). deleteMessages skips a message it cannot find.
+_NOT_MODIFIED = "Bad Request: message is not modified"
+_NOT_FOUND = "Bad Request: message to delete not found"
+
 
 class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
     """Send messages via the Telegram Bot API."""
@@ -62,6 +71,10 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         """Edits with ``editMessageText`` and deletes with
         ``deleteMessage`` or ``deleteMessages`` (RFC Appendix A.13)."""
         return True
+
+    def __init__(self, config: TelegramConfig) -> None:
+        super().__init__(config)
+        self._timed_out = TimedOutChanges()
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         """Send *event* as one message or several, in order: a composite part
@@ -77,7 +90,7 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         the messages it names (:meth:`_change`).
         """
         if isinstance(event.content, EditContent | DeleteContent):
-            return await self._change(to, event.content)
+            return await self._retried_change(to, event.content, event.id)
         parts = [part for part in _parts_of(event.content) if _has_content(part)]
         if not parts:
             return final_refusal("empty_message", result_cls=ProviderResult)
@@ -91,6 +104,22 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             if failure is not None:
                 return partly_sent(failure, sent)
         return fully_sent(sent)
+
+    async def _retried_change(
+        self, to: str, change: EditContent | DeleteContent, event_id: str
+    ) -> ProviderResult:
+        """Make *change* (:meth:`_change`), the change of event *event_id*
+        to chat *to*. When this try retries one to that chat that timed out,
+        Telegram's answer to a change already made is its success (HITL
+        27ccc950)."""
+        retried = self._timed_out.retried(to, event_id)
+        result = await self._change(to, change)
+        if result.error == "timeout":
+            self._timed_out.timed_out(to, event_id)
+        elif retried and _already_made(change, result):
+            ids = change.target_provider_message_ids or []
+            return ProviderResult(success=True, provider_message_id=ids[0])
+        return result
 
     async def _change(self, to: str, change: EditContent | DeleteContent) -> ProviderResult:
         """Change the messages of chat *to* that *change* names by
@@ -443,6 +472,20 @@ def _upload_of(content: EventContent) -> tuple[str, bytes, str] | None:
     filename = content.filename if isinstance(content, MediaContent) else None
     name = filename or f"attachment.{mime_type.partition('/')[2] or 'bin'}"
     return name, data, mime_type
+
+
+def _already_made(change: EditContent | DeleteContent, result: ProviderResult) -> bool:
+    """Whether *result* is Telegram's answer to *change* already made: an
+    edit's "message is not modified", a delete of one message's "message to
+    delete not found"."""
+    if result.error != "telegram_400":
+        return False
+    description = result.metadata.get("description")
+    if not isinstance(description, str):
+        return False
+    if isinstance(change, EditContent):
+        return description.startswith(_NOT_MODIFIED)
+    return len(change.target_provider_message_ids or []) == 1 and description == _NOT_FOUND
 
 
 def _message_id(provider_message_id: str) -> int | str:

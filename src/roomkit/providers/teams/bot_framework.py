@@ -9,7 +9,9 @@ from typing import TYPE_CHECKING, Any, cast
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import DeleteContent, EditContent, RoomEvent, TextContent
+from roomkit.providers._timed_out_changes import TimedOutChanges
 from roomkit.providers.http_errors import final_refusal
+from roomkit.providers.teams._deleting import Deleting
 from roomkit.providers.teams.base import TeamsProvider
 from roomkit.providers.teams.config import TeamsConfig
 from roomkit.providers.teams.conversation_store import (
@@ -74,6 +76,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             settings = BotFrameworkAdapterSettings(**settings_kwargs)
 
         self._adapter: BotFrameworkAdapter | None = BotFrameworkAdapter(settings)
+        self._timed_out = TimedOutChanges()
         self._conversation_store: ConversationReferenceStore | None = (
             conversation_store or InMemoryConversationReferenceStore()
         )
@@ -199,7 +202,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
         names one; an edit or a delete changes the activities it names
         (:meth:`_change`)."""
         if isinstance(event.content, EditContent | DeleteContent):
-            return await self._change(event.content, to)
+            return await self._change(event.content, to, event.id)
         text = self._extract_text(event)
         if not text:
             return final_refusal("empty_message", result_cls=ProviderResult)
@@ -222,18 +225,26 @@ class BotFrameworkTeamsProvider(TeamsProvider):
         failure = await self._in_conversation(to, _send_callback)
         return failure or ProviderResult(success=True, provider_message_id=message_id)
 
-    async def _change(self, change: EditContent | DeleteContent, to: str) -> ProviderResult:
+    async def _change(
+        self, change: EditContent | DeleteContent, to: str, event_id: str
+    ) -> ProviderResult:
         """Change the activities of conversation *to* that *change* names by
         Teams' ids (RFC §6.6): an edit rewrites the one activity a text was
         sent as with its new text, ``updateActivity``; a delete removes each
         activity, ``deleteActivity``. Once one is deleted, a failure is
-        final, as a retry would delete it again. A change naming no
-        activity, or an edit of several or to anything but a text, is
-        refused with ``unsupported_change``."""
+        final, as a retry would delete it again. An activity already
+        deleted counts as deleted after a try that timed out
+        (:class:`Deleting`, HITL 27ccc950). A change naming no activity, or
+        an edit of several or to anything but a text, is refused with
+        ``unsupported_change``."""
         ids = change.target_provider_message_ids or []
         deleted: list[str] = []
         if isinstance(change, DeleteContent) and ids:
-            failure = await self._in_conversation(to, _deleting(ids, deleted))
+            deleting = Deleting(ids, retried=self._timed_out.retried(to, event_id))
+            failure = await self._in_conversation(to, deleting)
+            deleted = deleting.deleted
+            if deleting.timed_out:
+                self._timed_out.timed_out(to, event_id)
         elif (
             isinstance(change, EditContent)
             and len(ids) == 1
@@ -485,18 +496,6 @@ class BotFrameworkTeamsProvider(TeamsProvider):
     async def close(self) -> None:
         self._adapter = None
         self._conversation_store = None
-
-
-def _deleting(ids: list[str], deleted: list[str]) -> Callable[[TurnContext], Awaitable[None]]:
-    """A turn's work deleting the activities *ids* in order, each appended
-    to *deleted* once Teams deleted it."""
-
-    async def act(turn_context: TurnContext) -> None:
-        for activity_id in ids:
-            await turn_context.delete_activity(activity_id)
-            deleted.append(activity_id)
-
-    return act
 
 
 def _updating(activity_id: str, text: str) -> Callable[[TurnContext], Awaitable[None]]:

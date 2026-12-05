@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import io
 import json
 import uuid
 from datetime import UTC, datetime, timedelta
@@ -11,6 +12,7 @@ from urllib.parse import parse_qsl, unquote, urlsplit
 import jwt
 import pytest
 import requests
+import urllib3
 from botbuilder.core import BotAdapter, TurnContext
 from botbuilder.core.teams import TeamsInfo
 from botbuilder.schema.teams import TeamsChannelAccount, TeamsPagedMembersResult
@@ -690,6 +692,70 @@ def wire(monkeypatch: pytest.MonkeyPatch) -> _Wire:
     return fake
 
 
+# The connector's answer to a delete of an activity it no longer holds
+# (Microsoft Teams, status codes from bot conversational APIs).
+_GONE = (
+    404,
+    {"error": {"code": "ActivityNotFoundInConversation", "message": "Conversation not found."}},
+)
+_FORBIDDEN = (403, {"error": {"code": "NotEnoughPermissions", "message": "Forbidden."}})
+_DELETED = (200, {})
+_TIMED_OUT = "timed out"
+
+
+class _PoolWire(_Wire):
+    """Answers what botbuilder and MSAL ask as :class:`_Wire` does, below
+    urllib3's retries: each ``DELETE`` with the next of :attr:`deletes`, an
+    answer or a read that times out, which urllib3 then tries again."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.deletes: list[tuple[int, dict[str, Any]] | str] = []
+
+    def make_request(
+        self,
+        pool: Any,
+        conn: Any,
+        method: str,
+        url: str,
+        body: Any = None,
+        headers: Any = None,
+        retries: Any = None,
+        **kwargs: Any,
+    ) -> urllib3.HTTPResponse:
+        """urllib3's ``HTTPConnectionPool._make_request``, every pool's."""
+        full = f"{pool.scheme}://{pool.host}{url}"
+        content = body.decode() if isinstance(body, bytes) else body
+        self.requests.append((method, full, content or ""))
+        status, answer = 200, self._answer(full)
+        if method == "DELETE":
+            scripted = self.deletes.pop(0)
+            if scripted == _TIMED_OUT:
+                raise urllib3.exceptions.ReadTimeoutError(pool, url, "Read timed out.")
+            status, answer = scripted
+        return urllib3.HTTPResponse(
+            body=io.BytesIO(json.dumps(answer).encode()),
+            headers={"Content-Type": "application/json"},
+            status=status,
+            preload_content=kwargs.get("preload_content", True),
+            request_method=method,
+            request_url=url,
+            retries=retries,
+        )
+
+
+@pytest.fixture
+def pool_wire(monkeypatch: pytest.MonkeyPatch) -> _PoolWire:
+    fake = _PoolWire()
+    monkeypatch.setattr(
+        urllib3.connectionpool.HTTPConnectionPool,
+        "_make_request",
+        lambda pool, *args, **kwargs: fake.make_request(pool, *args, **kwargs),
+    )
+    monkeypatch.setattr(urllib3.util.retry.Retry, "sleep", lambda retry, response=None: None)
+    return fake
+
+
 # ---------------------------------------------------------------------------
 # BotFrameworkTeamsProvider.create_personal_conversation,
 # create_channel_conversation
@@ -1007,6 +1073,157 @@ class TestBotFrameworkChanges:
             ("DELETE", f"{self.ACTIVITIES}/a-1"),
             ("DELETE", f"{self.ACTIVITIES}/a-2"),
         ]
+
+    def _delete(self, *ids: str) -> Any:
+        delete = DeleteContent(target_event_id="e1", target_provider_message_ids=list(ids))
+        return make_event().model_copy(update={"content": delete})
+
+    def _deletes(self, wire: _Wire) -> list[str]:
+        return [path for method, path, _ in wire.connector() if method == "DELETE"]
+
+    @pytest.mark.parametrize(
+        ("deletes", "ids", "asked"),
+        [
+            ([_TIMED_OUT, _GONE], ["a-1"], ["a-1", "a-1"]),
+            ([_DELETED, _TIMED_OUT, _GONE], ["a-1", "a-2"], ["a-1", "a-2", "a-2"]),
+        ],
+        ids=["its-only-activity", "its-second-activity"],
+    )
+    async def test_a_delete_urllib3_tried_again_after_a_timeout_meets_the_activity_gone(
+        self,
+        provider: BotFrameworkTeamsProvider,
+        pool_wire: _PoolWire,
+        deletes: list[Any],
+        ids: list[str],
+        asked: list[str],
+    ) -> None:
+        """HITL 27ccc950: botbuilder's client tries a DELETE again after a
+        read that timed out, which may have deleted the activity: Teams'
+        ActivityNotFoundInConversation is then its success."""
+        await provider.save_conversation_reference(_channel_activity())
+        pool_wire.deletes = deletes
+
+        result = await provider.send(self._delete(*ids), to=self.CONVERSATION)
+
+        assert (result.success, result.provider_message_id, result.error) == (True, "a-1", None)
+        assert self._deletes(pool_wire) == [f"{self.ACTIVITIES}/{activity}" for activity in asked]
+
+    async def test_a_delete_retried_after_every_try_timed_out_meets_the_activity_gone(
+        self, provider: BotFrameworkTeamsProvider, pool_wire: _PoolWire
+    ) -> None:
+        """The delivery's retry of a delete whose every try timed out: Teams'
+        ActivityNotFoundInConversation for its first activity is its
+        success."""
+        await provider.save_conversation_reference(_channel_activity())
+        pool_wire.deletes = [_TIMED_OUT] * 4 + [_GONE]
+        event = self._delete("a-1")
+
+        first = await provider.send(event, to=self.CONVERSATION)
+        retried = await provider.send(event, to=self.CONVERSATION)
+
+        assert first.success is False and "timed out" in (first.error or "")
+        assert first.metadata.get("retryable") is not False
+        assert (retried.success, retried.provider_message_id) == (True, "a-1")
+
+    async def test_a_retry_reads_its_first_activity_alone_as_already_deleted(
+        self, provider: BotFrameworkTeamsProvider, pool_wire: _PoolWire
+    ) -> None:
+        """Only the first activity's delete can have been made by a try that
+        timed out on it: a later activity gone is the refusal it says, final
+        once the first counts as deleted."""
+        await provider.save_conversation_reference(_channel_activity())
+        pool_wire.deletes = [_TIMED_OUT] * 4 + [_GONE, _GONE]
+        event = self._delete("a-1", "a-2")
+
+        await provider.send(event, to=self.CONVERSATION)
+        retried = await provider.send(event, to=self.CONVERSATION)
+
+        assert (retried.success, retried.error, retried.metadata) == (
+            False,
+            "(ActivityNotFoundInConversation) Conversation not found.",
+            {"retryable": False},
+        )
+
+    async def test_a_timeout_in_one_conversation_makes_no_retry_in_another(
+        self, provider: BotFrameworkTeamsProvider, pool_wire: _PoolWire
+    ) -> None:
+        """One provider deletes the same event's activity in two
+        conversations: the first's delete times out on every try, and the
+        other's first try, which retries nothing, meets the activity gone:
+        it is the refusal it says. The first's retry still reads it as
+        deleted."""
+        other = "19:other@thread.tacv2"
+        await provider.save_conversation_reference(_channel_activity())
+        elsewhere = _channel_activity()
+        elsewhere["conversation"] = {"id": other, "conversationType": "channel"}
+        await provider.save_conversation_reference(elsewhere)
+        pool_wire.deletes = [_TIMED_OUT] * 4 + [_GONE, _GONE]
+        event = self._delete("a-1")
+
+        await provider.send(event, to=self.CONVERSATION)
+        in_the_other = await provider.send(event, to=other)
+        retried = await provider.send(event, to=self.CONVERSATION)
+
+        assert (in_the_other.success, in_the_other.error) == (
+            False,
+            "(ActivityNotFoundInConversation) Conversation not found.",
+        )
+        assert (retried.success, retried.provider_message_id) == (True, "a-1")
+
+    @pytest.mark.parametrize(
+        "before",
+        [[], [_FORBIDDEN], [_TIMED_OUT, _GONE]],
+        ids=["no-try-before", "a-refusal-before", "a-delete-already-made"],
+    )
+    async def test_the_activity_gone_without_a_timeout_before_is_a_refusal(
+        self,
+        provider: BotFrameworkTeamsProvider,
+        pool_wire: _PoolWire,
+        before: list[Any],
+    ) -> None:
+        """Only after a try that timed out is the activity's absence a delete
+        already made: otherwise it is the refusal it says."""
+        await provider.save_conversation_reference(_channel_activity())
+        pool_wire.deletes = [*before, _GONE]
+        event = self._delete("a-1")
+
+        if before:
+            await provider.send(event, to=self.CONVERSATION)
+        result = await provider.send(event, to=self.CONVERSATION)
+
+        assert (result.success, result.error) == (
+            False,
+            "(ActivityNotFoundInConversation) Conversation not found.",
+        )
+
+    async def test_a_delete_whose_try_timed_out_is_made_once_through_the_kit(
+        self, provider: BotFrameworkTeamsProvider, pool_wire: _PoolWire
+    ) -> None:
+        """End to end: the delete's read times out, botbuilder's client tries
+        it again, Teams answers the activity is gone, and the delete's
+        delivery succeeds: nothing is recorded as failed."""
+        await provider.save_conversation_reference(_channel_activity())
+        channel = TeamsChannel("teams", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1", "teams", metadata={channel.recipient_key: self.CONVERSATION}
+        )
+        pool_wire.deletes = [_TIMED_OUT, _GONE]
+
+        hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
+        delete = DeleteContent(target_event_id=hello.id)
+        deleted = await kit.send_event(
+            "r1", "app", delete, event_type=EventType.DELETE, participant_id="u1"
+        )
+        stored = await kit.store.get_event(deleted.id)
+        await kit.close()
+
+        assert self._deletes(pool_wire) == [f"{self.ACTIVITIES}/reply-1"] * 2
+        assert stored is not None and stored.delivery_results == {}
 
     async def test_a_delete_failing_once_one_activity_is_gone_is_final(
         self,
