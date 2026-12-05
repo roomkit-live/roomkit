@@ -1059,7 +1059,10 @@ class RoomKit(
         turn. What still runs then, ignoring its cancellation, is named in
         the log and abandoned (RFC §12.10.4)."""
         timeout = until - asyncio.get_running_loop().time()
-        self._name_abandoned(await wait_for_unspared(self._cut_running_work, timeout=timeout))
+        cut = await wait_for_unspared(
+            self._cut_running_work, timeout=timeout, changes=self._door_runs.changed
+        )
+        self._name_abandoned(cut)
 
     def _name_abandoned(self, left: Iterable[asyncio.Future[Any]]) -> None:
         """Note the work *left* running after its cut, as a wait of the close
@@ -1190,7 +1193,9 @@ class RoomKit(
         # The kit's own work stops within the grace too, its steps waiting
         # on integrator code (a source's stop, a delegation's on_complete).
         self._stop_kit_work()
-        await wait_for_unspared(self._held_work, timeout=grace_until - loop.time())
+        await wait_for_unspared(
+            self._held_work, timeout=grace_until - loop.time(), changes=self._door_runs.changed
+        )
         await self._cut_and_unwind(loop.time() + CUT_UNWIND_S)
         # A turn still open (a stream nobody reads) is given up before its
         # channel closes, within an unwind of its own.

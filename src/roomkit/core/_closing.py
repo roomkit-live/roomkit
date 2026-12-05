@@ -173,6 +173,9 @@ class DoorRuns:
         self._unwinding: set[asyncio.Task[Any]] = set()
         # Each call the close cut, and when: its read-back ends with its unwind.
         self._cut: dict[asyncio.Task[Any], float] = {}
+        # Resolved, then replaced, as a call leaves the calls running: the
+        # task a call runs in is its caller's, which can outlive it.
+        self._changed: asyncio.Future[None] | None = None
         self.closed = False
 
     @contextlib.asynccontextmanager
@@ -260,6 +263,20 @@ class DoorRuns:
         record = _RUN.get()
         if record is not None:
             self._running.discard(record.task)
+            self._tell_changed()
+
+    def changed(self) -> asyncio.Future[None]:
+        """A future resolved once a call leaves the calls running: at its
+        commit, or at its end. A call runs in its caller's task, which can
+        go on past it: a wait for the calls (:meth:`running`) wakes on this,
+        not on that task's end (RMK-2550)."""
+        if self._changed is None or self._changed.done():
+            self._changed = asyncio.get_running_loop().create_future()
+        return self._changed
+
+    def _tell_changed(self) -> None:
+        if self._changed is not None and not self._changed.done():
+            self._changed.set_result(None)
 
     @contextlib.contextmanager
     def waiting_for_lock(self, room_id: str) -> Generator[None]:
@@ -365,6 +382,7 @@ class DoorRuns:
         self._unwinding.discard(task)
         if self._cut.pop(task, None) is not None and task.cancelling():
             task.uncancel()
+        self._tell_changed()
 
 
 def inbound_cut_result(cut: KitClosedError) -> InboundResult:

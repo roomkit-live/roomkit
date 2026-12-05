@@ -524,7 +524,10 @@ def spared_by_close() -> set[asyncio.Task[Any]]:
 
 
 async def wait_for_unspared(
-    pending: Callable[[], Iterable[asyncio.Future[Any]]], *, timeout: float | None = None
+    pending: Callable[[], Iterable[asyncio.Future[Any]]],
+    *,
+    timeout: float | None = None,
+    changes: Callable[[], asyncio.Future[Any]] | None = None,
 ) -> set[asyncio.Future[Any]]:
     """Wait until *pending*, read again at each wake, holds nothing still
     running, or until *timeout*: what it still holds then, never cut.
@@ -533,7 +536,10 @@ async def wait_for_unspared(
     (:class:`Callers`), as a caller joins: *pending*, reading
     :func:`acting_tasks` or :func:`spared_by_close`, then drops the work of a
     caller that joined while it was waited for, which waits for this work in
-    turn. A cancellation of the waiter is raised.
+    turn. It wakes too as the future *changes* returns resolves: work that
+    *pending* names by a task that outlives it (a call, by its caller's
+    task) is read again once that work ended. A cancellation of the waiter
+    is raised.
     """
     loop = asyncio.get_running_loop()
     until = None if timeout is None else loop.time() + timeout
@@ -543,6 +549,8 @@ async def wait_for_unspared(
         if remaining is not None and remaining <= 0:
             return running
         wakes = running if callers is None else {*running, callers.joined()}
+        if changes is not None:
+            wakes = {*wakes, changes()}
         await asyncio.wait(wakes, timeout=remaining, return_when=asyncio.FIRST_COMPLETED)
     return set()
 

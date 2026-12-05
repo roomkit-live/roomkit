@@ -897,6 +897,55 @@ async def test_a_send_ending_within_the_grace_is_delivered(close_grace: float) -
     assert result.cancellation_reason == "kit_closed"
 
 
+async def test_a_call_holds_the_close_until_it_ends_not_its_caller(
+    long_grace: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A call in its BEFORE_BROADCAST hook as the kit closes holds the close
+    within its grace until the call ends, not until its caller's task does
+    (RFC §12.10.4, RMK-2550). Here the message opens its room, whose
+    ON_ROOM_CREATED hook starts a task that closes the kit once the message
+    reaches its hook; the hook lets the message go once the close waits for
+    nothing but the call, and the caller goes on past the call, waiting for
+    that task. The close waited for the caller's task, its whole grace: the
+    call's end woke nothing."""
+    kit = RoomKit()
+    kit.register_channel(SimpleChannel("sms"))
+    entered, release = asyncio.Event(), asyncio.Event()
+    closers: list[asyncio.Task[None]] = []
+    caller = asyncio.current_task()
+    held_work = kit._held_work
+
+    def held() -> set[asyncio.Future[Any]]:
+        work = held_work()
+        if work == {caller}:
+            release.set()
+        return work
+
+    monkeypatch.setattr(kit, "_held_work", held)
+
+    @kit.hook(HookTrigger.ON_ROOM_CREATED, execution=HookExecution.ASYNC, name="spawns")
+    async def spawns(event: RoomEvent, ctx: Any) -> None:
+        async def closes() -> None:
+            await entered.wait()
+            await kit.close()
+
+        closers.append(asyncio.create_task(closes()))
+
+    @kit.hook(HookTrigger.BEFORE_BROADCAST, name="holds")
+    async def holds(event: RoomEvent, ctx: Any) -> HookResult:
+        entered.set()
+        await release.wait()
+        return HookResult.allow()
+
+    result = await kit.process_inbound(_message("hi"), room_id="r-new")
+    [closer] = closers
+    # Bounded: waiting for this test's task, the close ran its whole grace.
+    done, _ = await asyncio.wait({closer}, timeout=1)
+
+    assert closer in done
+    assert result.cancellation_reason == "kit_closed"
+
+
 async def test_a_send_outlasting_the_grace_is_cut_and_reported_failed(close_grace: float) -> None:
     quick, held = _Transport("a"), _Transport("b", holds={"both": None})
     kit = await _kit(quick, held)
