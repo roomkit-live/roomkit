@@ -406,8 +406,13 @@ class OpenAILiveProvider(
 
     async def _retire_lost_connection(self, state: _LiveSession, message: str) -> None:
         """Release a socket whose receive loop stopped before disconnect()."""
+        if state.closing:
+            # disconnect() owns the teardown, and waits for session.closed:
+            # the socket's end is the close it waits for.
+            state.closed.set()
+            return
         if self._states.get(state.session.id) is not state:
-            return  # disconnect() already owns the teardown
+            return  # its teardown already ran
         await self._discard(state, error_message=message)
 
     async def _discard(self, state: _LiveSession, *, error_message: str | None = None) -> None:
@@ -498,6 +503,11 @@ class OpenAILiveProvider(
             # handed only: the id may be a newer session's now (RMK-2510).
             session.state = VoiceSessionState.ENDED
             return
+        # The id goes before the first await, as in _discard: the callbacks
+        # told below may connect the session again under it (RMK-2501), and
+        # the receive loop, which reads on until session.closed, holds this
+        # state itself.
+        del self._states[session.id]
         state.closing = True
         await self._abandon_open_calls(state)
 
@@ -525,20 +535,19 @@ class OpenAILiveProvider(
                         session.id,
                     )
 
-        if self._states.get(session.id) is state:
-            del self._states[session.id]
         await cancel_and_wait(state.receive_task, log_errors_to=logger)
-        # Either ``session.closed`` landed — the protocol is over — or
-        # ``_discard`` won the race and already closed this socket. Both mean
-        # the teardown has nothing left to deliver, so nobody waits on it.
+        # Either ``session.closed`` landed — the protocol is over — or the
+        # socket ended first, which the receive loop marked the same way.
+        # Both mean the teardown has nothing left to deliver, so nobody
+        # waits on it.
         if state.closed.is_set():
             self._release_socket(state)
         else:
             await self._close_socket(state)
         state.user_turn.cancel()
         state.assistant_turn.cancel()
-        # The id went before the socket closed: a session connected again
-        # meanwhile holds it through its new connection.
+        # The id went first: a session connected again meanwhile holds it
+        # through its new connection.
         current = self._states.get(session.id)
         if current is None or current.session is not session:
             session.state = VoiceSessionState.ENDED

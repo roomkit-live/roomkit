@@ -1065,6 +1065,25 @@ class TestLifecycle:
         assert session.state == VoiceSessionState.ENDED
         assert session._last_usage["live_seconds"] == 12.5
 
+    async def test_a_socket_ending_as_its_disconnect_waits_ends_the_disconnect(
+        self, session: VoiceSession
+    ) -> None:
+        """RMK-2501: the disconnect takes the session's id first. The socket
+        ending while it waits for session.closed is the close it waits for:
+        it returns then, and reports no loss for a session it ended."""
+        provider = _provider(close_timeout_s=5.0)
+        errors: list[str] = []
+        provider.on_error(lambda s, code, message: errors.append(code))
+        ws, _ = await _connect(provider, session)
+
+        task = asyncio.create_task(provider.disconnect(session))
+        await until(lambda: "session.close" in ws.types())
+        ws.end()
+        await asyncio.wait_for(task, timeout=1.0)
+
+        assert errors == []
+        assert session.state == VoiceSessionState.ENDED
+
     @pytest.mark.wallclock
     async def test_acknowledged_close_does_not_wait_for_the_socket(
         self, session: VoiceSession, monkeypatch: pytest.MonkeyPatch

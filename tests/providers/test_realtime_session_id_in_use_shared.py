@@ -21,6 +21,7 @@ while its disconnect closed the old connection stays connected.
 from __future__ import annotations
 
 import asyncio
+import json
 import sys
 from types import SimpleNamespace
 from typing import Any
@@ -51,6 +52,7 @@ from tests.test_realtime_deepgram import _FakeWS as _DeepgramFakeWS
 from tests.test_realtime_elevenlabs import _FakeAsyncConversation, _install_fake_sdk
 
 _REFUSED = "is in use by a connection connected or connecting; refused, not reconciled"
+_TOOL = {"name": "lookup", "description": "Look up", "parameters": {"type": "object"}}
 _ENDED = object()
 
 
@@ -97,15 +99,39 @@ class _Wire:
         """The service drops connection *index*."""
         raise NotImplementedError
 
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        """Have connection *index* hold what its disconnect tells the
+        application of: a call it abandons, or a response it ends."""
+        raise NotImplementedError
+
+    async def _heard(self, register: Any, push: Any) -> None:
+        heard = asyncio.Event()
+        register(lambda *args: heard.set())
+        push()
+        await asyncio.wait_for(heard.wait(), timeout=1.0)
+
 
 class _OpenAISocket(_OpenAIFakeWS):
+    """A socket whose close, and whose ``session.close`` (OpenAI Live's
+    disconnect waits for the answer to it), pass the wire's close gate."""
+
     def __init__(self, wire: _Wire) -> None:
         super().__init__()
         self.wire = wire
 
+    async def send(self, message: str) -> None:
+        await super().send(message)
+        if self.sent[-1].get("type") == "session.close":
+            await self.wire._through_close_gate()
+
     async def close(self) -> None:
         await self.wire._through_close_gate()
         await super().close()
+
+
+def _function_call_done(call_id: str) -> dict[str, Any]:
+    item = {"type": "function_call", "call_id": call_id, "name": "lookup", "arguments": "{}"}
+    return {"type": "response.output_item.done", "item": item}
 
 
 class _OpenAIWire(_Wire):
@@ -123,6 +149,11 @@ class _OpenAIWire(_Wire):
 
     async def lose(self, index: int) -> None:
         self.opened[index].end()
+
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        await self._heard(
+            provider.on_tool_call, lambda: self.opened[index].push(_function_call_done("c1"))
+        )
 
 
 class _XAIWire(_OpenAIWire):
@@ -146,6 +177,11 @@ class _OpenAILiveWire(_Wire):
 
     async def lose(self, index: int) -> None:
         self.opened[index].end()
+
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        """The model starts to say a turn, whose final its disconnect tells."""
+        delta = {"type": "session.output_transcript.delta", "delta": "Hello"}
+        await self._heard(provider.on_transcription, lambda: self.opened[index].push(delta))
 
 
 class _PolicyViolationError(Exception):
@@ -188,6 +224,8 @@ class _GeminiContext:
 
 
 class _GeminiWire(_Wire):
+    kwargs = {"tools": [_TOOL]}
+
     def provider(self) -> RealtimeVoiceProvider:
         pytest.importorskip("google.genai", reason="google-genai not installed")
         provider = GeminiLiveProvider(api_key="test-key")
@@ -199,6 +237,12 @@ class _GeminiWire(_Wire):
 
     async def lose(self, index: int) -> None:
         self.opened[index].said.put_nowait(_PolicyViolationError("policy violation"))
+
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        call = SimpleNamespace(id="c1", name="lookup", args={})
+        message = SimpleNamespace(tool_call=SimpleNamespace(function_calls=[call]))
+        said = self.opened[index].said
+        await self._heard(provider.on_tool_call, lambda: said.put_nowait(message))
 
 
 class _ElevenLabsWire(_Wire):
@@ -218,7 +262,7 @@ class _ElevenLabsWire(_Wire):
         """The SDK's conversation opens its socket once started: its audio
         bridge starts once through the gate."""
         count = len(_FakeAsyncConversation.instances)
-        connecting = asyncio.create_task(provider.connect(session))
+        connecting = asyncio.create_task(provider.connect(session, tools=[_TOOL]))
         try:
             await until(lambda: len(_FakeAsyncConversation.instances) > count)
             conversation = _FakeAsyncConversation.instances[count]
@@ -238,6 +282,17 @@ class _ElevenLabsWire(_Wire):
         """The service ends the conversation, which the SDK reports."""
         self.opened[index].ended.set()
         await self.opened[index].callback_end_session()
+
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        """The agent calls a client tool, whose SDK handler waits."""
+        handler = self.opened[index].client_tools.handlers["lookup"]
+
+        def call() -> None:
+            waiting = asyncio.ensure_future(handler({"tool_call_id": "c1"}))
+            # Its disconnect fails the call: what the handler raises is read.
+            waiting.add_done_callback(lambda task: task.cancelled() or task.exception())
+
+        await self._heard(provider.on_tool_call, call)
 
 
 class _DeepgramSocket(_DeepgramFakeWS):
@@ -263,6 +318,11 @@ class _DeepgramWire(_Wire):
 
     async def lose(self, index: int) -> None:
         self.opened[index].finish()
+
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        function = {"id": "c1", "name": "lookup", "arguments": "{}", "client_side": True}
+        request = json.dumps({"type": "FunctionCallRequest", "functions": [function]})
+        await self._heard(provider.on_tool_call, lambda: self.opened[index].push(request))
 
 
 class _AnamSession:
@@ -325,6 +385,10 @@ class _AnamWire(_Wire):
         """The avatar starts to speak: a frame the provider cannot decode
         still opens its response."""
         self.opened[index].audio.put_nowait(SimpleNamespace())
+
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        """A response opens, which its disconnect ends."""
+        await self._heard(provider.on_response_start, lambda: self.respond(index))
 
     def provoke(self, index: int) -> None:
         """Connection *index* runs a callback: it opens a response."""
@@ -389,6 +453,10 @@ class _PersonaPlexWire(_Wire):
     def respond(self, index: int) -> None:
         """The model starts to say a word."""
         self.opened[index].said.put_nowait(b"\x02Hello")
+
+    async def leave_work(self, provider: RealtimeVoiceProvider, index: int) -> None:
+        """A response opens, which its disconnect ends."""
+        await self._heard(provider.on_response_start, lambda: self.respond(index))
 
     def provoke(self, index: int) -> None:
         """Connection *index* runs a callback: it reports a server error."""
@@ -668,29 +736,82 @@ async def test_a_stale_disconnect_spares_the_newer_connection(
     assert wire.closed(1)
 
 
+@pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
 @pytest.mark.parametrize("make", _CONNECTING)
 async def test_a_session_connected_again_while_its_disconnect_closes_stays_connected(
-    make: type[_Wire], monkeypatch: pytest.MonkeyPatch
+    make: type[_Wire], same_session: bool, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    """The application connects the session again while its disconnect
-    closes the old connection: the disconnect then leaves the session
-    connected, through its new connection (RMK-2510)."""
+    """The application connects the session again, the same object or a new
+    one, while its disconnect closes the old connection (OpenAI Live's waits
+    for the answer to its session.close): the id is free by then (RMK-2501),
+    and the disconnect leaves the session connected again as it is
+    (RMK-2510)."""
     wire = make(monkeypatch)
     provider = wire.provider()
-    session = _session()
-    await wire.connect(provider, session)
+    old = _session()
+    again = old if same_session else _session()
+    await wire.connect(provider, old)
     wire.close_gate.clear()
-    disconnecting = asyncio.create_task(provider.disconnect(session))
+    disconnecting = asyncio.create_task(provider.disconnect(old))
     await until(lambda: wire.closing == 1)
 
-    if session.state == VoiceSessionState.ENDED:
-        session.renegotiate()
-    await wire.connect(provider, session)
+    if again.state == VoiceSessionState.ENDED:
+        again.renegotiate()
+    await wire.connect(provider, again)
     wire.close_gate.set()
     await asyncio.wait_for(disconnecting, timeout=1.0)
 
-    assert session.state == VoiceSessionState.ACTIVE
+    assert again.state == VoiceSessionState.ACTIVE
+    if not same_session:
+        assert old.state == VoiceSessionState.ENDED
     assert wire.closed(0) and not wire.closed(1)
     await _refused(provider, _session(), wire)
-    await provider.disconnect(session)
+    await provider.disconnect(again)
+    assert wire.closed(1)
+
+
+@pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+@pytest.mark.parametrize("make", _CONNECTING)
+async def test_a_session_connected_again_as_its_disconnect_tells_what_it_leaves_stays_connected(
+    make: type[_Wire], same_session: bool, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A disconnect tells the application what its connection leaves: the
+    calls it abandons, the response it ends, the last words. Its id is free
+    by then (RMK-2501): a callback told of it connects the session again,
+    the same object or a new one, and the disconnect leaves that connection
+    as it is."""
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    old = _session()
+    again = old if same_session else _session()
+    await wire.connect(provider, old)
+    await wire.leave_work(provider, 0)
+    connected: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+    async def connect_again(session: VoiceSession, *heard: Any) -> None:
+        if session is not old or connected.done():
+            return
+        if again.state == VoiceSessionState.ENDED:
+            again.renegotiate()
+        try:
+            await wire.connect(provider, again)
+        except Exception as exc:
+            connected.set_exception(exc)
+        else:
+            connected.set_result(None)
+
+    provider.on_tool_call_cancelled(connect_again)
+    provider.on_response_end(connect_again)
+    provider.on_transcription(
+        lambda session, text, role, final: connect_again(session) if final else None
+    )
+    await asyncio.wait_for(provider.disconnect(old), timeout=1.0)
+    await asyncio.wait_for(connected, timeout=1.0)
+
+    assert again.state == VoiceSessionState.ACTIVE
+    if not same_session:
+        assert old.state == VoiceSessionState.ENDED
+    assert wire.closed(0) and not wire.closed(1)
+    await _refused(provider, _session(), wire)
+    await provider.disconnect(again)
     assert wire.closed(1)
