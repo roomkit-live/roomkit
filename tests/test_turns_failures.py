@@ -220,14 +220,19 @@ def _member_refusal(path: str) -> str:
     return f"the output's member {path} is refused: Input should be a valid string"
 
 
+def _event_refusal(path: str) -> str:
+    """A response's member refused in the store's words (RMK-2530)."""
+    return f"an event's member {path} is refused: Input should be a valid string, not an object"
+
+
 @pytest.mark.parametrize(
     ("change", "refusal"),
     [
         (_thread({"token": _SECRET}), _thread_refusal("an object")),
         (_thread([_SECRET]), _thread_refusal("an array")),
         (_thread(42), _thread_refusal("a number")),
-        (_body, _member_refusal("response_events.0.content.text.body")),
-        (_source_channel, _member_refusal("response_events.0.source.channel_id")),
+        (_body, _event_refusal("content.body")),
+        (_source_channel, _event_refusal("source.channel_id")),
         (_observation, _member_refusal("observations.0.content")),
     ],
     ids=["thread-object", "thread-array", "thread-number", "body", "source", "observation"],

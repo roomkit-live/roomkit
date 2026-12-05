@@ -257,9 +257,10 @@ def encode_output(output: ChannelOutput) -> WireOutput:
     A member of another type than its model takes, which only a change past
     the model's check can put there, is refused, never its value (RFC §5.4):
     written to the frame, the value would reach the serializer's warning,
-    and the owner's read of the frame the turn's error. A response's channel
-    data, metadata and participant are refused in the store's words; any
-    other member by its path and what it takes (:func:`_framed`)."""
+    and the owner's read of the frame the turn's error. A response's member
+    is refused in the store's words (:func:`mistyped_member`, every typed
+    member of an event); any other member of the output by its path and
+    what it takes (:func:`_framed`)."""
     for event in output.response_events:
         if (refusal := mistyped_member(event)) is not None:
             raise ValueError(refusal)

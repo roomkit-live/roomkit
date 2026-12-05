@@ -231,34 +231,6 @@ _ANY_VALUE: dict[str, Any] = {
 _CONTENTS: tuple[type[BaseModel], ...] = get_args(get_args(EventContent)[0])
 _CONTENT_TAGS = frozenset(member.model_fields["type"].default for member in _CONTENTS)
 
-# The kinds of refusal whose words say what the member takes and quote
-# nothing of what it holds; any other kind's words may quote the value, so
-# the refusal names the kind alone (as a turn's frames do, RMK-2531).
-_TELLING_KINDS = frozenset(
-    {
-        "string_type",
-        "int_type",
-        "float_type",
-        "bool_type",
-        "bytes_type",
-        "dict_type",
-        "list_type",
-        "tuple_type",
-        "set_type",
-        "frozen_set_type",
-        "model_type",
-        "datetime_type",
-        "date_type",
-        "time_type",
-        "decimal_type",
-        "none_required",
-        "enum",
-        "is_instance_of",
-        "literal_error",
-        "missing",
-    }
-)
-
 
 def _first_unmodelled(event: RoomEvent) -> str | None:
     """The refusal of a member of *event* that takes a model and holds
@@ -315,7 +287,7 @@ def _first_mistyped(event: RoomEvent) -> str | None:
         path = _path(refused["loc"])
         where = ".".join(str(step) for step in path)
         held = json_type(_at(event, path))
-        if refused["type"] in _TELLING_KINDS:
+        if refused["type"] in TELLING_KINDS:
             return f"an event's member {where} is refused: {refused['msg']}, not {held}"
         return f"an event's member {where} is refused ({refused['type']}), not {held}"
     return None
