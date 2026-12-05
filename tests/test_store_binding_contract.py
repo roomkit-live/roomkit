@@ -1222,6 +1222,61 @@ async def test_an_index_past_the_database_s_integer_is_refused(
     assert ([event.id for event in stored], delivered) == ([kept.id], -1)
 
 
+# What each SQL store says, per read, of a limit, an offset or a cursor past
+# its database's 64-bit integer (RMK-2578): the record it reads.
+_BOUND_REFUSALS: dict[str, str] = {
+    "list_rooms limit": "a room",
+    "list_rooms offset": "a room",
+    "find_rooms limit": "a room",
+    "find_room_ids_by_channel limit": "a room",
+    "list_events limit": "an event",
+    "list_events offset": "an event",
+    "list_events before it": "an event",
+}
+
+
+async def _reading_past_64_bits(store: ConversationStore, room_id: str, read: str) -> object:
+    reads = {
+        "list_rooms limit": lambda: store.list_rooms(limit=_PAST_64_BITS),
+        "list_rooms offset": lambda: store.list_rooms(offset=_PAST_64_BITS),
+        "find_rooms limit": lambda: store.find_rooms(limit=_PAST_64_BITS),
+        "find_room_ids_by_channel limit": lambda: store.find_room_ids_by_channel(
+            "ch1", limit=_PAST_64_BITS
+        ),
+        "list_events limit": lambda: store.list_events(room_id, limit=_PAST_64_BITS),
+        "list_events offset": lambda: store.list_events(room_id, offset=_PAST_64_BITS),
+        "list_events before it": lambda: store.list_events(room_id, before_index=_PAST_64_BITS),
+    }
+    return await reads[read]()
+
+
+@pytest.mark.parametrize("read", list(_BOUND_REFUSALS))
+async def test_a_read_bound_past_the_database_s_integer_is_refused(
+    contract_store: ConversationStore, read: str
+) -> None:
+    """RFC §14.3 (RMK-2578): a limit, an offset or a cursor a SQL store's
+    database cannot hold is refused as the stores' ``ValueError``, naming
+    the record it reads and Postgres's SQLSTATE or the class SQLite's driver
+    raised, never the value. ``list_rooms`` let asyncpg's error, quoting the
+    value, and sqlite3's ``OverflowError`` escape."""
+    # The bound is the database's: a store with no database, the in-memory
+    # one, reads with any bound.
+    if isinstance(contract_store, InMemoryStore):
+        pytest.skip("the bound is the database's: the in-memory store reads with any bound")
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        with pytest.raises(ValueError) as refused:
+            await _reading_past_64_bits(store, room.id, read)
+    finally:
+        await store.delete_room(room.id)
+    code = "OverflowError" if isinstance(store, SQLiteStore) else "22000"
+    error = refused.value
+    assert str(error) == f"{_BOUND_REFUSALS[read]} holds a value the database refuses ({code})"
+    assert str(_PAST_64_BITS) not in "".join(traceback.format_exception(error))
+    assert (error.__cause__, error.__context__) == (None, None)
+
+
 async def test_a_rewrite_to_a_free_key_moves_the_event_s_key(
     contract_store: ConversationStore,
 ) -> None:

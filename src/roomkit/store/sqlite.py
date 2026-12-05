@@ -1430,7 +1430,8 @@ class SQLiteStore(ConversationStore):
         return existed
 
     async def list_rooms(self, offset: int = 0, limit: int = 50) -> list[Room]:
-        return await self._run(self._x_list_rooms, offset, limit)
+        with self._values_withheld("a room"):
+            return await self._run(self._x_list_rooms, offset, limit)
 
     def _x_list_rooms(self, offset: int, limit: int) -> list[Room]:
         rows = self._db().execute(

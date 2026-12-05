@@ -1434,7 +1434,10 @@ class PostgresStore(ConversationStore):
     async def list_rooms(self, offset: int = 0, limit: int = 50) -> list[Room]:
         # Room ids break ties byte by byte (COLLATE "C"), as the other stores
         # compare them, whatever collation the database was created with.
-        with self._query_span("list_rooms", "rooms"):
+        with (
+            self._query_span("list_rooms", "rooms"),
+            self._values_withheld("a room"),
+        ):
             async with self._acquire() as conn:
                 rows = await conn.fetch(
                     'SELECT * FROM rooms ORDER BY created_at, id COLLATE "C" LIMIT $1 OFFSET $2',
