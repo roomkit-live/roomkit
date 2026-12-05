@@ -144,13 +144,21 @@ class PostgresKnowledgeSource(KnowledgeSource):
         room_id: str | None = None,
         limit: int = 5,
     ) -> list[KnowledgeResult]:
-        """Search indexed documents using PostgreSQL full-text search."""
+        """Search indexed documents using PostgreSQL full-text search.
+
+        Raises:
+            ValueError: the database refuses one of its values (a lone
+                surrogate in the query or the room id): named by the
+                document and the SQLSTATE, never the value, as the stores'
+                reads refuse it (RFC §14.3).
+        """
         pool = self._ensure_pool()
         async with pool.acquire(timeout=self._acquire_timeout) as conn:
-            if room_id:
-                rows = await conn.fetch(_SEARCH_ROOM, query, self._language, limit, room_id)
-            else:
-                rows = await conn.fetch(_SEARCH_ALL, query, self._language, limit)
+            with values_withheld("a document", self._asyncpg.DataError):
+                if room_id:
+                    rows = await conn.fetch(_SEARCH_ROOM, query, self._language, limit, room_id)
+                else:
+                    rows = await conn.fetch(_SEARCH_ALL, query, self._language, limit)
         return [
             KnowledgeResult(
                 content=row["content"],

@@ -200,6 +200,32 @@ async def test_a_value_the_driver_refuses_in_a_document_is_never_shown(
     assert (error.__cause__, error.__context__, written) == (None, None, 0)
 
 
+@pytest.mark.skipif(not os.environ.get("POSTGRES_DSN"), reason="POSTGRES_DSN not set")
+@pytest.mark.parametrize(
+    ("query", "room_id"),
+    [(f"{_SECRET}\ud800", None), ("refund", f"{_SECRET}\ud800")],
+    ids=["in-the-query", "in-the-room"],
+)
+async def test_a_value_the_driver_refuses_in_a_search_is_never_shown(
+    query: str, room_id: str | None
+) -> None:
+    """RMK-2568: asyncpg's client shows the argument it cannot encode, a lone
+    surrogate in a search's query or its room: the search raises the stores'
+    ``ValueError``, as their reads do (RMK-2542), naming the document and the
+    SQLSTATE, never the value, nothing of the driver's error kept."""
+    source = PostgresKnowledgeSource(dsn=os.environ["POSTGRES_DSN"])
+    await source.init(min_size=1, max_size=1)
+    try:
+        with pytest.raises(ValueError) as raised:
+            await source.search(query, room_id=room_id)
+    finally:
+        await source.close()
+    error = raised.value
+    assert str(error) == "a document holds a value the database refuses (22000)"
+    assert _SECRET not in "".join(traceback.format_exception(error))
+    assert (error.__cause__, error.__context__) == (None, None)
+
+
 async def _until_blocked_by(holder: Any) -> None:
     """Return once a session waits on a lock *holder*'s transaction holds."""
     deadline = asyncio.get_running_loop().time() + 2
