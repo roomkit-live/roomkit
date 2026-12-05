@@ -1,0 +1,142 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/a-change-takes-the-key-its-target-gives-up-in-its-commit",
+  "title": "A change's commit is one write: a change under the key its target gives up in that commit takes it, its target holding its new one, one event per key at its end",
+  "rules": [
+    "§13.4",
+    "§10.3",
+    "§14.3"
+  ],
+  "requirements": [
+    "RK-13.4-002",
+    "RK-14.3-005"
+  ],
+  "notes": "Python: tests/test_store_binding_contract.py::test_a_change_takes_the_key_its_target_gives_up_in_its_commit (RMK-2557). The key's holder before the commit is the target itself, which the commit moves to k9.",
+  "steps": [
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "v1"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": "k1"
+      },
+      "as": "target",
+      "expect": {
+        "result": {
+          "index": 0
+        }
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "type": "edit",
+        "content": {
+          "type": "edit",
+          "target_event_id": "$target",
+          "new_content": {
+            "type": "text",
+            "body": "v2"
+          }
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": "k1"
+      },
+      "target": {
+        "id": "$target",
+        "index": 0,
+        "content": {
+          "type": "text",
+          "body": "v2"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": "k9"
+      },
+      "as": "edit",
+      "expect": {
+        "result": {
+          "index": 1,
+          "idempotency_key": "k1"
+        }
+      }
+    },
+    {
+      "call": "store.get_event_by_idempotency_key",
+      "room_id": "room-1",
+      "key": "k1",
+      "channel_id": "sms",
+      "expect": {
+        "result": {
+          "type": "edit",
+          "index": 1
+        }
+      }
+    },
+    {
+      "call": "store.get_event_by_idempotency_key",
+      "room_id": "room-1",
+      "key": "k9",
+      "channel_id": "sms",
+      "expect": {
+        "result": {
+          "index": 0,
+          "content": {
+            "type": "text",
+            "body": "v2"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "$target",
+      "expect": {
+        "result": {
+          "idempotency_key": "k9",
+          "content": {
+            "type": "text",
+            "body": "v2"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "again"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": "k1"
+      },
+      "expect": {
+        "error": "idempotency_key_taken"
+      }
+    }
+  ]
+}
