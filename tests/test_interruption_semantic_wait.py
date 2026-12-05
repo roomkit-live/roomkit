@@ -49,15 +49,15 @@ _QUIET = AudioFrame(data=b"\x00\x00" * 320)
 class _KeywordDetector(BackchannelDetector):
     _WORDS = {"uh-huh", "mm-hmm", "ok", "yeah"}
 
-    def __init__(self) -> None:
-        self.seen: list[str | None] = []
+    def __init__(self, judged: list[tuple[str | None, float]]) -> None:
+        self.judged = judged  # each judgement's words and speech duration
 
     @property
     def name(self) -> str:
         return "keywords"
 
     def classify(self, context: BackchannelContext) -> BackchannelDecision:
-        self.seen.append(context.transcript)
+        self.judged.append((context.transcript, context.speech_duration_ms))
         text = (context.transcript or "").strip().lower()
         return BackchannelDecision(is_backchannel=text in self._WORDS)
 
@@ -86,6 +86,28 @@ class _SlowPartialSTT(STTProvider):
             yield TranscriptionResult(text=self._partial, is_final=False)
         async for _ in audio_stream:
             pass
+
+
+class _FinalAtEndSTT(STTProvider):
+    """Streaming STT that gives its words only once the speech is over, as a
+    streaming transducer releases a short word."""
+
+    def __init__(self, final: str) -> None:
+        self._final = final
+
+    @property
+    def supports_streaming(self) -> bool:
+        return True
+
+    async def transcribe(self, audio: Any, *, language: str | None = None) -> TranscriptionResult:
+        return TranscriptionResult(text=self._final, is_final=True)
+
+    async def transcribe_stream(
+        self, audio_stream: AsyncIterator[AudioChunk], *, language: str | None = None
+    ) -> AsyncIterator[TranscriptionResult]:
+        async for _ in audio_stream:
+            pass
+        yield TranscriptionResult(text=self._final, is_final=True)
 
 
 class _ScriptedSTT(STTProvider):
@@ -138,10 +160,11 @@ async def _room(
 ) -> tuple[RoomKit, VoiceChannel, VoiceSession, MockVoiceBackend, dict[str, list[Any]]]:
     """A bound session over a reply that plays; *interruption* overrides
     the SEMANTIC configuration's fields."""
+    judged: list[tuple[str | None, float]] = []
     backend = MockVoiceBackend(capabilities=capabilities)
     config = InterruptionConfig(
         strategy=InterruptionStrategy.SEMANTIC,
-        backchannel_detector=_KeywordDetector(),
+        backchannel_detector=_KeywordDetector(judged),
         min_speech_ms=50,
         transcript_wait_ms=transcript_wait_ms,
     )
@@ -164,7 +187,7 @@ async def _room(
     )
     assert channel._continuous_stt is not vad  # noqa: SLF001
 
-    seen: dict[str, list[Any]] = {"barge_in": [], "backchannel": []}
+    seen: dict[str, list[Any]] = {"barge_in": [], "backchannel": [], "judged": judged}
 
     @kit.hook(HookTrigger.ON_BARGE_IN, HookExecution.ASYNC)
     async def on_barge_in(event: Any, context: Any) -> None:
@@ -249,6 +272,44 @@ class TestVadMode:
         await clock.advance(1)
         await _closed(kit, channel)
         assert len(seen["barge_in"]) == 1
+
+    async def test_a_held_segment_s_words_are_judged_on_the_speech_heard(
+        self, clock: VirtualClock
+    ) -> None:
+        """A partial of a held segment is judged with the speech heard so far,
+        not the time since its onset: the loop stalls, and its wait is no
+        speech (RMK-2580)."""
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(stt, vad=True)
+
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
+        for _ in range(3):  # 60 ms of speech
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+        await _second_look(clock)
+        await clock.advance(500)  # the stall, inside transcript_wait_ms
+        await stt.say("uh-huh")
+        await _closed(kit, channel)
+
+        assert seen["judged"] == [("uh-huh", 60.0)]
+
+    async def test_a_held_segment_that_ends_wordless_is_judged_on_the_speech_heard(
+        self, clock: VirtualClock
+    ) -> None:
+        """A held segment that ends before its first word is judged on its
+        final words with the speech it was heard saying, not the time since
+        its onset (RMK-2580)."""
+        kit, channel, session, backend, seen = await _room(_FinalAtEndSTT("ok"), vad=True)
+
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001
+        for _ in range(3):  # 60 ms of speech
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+        await _second_look(clock)
+        await clock.advance(500)  # the stall; the segment's end is read after it
+        channel._on_pipeline_speech_end(session, _LOUD.data * 3)  # noqa: SLF001
+        await clock.advance(500)  # the second look falls due and finds the segment over
+        await _closed(kit, channel)
+
+        assert seen["judged"] == [("ok", 60.0)]
 
 
 class TestContinuousMode:
