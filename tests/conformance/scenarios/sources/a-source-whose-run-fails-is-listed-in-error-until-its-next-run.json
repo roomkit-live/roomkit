@@ -1,0 +1,185 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-whose-run-fails-is-listed-in-error-until-its-next-run",
+  "title": "A source whose run failed without reporting ERROR is listed in ERROR from the end of that run, through the restart wait, and once given up",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-6.5-006",
+    "RK-8.2-018",
+    "RK-8.2-019"
+  ],
+  "notes": "max_restart_attempts is 2, the implementation's. The first run reports itself connected once a step opens its gate, then fails, its status left connected; the second fails without reporting a status. A handler of source_error holds each run's error at a gate: the source's health is read there, before the restart, then once the source is given up. Each reads ERROR: the kit set it, the run having reported none. Python: core/mixins/source_ops.py _run_source (RMK-2474). roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "source_error",
+        "reactions": [
+          {
+            "gate": "first error"
+          },
+          {
+            "gate": "second error"
+          }
+        ]
+      },
+      {
+        "event": "source_exhausted",
+        "reactions": [
+          {
+            "gate": "exhausted"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "auto_restart": true,
+        "restart_delay_ms": 1,
+        "max_restart_attempts": 2,
+        "start": [
+          {
+            "gate": "first",
+            "connect": true,
+            "fail": "first run down"
+          },
+          {
+            "gate": "second",
+            "fail": "second run down"
+          }
+        ]
+      }
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "wait_for": "first error"
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "error"
+      }
+    },
+    {
+      "open": "first error"
+    },
+    {
+      "wait_for": "second"
+    },
+    {
+      "open": "second"
+    },
+    {
+      "wait_for": "second error"
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "error"
+      }
+    },
+    {
+      "open": "second error"
+    },
+    {
+      "wait_for": "exhausted"
+    },
+    {
+      "open": "exhausted"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "error"
+      }
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_attached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_error",
+          "channel_id": "sms",
+          "source_name": "sms",
+          "error": "first run down",
+          "attempt": 1
+        },
+        {
+          "event": "source_error",
+          "channel_id": "sms",
+          "source_name": "sms",
+          "error": "second run down",
+          "attempt": 2
+        },
+        {
+          "event": "source_exhausted",
+          "channel_id": "sms",
+          "source_name": "sms",
+          "attempts": 2,
+          "last_error": "second run down"
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "start",
+        "healthcheck",
+        "start",
+        "healthcheck",
+        "healthcheck"
+      ]
+    }
+  }
+}

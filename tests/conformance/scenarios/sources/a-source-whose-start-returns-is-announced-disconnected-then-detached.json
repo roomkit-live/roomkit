@@ -1,0 +1,147 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-whose-start-returns-is-announced-disconnected-then-detached",
+  "title": "A source whose start returns on its own is let go: announced disconnected if it was announced connected, then detached, each naming its channel and its source",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-8.2-015",
+    "RK-8.2-017"
+  ],
+  "notes": "sms reports itself connected, then its start returns, once a step opens its gate; ws's start returns without its having connected once a step opens its own. Each is let go, out of the kit's sources: its health reads null. A source never announced connected is announced detached alone. Python: core/mixins/source_ops.py _let_ended_source_go (RMK-2395). roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "start": [
+          {
+            "gate": "sms-ends",
+            "connect": true,
+            "end": true
+          }
+        ]
+      }
+    },
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "ws",
+        "start": [
+          {
+            "gate": "ws-ends",
+            "end": true
+          }
+        ]
+      }
+    },
+    {
+      "wait_for": "sms-ends"
+    },
+    {
+      "open": "sms-ends"
+    },
+    {
+      "idle": true
+    },
+    {
+      "wait_for": "ws-ends"
+    },
+    {
+      "open": "ws-ends"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "source_health",
+      "channel_id": "ws",
+      "expect": {
+        "result": null
+      }
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_attached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_attached",
+          "channel_id": "ws",
+          "source_name": "ws"
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_detached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_detached",
+          "channel_id": "ws",
+          "source_name": "ws"
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "start"
+      ],
+      "ws": [
+        "start"
+      ]
+    }
+  }
+}

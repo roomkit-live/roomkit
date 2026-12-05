@@ -1,0 +1,102 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-not-restarted-is-listed-in-error-once-its-run-failed",
+  "title": "A source attached without auto_restart whose run failed after it reported itself connected is listed in ERROR, not connected",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-6.5-006",
+    "RK-8.2-015",
+    "RK-8.2-018"
+  ],
+  "notes": "auto_restart is off, the format's default; the kit's own default restarts. The run reports itself connected once a step opens its gate, then fails, its status left connected: the kit announces the connection over, then the run's source_error, restarts nothing, and sets the source in ERROR, the run having reported none. Python: core/mixins/source_ops.py _run_source (RMK-2474). roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "start": [
+          {
+            "gate": "run",
+            "connect": true,
+            "fail": "run down"
+          }
+        ]
+      }
+    },
+    {
+      "wait_for": "run"
+    },
+    {
+      "open": "run"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "error"
+      }
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_attached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_error",
+          "channel_id": "sms",
+          "source_name": "sms",
+          "error": "run down",
+          "attempt": 1
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "start",
+        "healthcheck"
+      ]
+    }
+  }
+}

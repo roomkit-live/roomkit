@@ -1,0 +1,119 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-attached-again-is-announced-after-the-end-before-it",
+  "title": "A source attached to a channel while the end of the source detached from it is still being told is announced attached after that end, its attach not waiting for it",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-8.2-016",
+    "RK-8.2-017"
+  ],
+  "notes": "The first sms source connects; a source_connected handler holds at a gate, so the news of that connection is still being told when the source is detached and another sms source attached at once. The detach and the attach each return while the gate is shut: the first source's end, source_disconnected then source_detached, waits for that news (RK-8.2-017), and the second source's source_attached waits for that end (RK-8.2-016), then its source_connected follows. Both scripted sources are named sms. Python: core/mixins/source_ops.py attach_source, _ConnectionAnnouncer.after_end (RMK-2195). roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "source_connected",
+        "reactions": [
+          {
+            "gate": "told"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "start": [
+          {
+            "connect": true
+          }
+        ]
+      }
+    },
+    {
+      "wait_for": "told"
+    },
+    {
+      "call": "detach_source",
+      "channel_id": "sms"
+    },
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "start": [
+          {
+            "connect": true
+          }
+        ]
+      }
+    },
+    {
+      "open": "told"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_attached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_detached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_attached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        }
+      ]
+    }
+  }
+}

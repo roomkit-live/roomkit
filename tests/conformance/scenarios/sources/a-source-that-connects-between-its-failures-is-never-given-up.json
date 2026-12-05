@@ -1,0 +1,151 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-that-connects-between-its-failures-is-never-given-up",
+  "title": "A restarting source's failure after a run that connected is announced after the end of that connection, and counted from one again: a source that connects between its failures is never given up",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-8.2-014",
+    "RK-8.2-015",
+    "RK-8.2-018",
+    "RK-8.2-019"
+  ],
+  "notes": "max_restart_attempts is 2, the implementation's. Each of the first two runs reports itself connected once a step opens its gate, then fails, its status left connected: the kit announces the connection over, then the run's source_error, whose attempt is 1 each time since the run connected, and restarts the source after 1 ms. The third run connects and reads until it is cut: the source was never given up, and its connection after a failed run is announced again. Python: core/mixins/source_ops.py _run_source, _Restarts and _ConnectionAnnouncer (RMK-2195). roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "sms",
+        "auto_restart": true,
+        "restart_delay_ms": 1,
+        "max_restart_attempts": 2,
+        "start": [
+          {
+            "gate": "first",
+            "connect": true,
+            "fail": "first run down"
+          },
+          {
+            "gate": "second",
+            "connect": true,
+            "fail": "second run down"
+          },
+          {
+            "gate": "third",
+            "connect": true
+          }
+        ]
+      }
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "wait_for": "second"
+    },
+    {
+      "open": "second"
+    },
+    {
+      "wait_for": "third"
+    },
+    {
+      "open": "third"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "connected"
+      }
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_attached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_error",
+          "channel_id": "sms",
+          "source_name": "sms",
+          "error": "first run down",
+          "attempt": 1
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_error",
+          "channel_id": "sms",
+          "source_name": "sms",
+          "error": "second run down",
+          "attempt": 1
+        },
+        {
+          "event": "source_connected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "start",
+        "start",
+        "start",
+        "healthcheck"
+      ]
+    }
+  }
+}

@@ -1,0 +1,119 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-detached-source-is-announced-disconnected-then-detached",
+  "title": "Detaching a source stops it, cuts its start, and announces source_disconnected, for a source announced connected, then source_detached, each naming its channel and its source",
+  "rules": [
+    "§6.5",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-8.2-015",
+    "RK-8.2-017"
+  ],
+  "notes": "sms connects as its setup's start runs, before recording starts; ws never connects. detach_source stops each, then cuts its start. sms's end, source_disconnected then source_detached (RK-8.2-017), is told after the news of the source being told, and may follow the call's return: the scenario idles before ws's detach. ws, never announced connected, is announced detached alone (RMK-2195). The connection a source loses while it stays attached is announced in sources/a-source-that-connects-between-its-failures-is-never-given-up. Python: core/mixins/source_ops.py _detach_source. roomkit-rs has no sources, and skips the scenario.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ],
+    "sources": [
+      {
+        "channel_id": "sms",
+        "start": [
+          {
+            "connect": true
+          }
+        ]
+      },
+      {
+        "channel_id": "ws"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": "connected"
+      }
+    },
+    {
+      "call": "detach_source",
+      "channel_id": "sms"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "source_health",
+      "channel_id": "sms",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "call": "detach_source",
+      "channel_id": "ws"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_disconnected",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_detached",
+          "channel_id": "sms",
+          "source_name": "sms"
+        },
+        {
+          "event": "source_detached",
+          "channel_id": "ws",
+          "source_name": "ws"
+        }
+      ]
+    },
+    "sources": {
+      "sms": [
+        "healthcheck",
+        "stop",
+        "cut"
+      ],
+      "ws": [
+        "stop",
+        "cut"
+      ]
+    }
+  }
+}

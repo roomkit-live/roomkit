@@ -4,9 +4,9 @@
 
 A scripted source's ``start``, ``stop`` and ``healthcheck`` each run their
 reaction: its start then reports itself connected (``connect``), emits its
-messages (``emit``) and fails (``fail``), or reads until it is cut; its
-health check answers the source's health. Each call is recorded, and its
-start's cut. A scripted source is named by its channel id.
+messages (``emit``) and fails (``fail``), returns (``end``), or reads until
+it is cut; its health check answers the source's health. Each call is
+recorded, and its start's cut. A scripted source is named by its channel id.
 """
 
 from __future__ import annotations
@@ -35,7 +35,7 @@ SOURCE_EVENTS = (
 )
 
 # What a start reaction does once its actions ran (README, ``sources``).
-_START_ONLY = ("connect", "emit", "fail")
+_START_ONLY = ("connect", "emit", "fail", "end")
 
 
 class ScriptedSource(BaseSourceProvider):
@@ -61,6 +61,8 @@ class ScriptedSource(BaseSourceProvider):
             reaction = self._start.pick({})
             if reaction is not None:
                 await self._run(reaction, emit)
+                if reaction.get("end"):
+                    return  # the source's end: its start returns on its own
             await asyncio.Event().wait()
         except asyncio.CancelledError:
             self._harness.record_source(self._channel_id, "cut")
