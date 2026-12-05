@@ -33,6 +33,7 @@ import os
 import re
 import sqlite3
 from collections.abc import AsyncIterator, Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -60,6 +61,7 @@ from roomkit import (
 )
 from roomkit.channels import _ai_steering
 from roomkit.channels.agent import Agent
+from roomkit.channels.voice import TTSPlaybackState
 from roomkit.core import framework, task_utils
 from roomkit.models.channel import ChannelOutput
 from roomkit.models.context import RoomContext
@@ -84,7 +86,7 @@ from roomkit.turns.base import TurnTimeouts
 from roomkit.turns.memory import InMemoryTurnBackend
 from roomkit.video.backends.mock import MockVideoBackend
 from roomkit.voice.backends.mock import MockVoiceBackend
-from roomkit.voice.base import TranscriptionResult
+from roomkit.voice.base import TranscriptionResult, VoiceCapability
 from roomkit.voice.pipeline import (
     AudioPipelineConfig,
     MockAudioRecorder,
@@ -1946,6 +1948,69 @@ async def test_a_turn_waiting_for_more_speech_is_cut_at_once(
 
     errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
     assert (completed, errors) == ([], [])
+
+
+@pytest.mark.parametrize("kind", ["voice", "realtime"])
+async def test_a_session_s_barge_in_hook_ending_within_the_grace_ends(
+    kind: str, close_grace: float
+) -> None:
+    """A barge-in's ON_BARGE_IN hook is the kit's work, which the close
+    gives the grace, as any running hook; what the barge-in does to the
+    playback is not (RFC §12.10.4). It cut the hook at once (RMK-2561)."""
+    kit = RoomKit()
+    await kit.create_room(room_id="r")
+    if kind == "voice":
+        backend = ScenarioVoiceBackend(
+            capabilities=VoiceCapability.INTERRUPTION | VoiceCapability.BARGE_IN
+        )
+        channel = VoiceChannel("voice", backend=backend)
+        kit.register_channel(channel)
+        await kit.attach_channel("r", "voice")
+        session = await kit.connect_voice("r", "u", "voice")
+        # An answer heard for a second already: one a barge-in may cut.
+        channel._playing_sessions[session.id] = TTSPlaybackState(
+            session_id=session.id,
+            text="a long answer",
+            started_at=datetime.now(UTC) - timedelta(seconds=1),
+        )
+
+        async def barge() -> None:
+            await backend.simulate_barge_in(session)
+
+    else:
+        provider = MockRealtimeProvider()
+        rt = RealtimeVoiceChannel(
+            "rt",
+            provider=provider,
+            transport=MockRealtimeTransport(),
+            input_sample_rate=24000,
+            output_sample_rate=24000,
+        )
+        kit.register_channel(rt)
+        await kit.attach_channel("r", "rt")
+        session = await rt.start_session("r", "u", "ws")
+
+        async def barge() -> None:
+            await provider.simulate_audio(session, b"\x00\x01" * 480)
+            await provider.simulate_speech_start(session)
+
+    entered, steps = asyncio.Event(), []
+
+    @kit.hook(HookTrigger.ON_BARGE_IN, execution=HookExecution.ASYNC)
+    async def barged(event: Any, context: Any) -> None:
+        entered.set()
+        try:
+            await asyncio.sleep(close_grace / 5)  # a note to the room, say
+            steps.append("ended")
+        except asyncio.CancelledError:
+            steps.append("cut")
+            raise
+
+    await barge()
+    await asyncio.wait_for(entered.wait(), 1.0)
+    await kit.close()
+
+    assert steps == ["ended"]
 
 
 _STREAM_HOOKS = [

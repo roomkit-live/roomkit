@@ -695,6 +695,70 @@ class TestDetachFromInsideALane:
 
         assert backend.bots == []
 
+    async def test_a_barge_in_handler_is_the_kit_s_work_cut_after_its_grace(
+        self, close_grace: float
+    ) -> None:
+        """ON_BARGE_IN is the kit's work: its close gives it the one grace, as
+        any running hook, then cuts it (RFC §12.10.4). The conference's own
+        drain held the close for its 5 s instead (RMK-2561)."""
+        kit, channel, backend = await _kit(
+            stt=MockSTTProvider(transcripts=["stop"]),
+            tts=_ChunkedTTS(40),
+            interruption=ConferenceInterruptionConfig(strategy=InterruptionStrategy.IMMEDIATE),
+        )
+        entered, steps = asyncio.Event(), []
+
+        @kit.hook(HookTrigger.ON_BARGE_IN, execution=HookExecution.ASYNC)
+        async def _hangs(payload: object, ctx: object) -> None:
+            entered.set()
+            try:
+                await asyncio.Event().wait()
+            except asyncio.CancelledError:
+                steps.append("cut")
+                raise
+
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        track = await backend.simulate_track_published(ROOM, "p-alice")
+        speaking = asyncio.create_task(channel._voice.speak(ROOM, "je parle encore"))
+        await _until(lambda: len(backend.published_audio) >= 1)
+        await say(backend, track)
+        await asyncio.wait_for(entered.wait(), timeout=1.0)
+        await asyncio.wait_for(kit.close(), timeout=1.0)
+        await asyncio.gather(speaking, return_exceptions=True)
+
+        assert steps == ["cut"]
+
+    async def test_a_barge_in_handler_may_close_the_kit(self) -> None:
+        """A kit's close called from ON_BARGE_IN spares the lane waiting for
+        it, as a detach does, and returns to the handler (RFC §12.10.4). The
+        close cancelled the lane, and the handler with it (RMK-2562)."""
+        kit, channel, backend = await _kit(
+            stt=MockSTTProvider(transcripts=["stop"]),
+            tts=_ChunkedTTS(40),
+            interruption=ConferenceInterruptionConfig(strategy=InterruptionStrategy.IMMEDIATE),
+        )
+        seen: list[str] = []
+
+        @kit.hook(HookTrigger.ON_BARGE_IN, execution=HookExecution.ASYNC)
+        async def _close_on_barge_in(payload: object, ctx: object) -> None:
+            seen.append("barge-in")
+            try:
+                await kit.close()
+            except asyncio.CancelledError:
+                seen.append("cut")
+                raise
+            seen.append("closed")
+
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        track = await backend.simulate_track_published(ROOM, "p-alice")
+        speaking = asyncio.create_task(channel._voice.speak(ROOM, "je parle encore"))
+        await _until(lambda: len(backend.published_audio) >= 1)
+        await say(backend, track)
+        await asyncio.wait_for(_until(lambda: len(seen) == 2), timeout=5.0)
+        await asyncio.gather(speaking, return_exceptions=True)
+
+        assert seen == ["barge-in", "closed"]
+
 
 class TestALaneListensWhileItsUtteranceIsRouted:
     """A transcription's routing can take as long as the turn it starts: the

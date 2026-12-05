@@ -978,26 +978,41 @@ class ConferenceVoice:
     async def _fire_barge_in(self, lane: ConferenceLane, playback: ConferencePlayback) -> None:
         """Announce that a named participant cut the bot off.
 
-        Registered as room activity because this runs on the lane's own task and
-        hands integrator code the room: a handler that detaches the channel —
-        "stop the meeting when someone talks over me" is a real policy — would
-        otherwise run the teardown from inside the lane it is about to close,
-        cancelling the chain it is standing on. Nested, the detach recognises
-        itself and defers instead.
+        The hooks run on a task of their own, the kit's work, which its close
+        gives the grace as any running hook (RFC §12.10.4); the lane waits for
+        them, and a close that stops the lane meanwhile, one of them calls
+        included, leaves them running. Registered as room activity because
+        they hand integrator code the room: a handler that detaches the
+        channel — "stop the meeting when someone talks over me" is a real
+        policy — would otherwise run the teardown from inside the work it is
+        about to close. Nested, the detach recognises itself and defers
+        instead.
         """
+        if self._framework is None or not self._framework.hook_engine.has_hooks(
+            HookTrigger.ON_BARGE_IN
+        ):
+            return
+        hooks = self._activity.spawn(lane.room_id, self._run_barge_in_hooks(lane, playback))
+        hooks.add_done_callback(log_task_exception)
+        self._framework._hold_channel_work(hooks)
+        await asyncio.wait({hooks})
+
+    async def _run_barge_in_hooks(
+        self, lane: ConferenceLane, playback: ConferencePlayback
+    ) -> None:
+        """Run ON_BARGE_IN for *lane*'s participant cutting *playback* off."""
         if self._framework is None:
             return
-        async with self._activity.track(lane.room_id):
-            await RoomHooks(self._framework, lane.room_id).run_async(
-                HookTrigger.ON_BARGE_IN,
-                ConferenceBargeIn(
-                    room_id=lane.room_id,
-                    track_id=lane.track_id,
-                    participant_id=lane.participant_id,
-                    interrupted_text=playback.text,
-                    audio_position_ms=playback.position_ms,
-                ),
-            )
+        await RoomHooks(self._framework, lane.room_id).run_async(
+            HookTrigger.ON_BARGE_IN,
+            ConferenceBargeIn(
+                room_id=lane.room_id,
+                track_id=lane.track_id,
+                participant_id=lane.participant_id,
+                interrupted_text=playback.text,
+                audio_position_ms=playback.position_ms,
+            ),
+        )
 
     # -------------------------------------------------------------------------
     # Lifecycle

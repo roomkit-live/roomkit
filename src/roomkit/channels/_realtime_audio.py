@@ -98,6 +98,8 @@ class RealtimeAudioHost(Protocol):
 
     Cross-mixin methods (implemented elsewhere in the MRO):
         _track_task: Schedule an async task with exception handling.
+        _track_kit_work: Schedule a task that runs a session's hooks, held
+            by the kit as its work.
         _fire_audio_level_task: Fire audio level hooks (from RealtimeSpeechMixin).
         _update_idle_event: Update the idle signaling event for a session.
         _fire_barge_in_hook: Fire barge-in hook (from RealtimeSpeechMixin).
@@ -140,6 +142,8 @@ class RealtimeAudioHost(Protocol):
     _playback_buffer: dict[str, tuple[float, float]]
 
     def _track_task(self, loop: Any, coro: Any, *, name: str) -> Any: ...
+
+    def _track_kit_work(self, loop: Any, coro: Any, *, name: str) -> Any: ...
 
     def _fire_audio_level_task(self, session: Any, level_db: float, trigger: Any) -> None: ...
 
@@ -197,6 +201,7 @@ class RealtimeAudioMixin:
 
     _note_provider_output: Any
     _track_task: Any  # see RealtimeAudioHost — cross-mixin
+    _track_kit_work: Any  # see RealtimeAudioHost — cross-mixin
     _pipeline_submit_inbound: Any  # see VoicePipelineMixin — cross-mixin
     _flush_and_signal_end: Any  # see RealtimeResponseMixin — cross-mixin
     _fire_audio_level_task: Any  # see RealtimeAudioHost — cross-mixin
@@ -611,7 +616,8 @@ class RealtimeAudioMixin:
         )
 
         if is_barge_in:
-            self._track_task(
+            # The hook only: the kit's work, its close gives it the grace.
+            self._track_kit_work(
                 loop,
                 self._fire_barge_in_hook(session),
                 name=f"rt_barge_in:{session.id}",

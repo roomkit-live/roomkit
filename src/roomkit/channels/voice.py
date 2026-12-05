@@ -1227,7 +1227,7 @@ class VoiceChannel(
         name: str,
         kit_work: bool = False,
         turn: bool = False,
-    ) -> None:
+    ) -> asyncio.Task[Any]:
         """Create and track an asyncio task (must be called on the event
         loop thread). *kit_work* (a session's framework event, its hook) is
         held by the kit too: its close gives it the grace, then cuts it. A
@@ -1237,11 +1237,12 @@ class VoiceChannel(
         task.add_done_callback(self._task_done)
         self._scheduled_tasks.add(task)
         if self._framework is None:
-            return
+            return task
         if turn:
             self._framework._hold_channel_turn(task)
         elif kit_work:
             self._framework._hold_channel_work(task)
+        return task
 
     def _task_done(self, task: asyncio.Task[Any]) -> None:
         """Done-callback for scheduled tasks: log exceptions and remove from set."""
@@ -2104,6 +2105,29 @@ class VoiceChannel(
         # called _start_stt_stream (which cancels + replaces the old one)
         # before scheduling this barge-in task.  Cancelling again would
         # destroy the *new* stream that's collecting the user's utterance.
+        if self._framework.hook_engine.has_hooks(HookTrigger.ON_BARGE_IN):
+            # The hooks run as the kit's work, which its close gives the
+            # grace; the cut of the playback waits for them, and stays the
+            # channel's, which its close cuts (RFC §12.10.4).
+            hooks = self._create_task(
+                self._fire_barge_in_hook(session, playback, room_id),
+                f"barge_in_hook:{session.id}",
+                kit_work=True,
+            )
+            await asyncio.wait({hooks})
+        # The playback is claimed: it is cut even when the hooks could not
+        # run, or nothing would ever interrupt it again.
+        try:
+            await self.interrupt(session, reason="barge_in")
+        except Exception:
+            logger.exception("Error interrupting playback for session %s", session.id)
+
+    async def _fire_barge_in_hook(
+        self, session: VoiceSession, playback: TTSPlaybackState, room_id: str
+    ) -> None:
+        """Run ON_BARGE_IN on *playback*, which the person cut off."""
+        if not self._framework:
+            return
         try:
             from roomkit.voice.events import BargeInEvent
 
@@ -2115,12 +2139,6 @@ class VoiceChannel(
             await RoomHooks(self._framework, room_id).run_async(HookTrigger.ON_BARGE_IN, event)
         except Exception:
             logger.exception("Error firing ON_BARGE_IN for session %s", session.id)
-        # The playback is claimed: it is cut even when the hooks could not
-        # run, or nothing would ever interrupt it again.
-        try:
-            await self.interrupt(session, reason="barge_in")
-        except Exception:
-            logger.exception("Error interrupting playback for session %s", session.id)
 
     async def _store_interrupted_utterance(
         self, session: VoiceSession, playback: TTSPlaybackState, room_id: str

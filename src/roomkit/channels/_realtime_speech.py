@@ -177,7 +177,8 @@ class RealtimeSpeechMixin:
         )
 
         if is_barge_in:
-            self._track_task(
+            # The hook only: the kit's work, its close gives it the grace.
+            self._track_kit_work(
                 loop,
                 self._fire_barge_in_hook(session),
                 name=f"rt_barge_in:{session.id}",
