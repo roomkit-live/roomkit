@@ -325,12 +325,12 @@ def _named_through_the_root(x: dict[str, Any]) -> dict[str, Any]:
     return {"$id": _uri("root"), "$ref": "a", "$defs": {"a": resource, "t": t}}
 
 
-def _recursive(named: str) -> dict[str, Any]:
-    """A resource r whose root writes ``$recursiveRef: "#"``, the root
-    naming r as *named* says."""
-    resource = {"$id": "r", "$recursiveRef": "#", "properties": {"q": {"type": "string"}}}
+def _recursive(named: str, keyword: str = "$recursiveRef") -> dict[str, Any]:
+    """A resource r whose root writes *keyword* ``"#"``, the root naming r
+    as *named* says."""
+    resource = {"$id": "r", keyword: "#", "properties": {"q": {"type": "string"}}}
     return {
-        "$schema": _D2019,
+        "$schema": _D2020 if keyword == "$dynamicRef" else _D2019,
         "$id": _uri("root"),
         "$defs": {"r": resource},
         "properties": {"p": {"$ref": named}},
@@ -390,6 +390,12 @@ _COMPILES = {
         _holding({"properties": {f"p{at}": True for at in range(20)}}),
         42,
     ),
+    # Each weighing 1, and 1 for each 8 of its 11 values: the string's 1,
+    # and 1 for each 128 of its characters.
+    "a-string-weighs-by-its-length": (_holding({"const": "x" * 1280}), 4),
+    # Each weighing 1, its boolean's 1, and 1 for each 8 of its 11 values:
+    # the properties' object, and 1 for each 128 characters of the name.
+    "a-member-name-weighs-by-its-length": (_holding({"properties": {"x" * 1280: True}}), 6),
     # Each weighing 1, and 1 for each 8 of its 41 values, the array included: 6.
     "values-compiled-again-weigh-one-per-eight": (
         _holding({"required": [f"p{at}" for at in range(40)]}),
@@ -424,6 +430,14 @@ _COMPILES = {
     # root named r by its $id.
     "a-recursive-ref-to-its-resource-named-by-a-pointer": (_recursive("#/$defs/r"), 2),
     "a-recursive-ref-to-its-resource-named-by-its-id": (_recursive("r"), 0),
+    # Any other reference naming the subschema writing it compiles nothing.
+    **{
+        f"a-{keyword.strip('$')}-to-the-subschema-writing-it": (
+            _recursive("#/$defs/r", keyword),
+            0,
+        )
+        for keyword in ("$ref", "$dynamicRef")
+    },
     # b binds m: a, reached again from b while it compiles, compiles again,
     # then b from a; then a closes the cycle. a, n, b, k and back again: 5,
     # and the name each of the three scopes binding m binds: 3.
@@ -548,6 +562,14 @@ def test_a_reading_counts_each_compile_beyond_a_subschemas_first(
     schema: dict[str, Any], count: int
 ) -> None:
     assert _counted(schema) == count
+
+
+def test_a_meta_schema_is_none_of_the_subschemas_read() -> None:
+    # The root, 98 references and 98 resources: 10,000 + 10 x 197, past
+    # which 98 compiles of the meta-schema, 12,054, fail the call.
+    assert _too_costly(_meta(98)) == (
+        "it is too costly to check (more than 11970 subschema applications)"
+    )
 
 
 def test_resources_compiled_once_per_scope_fail_the_call_past_the_bound() -> None:

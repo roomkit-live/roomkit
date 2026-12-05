@@ -104,6 +104,11 @@ a subschema: jsonschema-rs compiles eight names of a ``required``, or values
 of an ``enum``, in about the time it compiles a subschema; a boolean
 subschema, in about that time too."""
 
+PER_CHARACTERS = 128
+"""How many characters of a string, or of a member's name, weigh as much as
+one more value: jsonschema-rs copies them at each compile, about 1 KB in the
+time of a subschema's compile."""
+
 
 @dataclass(frozen=True, slots=True)
 class Reference:
@@ -132,7 +137,8 @@ class Node:
     weight: int = 1
     """What compiling it weighs, what it applies aside: one, one for each
     boolean subschema it holds, and one for each :data:`PER_VALUE` other
-    values it writes outside its subschemas."""
+    values it writes outside its subschemas, a string, and a member's name,
+    counting one more for each :data:`PER_CHARACTERS` characters."""
     landings: bool = False
     """Whether it stands for where a dynamic reference may land, no subschema."""
     held: bool = False
@@ -460,7 +466,7 @@ def _held(shape: _Shape, value: Any) -> Iterator[Any]:
 
 def _weight(contents: dict[str, Any]) -> int:
     """What compiling *contents* weighs, what it applies aside (:attr:`Node.weight`)."""
-    booleans = values = 0
+    booleans, values = 0, _names(contents)
     for keyword, value in contents.items():
         written_booleans, written = _outside(_WRITTEN.get(keyword), value)
         booleans += written_booleans
@@ -480,7 +486,7 @@ def _outside(shape: _Shape | None, value: Any) -> tuple[int, int]:
     elif shape is _Shape.NAMED:
         if not isinstance(value, dict):
             return 0, _values(value)
-        held, values = value.values(), 1
+        held, values = value.values(), 1 + _names(value)
     else:
         if not isinstance(value, list):
             return 0, _values(value)
@@ -495,16 +501,27 @@ def _outside(shape: _Shape | None, value: Any) -> tuple[int, int]:
 
 
 def _values(value: Any) -> int:
-    """The JSON values *value* holds, itself included."""
+    """The JSON values *value* holds, itself included, a string and a
+    member's name counting one more for each :data:`PER_CHARACTERS`
+    characters."""
     total, pending = 0, [value]
     while pending:
         each = pending.pop()
         total += 1
-        if isinstance(each, dict):
+        if isinstance(each, str):
+            total += len(each) // PER_CHARACTERS
+        elif isinstance(each, dict):
+            total += _names(each)
             pending.extend(each.values())
         elif isinstance(each, list):
             pending.extend(each)
     return total
+
+
+def _names(members: dict[str, Any]) -> int:
+    """What the names of *members* count: one for each
+    :data:`PER_CHARACTERS` characters of each."""
+    return sum(len(name) // PER_CHARACTERS for name in members)
 
 
 def _containers(schema: dict[str, Any]) -> tuple[set[int], bool]:
