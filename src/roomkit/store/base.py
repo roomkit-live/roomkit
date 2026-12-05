@@ -23,6 +23,7 @@ from roomkit.core.exceptions import (
     RoomAlreadyExistsError,
 )
 from roomkit.models._json_form import json_formed_results
+from roomkit.models._kept_text import unkept_text
 from roomkit.models._mistyped import mistyped_member
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventType, RoomStatus
@@ -195,6 +196,20 @@ def refuse_mistyped(*events: RoomEvent | None) -> None:
     for event in events:
         if event is not None and (refusal := mistyped_member(event)) is not None:
             raise ValueError(refusal)
+
+
+def refuse_unwritable(*events: RoomEvent | None) -> None:
+    """Refuse a store's write of an event no store keeps as it is, nothing
+    written, with a ``ValueError`` naming the member, never the value: one
+    of its texts holding U+0000 or a lone surrogate, which no store keeps
+    (:func:`~roomkit.models._kept_text.unkept_text`, RFC §14.3), else one of
+    its members holding a type it does not take (:func:`refuse_mistyped`)."""
+    for event in events:
+        if event is None:
+            continue
+        if (refusal := unkept_text(event)) is not None:
+            raise ValueError(refusal)
+        refuse_mistyped(event)
 
 
 def committed_state(room: Room, activity: bool) -> dict[str, Any]:
@@ -754,7 +769,9 @@ class ConversationStore(ABC):
         construction set to a type the member does not take, or whose channel
         data is no ``ChannelData``, raises ``ValueError`` naming the member,
         what it takes and the type it got, never the value, nothing written
-        (:func:`refuse_mistyped`, RFC §5.4).
+        (:func:`refuse_unwritable`, RFC §5.4).
+        One holding U+0000 or a lone surrogate in any of its texts, which no store
+        keeps, is refused alike, by its member (RFC §14.3).
 
         On a room a kit serves, an index this takes at or past the room's next opens a
         hole in the delivery cursor that no lane runs: the room's next delivery waits
@@ -781,7 +798,9 @@ class ConversationStore(ABC):
         construction set to a type the member does not take, or whose channel
         data is no ``ChannelData``, raises ``ValueError`` naming the member,
         what it takes and the type it got, never the value, nothing written
-        (:func:`refuse_mistyped`, RFC §5.4).
+        (:func:`refuse_unwritable`, RFC §5.4).
+        One holding U+0000 or a lone surrogate in any of its texts, which no store
+        keeps, is refused alike, by its member (RFC §14.3).
         """
         ...
 
@@ -796,7 +815,10 @@ class ConversationStore(ABC):
         committed since. An event *room_id* does not hold is left alone.
 
         It is the one write of ``delivery_results``: a rewrite of the row
-        keeps them (:meth:`update_event`).
+        keeps them (:meth:`update_event`). Results holding U+0000 or a lone
+        surrogate in any of their texts, which no store keeps, raise
+        ``ValueError`` naming them, never the value, nothing written (RFC
+        §14.3).
 
         The framework calls it under the room lock for a set with a failure,
         and under the room's delivery claim, without the room lock, for the
@@ -1055,7 +1077,9 @@ class ConversationStore(ABC):
         construction set to a type the member does not take, or whose channel
         data is no ``ChannelData``, raises ``ValueError`` naming the member,
         what it takes and the type it got, never the value, nothing written
-        and no index taken (:func:`refuse_mistyped`, RFC §5.4).
+        and no index taken (:func:`refuse_unwritable`, RFC §5.4).
+        One holding U+0000 or a lone surrogate in any of its texts, which no store
+        keeps, is refused alike, by its member (RFC §14.3).
 
         The converse does not hold, and that is deliberate. ``event_count`` is
         the running tally RFC §10.1 step 12 describes — ``event_count += 1``,
@@ -1095,7 +1119,9 @@ class ConversationStore(ABC):
         construction set to a type the member does not take, or whose channel
         data is no ``ChannelData``, raises ``ValueError`` naming the member,
         what it takes and the type it got, never the value, nothing written
-        (:func:`refuse_mistyped`, RFC §5.4).
+        (:func:`refuse_unwritable`, RFC §5.4).
+        One holding U+0000 or a lone surrogate in any of its texts, which no store
+        keeps, is refused alike, by its member (RFC §14.3).
 
         The default is **NOT atomic**: it writes through :meth:`update_event`
         and marks the edits through the store's own reads and writes. A store

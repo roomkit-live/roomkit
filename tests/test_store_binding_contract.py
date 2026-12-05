@@ -2133,6 +2133,132 @@ async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
         await contract_store.delete_room(room.id)
 
 
+# What no store keeps in a text (RFC §14.3, HITL ba05cb9d): U+0000, which
+# Postgres keeps in no text column and no JSON document, and a lone
+# surrogate, which has no UTF-8 form, by the words naming each.
+_UNKEPT = {
+    "nul": ("\x00", "the character U+0000"),
+    "lone surrogate": ("\ud800", "a lone surrogate"),
+}
+
+
+def _holding(event: RoomEvent, case: str, char: str) -> RoomEvent:
+    """*event* holding *char* where *case* puts it: in a text of one of its
+    members, or in a key of one of its maps."""
+    source = event.source
+    changes: dict[str, dict[str, Any]] = {
+        "content's body": {"content": TextContent(body=f"a{char}b")},
+        "tool call's arguments": {
+            "content": ToolCallContent(tool_id="t", tool_name="n", arguments={"q": [char]})
+        },
+        "metadata's value": {"metadata": {"note": f"x{char}"}},
+        "metadata's key": {"metadata": {f"k{char}": 1}},
+        "raw_payload": {"source": source.model_copy(update={"raw_payload": {"x": char}})},
+        "channel_id": {"source": source.model_copy(update={"channel_id": f"sms{char}"})},
+        "channel data's extra": {"channel_data": ChannelData(extra={"e": char})},
+        "channel data's own key": {"channel_data": ChannelData.model_validate({"note": char})},
+        "idempotency_key": {"idempotency_key": f"k{char}"},
+    }
+    return event.model_copy(update=changes[case])
+
+
+# The member each case puts the character in, as a refusal names it.
+_UNKEPT_MEMBERS = {
+    "content's body": "content",
+    "tool call's arguments": "content",
+    "metadata's value": "metadata",
+    "metadata's key": "metadata",
+    "raw_payload": "source",
+    "channel_id": "source",
+    "channel data's extra": "channel_data",
+    "channel data's own key": "channel_data",
+    "idempotency_key": "idempotency_key",
+}
+
+
+@pytest.mark.parametrize("unkept", list(_UNKEPT))
+@pytest.mark.parametrize("case", list(_UNKEPT_MEMBERS))
+async def test_a_text_a_store_cannot_keep_is_never_written(
+    contract_store: ConversationStore, case: str, unkept: str
+) -> None:
+    """RFC §14.3, HITL ba05cb9d: an event holding U+0000 or a lone surrogate
+    in any of its texts, a key of one of its maps included, is refused by
+    each write of an event: an add, an add at the next index, a commit, a
+    commit's target, an update and a change's target written alone.
+    Postgres keeps neither, and refused them in its driver's words; the
+    in-memory store and SQLite kept a U+0000 and kept or failed on a lone
+    surrogate, some of their words showing it (RMK-2543). Each store raises
+    ``ValueError`` naming the event's member and the character, never the
+    value; nothing is written and no index taken."""
+    char, what = _UNKEPT[unkept]
+    refusal = f"an event's {_UNKEPT_MEMBERS[case]} holds {what}, which a store cannot keep"
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        kept = await contract_store.commit_event(room.id, make_event(room_id=room.id))
+        edit, _ = _edit_of(kept, "changed")
+
+        def fresh(**fields: Any) -> RoomEvent:
+            return _holding(make_event(room_id=room.id, **fields), case, char)
+
+        def changed() -> RoomEvent:
+            return _holding(kept, case, char)
+
+        writes = {
+            "add_event": lambda: contract_store.add_event(fresh(index=7)),
+            "add_event_auto_index": lambda: contract_store.add_event_auto_index(room.id, fresh()),
+            "commit_event": lambda: contract_store.commit_event(room.id, fresh()),
+            "commit_event's target": lambda: contract_store.commit_event(
+                room.id, edit, target=changed()
+            ),
+            "update_event": lambda: contract_store.update_event(changed()),
+            "write_change_target": lambda: contract_store.write_change_target(room.id, changed()),
+        }
+        outcomes: dict[str, str] = {}
+        for door, write in writes.items():
+            try:
+                await write()
+                outcomes[door] = "written"
+            except Exception as error:
+                outcomes[door] = f"{type(error).__name__}: {error}"
+        assert outcomes == dict.fromkeys(writes, f"ValueError: {refusal}")
+
+        stored = await contract_store.list_events(room.id)
+        assert [event.id for event in stored] == [kept.id]
+        assert stored[0].model_dump() == kept.model_dump()
+        after = await contract_store.add_event_auto_index(room.id, make_event(room_id=room.id))
+        assert after.index == 1
+    finally:
+        await contract_store.delete_room(room.id)
+
+
+@pytest.mark.parametrize("unkept", list(_UNKEPT))
+@pytest.mark.parametrize("where", ["value", "key"])
+async def test_a_delivery_record_holding_a_text_a_store_cannot_keep_is_never_written(
+    contract_store: ConversationStore, where: str, unkept: str
+) -> None:
+    """RFC §10.3, §14.3, HITL ba05cb9d: delivery results holding U+0000 or
+    a lone surrogate in a text or a key are refused by
+    ``record_delivery_results`` as an event holding one is, by every store,
+    nothing written: the event keeps the results it had."""
+    char, what = _UNKEPT[unkept]
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        kept = await contract_store.commit_event(room.id, make_event(room_id=room.id))
+        await contract_store.record_delivery_results(room.id, kept.id, {"sms": {"ok": True}})
+        refused = {"value": {"sms": {"error": f"down{char}"}}, "key": {f"sms{char}": {}}}[where]
+
+        with pytest.raises(ValueError) as raised:
+            await contract_store.record_delivery_results(room.id, kept.id, refused)
+
+        assert str(raised.value) == (
+            f"an event's delivery_results holds {what}, which a store cannot keep"
+        )
+        stored = await contract_store.get_event(kept.id)
+        assert stored is not None and stored.delivery_results == {"sms": {"ok": True}}
+    finally:
+        await contract_store.delete_room(room.id)
+
+
 # A value with a JSON form nested in metadata or extra, and that form (RFC
 # §1.4): each store writes it so, as SQLite did (HITL 5d0631e8, B).
 _JSON_FORMS: dict[str, tuple[object, object]] = {
@@ -2947,7 +3073,9 @@ def test_a_store_commits_and_advances_the_cursor_atomically_itself() -> None:
 
 def _event_writes(store: Any, room_id: str) -> dict[str, tuple[Any, str]]:
     """An event's writes given a text no UTF-8 holds, in its body or its
-    key, and the record a refusal names."""
+    key, and the record a refusal names. Every store refuses that event
+    before its driver, by the member (:data:`_KEPT_BY_NO_STORE`, RMK-2543);
+    a delivery record of an event whose id holds one meets the driver."""
 
     async def update_event() -> Any:
         held = await store.commit_event(room_id, make_event(room_id=room_id))
@@ -2976,6 +3104,11 @@ def _event_writes(store: Any, room_id: str) -> dict[str, tuple[Any, str]]:
     }
 
 
+# The refusal of an event holding a text no store keeps, by its member,
+# before any driver (RMK-2543).
+_KEPT_BY_NO_STORE = re.compile(r"an event's \w+ holds a lone surrogate, which a store cannot keep")
+
+
 async def test_a_value_a_store_refuses_is_never_quoted(
     contract_store: ConversationStore,
 ) -> None:
@@ -2988,7 +3121,8 @@ async def test_a_value_a_store_refuses_is_never_quoted(
     turn backend, and has no cause or context. SQLite's driver refused it
     with a ``UnicodeEncodeError`` carrying the whole text in its arguments
     (RMK-2570), asyncpg's ``DataError`` in its words or its context
-    (RMK-2542)."""
+    (RMK-2542). An event holding one is refused before the driver, by its
+    member (RMK-2543)."""
     store = contract_store
     room_id = await seed(store)
     doors = {
@@ -3009,7 +3143,7 @@ async def test_a_value_a_store_refuses_is_never_quoted(
             named = re.fullmatch(
                 rf"{re.escape(record)}('s \w+)? holds a value the database refuses \(\w+\)",
                 str(error),
-            )
+            ) or (record == "an event" and _KEPT_BY_NO_STORE.fullmatch(str(error)))
             refused[door] = (
                 type(error) is ValueError and named is not None,
                 quotes_the_value(error),

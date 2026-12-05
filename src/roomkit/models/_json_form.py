@@ -40,6 +40,7 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_core import PydanticSerializationError
 
+from roomkit.models._kept_text import unkept_results
 from roomkit.models._time import in_utc, in_utc_times
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.event import (
@@ -254,7 +255,11 @@ def _json_formed_content(content: EventContent) -> EventContent:
 
 def json_formed_results(results: dict[str, Any]) -> dict[str, Any]:
     """*results*, the outcome of an event's delivery set a store records, in
-    its JSON form, refused as :func:`json_formed` refuses."""
+    its JSON form, refused as :func:`json_formed` refuses, and when one of
+    their texts holds U+0000 or a lone surrogate, which no store keeps
+    (:func:`~roomkit.models._kept_text.unkept_results`, RFC §14.3)."""
+    if (refusal := unkept_results(results)) is not None:
+        raise ValueError(refusal)
     return _json_formed_as(results, "an event's delivery_results")
 
 

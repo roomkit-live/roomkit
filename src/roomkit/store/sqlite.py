@@ -72,7 +72,7 @@ from roomkit.store.base import (
     participant_exists,
     participant_missing,
     participant_names,
-    refuse_mistyped,
+    refuse_unwritable,
     room_holds,
     room_taken,
     sender_names,
@@ -1646,7 +1646,7 @@ class SQLiteStore(ConversationStore):
     # -- Event operations --------------------------------------------------
 
     async def add_event(self, event: RoomEvent) -> RoomEvent:
-        refuse_mistyped(event)
+        refuse_unwritable(event)
         event = json_formed(event)
         with self._values_withheld("an event"):
             return await self._run(self._x_add_event, event)
@@ -1666,7 +1666,7 @@ class SQLiteStore(ConversationStore):
         return _load_event(row[0]) if row is not None else None
 
     async def update_event(self, event: RoomEvent) -> RoomEvent:
-        refuse_mistyped(event)
+        refuse_unwritable(event)
         event = json_formed(event)
         with self._values_withheld("an event"):
             return await self._run(self._x_update_event, event)
@@ -1685,7 +1685,7 @@ class SQLiteStore(ConversationStore):
         return event
 
     async def write_change_target(self, room_id: str, target: RoomEvent) -> None:
-        refuse_mistyped(target)
+        refuse_unwritable(target)
         target = json_formed(target)
         with self._values_withheld("an event"):
             await self._run(self._x_write_change_target, room_id, target)
@@ -1999,7 +1999,7 @@ class SQLiteStore(ConversationStore):
         return self._db().execute(query, params).fetchone()[0]
 
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
-        refuse_mistyped(event)
+        refuse_unwritable(event)
         event = json_formed(event)
         with self._values_withheld("an event"):
             return await self._run(self._x_add_event_auto_index, room_id, event)
@@ -2020,7 +2020,7 @@ class SQLiteStore(ConversationStore):
         target: RoomEvent | None = None,
         activity: bool = True,
     ) -> RoomEvent:
-        refuse_mistyped(event, target)
+        refuse_unwritable(event, target)
         event = json_formed(event)
         target = json_formed(target)
         with self._values_withheld("an event"):

@@ -3346,53 +3346,36 @@ async def test_migrate_in_a_second_schema_drops_its_own_tables_only(store, secon
     assert kept
 
 
-_SECRET = "s3cr3t-token"
+# A chain depth past the column's 32 bits, which the driver's client refuses
+# and shows in its words.
+_REFUSED_DEPTH = 2**31 + 4242
 
 
-def _with_lone_surrogate(event: RoomEvent) -> RoomEvent:
-    source = event.source.model_copy(update={"provider": f"{_SECRET}\ud800"})
-    return event.model_copy(update={"source": source})
-
-
-def _with_nul(event: RoomEvent) -> RoomEvent:
-    source = event.source.model_copy(update={"raw_payload": {"v": f"{_SECRET}\x00"}})
-    return event.model_copy(update={"source": source})
-
-
-@pytest.mark.parametrize(
-    ("change", "refusal"),
-    [
-        (
-            _with_lone_surrogate,
-            "an event's source_provider holds a value the database refuses (22000)",
-        ),
-        (_with_nul, "an event holds a value the database refuses (22P05)"),
-    ],
-    ids=["a-lone-surrogate", "a-nul-in-a-json-text"],
-)
-async def test_a_value_the_driver_refuses_in_an_event_write_is_never_shown(
-    store, change: Callable[[RoomEvent], RoomEvent], refusal: str
-) -> None:
+async def test_a_value_the_driver_refuses_in_an_event_write_is_never_shown(store) -> None:
     """RMK-2543: asyncpg's client shows the argument it cannot encode
-    (``invalid input for query argument $9: 's3cr3t-token\\ud800' ...``),
-    and the server's error the JSON text it could not take, in its context.
-    An event's insert and its rewrite so refused raise the store's
-    ``ValueError`` (``values_withheld``), naming the column where the
-    driver names one and the SQLSTATE, never the value, nothing of the
-    driver's error kept; nothing is written."""
+    (``invalid input for query argument $16: 2147487890 (value out of int32
+    range)``). An event's insert and its rewrite so refused raise the
+    store's ``ValueError`` (``values_withheld``), naming the column and the
+    SQLSTATE, never the value, nothing of the driver's error kept; nothing
+    is written. A U+0000 or a lone surrogate, which the driver refused too,
+    every store now refuses before it (``test_store_binding_contract.py::
+    test_a_text_a_store_cannot_keep_is_never_written``)."""
     await store.create_room(Room(id="r1"))
     kept = await store.add_event_auto_index("r1", _make_event())
+    refusal = "an event's chain_depth holds a value the database refuses (22000)"
     errors: list[BaseException] = []
     for write in (
-        lambda: store.add_event_auto_index("r1", change(_make_event())),
-        lambda: store.update_event(change(kept.model_copy(deep=True))),
+        lambda: store.add_event_auto_index(
+            "r1", _make_event().model_copy(update={"chain_depth": _REFUSED_DEPTH})
+        ),
+        lambda: store.update_event(kept.model_copy(update={"chain_depth": _REFUSED_DEPTH})),
     ):
         with pytest.raises(ValueError) as raised:
             await write()
         errors.append(raised.value)
     assert [str(error) for error in errors] == [refusal, refusal]
     shown = "".join("".join(traceback.format_exception(error)) for error in errors)
-    assert _SECRET not in shown
+    assert str(_REFUSED_DEPTH) not in shown
     assert [error.__context__ for error in errors] == [None, None]
     assert await store.list_events("r1") == [kept]
 

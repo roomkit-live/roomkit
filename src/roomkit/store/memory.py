@@ -47,7 +47,7 @@ from roomkit.store.base import (
     participant_missing,
     participant_names,
     reached_as,
-    refuse_mistyped,
+    refuse_unwritable,
     room_holds,
     room_taken,
     sender_names,
@@ -488,7 +488,7 @@ class InMemoryStore(ConversationStore):
         # object it passed must not reach the log. One deep copy per write
         # is what lets every read share the stored object instead of paying
         # a deep copy per event per read.
-        refuse_mistyped(event)
+        refuse_unwritable(event)
         event = json_formed(event)
         self._refuse_taken_key(event.room_id, event)
         self._refuse_held_index(event)
@@ -557,7 +557,7 @@ class InMemoryStore(ConversationStore):
         return self._events.get(event_id)
 
     async def update_event(self, event: RoomEvent) -> RoomEvent:
-        refuse_mistyped(event)
+        refuse_unwritable(event)
         event = json_formed(event)
         # The event is rewritten in the room that holds it: one naming
         # another room is not that room's (RFC §14.3).
@@ -616,7 +616,7 @@ class InMemoryStore(ConversationStore):
         return event.model_copy(update={"delivery_results": stored.delivery_results})
 
     async def write_change_target(self, room_id: str, target: RoomEvent) -> None:
-        refuse_mistyped(target)
+        refuse_unwritable(target)
         target = json_formed(target)
         async with self._lock_for(room_id):
             stored = self._events.get(target.id)
@@ -827,7 +827,7 @@ class InMemoryStore(ConversationStore):
 
     async def add_event_auto_index(self, room_id: str, event: RoomEvent) -> RoomEvent:
         """Atomically reserve the room's next monotonic index and append."""
-        refuse_mistyped(event)
+        refuse_unwritable(event)
         event = json_formed(event)
         async with self._lock_for(room_id):
             self._refuse_taken_key(room_id, event)
@@ -857,7 +857,7 @@ class InMemoryStore(ConversationStore):
         is written in it, or the whole commit fails when the room no longer
         holds it. Only an *activity* commit moves ``last_activity_at`` and
         resumes a PAUSED room (RFC §5.1)."""
-        refuse_mistyped(event, target)
+        refuse_unwritable(event, target)
         event = json_formed(event)
         target = json_formed(target)
         async with self._lock_for(room_id):
