@@ -510,10 +510,14 @@ class InMemoryStore(ConversationStore):
         event = json_formed(event)
         if event.id not in self._events:
             raise target_gone(event)
+        return self._rewrite(event)
+
+    def _rewrite(self, event: RoomEvent) -> RoomEvent:
+        """Write *event* over its stored row (:meth:`_rewritten`). A rewrite
+        that moves the event's index keeps the room's next index past it, as
+        SQLite's does: every index held stays below it (RFC §8.1)."""
         event = self._rewritten(event)
         self._events[event.id] = event
-        # A rewrite that moves the event's index keeps the room's next index
-        # past it, as SQLite's does: every index held stays below it.
         self._next_event_index[event.room_id] = max(
             self._next_event_index.get(event.room_id, 0), event.index + 1
         )
@@ -536,7 +540,7 @@ class InMemoryStore(ConversationStore):
             stored = self._events.get(target.id)
             if stored is None or stored.room_id != room_id:
                 raise target_gone(target)
-            self._events[target.id] = self._rewritten(target)
+            self._rewrite(target)
             if is_marked_deleted(target):
                 self._mark_edits_deleted_now(room_id, target.id)
 
@@ -779,7 +783,7 @@ class InMemoryStore(ConversationStore):
                 stored = self._events.get(target.id)
                 if stored is None or stored.room_id != room_id:
                     raise target_gone(target)
-                self._events[target.id] = self._rewritten(target)
+                self._rewrite(target)
             if target is not None and deletes_edits(event, target):
                 self._mark_edits_deleted_now(room_id, target.id)
             events = self._room_events.setdefault(room_id, [])

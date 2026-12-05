@@ -235,33 +235,53 @@ async def _execute_insert(conn: Any, event: RoomEvent) -> None:
     )
 
 
-async def _update_event_row(conn: Any, event: RoomEvent, *, room_id: str | None = None) -> bool:
-    """Rewrite *event*'s stored row on *conn*, in *room_id* when one is
-    named; whether a row was written. Shared by ``update_event`` and the
-    target a change's commit writes (RFC §14.3). The stored delivery
-    results stay: only ``record_delivery_results`` writes them (RFC
-    §10.3)."""
+async def _update_event_row(conn: Any, event: RoomEvent, *, room_id: str) -> bool:
+    """Rewrite *event*'s stored row in *room_id* on *conn*, whose caller
+    holds that room first (:func:`_hold_room_first`, the order of a commit and
+    a deletion); whether a row was written. Shared by ``update_event`` and the
+    target a change's commit writes (RFC §14.3). The whole record is written,
+    as the other stores write it (RFC §14.1), but its room, which the row
+    keeps; an index it moves the event to is held like any other (RFC §8.1),
+    the room's sequence moved past it. The stored delivery results stay:
+    only ``record_delivery_results`` writes them (RFC §10.3)."""
     status = await conn.execute(
-        "UPDATE events SET content=$2, status=$3, visibility=$4,"
-        " metadata=$5, idempotency_key=$6, blocked_by=$7,"
-        " source_channel_id=$8, source_channel_type=$9,"
-        " source_participant_id=$10, source_provider=$11, source_extra=$12"
-        " WHERE id=$1 AND ($13::text IS NULL OR room_id = $13)",
+        "UPDATE events SET type=$2, content=$3, source_channel_id=$4,"
+        " source_channel_type=$5, source_direction=$6, source_participant_id=$7,"
+        " source_provider=$8, source_extra=$9, status=$10, visibility=$11,"
+        " addressed_to=$12, response_visibility=$13, index=$14, chain_depth=$15,"
+        " correlation_id=$16, parent_event_id=$17, idempotency_key=$18,"
+        " blocked_by=$19, metadata=$20, channel_data=$21, created_at=$22,"
+        " responds_to=$23"
+        " WHERE id=$1 AND room_id = $24",
         event.id,
+        event.type.value,
         event.content.model_dump(mode="json"),
-        event.status.value,
-        event.visibility,
-        event.metadata,
-        event.idempotency_key,
-        event.blocked_by,
         event.source.channel_id,
         event.source.channel_type.value,
+        event.source.direction.value,
         event.source.participant_id,
         event.source.provider,
         _source_extra(event.source),
+        event.status.value,
+        event.visibility,
+        event.addressed_to,
+        event.response_visibility,
+        event.index,
+        event.chain_depth,
+        event.correlation_id,
+        event.parent_event_id,
+        event.idempotency_key,
+        event.blocked_by,
+        event.metadata,
+        event.channel_data.model_dump(mode="json"),
+        event.created_at,
+        event.responds_to,
         room_id,
     )
-    return status != "UPDATE 0"
+    if status == "UPDATE 0":
+        return False
+    await _observe_event_index(conn, room_id, event.index)
+    return True
 
 
 async def _insert_participant(conn: Any, participant: Participant) -> None:
@@ -1397,9 +1417,12 @@ class PostgresStore(ConversationStore):
     async def update_event(self, event: RoomEvent) -> RoomEvent:
         refuse_mistyped(event)
         event = json_formed(event)
+        # In one transaction, the event's room held first, then its row and
+        # the room's sequence: the order of a commit and a deletion.
         with self._query_span("update_event", "events"):
-            async with self._acquire() as conn:
-                if not await _update_event_row(conn, event):
+            async with self._acquire() as conn, conn.transaction():
+                held = await _hold_room_first(conn, event.room_id)
+                if not held or not await _update_event_row(conn, event, room_id=event.room_id):
                     raise target_gone(event)
         return event
 

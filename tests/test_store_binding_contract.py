@@ -29,12 +29,19 @@ from roomkit.core.inbound_router import DefaultInboundRoomRouter
 from roomkit.models.channel import ChannelBinding, RateLimit, RetryPolicy
 from roomkit.models.enums import (
     ChannelType,
+    EventDirection,
     EventStatus,
     EventType,
     ParticipantStatus,
     RoomStatus,
 )
-from roomkit.models.event import DeleteContent, EditContent, RoomEvent, TextContent
+from roomkit.models.event import (
+    ChannelData,
+    DeleteContent,
+    EditContent,
+    RoomEvent,
+    TextContent,
+)
 from roomkit.models.participant import Participant
 from roomkit.models.room import Room
 from roomkit.models.store_filter import EventFilter, RoomFilter
@@ -934,6 +941,61 @@ async def test_only_a_delivery_record_writes_the_results(
         assert rewritten.delivery_results == results
     finally:
         await contract_store.delete_room(room.id)
+
+
+# Each member of the record a rewrite writes, with the value it writes over
+# the one committed: every member but the id, the room and the delivery
+# results.
+_REWRITTEN: dict[str, Any] = {
+    "type": EventType.SYSTEM,
+    "index": 7,
+    "channel_data": ChannelData(
+        provider="carrier", external_id="ext-2", thread_id="thread-2", extra={"k": "v"}
+    ),
+    "addressed_to": ["agent-a", "agent-b"],
+    "correlation_id": "corr-2",
+    "chain_depth": 3,
+    "response_visibility": "agent-a",
+    "created_at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC),
+}
+
+
+@pytest.mark.parametrize("door", ["update_event", "a change's target", "a target written alone"])
+async def test_a_rewrite_writes_the_whole_record(
+    contract_store: ConversationStore, door: str
+) -> None:
+    """RFC §14.1, §14.3: a rewrite of an event's row, ``update_event`` or a
+    change's target, writes the whole record, its source's direction, its
+    channel data, its links and its index among it; only the delivery
+    results stay. The index it moves the event to is held like any other
+    (RFC §8.1): the room's next event comes past it."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        target = await store.commit_event(room.id, make_event(room_id=room.id, body="v1"))
+        other = await store.commit_event(room.id, make_event(room_id=room.id, body="other"))
+        source = target.source.model_copy(update={"direction": EventDirection.OUTBOUND})
+        members = {
+            **_REWRITTEN,
+            "source": source,
+            "responds_to": other.id,
+            "parent_event_id": other.id,
+        }
+        if door == "update_event":
+            await store.update_event(target.model_copy(update=members))
+        elif door == "a change's target":
+            edit, edited = _edit_of(target, "v2")
+            await store.commit_event(room.id, edit, target=edited.model_copy(update=members))
+        else:
+            await store.write_change_target(room.id, target.model_copy(update=members))
+
+        stored = await store.get_event(target.id)
+        later = await store.commit_event(room.id, make_event(room_id=room.id, body="later"))
+        assert stored is not None
+        assert {name: getattr(stored, name) for name in members} == members
+        assert later.index > members["index"]
+    finally:
+        await store.delete_room(room.id)
 
 
 async def test_a_delete_marks_its_target_s_edits_deleted(
