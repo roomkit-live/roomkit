@@ -61,6 +61,7 @@ async def test_unbind_mid_utterance_forgets_the_speech_state() -> None:
     # playback (RFC §12.6).
     with channel._state_lock:
         channel._barge_in_energy_count[session.id] = 2
+        channel._barge_in_energy_audio_us[session.id] = 40_000
         channel._suppressed_sessions.add(session.id)
         channel._queueing_sessions.add(session.id)
         channel._queued_speech[session.id] = [(_FRAME, None)]
@@ -69,6 +70,7 @@ async def test_unbind_mid_utterance_forgets_the_speech_state() -> None:
 
     assert session.id not in channel._speech_started_at
     assert session.id not in channel._barge_in_energy_count
+    assert session.id not in channel._barge_in_energy_audio_us
     assert session.id not in channel._suppressed_sessions
     assert session.id not in channel._queueing_sessions
     assert session.id not in channel._queued_speech

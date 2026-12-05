@@ -445,6 +445,7 @@ class VoiceChannel(
         self._continuous_stt = False
         # Post-denoiser energy barge-in state (continuous STT mode, per-session)
         self._barge_in_energy_count: dict[str, int] = {}
+        self._barge_in_energy_audio_us: dict[str, int] = {}
         # Timestamp of last TTS playback end per session (for echo diagnostics)
         self._last_tts_ended_at: dict[str, float] = {}
         # Track scheduled fire-and-forget tasks for clean shutdown
@@ -1582,6 +1583,7 @@ class VoiceChannel(
         self._session_played_ms.pop(session_id, None)
         self._speech_started_at.pop(session_id, None)
         self._barge_in_energy_count.pop(session_id, None)
+        self._barge_in_energy_audio_us.pop(session_id, None)
         self._suppressed_sessions.discard(session_id)
         self._queueing_sessions.discard(session_id)
         self._queued_speech.pop(session_id, None)

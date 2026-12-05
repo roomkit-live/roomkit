@@ -311,3 +311,29 @@ class TestContinuousMode:
 
         assert seen["barge_in"] == []
         assert len(seen["backchannel"]) == 1
+
+    @pytest.mark.parametrize("stall_ms", [0, 300], ids=["in real time", "after a stall"])
+    async def test_a_run_lasts_the_audio_of_its_frames(
+        self, clock: VirtualClock, stall_ms: int
+    ) -> None:
+        """An energy run's speech is the audio its frames carry, not the time
+        they took to arrive: the frames a stalled loop held up come in a
+        burst, and the stall is no speech (RMK-2575)."""
+        stt = _ScriptedSTT()
+        kit, channel, session, backend, seen = await _room(stt, vad=False, transcript_wait_ms=200)
+
+        # "uh-huh" said in real time, a frame each 20 ms, in runs of 100 ms
+        # between pauses. The loop stalls after the first frame; what was
+        # said meanwhile is read at once when it resumes.
+        read_ms = 0
+        for i in range(16):
+            at = max(20 * i, stall_ms) if i else 0
+            if at > read_ms:
+                await clock.advance(at - read_ms)
+                read_ms = at
+            await backend.simulate_audio_received(session, _QUIET if i % 6 == 5 else _LOUD)
+        await stt.say("uh-huh")
+        await _closed(kit, channel)
+
+        assert len(seen["backchannel"]) == 1
+        assert seen["barge_in"] == []

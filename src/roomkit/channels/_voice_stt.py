@@ -114,6 +114,12 @@ stream's service may refuse (Meta: 7 s at once), and speech older than this is
 past answering anyway."""
 
 
+def _frame_us(frame: AudioFrame) -> int:
+    """Microseconds of audio in *frame*."""
+    per_second = frame.sample_width * frame.channels * frame.sample_rate
+    return round(len(frame.data) * 1_000_000 / per_second)
+
+
 def _duration(chunk: AudioChunk) -> float:
     """Seconds of 16-bit PCM in ``chunk``."""
     return len(chunk.data) / (2 * max(chunk.channels, 1) * chunk.sample_rate)
@@ -201,6 +207,7 @@ class STTHost(Protocol):
         _pending_audio: Accumulated raw audio per session for audio-native turn detectors.
         _debug_frame_count: Counter for RMS debug logging.
         _barge_in_energy_count: Consecutive high-energy frame count per session.
+        _barge_in_energy_audio_us: Audio of those frames per session (microseconds).
         _scheduled_tasks: Set of background tasks for lifecycle management.
         _state_lock: Threading lock protecting shared mutable state.
         _interruption_handler: Strategy for handling barge-in interruptions.
@@ -228,6 +235,7 @@ class STTHost(Protocol):
     _pending_audio: dict[str, bytearray]
     _debug_frame_count: int
     _barge_in_energy_count: dict[str, int]
+    _barge_in_energy_audio_us: dict[str, int]
     _speech_started_at: dict[str, float]
     _burst_words: dict[str, str]
     _burst_backchannel: dict[str, str]
@@ -271,6 +279,7 @@ class VoiceSTTMixin:
     _pending_audio: dict[str, bytearray]
     _debug_frame_count: int
     _barge_in_energy_count: dict[str, int]
+    _barge_in_energy_audio_us: dict[str, int]
     _speech_started_at: dict[str, float]
     _burst_words: dict[str, str]
     _burst_backchannel: dict[str, str]
@@ -564,17 +573,19 @@ class VoiceSTTMixin:
                 self._barge_in_energy_count[session.id] = (
                     self._barge_in_energy_count.get(session.id, 0) + 1
                 )
-                # Onset of this run of above-threshold frames: what a
-                # duration-based strategy measures against (RFC §12.6).
-                self._speech_started_at.setdefault(session.id, _clock.monotonic())
+                # The run's sustained speech, what a duration-based strategy
+                # measures (RFC §12.3.13, §12.6): the audio of its frames, not
+                # the time they took to arrive. Frames held up by a stalled
+                # loop come in a burst; their wait is no speech.
+                run_us = self._barge_in_energy_audio_us.get(session.id, 0)
+                self._barge_in_energy_audio_us[session.id] = run_us + _frame_us(frame)
             else:
-                self._barge_in_energy_count[session.id] = 0
-                self._speech_started_at.pop(session.id, None)
+                self._end_energy_run(session.id)
 
             triggered = (
                 self._barge_in_energy_count.get(session.id, 0) >= self._BARGE_IN_FRAMES_REQUIRED
             )
-            started_at = self._speech_started_at.get(session.id)
+            audio_us = self._barge_in_energy_audio_us.get(session.id, 0)
             binding_info = self._session_bindings.get(session.id)
 
         if not triggered:
@@ -587,9 +598,7 @@ class VoiceSTTMixin:
             # CONFIRMED gets a real duration here instead of a constant 0 —
             # and the counter is NOT reset while a strategy is still waiting
             # for the speech to sustain, or it could never reach its minimum.
-            speech_duration_ms = (
-                int((_clock.monotonic() - started_at) * 1000) if started_at is not None else 0
-            )
+            speech_duration_ms = audio_us // 1000
             # The words the STT heard in this burst decide under SEMANTIC; an
             # acknowledgement is not cut for running long (RFC §12.3.13). An
             # echo verdict past its grace is dropped first, its words with it.
@@ -628,6 +637,11 @@ class VoiceSTTMixin:
                 self._handle_barge_in(session, playback, room_id),
                 name=f"energy_barge_in:{session.id}",
             )
+
+    def _end_energy_run(self, session_id: str) -> None:
+        """Forget the run of loud frames under way (under ``_state_lock``)."""
+        self._barge_in_energy_count[session_id] = 0
+        self._barge_in_energy_audio_us.pop(session_id, None)
 
     def _note_burst_words(self, session_id: str, text: str) -> None:
         """Keep the latest words of the utterance under way (continuous mode).
@@ -823,7 +837,7 @@ class VoiceSTTMixin:
                 self._check_energy_barge_in(session, frame, playback)
         elif self._barge_in_energy_count.get(session.id, 0) > 0:
             with self._state_lock:
-                self._barge_in_energy_count[session.id] = 0
+                self._end_energy_run(session.id)
 
         stream_state = self._stt_streams.get(session.id)
         if stream_state is None or stream_state.cancelled:
