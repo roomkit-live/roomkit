@@ -61,9 +61,11 @@ class InterruptionConfig:
     """Optional backchannel detector for SEMANTIC strategy."""
 
     transcript_wait_ms: int = 1000
-    """SEMANTIC: how long speech a streaming STT is transcribing may run
-    without words before it is judged on duration alone (RFC §12.3.13). The
-    wait is ``max(min_speech_ms, transcript_wait_ms)``."""
+    """How much sustained speech (ms) a streaming STT is transcribing may
+    last without words before it is judged on its duration alone (RFC
+    §12.3.13): under SEMANTIC, whose wait is ``max(min_speech_ms,
+    transcript_wait_ms)``, and, while the echo guard is open, under any
+    strategy for a run of loud audio in continuous mode."""
 
     echo_guard_ms: int = 6000
     """While a session has played less than this much response audio in all
