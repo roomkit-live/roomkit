@@ -66,7 +66,8 @@ def test_a_text_is_masked_as_the_rule_reads_it(text: str, masked: str) -> None:
 # Each took seconds as a regular expression, the square of its length
 # (RMK-2525): a run of a scheme's signs no "://" ends, "netloc '" repeated
 # on a line the refusal's words do not end, and a quote then escaped quotes
-# no quote closes.
+# no quote closes. The bound leaves room for a loaded runner: each took
+# 2 s or more before, milliseconds after.
 @pytest.mark.wallclock
 @pytest.mark.parametrize(
     "text",
@@ -76,4 +77,4 @@ def test_a_text_is_masked_as_the_rule_reads_it(text: str, masked: str) -> None:
 def test_a_long_text_is_masked_in_a_time_its_length_bounds(text: str) -> None:
     started = time.perf_counter()
     assert said(text) == text
-    assert time.perf_counter() - started < 0.5
+    assert time.perf_counter() - started < 1.0
