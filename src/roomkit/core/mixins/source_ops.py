@@ -28,6 +28,9 @@ class SourceOpsHost(Protocol):
         _source_announcers: Each channel's announcer of a source's news and
             end (:class:`_ConnectionAnnouncer`): the attached source's, or,
             while its end is told, the source's last attached there.
+        _unwinding_runs: By source object (its ``id``), its run a detach
+            from that run's own code took back and could not end, until it
+            ends: the source's next run starts after it.
         _shutdown_callers: The callers of the kit's ``close()``: a source's
             news waits for no news a ``close()`` is called from under.
 
@@ -38,6 +41,7 @@ class SourceOpsHost(Protocol):
     _sources: dict[str, SourceProvider]
     _source_tasks: dict[str, asyncio.Task[None]]
     _source_announcers: dict[str, _ConnectionAnnouncer]
+    _unwinding_runs: dict[int, asyncio.Task[None]]
     _shutdown_callers: Callers
     _closed: bool
 
@@ -60,6 +64,7 @@ class SourceOpsMixin(HelpersMixin):
     _sources: dict[str, SourceProvider]
     _source_tasks: dict[str, asyncio.Task[None]]
     _source_announcers: dict[str, _ConnectionAnnouncer]
+    _unwinding_runs: dict[int, asyncio.Task[None]]
     _shutdown_callers: Callers
     _closed: bool
 
@@ -167,11 +172,17 @@ class SourceOpsMixin(HelpersMixin):
                 return await self.process_inbound(msg)
 
         before = self._source_announcers.get(channel_id)
+        # A run of this same source a detach from its own code took back may
+        # still be unwinding: this attachment's run starts once it ended,
+        # and listens to the source from then on (RMK-2514).
+        unwinding = self._unwinding_runs.get(id(source))
         self._sources[channel_id] = source
-        announcer = self._announce_connections(channel_id, source)
+        announcer = self._announce_connections(channel_id, source, listens=unwinding is None)
         restarts = _Restarts(restart_delay, max_restart_delay, max_restart_attempts)
         self._source_tasks[channel_id] = asyncio.create_task(
-            self._run_source(channel_id, source, emit, announcer, auto_restart, restarts, logger),
+            self._run_source(
+                channel_id, source, emit, announcer, auto_restart, restarts, logger, unwinding
+            ),
             name=f"source:{channel_id}",
         )
         if before is None or not before.end_to_follow():
@@ -213,7 +224,7 @@ class SourceOpsMixin(HelpersMixin):
             announcer.attachment_told()
 
     def _announce_connections(
-        self, channel_id: str, source: SourceProvider
+        self, channel_id: str, source: SourceProvider, *, listens: bool = True
     ) -> _ConnectionAnnouncer:
         """The announcer of *source*, attached to *channel_id* by the
         current task: it emits ``source_connected`` and
@@ -222,10 +233,11 @@ class SourceOpsMixin(HelpersMixin):
         :class:`~roomkit.sources.base.BaseSourceProvider` tells through
         ``_set_status``. A source on the bare interface tells none, and is
         announced neither way; its end waits for its attachment all the
-        same."""
+        same. Without *listens*, the source's run listens to it once it
+        starts (:meth:`_after_its_last_run`)."""
         announcer = _ConnectionAnnouncer(self, channel_id, source)
         self._source_announcers[channel_id] = announcer
-        if isinstance(source, BaseSourceProvider):
+        if listens and isinstance(source, BaseSourceProvider):
             source._watch_status(announcer)
         return announcer
 
@@ -269,10 +281,27 @@ class SourceOpsMixin(HelpersMixin):
         try:
             await self._stop_source(channel_id, source, task)
         finally:
+            self._note_unwinding(source, task)
             # Told after the news being told, from a task the detach does not
             # wait for: a handler of that news may need what the detacher
             # holds, its room's lock or the app's own (RMK-2195).
             self._tell_end(channel_id, source, announcer)
+
+    def _note_unwinding(self, source: SourceProvider, task: asyncio.Task[None] | None) -> None:
+        """*source*'s run *task*, which a detach called from that run's own
+        code could not end, ends on its own, its stop seen: the source's
+        next run starts after it, so that the two never run at once on the
+        one source (RMK-2514)."""
+        if task is None or task.done():
+            return
+        key = id(source)
+        self._unwinding_runs[key] = task
+
+        def ended(done: asyncio.Task[None]) -> None:
+            if self._unwinding_runs.get(key) is done:
+                del self._unwinding_runs[key]
+
+        task.add_done_callback(ended)
 
     async def _detach_source_as_kit_closes(self, channel_id: str) -> None:
         """The close's detach of the source on *channel_id*, unless the kit
@@ -309,11 +338,14 @@ class SourceOpsMixin(HelpersMixin):
         auto_restart: bool,
         restarts: _Restarts,
         logger: logging.Logger,
+        unwinding: asyncio.Task[None] | None = None,
     ) -> None:
         """Run *source*, started again after each failure with
         *auto_restart*, until *restarts* are spent: a ``start()`` that
         returns ends the source. A failure is announced after the end of
-        the connection it cut, if one was announced (RFC §8.2)."""
+        the connection it cut, if one was announced (RFC §8.2). The run of
+        the source a detach left *unwinding* ends first."""
+        await self._after_its_last_run(source, announcer, unwinding)
         while True:
             connections = announcer.connections
             reports = _status_reports(source)
@@ -324,7 +356,7 @@ class SourceOpsMixin(HelpersMixin):
                 logger.debug("Source %s cancelled", source.name)
                 raise
             except Exception as e:
-                if self._run_is_over(channel_id, source):
+                if self._run_is_over(channel_id):
                     # A closing kit refuses what the source sends, and
                     # restarts nothing (RFC §12.10.4); a detach took the
                     # source back, its stop the likely cause (RMK-2507).
@@ -354,17 +386,34 @@ class SourceOpsMixin(HelpersMixin):
                     f"/{restarts.max_attempts}" if restarts.max_attempts else "",
                 )
                 await asyncio.sleep(delay)
-                if self._run_is_over(channel_id, source):
+                if self._run_is_over(channel_id):
                     return
             else:
                 logger.info("Source %s stopped cleanly", source.name)
                 self._let_ended_source_go(channel_id, source)
                 return
 
-    def _run_is_over(self, channel_id: str, source: SourceProvider) -> bool:
-        """Whether *source* runs no more: the kit closes, or a detach,
-        from its run's own code too, took it back from *channel_id*."""
-        return self._closed or self._sources.get(channel_id) is not source
+    async def _after_its_last_run(
+        self,
+        source: SourceProvider,
+        announcer: _ConnectionAnnouncer,
+        unwinding: asyncio.Task[None] | None,
+    ) -> None:
+        """Wait for the run of *source* a detach left *unwinding*, then
+        listen to the source with *announcer*: the old run's last statuses
+        are no news of this attachment (RMK-2514)."""
+        if unwinding is None:
+            return
+        await asyncio.wait({unwinding})
+        if isinstance(source, BaseSourceProvider):
+            source._watch_status(announcer)
+
+    def _run_is_over(self, channel_id: str) -> bool:
+        """Whether the current run, the runner task of *channel_id*'s
+        source, runs no more: the kit closes, or a detach, from its run's
+        own code too, took it back, the same source attached there again
+        since included (RMK-2514)."""
+        return self._closed or self._source_tasks.get(channel_id) is not asyncio.current_task()
 
     async def _give_source_up(
         self,
@@ -386,8 +435,8 @@ class SourceOpsMixin(HelpersMixin):
         """*source*'s start() returned on its own: the kit lets it go, and
         tells its end as a detach does (RFC §8.2, RMK-2395). A start() that
         a detach or the close ended is theirs to tell: they took the source
-        back first."""
-        if self._sources.get(channel_id) is not source:
+        back first, the same source attached again since included."""
+        if self._source_tasks.get(channel_id) is not asyncio.current_task():
             return
         del self._sources[channel_id]
         self._source_tasks.pop(channel_id, None)

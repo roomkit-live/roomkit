@@ -558,6 +558,7 @@ class RoomKit(
         self._sources: dict[str, SourceProvider] = {}
         self._source_tasks: dict[str, asyncio.Task[None]] = {}
         self._source_announcers: dict[str, _ConnectionAnnouncer] = {}
+        self._unwinding_runs: dict[int, asyncio.Task[None]] = {}
         # Voice support
         self._stt = stt
         self._tts = tts

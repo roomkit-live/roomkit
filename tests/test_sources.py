@@ -341,6 +341,41 @@ class _FailsOnceStopped(BaseSourceProvider):
         raise RuntimeError("the connection closed under the run")
 
 
+class _RestartsItself(BaseSourceProvider):
+    """Its first run calls ``restart`` (a detach, then an attach of this
+    same object, as a "/restart" command its emit would run), then ends as
+    *outcome* says: it ``waits`` to be stopped, ``raises`` as a run whose
+    connection the stop closed, or ``returns``. ``starts`` counts its
+    starts, ``most`` the most runs it had at once."""
+
+    def __init__(self, outcome: str) -> None:
+        super().__init__()
+        self.outcome = outcome
+        self.restart: Callable[[], Awaitable[None]] | None = None
+        self.starts = self.running = self.most = 0
+
+    @property
+    def name(self) -> str:
+        return "restarts-itself"
+
+    async def start(self, emit: EmitCallback) -> None:
+        self.starts += 1
+        self.running += 1
+        self.most = max(self.most, self.running)
+        try:
+            self._reset_stop()
+            self._set_status(SourceStatus.CONNECTED)
+            if self.starts == 1 and self.restart is not None:
+                await self.restart()
+                if self.outcome == "raises":
+                    raise RuntimeError("the connection closed under the run")
+                if self.outcome == "returns":
+                    return
+            await self._stop_event.wait()
+        finally:
+            self.running -= 1
+
+
 class _Burst(BaseSourceProvider):
     """Emits *count* messages at once, then waits to be stopped."""
 
@@ -600,6 +635,63 @@ class TestDetachSource:
         assert (source.starts, source.status, clock.delays) == (1, SourceStatus.STOPPED, [])
         assert run.done()
         assert [r for r in caplog.records if r.levelno >= logging.ERROR] == []
+
+    @pytest.mark.parametrize("outcome", ["waits", "raises", "returns"])
+    async def test_a_source_attached_again_from_its_own_run_is_run_once(
+        self, outcome: str, clock: _Clock
+    ) -> None:
+        # RMK-2514: a source's run detaches it, then attaches the same
+        # object again (a "/restart" command its emit runs). The old run
+        # is over with the detach, whatever it does next, and the new
+        # attachment's run starts once it ended: the source runs once at a
+        # time, stays attached and listed, and no failure is reported. The
+        # kit took the old run for the new attachment's: the new run's
+        # start re-armed the stop the old one waited on, both running until
+        # the close ("waits"); the old run's failure was reported and
+        # restarted ("raises"); the old run's return let the new attachment
+        # go, its run outliving the close ("returns").
+        kit = RoomKit()
+        source = _RestartsItself(outcome)
+        events: list[str] = []
+
+        async def restart() -> None:
+            await until(lambda: "connected" in events)
+            await kit.detach_source("ch1")
+            await kit.attach_source("ch1", source, restart_delay=0.01)
+
+        source.restart = restart
+        for name in ("attached", "connected", "disconnected", "detached", "error"):
+
+            @kit.on(f"source_{name}")
+            async def record(event) -> None:
+                events.append(event.type.removeprefix("source_"))
+
+        try:
+            await kit.attach_source("ch1", source, restart_delay=0.01)
+            first = kit._source_tasks["ch1"]
+            await until(lambda: source.starts >= 2)
+            for _ in range(50):
+                await asyncio.sleep(0)
+            second = kit._source_tasks.get("ch1")
+            listed, seen = kit.list_sources(), list(events)
+        finally:
+            await kit.close()
+
+        assert seen == [
+            "attached",
+            "connected",
+            "disconnected",
+            "detached",
+            "attached",
+            "connected",
+        ]
+        assert (listed, source.starts, source.most, clock.delays) == (
+            {"ch1": SourceStatus.CONNECTED},
+            2,
+            1,
+            [],
+        )
+        assert first.done() and second is not None and second.done()
 
 
 class TestKitSourceHealth:
