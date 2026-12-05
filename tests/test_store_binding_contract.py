@@ -1569,9 +1569,11 @@ async def test_a_key_its_channel_holds_refuses_another_event(
     direct commit of another event under a key its channel holds in the room
     raises ``IdempotencyKeyTakenError``, nothing written, a change's target
     included, and so does its insert through ``add_event`` or
-    ``add_event_auto_index``. A second commit of the event itself is the
+    ``add_event_auto_index``, ``add_event`` at the index the key's holder
+    holds too (RMK-2560). A second commit of the event itself is the
     database's refusal of a held id, as it was: a caller catches the
-    driver's own error."""
+    driver's own error, and so is a second add of a stored event under the
+    key and at the index another event holds."""
     room = await contract_store.create_room(Room(id=uuid4().hex))
     try:
         first = await contract_store.commit_event(
@@ -1595,6 +1597,8 @@ async def test_a_key_its_channel_holds_refuses_another_event(
             await contract_store.add_event(inserted)
         with pytest.raises(IdempotencyKeyTakenError):
             await contract_store.add_event_auto_index(room.id, inserted)
+        with pytest.raises(IdempotencyKeyTakenError):
+            await contract_store.add_event(inserted.model_copy(update={"index": first.index}))
         assert await contract_store.get_event(inserted.id) is None
         held = await contract_store.get_event_by_idempotency_key(room.id, "k", channel_id="sms")
         assert held is not None and held.id == first.id
@@ -1604,6 +1608,10 @@ async def test_a_key_its_channel_holds_refuses_another_event(
         if refusal is not None:
             with pytest.raises(refusal):
                 await contract_store.commit_event(room.id, first)
+            with pytest.raises(refusal):
+                await contract_store.add_event(
+                    target.model_copy(update={"idempotency_key": "k", "index": first.index})
+                )
     finally:
         await contract_store.delete_room(room.id)
 

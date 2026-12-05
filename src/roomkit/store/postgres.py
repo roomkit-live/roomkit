@@ -297,31 +297,42 @@ async def _execute_insert(conn: Any, event: RoomEvent) -> None:
     )
 
 
-# The values the read of a rewrite's held key sends, in their parameters'
-# order: what a refusal of one names in place of the value.
+# The values the read of a held key sends, in their parameters' order: what
+# a refusal of one names in place of the value.
 _HELD_KEY_COLUMNS = ("room_id", "source_channel_id", "idempotency_key", "id")
+
+# The read of a key held by another event for a rewrite: of a row its room
+# holds, a row it does not hold left to the update, read as gone first.
+_HELD_KEY_OF_A_REWRITE = (
+    "SELECT 1 FROM events WHERE room_id = $1 AND source_channel_id = $2"
+    " AND idempotency_key = $3 AND id <> $4"
+    " AND EXISTS (SELECT 1 FROM events WHERE id = $4 AND room_id = $1)"
+)
+
+# The read of a key held by another event for an add: of an id the store
+# does not hold, a held one left to the insert, a second write of the event
+# (:meth:`PostgresStore._a_held_id_as_such`).
+_HELD_KEY_OF_AN_ADD = (
+    "SELECT 1 FROM events WHERE room_id = $1 AND source_channel_id = $2"
+    " AND idempotency_key = $3 AND id <> $4"
+    " AND NOT EXISTS (SELECT 1 FROM events WHERE id = $4)"
+)
 
 
 async def _refuse_a_held_key(
-    conn: Any, event: RoomEvent, refused: type[Exception], *, room_id: str
+    conn: Any, event: RoomEvent, refused: type[Exception], *, room_id: str, read: str
 ) -> None:
-    """Refuse a rewrite of *event*'s row in *room_id* at a key its source
+    """Refuse a write of *event*'s row in *room_id* at a key its source
     channel holds there for another event (RFC §13.4), before the row is
     written: Postgres reports the first unique index the row violates, the
     room's index before the key's, where the other stores refuse the key
-    first. A row *room_id* does not hold is left to the update, which writes
-    nothing and is read as gone first."""
+    first. *read* is :data:`_HELD_KEY_OF_A_REWRITE` or
+    :data:`_HELD_KEY_OF_AN_ADD`."""
     if not event.idempotency_key:
         return
     with values_withheld("an event", refused, _HELD_KEY_COLUMNS):
         held = await conn.fetchval(
-            "SELECT 1 FROM events WHERE room_id = $1 AND source_channel_id = $2"
-            " AND idempotency_key = $3 AND id <> $4"
-            " AND EXISTS (SELECT 1 FROM events WHERE id = $4 AND room_id = $1)",
-            room_id,
-            event.source.channel_id,
-            event.idempotency_key,
-            event.id,
+            read, room_id, event.source.channel_id, event.idempotency_key, event.id
         )
     if held is not None:
         raise key_taken(event)
@@ -342,7 +353,7 @@ async def _update_event_row(
     (:func:`_insert_event`), the key first (:func:`_refuse_a_held_key`). A
     value the driver refuses, an error of *refused*, is raised without it
     (:func:`values_withheld`)."""
-    await _refuse_a_held_key(conn, event, refused, room_id=room_id)
+    await _refuse_a_held_key(conn, event, refused, room_id=room_id, read=_HELD_KEY_OF_A_REWRITE)
     try:
         with values_withheld("an event", refused, _UPDATE_COLUMNS):
             status = await _execute_update(conn, event, room_id)
@@ -1515,6 +1526,15 @@ class PostgresStore(ConversationStore):
                 self._acquire() as conn,
                 conn.transaction(),
             ):
+                # The key first, as the other stores refuse an event at an
+                # index and a key both held (RFC §13.4).
+                await _refuse_a_held_key(
+                    conn,
+                    event,
+                    self._asyncpg.DataError,
+                    room_id=event.room_id,
+                    read=_HELD_KEY_OF_AN_ADD,
+                )
                 await _observe_event_index(conn, event.room_id, event.index)
                 await _insert_event(conn, event, self._asyncpg.DataError)
         return event
