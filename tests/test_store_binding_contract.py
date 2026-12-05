@@ -7,13 +7,15 @@ import math
 import os
 import sqlite3
 from collections.abc import AsyncIterator
+from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
-from enum import Enum
+from enum import Enum, IntEnum, StrEnum
 from typing import Any
 from uuid import UUID, uuid4
 
 import pytest
+from pydantic import BaseModel
 
 from roomkit import InboundMessage, RoomKit
 from roomkit.channels import SMSChannel
@@ -1282,6 +1284,23 @@ async def test_an_event_at_a_held_index_is_refused(contract_store: ConversationS
         await contract_store.delete_room(room.id)
 
 
+class _Point(BaseModel):
+    x: float
+
+
+@dataclass
+class _Box:
+    size: float
+
+
+class _Shade(StrEnum):
+    RED = "red"
+
+
+class _Count(IntEnum):
+    THREE = 3
+
+
 class _Color(Enum):
     RED = "red"
 
@@ -1369,6 +1388,25 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         {"score": -math.inf},
         'channel data\'s key "extra" holds a non-finite number, which has no JSON form',
     ),
+    "metadata's NaN in a model": (
+        "event",
+        "metadata",
+        {"point": _Point(x=math.nan)},
+        "an event's metadata holds a non-finite number, which has no JSON form",
+    ),
+    "extra's infinity in a dataclass": (
+        "channel_data",
+        "extra",
+        {"box": [_Box(size=math.inf)]},
+        'channel data\'s key "extra" holds a non-finite number, which has no JSON form',
+    ),
+    "metadata's colliding key": (
+        "event",
+        "metadata",
+        {"inner": {1: "int", "1": "text"}},
+        "an event's metadata holds a key of type int that is another key in JSON,"
+        " which has no JSON form",
+    ),
 }
 
 
@@ -1388,9 +1426,11 @@ async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
     member that does not take it (no stored model checks an assignment) is
     refused by each write of an event: an add, an add at the next index, a
     commit, a commit's target, an update and a change's target written
-    alone. So is a value with no JSON form nested in metadata or channel
-    data's ``extra`` (§1.4), which the three stores kept, wrote as null or
-    refused with the value in their words. Each raises ``ValueError``
+    alone. So is a value with no faithful JSON form nested in metadata or
+    channel data's ``extra`` (§1.4): an object, NaN or an infinity at any
+    depth, a model's or a dataclass's field included, a key another key's
+    JSON form repeats. The three stores kept it, wrote it as null, kept one
+    of the keys or refused it with the value in their words. Each raises ``ValueError``
     naming the member, what it takes and the JSON type it got, never the
     value; nothing is written and no index taken. The words of a member are
     roomkit-rs's."""
@@ -1444,6 +1484,8 @@ _JSON_FORMS: dict[str, tuple[object, object]] = {
     "tuple": (("a", 1), ["a", 1]),
     "bytes": (b"raw", "raw"),
     "enum": (_Color.RED, "red"),
+    "text enum": (_Shade.RED, "red"),
+    "integer enum": (_Count.THREE, 3),
     "integer key": ({1: "x"}, {"1": "x"}),
     "nested": ({"a": {2: [("b",)]}}, {"a": {"2": [["b"]]}}),
 }
@@ -1502,8 +1544,9 @@ async def test_a_value_with_a_json_form_is_written_in_it(
                 found[door].append(returned.metadata["v"])
             if door not in rewrites:
                 found[door] += [read.channel_data.extra["v"], returned.channel_data.extra["v"]]
-        assert found == {
-            door: [written] * (1 + (door not in targets) + 2 * (door not in rewrites))
+        # By their repr: an enum member equals its value, and is no JSON value.
+        assert {door: repr(values) for door, values in found.items()} == {
+            door: repr([written] * (1 + (door not in targets) + 2 * (door not in rewrites)))
             for door in writes
         }
     finally:
