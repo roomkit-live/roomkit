@@ -40,8 +40,13 @@ from pydantic import ValidationError
 
 from roomkit.core._changes import is_deleted
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
-from roomkit.models._json_form import json_formed, json_formed_results
-from roomkit.models._time import in_utc_times
+from roomkit.models._json_form import (
+    json_formed,
+    json_formed_record,
+    json_formed_results,
+    json_formed_room_metadata,
+)
+from roomkit.models._time import in_utc
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventStatus, RoomStatus, VerificationStatus
 from roomkit.models.event import RoomEvent, ThreadSummary
@@ -201,7 +206,9 @@ CREATE VIRTUAL TABLE IF NOT EXISTS events_fts
 
 
 def _ts(value: datetime) -> float:
-    return value.timestamp()
+    """*value* as a column stores it, one without an offset read as UTC,
+    never as the machine's local time (RFC §1.4)."""
+    return in_utc(value).timestamp()
 
 
 def _fts_text(event: RoomEvent) -> str:
@@ -867,7 +874,7 @@ class SQLiteStore(ConversationStore):
         return await self._run(read)
 
     async def claim_voice_delivery(self, record: VoiceDeliveryRecord) -> VoiceDeliveryRecord:
-        record = in_utc_times(record)
+        record = json_formed_record(record)
         if record.outcome is not None:
             raise ValueError("A new claim must have no outcome")
 
@@ -1113,7 +1120,7 @@ class SQLiteStore(ConversationStore):
     # -- Room operations ---------------------------------------------------
 
     async def create_room(self, room: Room) -> Room:
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         return await self._run(self._x_create_room, room)
 
     def _x_create_room(self, room: Room) -> Room:
@@ -1148,7 +1155,7 @@ class SQLiteStore(ConversationStore):
         return self._row_to_room(row) if row is not None else None
 
     async def update_room(self, room: Room) -> Room:
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         return await self._run(self._x_update_room, room)
 
     def _x_update_room(self, room: Room) -> Room:
@@ -1164,7 +1171,7 @@ class SQLiteStore(ConversationStore):
         paused_at: datetime | None,
         last_activity_at: datetime | None,
     ) -> Room | None:
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         return await self._run(self._x_update_room_if, room, status, paused_at, last_activity_at)
 
     def _x_update_room_if(
@@ -1305,6 +1312,7 @@ class SQLiteStore(ConversationStore):
         *,
         unset: Any = (),
     ) -> Room | None:
+        patch = json_formed_room_metadata(patch)
         return await self._run(self._x_patch_room_metadata, room_id, patch, tuple(unset))
 
     def _x_patch_room_metadata(
@@ -2056,11 +2064,11 @@ class SQLiteStore(ConversationStore):
     # -- Binding operations ------------------------------------------------
 
     async def add_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        binding = in_utc_times(binding)
+        binding = json_formed_record(binding)
         return await self._run(self._x_put_binding, binding)
 
     async def update_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        binding = in_utc_times(binding)
+        binding = json_formed_record(binding)
         return await self._run(self._x_put_binding, binding)
 
     def _x_put_binding(self, binding: ChannelBinding) -> ChannelBinding:
@@ -2129,11 +2137,11 @@ class SQLiteStore(ConversationStore):
     # -- Participant operations --------------------------------------------
 
     async def add_participant(self, participant: Participant) -> Participant:
-        participant = in_utc_times(participant)
+        participant = json_formed_record(participant)
         return await self._run(self._x_add_participant, participant)
 
     async def update_participant(self, participant: Participant) -> Participant:
-        participant = in_utc_times(participant)
+        participant = json_formed_record(participant)
         return await self._run(self._x_update_participant, participant)
 
     def _x_add_participant(self, participant: Participant) -> Participant:
@@ -2257,6 +2265,7 @@ class SQLiteStore(ConversationStore):
     # -- Identity operations -----------------------------------------------
 
     async def create_identity(self, identity: Identity) -> Identity:
+        identity = json_formed_record(identity)
         return await self._run(self._x_create_identity, identity)
 
     def _x_create_identity(self, identity: Identity) -> Identity:
@@ -2515,7 +2524,7 @@ class SQLiteStore(ConversationStore):
         return Verification.model_validate_json(row[0]) if row is not None else None
 
     async def put_verification(self, verification: Verification) -> Verification:
-        verification = in_utc_times(verification)
+        verification = json_formed_record(verification)
         return await self._run(self._x_put_verification, verification)
 
     def _x_put_verification(self, verification: Verification) -> Verification:
@@ -2551,13 +2560,13 @@ class SQLiteStore(ConversationStore):
     async def create_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
-        request = in_utc_times(request)
+        request = json_formed_record(request)
         return await self._run(self._x_save_verification_request, request, True)
 
     async def update_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
-        request = in_utc_times(request)
+        request = json_formed_record(request)
         return await self._run(self._x_save_verification_request, request, False)
 
     def _x_save_verification_request(
@@ -2600,11 +2609,11 @@ class SQLiteStore(ConversationStore):
     # -- Task operations ---------------------------------------------------
 
     async def add_task(self, task: Task) -> Task:
-        task = in_utc_times(task)
+        task = json_formed_record(task)
         return await self._run(self._x_put_task, task)
 
     async def update_task(self, task: Task) -> Task:
-        task = in_utc_times(task)
+        task = json_formed_record(task)
         return await self._run(self._x_update_task, task)
 
     def _x_update_task(self, task: Task) -> Task:
@@ -2651,7 +2660,7 @@ class SQLiteStore(ConversationStore):
     # -- Observation operations --------------------------------------------
 
     async def add_observation(self, observation: Observation) -> Observation:
-        observation = in_utc_times(observation)
+        observation = json_formed_record(observation)
         return await self._run(self._x_add_observation, observation)
 
     def _x_add_observation(self, observation: Observation) -> Observation:

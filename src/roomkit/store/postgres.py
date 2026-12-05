@@ -22,8 +22,13 @@ from roomkit.core.exceptions import (
     RoomNotFoundError,
     TaskNotFoundError,
 )
-from roomkit.models._json_form import json_formed, json_formed_results
-from roomkit.models._time import in_utc_times
+from roomkit.models._json_form import (
+    json_formed,
+    json_formed_record,
+    json_formed_results,
+    json_formed_room_metadata,
+)
+from roomkit.models._time import in_utc
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import EventStatus, RoomStatus, VerificationStatus
 from roomkit.models.event import RoomEvent, ThreadSummary
@@ -731,7 +736,7 @@ class PostgresStore(ConversationStore):
         return _row_to_voice_delivery(row) if row is not None else None
 
     async def claim_voice_delivery(self, record: VoiceDeliveryRecord) -> VoiceDeliveryRecord:
-        record = in_utc_times(record)
+        record = json_formed_record(record)
         if record.outcome is not None:
             raise ValueError("A new claim must have no outcome")
         async with self._acquire() as conn, conn.transaction():
@@ -1146,7 +1151,7 @@ class PostgresStore(ConversationStore):
     # ── Room operations ──────────────────────────────────────────
 
     async def create_room(self, room: Room) -> Room:
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         with self._query_span("create_room", "rooms"):
             async with self._acquire() as conn:
                 # Never replaced: the room an id names is created once (§14.3).
@@ -1183,7 +1188,7 @@ class PostgresStore(ConversationStore):
         return _row_to_room(row)
 
     async def update_room(self, room: Room) -> Room:
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         with self._query_span("update_room", "rooms"):
             async with self._acquire() as conn:
                 return await _write_room_row(conn, room)
@@ -1199,7 +1204,7 @@ class PostgresStore(ConversationStore):
         """Atomic compare-and-set: the room's row held ``FOR UPDATE`` from the
         comparison to the write, as :meth:`commit_event` holds it, so no
         commit of any process lands in between (RFC §5.1)."""
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         with self._query_span("update_room_if", "rooms"):
             async with self._acquire() as conn, conn.transaction():
                 row = await conn.fetchrow("SELECT * FROM rooms WHERE id = $1 FOR UPDATE", room.id)
@@ -1303,6 +1308,7 @@ class PostgresStore(ConversationStore):
         concurrent patches merge instead of clobbering and the counters
         maintained by ``commit_event`` are never touched.
         """
+        patch = json_formed_room_metadata(patch)
         with self._query_span("patch_room_metadata", "rooms"):
             async with self._acquire() as conn:
                 row = await conn.fetchrow(
@@ -1765,11 +1771,11 @@ class PostgresStore(ConversationStore):
             conditions.append("parent_event_id IS NULL")
         if ef.after_time is not None:
             conditions.append(f"created_at > ${idx}")
-            params.append(ef.after_time)
+            params.append(in_utc(ef.after_time))
             idx += 1
         if ef.before_time is not None:
             conditions.append(f"created_at < ${idx}")
-            params.append(ef.before_time)
+            params.append(in_utc(ef.before_time))
             idx += 1
         if not includes_blocked(ef):
             conditions.append(f"status != ${idx}")
@@ -1945,7 +1951,7 @@ class PostgresStore(ConversationStore):
     # ── Binding operations ───────────────────────────────────────
 
     async def add_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        binding = in_utc_times(binding)
+        binding = json_formed_record(binding)
         with self._query_span("add_binding", "bindings"):
             async with self._acquire() as conn:
                 await conn.execute(
@@ -1993,7 +1999,7 @@ class PostgresStore(ConversationStore):
         return _row_to_binding(row)
 
     async def update_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        binding = in_utc_times(binding)
+        binding = json_formed_record(binding)
         with self._query_span("update_binding", "bindings"):
             async with self._acquire() as conn:
                 await conn.execute(
@@ -2043,7 +2049,7 @@ class PostgresStore(ConversationStore):
     # ── Participant operations ───────────────────────────────────
 
     async def add_participant(self, participant: Participant) -> Participant:
-        participant = in_utc_times(participant)
+        participant = json_formed_record(participant)
         with self._query_span("add_participant", "participants"):
             async with self._acquire() as conn:
                 try:
@@ -2066,7 +2072,7 @@ class PostgresStore(ConversationStore):
         return _row_to_participant(row)
 
     async def update_participant(self, participant: Participant) -> Participant:
-        participant = in_utc_times(participant)
+        participant = json_formed_record(participant)
         with self._query_span("update_participant", "participants"):
             async with self._acquire() as conn:
                 status = await conn.execute(
@@ -2202,6 +2208,7 @@ class PostgresStore(ConversationStore):
     # ── Identity operations ──────────────────────────────────────
 
     async def create_identity(self, identity: Identity) -> Identity:
+        identity = json_formed_record(identity)
         async with self._acquire() as conn, conn.transaction():
             # Under an id the store holds it replaces the stored identity, within
             # its organization only: an identity of another is never overwritten
@@ -2353,7 +2360,7 @@ class PostgresStore(ConversationStore):
         return Verification.model_validate(_jsonb(data)) if data is not None else None
 
     async def put_verification(self, verification: Verification) -> Verification:
-        verification = in_utc_times(verification)
+        verification = json_formed_record(verification)
         async with self._acquire() as conn:
             await conn.execute(
                 "INSERT INTO verifications (identity_id, organization_id, status, data)"
@@ -2379,7 +2386,7 @@ class PostgresStore(ConversationStore):
     async def create_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
-        request = in_utc_times(request)
+        request = json_formed_record(request)
         async with self._acquire() as conn:
             await conn.execute(
                 "INSERT INTO verification_requests"
@@ -2402,7 +2409,7 @@ class PostgresStore(ConversationStore):
     async def update_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
-        request = in_utc_times(request)
+        request = json_formed_record(request)
         async with self._acquire() as conn:
             await conn.execute(
                 "UPDATE verification_requests SET status = $2, data = $3 WHERE id = $1",
@@ -2415,7 +2422,7 @@ class PostgresStore(ConversationStore):
     # ── Task operations ──────────────────────────────────────────
 
     async def add_task(self, task: Task) -> Task:
-        task = in_utc_times(task)
+        task = json_formed_record(task)
         async with self._acquire() as conn:
             await conn.execute(
                 "INSERT INTO tasks"
@@ -2456,7 +2463,7 @@ class PostgresStore(ConversationStore):
         return [_row_to_task(r) for r in rows]
 
     async def update_task(self, task: Task) -> Task:
-        task = in_utc_times(task)
+        task = json_formed_record(task)
         async with self._acquire() as conn:
             updated = await conn.execute(
                 "UPDATE tasks SET title=$2, description=$3, assigned_to=$4,"
@@ -2475,7 +2482,7 @@ class PostgresStore(ConversationStore):
     # ── Observation operations ───────────────────────────────────
 
     async def add_observation(self, observation: Observation) -> Observation:
-        observation = in_utc_times(observation)
+        observation = json_formed_record(observation)
         async with self._acquire() as conn:
             await conn.execute(
                 "INSERT INTO observations"

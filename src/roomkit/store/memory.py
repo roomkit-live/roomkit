@@ -9,8 +9,12 @@ from typing import Any
 
 from roomkit.channels.addressing import written_recipient
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
-from roomkit.models._json_form import json_formed, json_formed_results
-from roomkit.models._time import in_utc_times
+from roomkit.models._json_form import (
+    json_formed,
+    json_formed_record,
+    json_formed_results,
+)
+from roomkit.models._time import in_utc
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import RoomStatus, VerificationStatus
 from roomkit.models.event import DeleteContent, EditContent, RoomEvent, ThreadSummary
@@ -168,7 +172,7 @@ class InMemoryStore(ConversationStore):
         return record.model_copy(deep=True) if record is not None else None
 
     async def claim_voice_delivery(self, record: VoiceDeliveryRecord) -> VoiceDeliveryRecord:
-        record = in_utc_times(record)
+        record = json_formed_record(record)
         if record.outcome is not None:
             raise ValueError("A new claim must have no outcome")
         if record.room_id not in self._rooms:
@@ -203,7 +207,7 @@ class InMemoryStore(ConversationStore):
     # Room operations
 
     async def create_room(self, room: Room) -> Room:
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         if room.id in self._rooms:
             raise room_taken(room.id)
         room = room.model_copy(deep=True)
@@ -220,7 +224,7 @@ class InMemoryStore(ConversationStore):
         return self._rooms.get(room_id)
 
     async def update_room(self, room: Room) -> Room:
-        room = in_utc_times(room)
+        room = json_formed_record(room)
         if room.id not in self._rooms:
             raise RoomNotFoundError(room.id)
         # delivered_index, event_count and latest_index are store-managed
@@ -747,12 +751,14 @@ class InMemoryStore(ConversationStore):
         if ef.top_level_only:
             events = [e for e in events if e.parent_event_id is None]
         # Compared as timestamps, as SQLite stores them: a naive bound against
-        # an aware created_at would make the datetimes themselves refuse.
+        # an aware created_at would make the datetimes themselves refuse. A
+        # bound set past the filter's check without an offset is UTC, never
+        # the machine's local time (RFC §1.4).
         if ef.after_time is not None:
-            after = ef.after_time.timestamp()
+            after = in_utc(ef.after_time).timestamp()
             events = [e for e in events if e.created_at.timestamp() > after]
         if ef.before_time is not None:
-            before = ef.before_time.timestamp()
+            before = in_utc(ef.before_time).timestamp()
             events = [e for e in events if e.created_at.timestamp() < before]
         if not includes_blocked(ef):
             events = received_events(events)
@@ -883,7 +889,7 @@ class InMemoryStore(ConversationStore):
     # Binding operations
 
     async def add_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        binding = in_utc_times(binding)
+        binding = json_formed_record(binding)
         binding = binding.model_copy(deep=True)
         self._bindings.setdefault(binding.room_id, {})[binding.channel_id] = binding
         self._index_binding(binding)
@@ -896,7 +902,7 @@ class InMemoryStore(ConversationStore):
         return channel_id in self._bindings.get(room_id, {})
 
     async def update_binding(self, binding: ChannelBinding) -> ChannelBinding:
-        binding = in_utc_times(binding)
+        binding = json_formed_record(binding)
         binding = binding.model_copy(deep=True)
         self._bindings.setdefault(binding.room_id, {})[binding.channel_id] = binding
         self._index_binding(binding)
@@ -917,7 +923,7 @@ class InMemoryStore(ConversationStore):
     # Participant operations
 
     async def add_participant(self, participant: Participant) -> Participant:
-        participant = in_utc_times(participant)
+        participant = json_formed_record(participant)
         if participant.room_id not in self._rooms:
             raise RoomNotFoundError(participant.room_id)
         if participant.id in self._participants.get(participant.room_id, {}):
@@ -932,7 +938,7 @@ class InMemoryStore(ConversationStore):
         return self._participants.get(room_id, {}).get(participant_id)
 
     async def update_participant(self, participant: Participant) -> Participant:
-        participant = in_utc_times(participant)
+        participant = json_formed_record(participant)
         if participant.id not in self._participants.get(participant.room_id, {}):
             raise participant_missing(participant)
         participant = participant.model_copy(deep=True)
@@ -987,6 +993,7 @@ class InMemoryStore(ConversationStore):
     # Identity operations
 
     async def create_identity(self, identity: Identity) -> Identity:
+        identity = json_formed_record(identity)
         scope = identity.organization_id or ""
         held = self._identities.get(identity.id)
         # It replaces the stored identity within its organization only (RFC §5.6,
@@ -1073,7 +1080,7 @@ class InMemoryStore(ConversationStore):
         return verification.model_copy(deep=True) if verification is not None else None
 
     async def put_verification(self, verification: Verification) -> Verification:
-        verification = in_utc_times(verification)
+        verification = json_formed_record(verification)
         key = (verification.identity_id, verification.organization_id or "")
         self._verifications[key] = verification.model_copy(deep=True)
         return verification
@@ -1088,7 +1095,7 @@ class InMemoryStore(ConversationStore):
     async def create_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
-        request = in_utc_times(request)
+        request = json_formed_record(request)
         self._verification_requests[request.id] = request.model_copy(deep=True)
         return request
 
@@ -1099,14 +1106,14 @@ class InMemoryStore(ConversationStore):
     async def update_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
-        request = in_utc_times(request)
+        request = json_formed_record(request)
         self._verification_requests[request.id] = request.model_copy(deep=True)
         return request
 
     # Task operations
 
     async def add_task(self, task: Task) -> Task:
-        task = in_utc_times(task)
+        task = json_formed_record(task)
         self._tasks[task.id] = task
         self._room_tasks.setdefault(task.room_id, []).append(task.id)
         return task
@@ -1123,7 +1130,7 @@ class InMemoryStore(ConversationStore):
         return [t.model_copy(deep=True) for t in tasks]
 
     async def update_task(self, task: Task) -> Task:
-        task = in_utc_times(task)
+        task = json_formed_record(task)
         if task.id not in self._tasks:
             raise TaskNotFoundError(task.id)
         self._tasks[task.id] = task
@@ -1132,7 +1139,7 @@ class InMemoryStore(ConversationStore):
     # Observation operations
 
     async def add_observation(self, observation: Observation) -> Observation:
-        observation = in_utc_times(observation)
+        observation = json_formed_record(observation)
         self._observations[observation.id] = observation
         self._room_observations.setdefault(observation.room_id, []).append(observation.id)
         return observation

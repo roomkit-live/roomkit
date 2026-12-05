@@ -48,6 +48,7 @@ from roomkit.models.event import (
     TextContent,
     ToolCallContent,
 )
+from roomkit.models.identity import Identity
 from roomkit.models.participant import Participant
 from roomkit.models.room import Room
 from roomkit.models.store_filter import EventFilter, RoomFilter
@@ -2470,6 +2471,221 @@ async def test_an_instant_set_past_its_record_s_check_is_written_in_utc(
     assert [value.isoformat() if value else None for value in found] == [_AT.isoformat()] * len(
         found
     )
+
+
+_Metadata = dict[str, Any]
+
+
+async def _room_metadata(store: ConversationStore, room: Room, value: object) -> list[_Metadata]:
+    created = await store.create_room(Room(id=uuid4().hex, metadata={"v": value}))
+    found = [created.metadata, (await _read_room(store, created.id)).metadata]
+    updated = await store.update_room(room.model_copy(update={"metadata": {"v": value}}))
+    found += [updated.metadata, (await _read_room(store, room.id)).metadata]
+    patched = await store.patch_room_metadata(created.id, {"v": value})
+    found += [patched.metadata if patched else {}, (await _read_room(store, created.id)).metadata]
+    await store.delete_room(created.id)
+    return found
+
+
+async def _read_room(store: ConversationStore, room_id: str) -> Room:
+    read = await store.get_room(room_id)
+    assert read is not None
+    return read
+
+
+async def _participant_metadata(
+    store: ConversationStore, room: Room, value: object
+) -> list[_Metadata]:
+    fresh = Participant(id="p", room_id=room.id, channel_id="sms", metadata={"v": value})
+    found = []
+    for write in (store.add_participant, store.update_participant):
+        written = await write(fresh)
+        read = await store.get_participant(room.id, "p")
+        found += [written.metadata, read.metadata if read else {}]
+    return found
+
+
+async def _binding_metadata(
+    store: ConversationStore, room: Room, value: object
+) -> list[_Metadata]:
+    fresh = ChannelBinding(
+        room_id=room.id, channel_id="sms", channel_type=ChannelType.SMS, metadata={"v": value}
+    )
+    found = []
+    for write in (store.add_binding, store.update_binding):
+        written = await write(fresh)
+        read = await store.get_binding(room.id, "sms")
+        found += [written.metadata, read.metadata if read else {}]
+    return found
+
+
+async def _task_metadata(store: ConversationStore, room: Room, value: object) -> list[_Metadata]:
+    fresh = Task(id=uuid4().hex, room_id=room.id, title="t", metadata={"v": value})
+    found = []
+    for write in (store.add_task, store.update_task):
+        written = await write(fresh)
+        read = await store.get_task(fresh.id)
+        found += [written.metadata, read.metadata if read else {}]
+    observation = Observation(
+        id=uuid4().hex, room_id=room.id, channel_id="ai", content="o", metadata={"v": value}
+    )
+    added = await store.add_observation(observation)
+    return [*found, added.metadata, *(o.metadata for o in await store.list_observations(room.id))]
+
+
+async def _identity_metadata(
+    store: ConversationStore, room: Room, value: object
+) -> list[_Metadata]:
+    created = await store.create_identity(Identity(id=uuid4().hex, metadata={"v": value}))
+    read = await store.get_identity(created.id)
+    return [created.metadata, read.metadata if read else {}]
+
+
+# Each record whose metadata a store writes whole, an event's aside, written
+# through each of its writes: the metadata each returns, then what a read gives.
+_RECORD_METADATA = {
+    "room": _room_metadata,
+    "participant": _participant_metadata,
+    "binding": _binding_metadata,
+    "task and observation": _task_metadata,
+    "identity": _identity_metadata,
+}
+
+
+@pytest.mark.parametrize("record", list(_RECORD_METADATA))
+async def test_a_record_s_metadata_is_written_in_its_json_form(
+    contract_store: ConversationStore, record: str
+) -> None:
+    """RFC §1.4: a room's, a participant's, a binding's, a task's, an
+    observation's and an identity's metadata are written in their JSON form
+    by each write of the three stores, as an event's free members are: an
+    instant in UTC, bytes as their UTF-8 text, a tuple as an array, an enum
+    member as its value (HITL 511eeb91, C). The in-memory store kept the
+    objects, SQLite kept the instant's offset and returned the objects, and
+    Postgres refused an instant or bytes with Python's TypeError."""
+    at = datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2)))
+    # One key a level: Postgres's jsonb orders an object's keys its own way.
+    value = [at, "café".encode(), {1: ("a", _Shade.RED)}]
+    written = ["2026-01-02T03:04:05Z", "café", {"1": ["a", "red"]}]
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        found = await _RECORD_METADATA[record](contract_store, room, value)
+    finally:
+        await contract_store.delete_room(room.id)
+
+    assert found
+    # By their repr: an enum member equals its value, and is no JSON value.
+    assert [repr(metadata.get("v")) for metadata in found] == [repr(written)] * len(found)
+
+
+# Each record's first write, given metadata with no JSON form, and how the
+# refusal names where it sits.
+_METADATA_REFUSED = {
+    "room": (
+        lambda store, room, m: store.create_room(Room(id=uuid4().hex, metadata=m)),
+        "a room's metadata",
+    ),
+    "room patch": (
+        lambda store, room, m: store.patch_room_metadata(room.id, m),
+        "a room's metadata",
+    ),
+    "participant": (
+        lambda store, room, m: store.add_participant(
+            Participant(id="p", room_id=room.id, channel_id="sms", metadata=m)
+        ),
+        "a participant's metadata",
+    ),
+    "binding": (
+        lambda store, room, m: store.add_binding(
+            ChannelBinding(
+                room_id=room.id, channel_id="sms", channel_type=ChannelType.SMS, metadata=m
+            )
+        ),
+        "a binding's metadata",
+    ),
+    "task": (
+        lambda store, room, m: store.add_task(
+            Task(id=uuid4().hex, room_id=room.id, title="t", metadata=m)
+        ),
+        "a task's metadata",
+    ),
+    "observation": (
+        lambda store, room, m: store.add_observation(
+            Observation(id=uuid4().hex, room_id=room.id, channel_id="ai", content="o", metadata=m)
+        ),
+        "an observation's metadata",
+    ),
+    "identity": (
+        lambda store, room, m: store.create_identity(Identity(id=uuid4().hex, metadata=m)),
+        "an identity's metadata",
+    ),
+}
+
+
+@pytest.mark.parametrize("record", list(_METADATA_REFUSED))
+async def test_a_record_s_metadata_without_a_json_form_is_refused(
+    contract_store: ConversationStore, record: str
+) -> None:
+    """RFC §1.4: metadata holding a value with no faithful JSON form (bytes
+    that are no UTF-8, an object pydantic cannot write) is refused with
+    ``ValueError`` by each store, naming where it sits and its type, never
+    the value, and nothing is written. The in-memory store kept it, SQLite
+    refused it in pydantic's words, and Postgres with Python's TypeError."""
+    write, where = _METADATA_REFUSED[record]
+    room = await contract_store.create_room(Room(id=uuid4().hex, metadata={"kept": 1}))
+    try:
+        refusals = []
+        for held in ({"blob": b"\xffs3cr3t"}, {"token": [_Secret()]}):
+            with pytest.raises(ValueError) as refused:
+                await write(contract_store, room, held)
+            refusals.append(str(refused.value))
+        read = await contract_store.get_room(room.id)
+        written = [
+            await contract_store.list_participants(room.id),
+            await contract_store.list_bindings(room.id),
+            await contract_store.list_tasks(room.id),
+            await contract_store.list_observations(room.id),
+        ]
+    finally:
+        await contract_store.delete_room(room.id)
+
+    assert refusals == [
+        f"{where} holds a value of type bytes, which has no JSON form",
+        f"{where} holds a value of type _Secret, which has no JSON form",
+    ]
+    assert read is not None and read.metadata == {"kept": 1}
+    assert written == [[], [], [], []]
+
+
+@pytest.mark.usefixtures("local_time_not_utc")
+async def test_a_time_bound_set_past_its_check_is_read_in_utc(
+    contract_store: ConversationStore,
+) -> None:
+    """RFC §1.4: an event filter's time bound set past its check without an
+    offset is read as UTC by each store, as the filter's check reads one.
+    SQLite, Postgres and the in-memory store read it as the machine's local
+    time, five hours off here, and found the other event."""
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        early, late = [
+            await contract_store.add_event(
+                make_event(room_id=room.id, index=i, created_at=_AT + timedelta(hours=3 * i))
+            )
+            for i in (0, 1)
+        ]
+        after, before = EventFilter(), EventFilter()
+        after.after_time = before.before_time = (_AT + timedelta(hours=1)).replace(tzinfo=None)
+        found = {
+            name: (
+                [e.id for e in await contract_store.list_events(room.id, event_filter=bound)],
+                await contract_store.get_event_count(room.id, event_filter=bound),
+            )
+            for name, bound in (("after", after), ("before", before))
+        }
+    finally:
+        await contract_store.delete_room(room.id)
+
+    assert found == {"after": ([late.id], 1), "before": ([early.id], 1)}
 
 
 @pytest.mark.parametrize("blank", ["", "   "], ids=["empty", "spaces"])

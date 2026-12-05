@@ -41,6 +41,7 @@ from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_core import PydanticSerializationError
 
 from roomkit.models._time import in_utc, in_utc_times
+from roomkit.models.channel import ChannelBinding
 from roomkit.models.event import (
     CompositeContent,
     EditContent,
@@ -50,6 +51,10 @@ from roomkit.models.event import (
     SystemContent,
     ToolCallContent,
 )
+from roomkit.models.identity import Identity
+from roomkit.models.participant import Participant
+from roomkit.models.room import Room
+from roomkit.models.task import Observation, Task
 
 # NaN and the infinities kept as such in the form, which the check then
 # refuses: pydantic's default writes some of them as null, silently.
@@ -266,3 +271,34 @@ def json_formed[E: RoomEvent | None](event: E) -> E:
             "delivery_results": delivery_results,
         }
     )
+
+
+# How a refusal names the metadata of each record, an event aside, that a
+# store writes whole.
+_METADATA: dict[type[BaseModel], str] = {
+    Room: "a room's metadata",
+    Participant: "a participant's metadata",
+    ChannelBinding: "a binding's metadata",
+    Task: "a task's metadata",
+    Observation: "an observation's metadata",
+    Identity: "an identity's metadata",
+}
+
+
+def json_formed_record[M: BaseModel](record: M) -> M:
+    """*record*, any but an event, as a store writes it: its typed instants
+    in UTC (:func:`~roomkit.models._time.in_utc_times`) and its metadata in
+    its JSON form, refused as :func:`json_formed` refuses, nothing written
+    (RFC §1.4, HITL 511eeb91)."""
+    record = in_utc_times(record)
+    where = next((name for kind, name in _METADATA.items() if isinstance(record, kind)), None)
+    if where is None:
+        return record
+    metadata = _json_formed_as(record.__dict__["metadata"], where)
+    return record.model_copy(update={"metadata": metadata})
+
+
+def json_formed_room_metadata(patch: dict[str, Any]) -> dict[str, Any]:
+    """*patch*, the keys a write merges into a room's metadata, in its JSON
+    form, refused as :func:`json_formed_record` refuses."""
+    return _json_formed_as(patch, "a room's metadata")
