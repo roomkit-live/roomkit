@@ -1,0 +1,198 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/a-rewrite-onto-an-index-another-event-holds-is-refused-nothing-written",
+  "title": "A rewrite onto an index another event of the room holds is refused as an insert is, through update_event, a change's commit and a target written alone: nothing of it is written, the change's commit fails whole and takes no index",
+  "rules": [
+    "§8.1",
+    "§14.1",
+    "§14.3"
+  ],
+  "requirements": [
+    "RK-8.1-009",
+    "RK-14.1-035",
+    "RK-14.1-037"
+  ],
+  "notes": "Python: tests/test_store_binding_contract.py::test_a_rewrite_onto_an_index_another_event_holds_is_refused (RMK-2540). Each rewrite gives the target the index of the room's second event.",
+  "steps": [
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "v1"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "as": "target",
+      "expect": {
+        "result": {
+          "index": 0
+        }
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "other"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "as": "other",
+      "expect": {
+        "result": {
+          "index": 1
+        }
+      }
+    },
+    {
+      "call": "store.update_event",
+      "event": {
+        "id": "$target",
+        "index": 1,
+        "content": {
+          "type": "text",
+          "body": "v2"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "room_id": "room-1"
+      },
+      "expect": {
+        "error": "event_index_taken"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "type": "edit",
+        "content": {
+          "type": "edit",
+          "target_event_id": "$target",
+          "new_content": {
+            "type": "text",
+            "body": "v2"
+          }
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "target": {
+        "id": "$target",
+        "index": 1,
+        "content": {
+          "type": "text",
+          "body": "v2"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "metadata": {
+          "edited": true
+        }
+      },
+      "expect": {
+        "error": "event_index_taken"
+      }
+    },
+    {
+      "call": "store.write_change_target",
+      "room_id": "room-1",
+      "target": {
+        "id": "$target",
+        "index": 1,
+        "content": {
+          "type": "text",
+          "body": "v2"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      },
+      "expect": {
+        "error": "event_index_taken"
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "$target",
+      "expect": {
+        "result": {
+          "index": 0,
+          "content": {
+            "type": "text",
+            "body": "v1"
+          }
+        }
+      }
+    },
+    {
+      "call": "store.get_timeline",
+      "room_id": "room-1",
+      "event_filter": {},
+      "expect": {
+        "result": [
+          {
+            "index": 0,
+            "content": {
+              "type": "text",
+              "body": "v1"
+            }
+          },
+          {
+            "index": 1,
+            "content": {
+              "type": "text",
+              "body": "other"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "later"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "expect": {
+        "result": {
+          "index": 2
+        }
+      }
+    }
+  ]
+}

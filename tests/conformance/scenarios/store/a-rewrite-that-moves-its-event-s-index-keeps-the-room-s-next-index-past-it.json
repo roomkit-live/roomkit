@@ -1,0 +1,170 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "store/a-rewrite-that-moves-its-event-s-index-keeps-the-room-s-next-index-past-it",
+  "title": "An index a rewrite moves its event to is held like any other: after update_event, a change's commit and a target written alone, the room's next index is past it",
+  "rules": [
+    "§8.1",
+    "§14.1",
+    "§14.3"
+  ],
+  "requirements": [
+    "RK-8.1-005",
+    "RK-14.1-035",
+    "RK-14.1-037"
+  ],
+  "notes": "Python: tests/test_store_binding_contract.py::test_a_rewrite_writes_the_whole_record, its later commit's index (RMK-2540). The edit's own index is reserved after its target's rewrite.",
+  "steps": [
+    {
+      "call": "store.create_room",
+      "room": {
+        "id": "room-1"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "v1"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "as": "target",
+      "expect": {
+        "result": {
+          "index": 0
+        }
+      }
+    },
+    {
+      "call": "store.update_event",
+      "event": {
+        "id": "$target",
+        "index": 5,
+        "content": {
+          "type": "text",
+          "body": "v2"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "room_id": "room-1"
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "after the update"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "expect": {
+        "result": {
+          "index": 6
+        }
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "type": "edit",
+        "content": {
+          "type": "edit",
+          "target_event_id": "$target",
+          "new_content": {
+            "type": "text",
+            "body": "v3"
+          }
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "target": {
+        "id": "$target",
+        "index": 9,
+        "content": {
+          "type": "text",
+          "body": "v3"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "metadata": {
+          "edited": true
+        }
+      },
+      "expect": {
+        "result": {
+          "index": 10
+        }
+      }
+    },
+    {
+      "call": "store.write_change_target",
+      "room_id": "room-1",
+      "target": {
+        "id": "$target",
+        "index": 12,
+        "content": {
+          "type": "text",
+          "body": "v4"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        }
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "content": {
+          "type": "text",
+          "body": "after the target written alone"
+        },
+        "source": {
+          "channel_id": "sms",
+          "channel_type": "sms"
+        },
+        "idempotency_key": null
+      },
+      "expect": {
+        "result": {
+          "index": 13
+        }
+      }
+    },
+    {
+      "call": "store.get_event",
+      "event_id": "$target",
+      "expect": {
+        "result": {
+          "index": 12,
+          "content": {
+            "type": "text",
+            "body": "v4"
+          }
+        }
+      }
+    }
+  ]
+}
