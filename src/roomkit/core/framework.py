@@ -616,6 +616,10 @@ class RoomKit(
         # so close() cuts it: the strategies' runs and the delegations'
         # hand-backs under way (RFC §19.7.3, §19.7.4, §23.3).
         self._background_runs: set[asyncio.Task[None]] = set()
+        # The turns channels run on tasks of their own (a voice session's
+        # speech end), which close() cuts at once, as a model turn (RFC
+        # §12.10.4 step 3).
+        self._channel_turns: set[asyncio.Task[None]] = set()
         # The writes past a call's decision, run to their end whatever becomes
         # of its caller (core.task_utils.run_to_its_end, RFC §13.6): close()
         # gives them its grace, then cuts them (RFC §12.10.4).
@@ -966,16 +970,17 @@ class RoomKit(
         """The kit's work still running (RFC §12.10.4), but what the current
         close runs under: the lanes' rounds, the calls into a room before
         their commit, the decided writes, the hook tasks and stream readers,
-        the observers, the background runs, the sources' runs a detach from
-        their own code left unwinding, the cut turns unwinding. Read again
-        at each wake: work started meanwhile is in it, the work of a caller
-        that joined the close is not."""
+        the observers, the background runs, the channels' turns, the
+        sources' runs a detach from their own code left unwinding, the cut
+        turns unwinding. Read again at each wake: work started meanwhile is
+        in it, the work of a caller that joined the close is not."""
         work = {
             *self._lanes.running(),
             *self._door_runs.running(),
             *self._decided_writes,
             *self._pending_hook_tasks,
             *self._background_runs,
+            *self._channel_turns,
             *self._hook_engine.running_observers(),
             *self._cascades.running(),
             *self._stop_steps,
@@ -1020,6 +1025,17 @@ class RoomKit(
         task.add_done_callback(self._pending_hook_tasks.discard)
         self._pending_hook_tasks.add(task)
 
+    def _hold_channel_turn(self, task: asyncio.Task[None]) -> None:
+        """Hold *task*, a turn a channel runs on a task of its own (a voice
+        session's speech end: its transcription, ON_TRANSCRIPTION, the
+        message into the room): the kit's close cuts it at once, as a model
+        turn, and waits for its end (RFC §12.10.4 step 3). Held once the
+        close began, it is cut at once too."""
+        self._channel_turns.add(task)
+        task.add_done_callback(self._channel_turns.discard)
+        if self._closed:
+            cut_once_started(task)
+
     def _spare_turns_run_under(self) -> None:
         """The turns the closing call runs in, on this kit's own executor:
         cut, they end for their owner at once, while the call runs on."""
@@ -1038,7 +1054,7 @@ class RoomKit(
         """What close() cuts as it starts (RFC §12.10.4), but the work it is
         called from: admission (the calls waiting for their room's lock),
         the deliveries queued in the lanes, every delivery's turns, the
-        background runs, the verification timers."""
+        background runs, the channels' turns, the verification timers."""
         spared = self._close_spared()
         self._door_runs.cut_waiting(spared)
         # Every model turn, the one a close's own call runs in included: the
@@ -1050,7 +1066,7 @@ class RoomKit(
         self._lanes.seal()
         self._lanes.drop_placed_by(spared)
         self._cancel_verification_timers()
-        for run in set(self._background_runs) - spared:
+        for run in {*self._background_runs, *self._channel_turns} - spared:
             cut_once_started(run)
 
     async def _cut_and_unwind(self, until: float) -> None:

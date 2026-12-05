@@ -769,6 +769,8 @@ class VoiceChannel(
                 **dtmf_kwargs,
             ),
             name=f"speech_end:{session.id}",
+            # Its words into the room, a turn the kit's close cuts at once.
+            turn=True,
         )
 
     def _on_pipeline_vad_event(self, session: VoiceSession, vad_event: VADEvent) -> None:
@@ -1192,7 +1194,12 @@ class VoiceChannel(
     # -------------------------------------------------------------------------
 
     def _schedule(
-        self, coro: Coroutine[Any, Any, Any], *, name: str, kit_work: bool = False
+        self,
+        coro: Coroutine[Any, Any, Any],
+        *,
+        name: str,
+        kit_work: bool = False,
+        turn: bool = False,
     ) -> None:
         """Schedule *coro* as a fire-and-forget task.
 
@@ -1206,25 +1213,34 @@ class VoiceChannel(
             # Foreign thread — dispatch via cached event loop.
             cached = self._event_loop
             if cached is not None and cached.is_running():
-                cached.call_soon_threadsafe(self._create_task, coro, name, kit_work)
+                cached.call_soon_threadsafe(self._create_task, coro, name, kit_work, turn)
             else:
                 coro.close()
             return
         # Cache the loop for future cross-thread calls.
         self._event_loop = loop
-        self._create_task(coro, name, kit_work)
+        self._create_task(coro, name, kit_work, turn)
 
     def _create_task(
-        self, coro: Coroutine[Any, Any, Any], name: str, kit_work: bool = False
+        self,
+        coro: Coroutine[Any, Any, Any],
+        name: str,
+        kit_work: bool = False,
+        turn: bool = False,
     ) -> None:
         """Create and track an asyncio task (must be called on the event
         loop thread). *kit_work* (a session's framework event, its hook) is
-        held by the kit too: its close gives it the grace, then cuts it (RFC
-        §12.10.4)."""
+        held by the kit too: its close gives it the grace, then cuts it. A
+        *turn* (a speech end: its transcription into the room) is held by
+        the kit as a model turn: its close cuts it at once (RFC §12.10.4)."""
         task = asyncio.get_running_loop().create_task(coro, name=name)
         task.add_done_callback(self._task_done)
         self._scheduled_tasks.add(task)
-        if kit_work and self._framework is not None:
+        if self._framework is None:
+            return
+        if turn:
+            self._framework._hold_channel_turn(task)
+        elif kit_work:
             self._framework._hold_channel_work(task)
 
     def _task_done(self, task: asyncio.Task[Any]) -> None:

@@ -14,6 +14,7 @@ from roomkit import _clock
 from roomkit.channels._voice_speakers import routed_sender
 from roomkit.channels._voice_unheard import UnheardTurns
 from roomkit.core._authors import People
+from roomkit.core.exceptions import KitClosedError
 from roomkit.models.delivery import SUPERSEDED, DeliveryHandle, InboundResult
 from roomkit.models.enums import EventType, HookTrigger
 
@@ -313,6 +314,9 @@ class VoiceTurnMixin:
         task.add_done_callback(self._task_done)
         self._scheduled_tasks.add(task)
         self._turn_wait_tasks[session.id] = task
+        if self._framework is not None:
+            # The speech end's tail: a turn the kit's close cuts at once.
+            self._framework._hold_channel_turn(task)
 
     async def _route_turn_after_wait(
         self, session: VoiceSession, room_id: str, hooks: RoomHooks, wait_ms: float
@@ -466,6 +470,16 @@ class VoiceTurnMixin:
             result = await self._framework.process_inbound(
                 inbound, room_id=room_id, defer_delivery=True
             )
+        except KitClosedError:
+            # The kit is closing: the room refuses the message, as every
+            # inbound once the close started, which is no error (RFC
+            # §12.10.4). A hook of the speech end that closed the kit, say.
+            logger.info(
+                "The kit is closing: the words of session %s do not reach room %s",
+                session.id,
+                room_id,
+            )
+            return
         finally:
             if token is not None:
                 reset_span(token)

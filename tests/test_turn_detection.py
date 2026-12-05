@@ -125,6 +125,7 @@ class TestTurnDetection:
         mock_fw = AsyncMock()
         mock_fw._build_context = AsyncMock(return_value=AsyncMock())
         mock_fw._hold_channel_work = MagicMock()
+        mock_fw._hold_channel_turn = MagicMock()
         mock_fw.hook_engine.has_hooks = MagicMock(return_value=True)
         mock_fw.hook_engine.run_async_hooks = AsyncMock()
         mock_fw.hook_engine.run_sync_hooks = AsyncMock(
@@ -183,6 +184,7 @@ class TestTurnDetection:
         mock_fw = AsyncMock()
         mock_fw._build_context = AsyncMock(return_value=AsyncMock())
         mock_fw._hold_channel_work = MagicMock()
+        mock_fw._hold_channel_turn = MagicMock()
         mock_fw.hook_engine.has_hooks = MagicMock(return_value=True)
         mock_fw.hook_engine.run_async_hooks = AsyncMock()
         mock_fw.hook_engine.run_sync_hooks = AsyncMock(
@@ -260,6 +262,7 @@ class TestTurnDetection:
         mock_fw = AsyncMock()
         mock_fw._build_context = AsyncMock(return_value=AsyncMock())
         mock_fw._hold_channel_work = MagicMock()
+        mock_fw._hold_channel_turn = MagicMock()
         mock_fw.hook_engine.has_hooks = MagicMock(return_value=True)
         mock_fw.hook_engine.run_async_hooks = AsyncMock()
         mock_fw.hook_engine.run_sync_hooks = AsyncMock(
@@ -332,6 +335,7 @@ def _wired_channel(detector, vad_events, transcripts, *, stt=None, **config_kwar
     fw = AsyncMock()
     fw._build_context = AsyncMock(return_value=AsyncMock())
     fw._hold_channel_work = MagicMock()
+    fw._hold_channel_turn = MagicMock()
     fw.hook_engine.has_hooks = MagicMock(return_value=True)
     fw.hook_engine.run_async_hooks = AsyncMock()
     fw.hook_engine.run_sync_hooks = AsyncMock(

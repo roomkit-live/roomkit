@@ -84,12 +84,15 @@ from roomkit.turns.base import TurnTimeouts
 from roomkit.turns.memory import InMemoryTurnBackend
 from roomkit.video.backends.mock import MockVideoBackend
 from roomkit.voice.backends.mock import MockVoiceBackend
+from roomkit.voice.base import TranscriptionResult
 from roomkit.voice.pipeline import (
     AudioPipelineConfig,
     MockAudioRecorder,
     MockVADProvider,
     RecordingConfig,
 )
+from roomkit.voice.pipeline.turn.base import TurnDecision
+from roomkit.voice.pipeline.turn.mock import MockTurnDetector
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 from roomkit.voice.stt.mock import MockSTTProvider
@@ -1779,6 +1782,170 @@ async def _a_session_stream(kind: str) -> tuple[RoomKit, Callable[[], Awaitable[
         await provider.simulate_speech_end(session)
 
     return kit, speak
+
+
+class _SaysOneFinal(MockSTTProvider):
+    """A streaming STT whose stream hears one final as audio comes: a
+    VoiceChannel without VAD transcribes in continuous mode with it."""
+
+    def __init__(self) -> None:
+        super().__init__(streaming=True)
+        self._said = False
+
+    async def transcribe_stream(
+        self, audio_stream: AsyncIterator[Any], *, language: str | None = None
+    ) -> AsyncIterator[TranscriptionResult]:
+        async for _chunk in audio_stream:
+            if not self._said:
+                self._said = True
+                yield TranscriptionResult(text="hello", is_final=True)
+
+
+def _a_speaking_channel(path: str) -> VoiceChannel:
+    """A VoiceChannel whose session's speech reaches the room by *path*: a
+    speech end its VAD heard, or a final of its continuous STT."""
+    if path == "speech_end":
+        vad = MockVADProvider(
+            events=[
+                VADEvent(type=VADEventType.SPEECH_START),
+                VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio\x00"),
+            ]
+        )
+        return VoiceChannel(
+            "voice",
+            stt=MockSTTProvider(transcripts=["hello"]),
+            backend=ScenarioVoiceBackend(),
+            pipeline=AudioPipelineConfig(vad=vad),
+        )
+    return VoiceChannel(
+        "voice",
+        stt=_SaysOneFinal(),
+        backend=ScenarioVoiceBackend(),
+        pipeline=AudioPipelineConfig(),
+    )
+
+
+@pytest.mark.parametrize("closes", ["outside", "on_transcription", "on_speech_end"])
+@pytest.mark.parametrize("path", ["speech_end", "continuous_stt"])
+async def test_a_speech_end_is_cut_at_once_and_its_refusal_is_no_error(
+    path: str, closes: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A VoiceChannel's speech end (its STT, ON_TRANSCRIPTION, the message
+    into the room) is cut at once by the kit's close, as a model turn (RFC
+    §12.10.4 step 3), in continuous mode too; one whose hook closes the kit
+    runs on to the message the closed kit refuses, which is no error. It
+    ran on through the grace, and the refused message was logged as an
+    unhandled ERROR (RMK-2561)."""
+    caplog.set_level(logging.INFO)
+    kit = RoomKit()
+    await kit.create_room(room_id="r")
+    channel = _a_speaking_channel(path)
+    backend = channel._backend
+    assert isinstance(backend, ScenarioVoiceBackend)
+    kit.register_channel(channel)
+    await kit.attach_channel("r", "voice")
+    session = await kit.connect_voice("r", "u", "voice")
+    entered, released, steps = asyncio.Event(), asyncio.Event(), []
+    if closes == "outside":
+        # Work the close gives its grace, which keeps it open meanwhile.
+        kit._hold_channel_work(asyncio.ensure_future(released.wait()))
+
+    @kit.hook(HookTrigger.ON_SPEECH_END, execution=HookExecution.ASYNC)
+    async def ended(event: Any, context: Any) -> None:
+        if closes == "on_speech_end":
+            await kit.close()
+
+    speech_ends: list[asyncio.Task[Any] | None] = []
+
+    @kit.hook(HookTrigger.ON_TRANSCRIPTION, execution=HookExecution.SYNC)
+    async def transcribed(event: Any, context: Any) -> HookResult:
+        speech_ends.append(asyncio.current_task())
+        entered.set()
+        try:
+            if closes == "on_transcription":
+                await kit.close()
+            elif closes == "outside":
+                await released.wait()
+            steps.append("returned")
+        except asyncio.CancelledError:
+            await asyncio.sleep(0)  # its unwind takes a step, as a turn's does
+            steps.append("cut")
+            raise
+        return HookResult.allow()
+
+    # A stream hears its audio 100 ms at a time.
+    await backend.play(session, tone(200), realtime=False)
+    await asyncio.wait_for(entered.wait(), 1.0)
+    # The hook runs in the speech end's own task.
+    [speech_end] = speech_ends
+    assert speech_end is not None
+    if closes == "outside":
+        closing = asyncio.ensure_future(kit.close())
+        for _ in range(20):
+            await asyncio.sleep(0)
+        released.set()
+        await closing
+        # The close waited for the speech end it cut to end.
+        assert speech_end.done()
+    await asyncio.wait({speech_end}, timeout=1.0)
+
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert (steps, errors) == (["cut" if closes == "outside" else "returned"], [])
+
+
+async def test_a_turn_waiting_for_more_speech_is_cut_at_once(
+    close_grace: float, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A speech end's turn judged incomplete waits for more speech before it
+    reaches the room: the kit's close cuts that wait at once, as the speech
+    end it is the tail of (RFC §12.10.4 step 3). The wait ran out within the
+    close's grace and completed the turn, its message refused as an
+    unhandled ERROR (RMK-2561)."""
+    caplog.set_level(logging.INFO)
+    backend = ScenarioVoiceBackend()
+    vad = MockVADProvider(
+        events=[
+            VADEvent(type=VADEventType.SPEECH_START),
+            VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio\x00"),
+        ]
+    )
+    # Incomplete, and more speech awaited for well within the grace.
+    turns = MockTurnDetector(
+        [TurnDecision(is_complete=False, suggested_wait_ms=close_grace * 400)]
+    )
+    kit = RoomKit()
+    await kit.create_room(room_id="r")
+    channel = VoiceChannel(
+        "voice",
+        stt=MockSTTProvider(transcripts=["hello"]),
+        backend=backend,
+        pipeline=AudioPipelineConfig(vad=vad, turn_detector=turns),
+    )
+    kit.register_channel(channel)
+    await kit.attach_channel("r", "voice")
+    session = await kit.connect_voice("r", "u", "voice")
+    # Work the close gives its whole grace.
+    kit._hold_channel_work(asyncio.ensure_future(asyncio.Event().wait()))
+    speech_ends: list[asyncio.Task[Any] | None] = []
+    completed: list[str] = []
+
+    @kit.hook(HookTrigger.ON_TRANSCRIPTION, execution=HookExecution.SYNC)
+    async def transcribed(event: Any, context: Any) -> HookResult:
+        speech_ends.append(asyncio.current_task())
+        return HookResult.allow()
+
+    @kit.hook(HookTrigger.ON_TURN_COMPLETE, execution=HookExecution.ASYNC)
+    async def turn_complete(event: Any, context: Any) -> None:
+        completed.append(event.text)
+
+    await backend.play(session, tone(40), realtime=False)
+    [speech_end] = speech_ends
+    assert speech_end is not None
+    await asyncio.wait({speech_end}, timeout=1.0)
+    await kit.close()
+
+    errors = [r.getMessage() for r in caplog.records if r.levelno >= logging.ERROR]
+    assert (completed, errors) == ([], [])
 
 
 _STREAM_HOOKS = [

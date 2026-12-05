@@ -1129,6 +1129,7 @@ class VoiceSTTMixin:
                                     in_order=keep_stream,
                                 ),
                                 name=f"continuous_stt:{session.id}",
+                                turn=True,
                             )
                         elif not result.is_final and result.text:
                             # Barge-in: user speaking during TTS playback
