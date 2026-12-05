@@ -6,10 +6,11 @@ from __future__ import annotations
 import math
 import os
 import sqlite3
+import time
 import warnings
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Iterator
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, timedelta, timezone
 from decimal import Decimal
 from enum import Enum, IntEnum, StrEnum
 from typing import Any
@@ -50,6 +51,9 @@ from roomkit.models.event import (
 from roomkit.models.participant import Participant
 from roomkit.models.room import Room
 from roomkit.models.store_filter import EventFilter, RoomFilter
+from roomkit.models.task import Observation, Task
+from roomkit.models.verification import Verification, VerificationRequest
+from roomkit.models.voice_delivery import VoiceDeliveryRecord
 from roomkit.providers.sms.mock import MockSMSProvider
 from roomkit.store.base import ConversationStore
 from roomkit.store.memory import InMemoryStore
@@ -1652,6 +1656,10 @@ class _Point(BaseModel):
     x: float
 
 
+class _Stamped(BaseModel):
+    at: datetime
+
+
 @dataclass
 class _Box:
     size: float
@@ -1931,6 +1939,23 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         "an event's metadata holds a key of type int that is another key in JSON,"
         " which has no JSON form",
     ),
+    # Bytes are written as their UTF-8 text, and those that are no UTF-8
+    # refused; an instant as a key is written in UTC, which one with no
+    # offset can share with another (HITL 511eeb91, C). The bytes escaped
+    # as a UnicodeDecodeError, whose words held one of them.
+    "metadata's bytes that are no UTF-8": (
+        "event",
+        "metadata",
+        {"blob": b"\xffs3cr3t"},
+        "an event's metadata holds a value of type bytes, which has no JSON form",
+    ),
+    "extra's instants as one key": (
+        "channel_data",
+        "extra",
+        {datetime(2026, 1, 2, 3, 4, 5): "a", datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC): "b"},
+        'channel data\'s key "extra" holds a key of type datetime that is another key in JSON,'
+        " which has no JSON form",
+    ),
     # The event's other members that take any value (RMK-2543).
     "raw_payload's object": (
         "source",
@@ -2075,11 +2100,24 @@ async def test_a_member_holding_a_type_it_does_not_take_is_never_written(
 # §1.4): each store writes it so, as SQLite did (HITL 5d0631e8, B).
 _JSON_FORMS: dict[str, tuple[object, object]] = {
     "datetime": (datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC), "2026-01-02T03:04:05Z"),
+    # An instant is written in UTC, one with no offset read as UTC (HITL
+    # 511eeb91, C): the form kept its offset, and wrote none for the latter.
+    "datetime with an offset": (
+        datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2))),
+        "2026-01-02T03:04:05Z",
+    ),
+    "datetime without an offset": (datetime(2026, 1, 2, 3, 4, 5), "2026-01-02T03:04:05Z"),
+    "a model's datetime": (
+        _Stamped(at=datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2)))),
+        {"at": "2026-01-02T03:04:05Z"},
+    ),
     "uuid": (UUID(int=7), "00000000-0000-0000-0000-000000000007"),
     "decimal": (Decimal("1.5"), "1.5"),
     "set": ({"x"}, ["x"]),
     "tuple": (("a", 1), ["a", 1]),
     "bytes": (b"raw", "raw"),
+    # Bytes are their UTF-8 text, not base64 (HITL 511eeb91, C).
+    "bytes past ASCII": ("café".encode(), "café"),
     "enum": (_Color.RED, "red"),
     "text enum": (_Shade.RED, "red"),
     "integer enum": (_Count.THREE, 3),
@@ -2225,12 +2263,13 @@ async def test_each_member_that_takes_any_value_is_written_in_its_json_form(
     result and structured content, a system content's data, a rich
     content's buttons and cards, in a composite's part or an edit's new
     content too) is written in its JSON form by each store, so that what
-    the write returns and what a read gives are the same from each. The
-    in-memory store kept the objects, SQLite returned them, and Postgres
-    refused a raw payload's or delivery results' with the value in its
-    error."""
+    the write returns and what a read gives are the same from each, an
+    instant in UTC (HITL 511eeb91, C). The in-memory store kept the
+    objects, SQLite returned them, and Postgres refused a raw payload's or
+    delivery results' with the value in its error."""
     put, read_back = _FREE[member]
-    value = {"at": datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC), "of": {1: ("a", _Shade.RED)}}
+    at = datetime(2026, 1, 2, 5, 4, 5, tzinfo=timezone(timedelta(hours=2)))
+    value = {"at": at, "of": {1: ("a", _Shade.RED)}}
     written = {"at": "2026-01-02T03:04:05Z", "of": {"1": ["a", "red"]}}
     room = await contract_store.create_room(Room(id=uuid4().hex))
     try:
@@ -2264,6 +2303,173 @@ async def test_each_member_that_takes_any_value_is_written_in_its_json_form(
         assert found == dict.fromkeys(writes, repr([written, written]))
     finally:
         await contract_store.delete_room(room.id)
+
+
+@pytest.fixture
+def local_time_not_utc(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
+    """The machine's local time five hours behind UTC, as a runner's may be:
+    a driver that reads an instant with no offset as local time then moves
+    it."""
+    monkeypatch.setenv("TZ", "EST5")
+    time.tzset()
+    yield
+    monkeypatch.undo()
+    time.tzset()
+
+
+_AT = datetime(2026, 1, 2, 3, 4, 5, tzinfo=UTC)
+
+# An instant set on a record past its check (an assignment, a model_copy),
+# which the check would have put in UTC.
+_PAST_THE_CHECK = {
+    "with an offset": _AT.astimezone(timezone(timedelta(hours=2))),
+    "without an offset": _AT.replace(tzinfo=None),
+}
+
+_Instants = list[datetime | None]
+
+
+async def _event_instants(store: ConversationStore, room: Room, at: datetime) -> _Instants:
+    found: _Instants = []
+    fresh = make_event(room_id=room.id)
+    fresh.created_at = at
+    committed = await store.commit_event(room.id, fresh)
+    changed = committed.model_copy(update={"created_at": at})
+    updated = await store.update_event(changed)
+    for written in (committed, updated):
+        read = await store.get_event(written.id)
+        found += [written.created_at, read.created_at if read else None]
+    return found
+
+
+async def _room_instants(store: ConversationStore, room: Room, at: datetime) -> _Instants:
+    fresh = Room(id=uuid4().hex)
+    fresh.created_at = at
+    fresh.timers.last_activity_at = at
+    created = await store.create_room(fresh)
+    read = await store.get_room(created.id)
+    found: _Instants = [created.created_at, created.timers.last_activity_at]
+    found += [read.created_at, read.timers.last_activity_at] if read else [None, None]
+    updated = await store.update_room(room.model_copy(update={"updated_at": at}))
+    read = await store.get_room(room.id)
+    await store.delete_room(created.id)
+    return [*found, updated.updated_at, read.updated_at if read else None]
+
+
+async def _participant_instants(store: ConversationStore, room: Room, at: datetime) -> _Instants:
+    fresh = Participant(id="p", room_id=room.id, channel_id="sms")
+    fresh.joined_at = at
+    added = await store.add_participant(fresh)
+    read = await store.get_participant(room.id, "p")
+    found: _Instants = [added.joined_at, read.joined_at if read else None]
+    updated = await store.update_participant(added.model_copy(update={"resolved_at": at}))
+    read = await store.get_participant(room.id, "p")
+    return [*found, updated.resolved_at, read.resolved_at if read else None]
+
+
+async def _binding_instants(store: ConversationStore, room: Room, at: datetime) -> _Instants:
+    fresh = ChannelBinding(room_id=room.id, channel_id="sms", channel_type=ChannelType.SMS)
+    fresh.attached_at = at
+    found: _Instants = []
+    for write in (store.add_binding, store.update_binding):
+        written = await write(fresh)
+        read = await store.get_binding(room.id, "sms")
+        found += [written.attached_at, read.attached_at if read else None]
+    return found
+
+
+async def _task_instants(store: ConversationStore, room: Room, at: datetime) -> _Instants:
+    fresh = Task(id=uuid4().hex, room_id=room.id, title="t")
+    fresh.created_at = at
+    found: _Instants = []
+    for write in (store.add_task, store.update_task):
+        written = await write(fresh)
+        read = await store.get_task(fresh.id)
+        found += [written.created_at, read.created_at if read else None]
+    observation = Observation(id=uuid4().hex, room_id=room.id, channel_id="ai", content="o")
+    observation.created_at = at
+    added = await store.add_observation(observation)
+    read_observations = await store.list_observations(room.id)
+    return [*found, added.created_at, *(o.created_at for o in read_observations)]
+
+
+async def _voice_delivery_instants(
+    store: ConversationStore, room: Room, at: datetime
+) -> _Instants:
+    fresh = VoiceDeliveryRecord(
+        room_id=room.id, channel_id="voice", session_id="s", idempotency_key="k", content_hash="h"
+    )
+    fresh.created_at = at
+    claimed = await store.claim_voice_delivery(fresh)
+    read = await store.get_voice_delivery(room.id, fresh.key_hash)
+    return [claimed.created_at, read.created_at if read else None]
+
+
+async def _verification_instants(store: ConversationStore, room: Room, at: datetime) -> _Instants:
+    verification = Verification(identity_id="who")
+    verification.verified_at = at
+    verification.expires_at = at
+    put = await store.put_verification(verification)
+    read = await store.get_verification("who")
+    found: _Instants = [put.verified_at, put.expires_at]
+    found += [read.verified_at, read.expires_at] if read else [None, None]
+    request = VerificationRequest(
+        id=uuid4().hex,
+        identity_id="who",
+        room_id=room.id,
+        channel_id="sms",
+        method="code",
+        secret_hash="x",
+        window_start=_AT,
+        created_at=_AT,
+        expires_at=_AT,
+        max_attempts=3,
+    )
+    request.window_start = request.created_at = request.expires_at = at
+    for write in (store.create_verification_request, store.update_verification_request):
+        written = await write(request)
+        read_request = await store.get_verification_request(request.id)
+        found += [written.window_start, written.created_at, written.expires_at]
+        if read_request is not None:
+            found += [read_request.window_start, read_request.created_at, read_request.expires_at]
+    return found
+
+
+# Each record with a typed instant, written through each of its store
+# writes: the instants the writes return, then those a read gives.
+_RECORDS = {
+    "event": _event_instants,
+    "room": _room_instants,
+    "participant": _participant_instants,
+    "binding": _binding_instants,
+    "task and observation": _task_instants,
+    "voice delivery": _voice_delivery_instants,
+    "verification": _verification_instants,
+}
+
+
+@pytest.mark.usefixtures("local_time_not_utc")
+@pytest.mark.parametrize("given", list(_PAST_THE_CHECK))
+@pytest.mark.parametrize("record", list(_RECORDS))
+async def test_an_instant_set_past_its_record_s_check_is_written_in_utc(
+    contract_store: ConversationStore, record: str, given: str
+) -> None:
+    """RFC §1.4: a record's typed instant is written in UTC by each store,
+    one with no offset read as UTC (HITL 511eeb91, C), whatever set it: an
+    assignment or a model_copy skips the model's check, which puts it in
+    UTC. Each write returned it as given; the in-memory store kept it so,
+    SQLite wrote it so, and Postgres read one with no offset as the
+    machine's local time, five hours off here."""
+    room = await contract_store.create_room(Room(id=uuid4().hex))
+    try:
+        found = await _RECORDS[record](contract_store, room, _PAST_THE_CHECK[given])
+    finally:
+        await contract_store.delete_room(room.id)
+
+    assert found
+    assert [value.isoformat() if value else None for value in found] == [_AT.isoformat()] * len(
+        found
+    )
 
 
 @pytest.mark.parametrize("blank", ["", "   "], ids=["empty", "spaces"])

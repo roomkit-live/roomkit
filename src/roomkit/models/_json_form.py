@@ -18,21 +18,29 @@ refusal names where the value sits and its type, never the value: a
 provider's payload or a secret put there reaches no error and no log.
 roomkit-rs's maps hold JSON values alone, so these words are Python's own.
 
+An instant is written in UTC, one without an offset read as UTC, as a
+record's typed instants are, and bytes as their UTF-8 text; bytes that are
+no UTF-8 are refused (HITL 511eeb91, C). The RFC's base64 binds a typed
+bytes member, which a map is not.
+
 The form is pydantic's, checked by the standard library's writer, both in
-native code; the value is walked in Python for its keys, and in full only
-to name what a refusal names, so a large map costs a write little.
+native code; the value is walked in Python for its keys and its instants,
+and in full only to name what a refusal names, so a large map costs a write
+little.
 """
 
 from __future__ import annotations
 
 import dataclasses
 import json
-from collections.abc import Iterator, Mapping
+from collections.abc import Iterable, Iterator, Mapping
+from datetime import datetime
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, TypeAdapter
 from pydantic_core import PydanticSerializationError
 
+from roomkit.models._time import in_utc, in_utc_times
 from roomkit.models.event import (
     CompositeContent,
     EditContent,
@@ -55,8 +63,8 @@ def _formed(value: object) -> tuple[object, str | None]:
     """*value*'s JSON form and None, or None and what it holds that has
     none, as a refusal names it."""
     try:
-        formed = _ANY.dump_python(value, mode="json")
-    except PydanticSerializationError:
+        formed = _ANY.dump_python(_instants_in_utc(value), mode="json")
+    except (PydanticSerializationError, UnicodeDecodeError):
         return None, _first_unwritable(value)
     try:
         json.dumps(formed, allow_nan=False)
@@ -99,7 +107,7 @@ def _first_unwritable(value: object) -> str:
             continue
         try:
             _ANY.dump_json(found)
-        except PydanticSerializationError:
+        except (PydanticSerializationError, UnicodeDecodeError):
             unwritable = found
             break
     return f"a value of type {type(unwritable).__name__}"
@@ -126,12 +134,61 @@ def _first_colliding_key(value: object) -> str | None:
             continue
         seen: dict[str, object] = {}
         for key in found:
-            form = next(iter(_ANY.dump_python({key: None}, mode="json")))
+            written = in_utc(key) if isinstance(key, datetime) else key
+            form = next(iter(_ANY.dump_python({written: None}, mode="json")))
             if form in seen:
                 odd = seen[form] if isinstance(key, str) else key
                 return f"a key of type {type(odd).__name__} that is another key in JSON"
             seen[form] = key
     return None
+
+
+def _instants_in_utc(value: object) -> object:
+    """*value* with each instant it holds, at any depth, in UTC
+    (:func:`~roomkit.models._time.in_utc`); *value* itself when it holds
+    none."""
+    if not any(isinstance(found, datetime) for found in _held(value)):
+        return value
+    return _in_utc_throughout(value)
+
+
+def _in_utc_throughout(value: object) -> object:
+    """*value*, an instant in UTC, or a container, a model or a dataclass
+    holding its instants in UTC, of its own kind so that it is written as it
+    would be; itself when nothing in it changes."""
+    if isinstance(value, datetime):
+        return in_utc(value)
+    if isinstance(value, dict):
+        keys = [_in_utc_throughout(key) for key in value]
+        items = [_in_utc_throughout(item) for item in value.values()]
+        if _same(keys, value) and _same(items, value.values()):
+            return value
+        return dict(zip(keys, items, strict=True))
+    if isinstance(value, list | tuple | set | frozenset):
+        members = [_in_utc_throughout(member) for member in value]
+        if _same(members, value):
+            return value
+        return tuple(members) if isinstance(value, tuple) else type(value)(members)
+    if isinstance(value, BaseModel):
+        update = _changed_fields(value.__dict__)
+        return value.model_copy(update=update) if update else value
+    if dataclasses.is_dataclass(value) and not isinstance(value, type):
+        fields = {f.name: getattr(value, f.name) for f in dataclasses.fields(value) if f.init}
+        update = _changed_fields(fields)
+        return dataclasses.replace(value, **update) if update else value
+    return value
+
+
+def _same(new: Iterable[object], old: Iterable[object]) -> bool:
+    """Whether each of *new* is the very object of its rank in *old*."""
+    return all(after is before for after, before in zip(new, old, strict=True))
+
+
+def _changed_fields(fields: Mapping[str, object]) -> dict[str, object]:
+    """Each of *fields* whose instants :func:`_in_utc_throughout` changes,
+    changed."""
+    changed = {name: _in_utc_throughout(item) for name, item in fields.items()}
+    return {name: item for name, item in changed.items() if item is not fields[name]}
 
 
 def _json_formed_as(value: Any, where: str) -> Any:
@@ -188,9 +245,12 @@ def json_formed[E: RoomEvent | None](event: E) -> E:
     system content's data, a rich content's buttons and cards), an enum
     member that equals its value written as that value too. Raises
     ``ValueError``, nothing written, when one holds a value with no faithful
-    JSON form, naming where it sits and its type, never the value."""
+    JSON form, naming where it sits and its type, never the value. Its
+    typed instants are in UTC too (:func:`~roomkit.models._time.in_utc_times`).
+    """
     if event is None:
         return event
+    event = in_utc_times(event)
     metadata = _json_formed_as(event.metadata, "an event's metadata")
     data = event.channel_data
     extra = _json_formed_as(data.extra, 'channel data\'s key "extra"')

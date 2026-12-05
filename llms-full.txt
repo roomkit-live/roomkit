@@ -7987,17 +7987,24 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   `record_delivery_results()` its results), a tool call's `arguments`,
   `result` and `structured_content`, a system content's `data`, a rich
   content's `buttons` and `cards`, in a composite's part or an edit's new
-  content too: a datetime as its ISO 8601 text, with its offset when it has
-  one, a UUID or a `Decimal` as its text, a set or a tuple as an array, an
-  enum member as its value (a `StrEnum`'s and an `IntEnum`'s included), an
+  content too: a datetime as its ISO 8601 text in UTC
+  (`2026-01-02T03:04:05Z`), one without an offset read as UTC, bytes as their
+  UTF-8 text, a UUID or a `Decimal` as its text, a set or a tuple as an array,
+  an enum member as its value (a `StrEnum`'s and an `IntEnum`'s included), an
   integer key as a text. What the write returns and what a read gives are that
   form, from each shipped store. A value with no faithful JSON form is refused
   with `ValueError` before anything is written, naming where it sits and its
   type, never the value: an object pydantic cannot write (`an event's metadata
-  holds a value of type Token, which has no JSON form`), `NaN` or an infinity
-  at any depth, a model's or a dataclass's field included, and a key whose
-  JSON form another key of its map has (`{1: "a", "1": "b"}`), which the form
-  would drop. A value the database's driver still refuses in an event's write
+  holds a value of type Token, which has no JSON form`), bytes that are no
+  UTF-8, `NaN` or an infinity at any depth, a model's or a dataclass's field
+  included, and a key whose JSON form another key of its map has
+  (`{1: "a", "1": "b"}`), which the form would drop.
+- Each write of a record writes its typed instants (an event's `created_at`, a
+  room's, a participant's `joined_at`, a binding's `attached_at`…) in UTC, one
+  an assignment or a `model_copy` set past the model's check included, one
+  without an offset read as UTC: what the write returns and what a read gives
+  are in UTC from each shipped store, and Postgres never reads one as the
+  machine's local time. A value the database's driver still refuses in an event's write
   (Postgres: a lone surrogate in a text, a NUL in a JSON text) raises
   `ValueError` naming the column where the driver names one and the SQLSTATE,
   never the value: `an event's source_provider holds a value the database

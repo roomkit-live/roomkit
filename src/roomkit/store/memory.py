@@ -10,6 +10,7 @@ from typing import Any
 from roomkit.channels.addressing import written_recipient
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
 from roomkit.models._json_form import json_formed, json_formed_results
+from roomkit.models._time import in_utc_times
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import RoomStatus, VerificationStatus
 from roomkit.models.event import DeleteContent, EditContent, RoomEvent, ThreadSummary
@@ -167,6 +168,7 @@ class InMemoryStore(ConversationStore):
         return record.model_copy(deep=True) if record is not None else None
 
     async def claim_voice_delivery(self, record: VoiceDeliveryRecord) -> VoiceDeliveryRecord:
+        record = in_utc_times(record)
         if record.outcome is not None:
             raise ValueError("A new claim must have no outcome")
         if record.room_id not in self._rooms:
@@ -201,6 +203,7 @@ class InMemoryStore(ConversationStore):
     # Room operations
 
     async def create_room(self, room: Room) -> Room:
+        room = in_utc_times(room)
         if room.id in self._rooms:
             raise room_taken(room.id)
         room = room.model_copy(deep=True)
@@ -217,6 +220,7 @@ class InMemoryStore(ConversationStore):
         return self._rooms.get(room_id)
 
     async def update_room(self, room: Room) -> Room:
+        room = in_utc_times(room)
         if room.id not in self._rooms:
             raise RoomNotFoundError(room.id)
         # delivered_index, event_count and latest_index are store-managed
@@ -879,6 +883,7 @@ class InMemoryStore(ConversationStore):
     # Binding operations
 
     async def add_binding(self, binding: ChannelBinding) -> ChannelBinding:
+        binding = in_utc_times(binding)
         binding = binding.model_copy(deep=True)
         self._bindings.setdefault(binding.room_id, {})[binding.channel_id] = binding
         self._index_binding(binding)
@@ -891,6 +896,7 @@ class InMemoryStore(ConversationStore):
         return channel_id in self._bindings.get(room_id, {})
 
     async def update_binding(self, binding: ChannelBinding) -> ChannelBinding:
+        binding = in_utc_times(binding)
         binding = binding.model_copy(deep=True)
         self._bindings.setdefault(binding.room_id, {})[binding.channel_id] = binding
         self._index_binding(binding)
@@ -911,6 +917,7 @@ class InMemoryStore(ConversationStore):
     # Participant operations
 
     async def add_participant(self, participant: Participant) -> Participant:
+        participant = in_utc_times(participant)
         if participant.room_id not in self._rooms:
             raise RoomNotFoundError(participant.room_id)
         if participant.id in self._participants.get(participant.room_id, {}):
@@ -925,6 +932,7 @@ class InMemoryStore(ConversationStore):
         return self._participants.get(room_id, {}).get(participant_id)
 
     async def update_participant(self, participant: Participant) -> Participant:
+        participant = in_utc_times(participant)
         if participant.id not in self._participants.get(participant.room_id, {}):
             raise participant_missing(participant)
         participant = participant.model_copy(deep=True)
@@ -1065,6 +1073,7 @@ class InMemoryStore(ConversationStore):
         return verification.model_copy(deep=True) if verification is not None else None
 
     async def put_verification(self, verification: Verification) -> Verification:
+        verification = in_utc_times(verification)
         key = (verification.identity_id, verification.organization_id or "")
         self._verifications[key] = verification.model_copy(deep=True)
         return verification
@@ -1079,6 +1088,7 @@ class InMemoryStore(ConversationStore):
     async def create_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
+        request = in_utc_times(request)
         self._verification_requests[request.id] = request.model_copy(deep=True)
         return request
 
@@ -1089,12 +1099,14 @@ class InMemoryStore(ConversationStore):
     async def update_verification_request(
         self, request: VerificationRequest
     ) -> VerificationRequest:
+        request = in_utc_times(request)
         self._verification_requests[request.id] = request.model_copy(deep=True)
         return request
 
     # Task operations
 
     async def add_task(self, task: Task) -> Task:
+        task = in_utc_times(task)
         self._tasks[task.id] = task
         self._room_tasks.setdefault(task.room_id, []).append(task.id)
         return task
@@ -1111,6 +1123,7 @@ class InMemoryStore(ConversationStore):
         return [t.model_copy(deep=True) for t in tasks]
 
     async def update_task(self, task: Task) -> Task:
+        task = in_utc_times(task)
         if task.id not in self._tasks:
             raise TaskNotFoundError(task.id)
         self._tasks[task.id] = task
@@ -1119,6 +1132,7 @@ class InMemoryStore(ConversationStore):
     # Observation operations
 
     async def add_observation(self, observation: Observation) -> Observation:
+        observation = in_utc_times(observation)
         self._observations[observation.id] = observation
         self._room_observations.setdefault(observation.room_id, []).append(observation.id)
         return observation
