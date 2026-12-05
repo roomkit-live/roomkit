@@ -1,0 +1,109 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tasks/a-delegation-whose-shared-channel-s-attach-closes-the-kit-and-its-store-is-refused-with-kit-closed",
+  "title": "A delegation whose shared channel's attach closes the kit, the store the kit owns released with it, is refused with the kit's close, never the store's error",
+  "rules": [
+    "§23.3",
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-12.10.4-033",
+    "RK-23.3-098",
+    "RK-23.3-099",
+    "RK-23.3-105"
+  ],
+  "notes": "The delegation shares a transport into its child room, whose attach closes the kit. A close called from one of the delegation's setup calls does not wait for the delegation it is called from (RK-23.3-124): it runs to its end, sealing the kit and releasing the store the kit owns. The attach then resumes: its next read of the store, the status its lifecycle record is gated on, is refused by the seal with the close's error, kit_closed, never the released store's own failure (RK-12.10.4-033). The task is never announced, so nothing reports its end (RK-23.3-099), and the worker is never asked. The preparation's mark of the child room as failed reaches the released store, which refuses it: the child keeps its pending status, the refusal logged and the delegation's error kept (RK-23.3-105). Python: core/mixins/helpers.py _room_refuses_writes, read under the framework's resource lease (core/framework.py _resource_lease); roomkit-rs: the sealed kit refuses the attach's write (driver/calls.rs cut_by_close), answered as RoomKitError::KitClosed. tasks/a-delegation-whose-shared-channel-s-attach-closes-the-kit-is-refused-with-kit-closed reads the same with a store the integrator owns.",
+  "setup": {
+    "kit": {
+      "store_owner": "kit"
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport",
+        "on_room_attached": [
+          {
+            "when": {
+              "room_id": "room-1"
+            }
+          },
+          {
+            "do": [
+              {
+                "call": "close",
+                "expect": {
+                  "result": null
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Too late."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "delegated",
+        "trigger": "on_task_delegated",
+        "execution": "async"
+      },
+      {
+        "name": "completed",
+        "trigger": "on_task_completed",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "delegate",
+      "room_id": "room-1",
+      "agent_id": "worker",
+      "task": "Look it up.",
+      "share_channels": [
+        "sms"
+      ],
+      "expect": {
+        "error": "kit_closed"
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "worker": []
+    },
+    "hooks": {
+      "delegated": [],
+      "completed": []
+    },
+    "rooms": {
+      "$r1": {
+        "metadata": {
+          "parent_room_id": "room-1",
+          "task_status": "pending"
+        }
+      }
+    }
+  }
+}
