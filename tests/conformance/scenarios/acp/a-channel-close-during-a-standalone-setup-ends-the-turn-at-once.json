@@ -1,0 +1,282 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "acp/a-channel-close-during-a-standalone-setup-ends-the-turn-at-once",
+  "title": "A channel close during a standalone turn's held setup sends that setup's session/close first and does not wait for its answer",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-473",
+    "RK-6.4-474"
+  ],
+  "notes": "Python: ACPChannel.close cuts the turns still preparing (_say_goodbye): a standalone turn whose setup the agent holds is cut, the session its setup opened closed in a task of its own (_close_cut_turn_session), which nothing waits for; the turn ends at once, its stream cut (TurnLinkError on the kit's side, as for any turn the close cuts); the channel then closes the room's session, waits for that answer only, and closes its transport, which ends the held close. roomkit-rs closed the room's session first, both together, and waited its shutdown grace (5 s) for the held close. Actual public calls and ordered ACP RPCs; no runner mutation of channel state (RMK-2515).",
+  "setup": {
+    "kit": {
+      "persistence_policy": {
+        "persist_types": [
+          "message"
+        ]
+      }
+    },
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "coder",
+        "type": "ai",
+        "acp": {
+          "cwd": "/srv/project",
+          "agent": {
+            "new_sessions": [
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "small",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        },
+                        {
+                          "value": "auto",
+                          "name": "Auto"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "large",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        },
+                        {
+                          "value": "auto",
+                          "name": "Auto"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "set_config_options": [
+              {
+                "gate": "setting",
+                "result": {
+                  "configOptions": [
+                    {
+                      "id": "model",
+                      "name": "Model",
+                      "type": "select",
+                      "currentValue": "small",
+                      "options": [
+                        {
+                          "value": "large",
+                          "name": "Large"
+                        },
+                        {
+                          "value": "small",
+                          "name": "Small"
+                        },
+                        {
+                          "value": "default",
+                          "name": "Default"
+                        },
+                        {
+                          "value": "auto",
+                          "name": "Auto"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              }
+            ],
+            "close_sessions": [
+              {
+                "gate": "closing"
+              }
+            ]
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "coder",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "error",
+        "trigger": "on_error",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "first"
+      },
+      "addressed_to": [
+        "coder"
+      ]
+    },
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "Summarize."
+      },
+      "addressed_to": [
+        "coder"
+      ],
+      "event_type": "instruction",
+      "standalone": true,
+      "background": true,
+      "as": "turn"
+    },
+    {
+      "wait_for": "setting"
+    },
+    {
+      "call": "acp.close",
+      "channel_id": "coder",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "wait_for": "closing"
+    },
+    {
+      "await": "turn"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "acp_wire": {
+      "coder": [
+        {
+          "method": "initialize"
+        },
+        {
+          "method": "session/new",
+          "params": {
+            "_meta": {
+              "roomkit.live/roomId": "room-1",
+              "roomkit.live/sessionScope": "room"
+            }
+          }
+        },
+        {
+          "method": "session/prompt",
+          "params": {
+            "sessionId": "session-1"
+          }
+        },
+        {
+          "method": "session/new",
+          "params": {
+            "_meta": {
+              "roomkit.live/roomId": "room-1",
+              "roomkit.live/sessionScope": "turn"
+            }
+          }
+        },
+        {
+          "method": "session/set_config_option",
+          "params": {
+            "sessionId": "session-2",
+            "configId": "model",
+            "value": "small"
+          }
+        },
+        {
+          "method": "session/close",
+          "params": {
+            "sessionId": "session-2"
+          }
+        },
+        {
+          "method": "session/close",
+          "params": {
+            "sessionId": "session-1"
+          }
+        }
+      ]
+    },
+    "hooks": {
+      "error": [
+        {
+          "trigger": "on_error",
+          "room_id": "room-1",
+          "event": {
+            "source": {
+              "channel_id": "coder"
+            },
+            "content": {
+              "body": "The turn ended in the middle of its stream"
+            },
+            "metadata": {
+              "error": "The turn ended in the middle of its stream",
+              "error_type": "TurnLinkError",
+              "error_category": "streaming"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

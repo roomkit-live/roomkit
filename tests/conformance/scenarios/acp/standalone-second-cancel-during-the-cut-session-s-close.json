@@ -9,9 +9,10 @@
   "requirements": [
     "RK-10.1.1-034",
     "RK-10.1.1-037",
-    "RK-6.4-474"
+    "RK-6.4-474",
+    "RK-6.4-551"
   ],
-  "notes": "Python: channels/_acp_turn.py::_prepared runs the standalone turn's setup in a runner a cancel stops; the cut setup closes its session in that runner (_open_turn_session, _close_turn_session), which a second cancel stops in turn. The agent holds the cut standalone session's session/close: a second cancel ends the turn, interrupted, the close already on the wire; once the agent answers, the room's next turn prompts its session. Actual public calls and ordered ACP RPCs; no runner mutation of channel state (RMK-2481).",
+  "notes": "Python: channels/_acp_turn.py::_prepared runs the standalone turn's setup in a runner a cancel stops; the cut setup closes its session in a task of its own (_close_cut_turn_session), whose wait a second cancel ends. The agent holds the cut standalone session's session/close: a second cancel ends the turn, interrupted, the close already on the wire; once the agent answers, the room's next turn prompts its session. Actual public calls and ordered ACP RPCs; no runner mutation of channel state (RMK-2481).",
   "setup": {
     "kit": {
       "persistence_policy": {

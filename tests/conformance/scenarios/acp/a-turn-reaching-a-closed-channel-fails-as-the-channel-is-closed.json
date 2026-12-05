@@ -1,0 +1,213 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "acp/a-turn-reaching-a-closed-channel-fails-as-the-channel-is-closed",
+  "title": "A turn that reaches the ACP channel once it is closed fails with RuntimeError \"ACPChannel is closed\"; one the close cuts while it waits on a held session/close ends in the middle of its stream",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-473",
+    "RK-6.4-478"
+  ],
+  "notes": "Python: ACPChannel.close cancels a preparing turn's runner (_say_goodbye), so a turn waiting there, here on the held session/close of the session whose setup the agent refused, ends in the middle of its stream, as one the close cuts in a held setup does (acp/mcp-close-during-callback); a turn that reaches the channel once it is closed is refused by _ensure_connection, a RuntimeError in the channel's words, its record left unmarked. The close gate is never opened: the channel's close ends the wait. Actual public calls; no runner mutation of channel state (RMK-2504).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "coder",
+        "type": "ai",
+        "acp": {
+          "cwd": "/srv/project",
+          "agent": {
+            "set_config_options": [
+              {
+                "error": {
+                  "code": -32602,
+                  "message": "mode refused"
+                }
+              }
+            ],
+            "close_sessions": [
+              {
+                "gate": "closing"
+              }
+            ]
+          },
+          "session_config": {
+            "mode": "default"
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "coder",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "error",
+        "trigger": "on_error",
+        "execution": "async"
+      },
+      {
+        "name": "response",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "background": true,
+      "as": "turn"
+    },
+    {
+      "wait_for": "closing"
+    },
+    {
+      "call": "acp.close",
+      "channel_id": "coder"
+    },
+    {
+      "await": "turn",
+      "expect": {
+        "result": {
+          "error": "The turn ended in the middle of its stream",
+          "response_metadata": {
+            "acp": {
+              "interrupted": {
+                "$absent": true
+              },
+              "prompt_returned": {
+                "$absent": true
+              },
+              "stop_reason": {
+                "$absent": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "After the close"
+        }
+      },
+      "expect": {
+        "result": {
+          "error": "ACPChannel is closed",
+          "response_metadata": {
+            "acp": {
+              "interrupted": {
+                "$absent": true
+              },
+              "prompt_returned": {
+                "$absent": true
+              },
+              "stop_reason": {
+                "$absent": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "acp_wire": {
+      "coder": [
+        {
+          "method": "initialize"
+        },
+        {
+          "method": "session/new"
+        },
+        {
+          "method": "session/set_config_option",
+          "params": {
+            "sessionId": "session-1"
+          }
+        },
+        {
+          "method": "session/close",
+          "params": {
+            "sessionId": "session-1"
+          }
+        }
+      ]
+    },
+    "hooks": {
+      "error": [
+        {
+          "trigger": "on_error",
+          "room_id": "room-1",
+          "event": {
+            "source": {
+              "channel_id": "coder"
+            },
+            "content": {
+              "body": "The turn ended in the middle of its stream"
+            },
+            "metadata": {
+              "error": "The turn ended in the middle of its stream",
+              "error_type": "TurnLinkError",
+              "error_category": "streaming"
+            }
+          }
+        },
+        {
+          "trigger": "on_error",
+          "room_id": "room-1",
+          "event": {
+            "source": {
+              "channel_id": "coder"
+            },
+            "content": {
+              "body": "ACPChannel is closed"
+            },
+            "metadata": {
+              "error": "ACPChannel is closed",
+              "error_type": "RuntimeError",
+              "error_category": "streaming"
+            }
+          }
+        }
+      ],
+      "response": []
+    }
+  }
+}
