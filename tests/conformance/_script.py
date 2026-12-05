@@ -417,9 +417,11 @@ class ScriptedChannel(Channel):
             idempotency_key=message.idempotency_key,
             metadata=message.metadata,
         )
-        if (patch := reaction.get("parsed")) is None:
-            return event
-        return parsed_event(event, await self._harness.resolve(patch, {"room": room_id}))
+        if (patch := reaction.get("parsed")) is not None:
+            event = parsed_event(event, await self._harness.resolve(patch, {"room": room_id}))
+        # What its wire put past the model's check (README, ``unchecked``).
+        set_unchecked({"event": event}, reaction.get("unchecked"))
+        return event
 
     async def deliver(
         self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
@@ -634,10 +636,15 @@ class ScriptedChannel(Channel):
             )
             for template in reaction.get("respond", [])
         ]
+        # What it answered past the model's check (README, ``unchecked``).
+        for response in responses:
+            set_unchecked({"respond": response}, reaction.get("unchecked"))
+        # A deliver's responses ride on its output and never answer the event
+        # (README, ``respond``).
         return self._side_effects(output, event.room_id).model_copy(
             update={
                 "responded": respond and output.get("responded", "respond" in reaction),
-                "response_events": responses if respond else [],
+                "response_events": responses,
             }
         )
 
