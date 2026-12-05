@@ -1,0 +1,832 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-whose-references-engines-would-resolve-apart-fails-the-call",
+  "title": "A tool listed with an output schema whose references two engines would resolve apart fails the call: an identifier written where the dialect writes no subschema, in a subschema a JSON pointer reaches or one it applies, or one anchor name two subschemas of one resource declare",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_schema_declarations.py and tools/_mcp_output_schema.py; roomkit-rs: output_schema/declarations.rs. Each tool answers with the structured content written, {}, the server validating nothing; a failure is the host's. An identifier ($id; id in draft 4) or an anchor ($anchor from 2019-09, $dynamicAnchor in 2020-12; before 2019-09, an identifier that is a fragment alone) declares something only where the dialect writes subschemas: at the keywords that apply one, and at its definitions (definitions; from 2019-09, $defs and contentSchema too). An identifier written anywhere else, in a subschema a reference's JSON pointer reaches or in one that subschema applies, to the result or to its members, invalidates the schema, as a reference naming nothing does; so do two subschemas of one resource declaring one anchor name, whether a reference names it or not. Failing: `an_identifier_under_an_unknown_keyword` (#/x-lib/a, a writing $id), `an_identifier_named_from_the_document` (the same through the root's absolute URI), `a_draft_4_id_under_defs` ($defs is no draft 4 keyword), `an_identifier_applied_in_place_under_an_unknown_keyword` (#/x-lib/a writing none, its allOf entry writing $id), `a_draft_4_id_applied_in_place_under_defs`, `a_draft_4_id_under_if` and `a_2019_09_id_applied_in_place_under_dependencies` (places some engines crawl and others do not), `an_anchor_twice` ($anchor x in two definitions of the root's resource), `an_anchor_and_a_dynamic_anchor` ($anchor x and $dynamicAnchor x in two definitions), `a_draft_7_fragment_id_twice` and `a_draft_4_fragment_id_twice` (an identifier #x in two definitions). Passing: `an_identifier_where_the_dialect_writes_subschemas` (a $defs resource reached by its pointer), `an_identifier_in_data_on_the_way` (a pointer through a const object writing $id, to one that writes none), `no_identifier_under_an_unknown_keyword`, `an_identifier_outside_no_reference_reaches`, `one_name_in_two_resources` and `an_anchor_and_a_dynamic_anchor_on_one_subschema`. Each expects only is_error: the message is each implementation's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "an_identifier_under_an_unknown_keyword",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "an_identifier_named_from_the_document",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_draft_4_id_under_defs",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "an_identifier_applied_in_place_under_an_unknown_keyword",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_draft_4_id_applied_in_place_under_defs",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "a_draft_4_id_under_if",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "a_2019_09_id_applied_in_place_under_dependencies",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "an_anchor_twice",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "an_anchor_and_a_dynamic_anchor",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "a_draft_7_fragment_id_twice",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "a_draft_4_fragment_id_twice",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "an_identifier_where_the_dialect_writes_subschemas",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "an_identifier_in_data_on_the_way",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "no_identifier_under_an_unknown_keyword",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "an_identifier_outside_no_reference_reaches",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-16",
+                  "name": "one_name_in_two_resources",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-17",
+                  "name": "an_anchor_and_a_dynamic_anchor_on_one_subschema",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "an_identifier_under_an_unknown_keyword",
+                "description": "Count.",
+                "output_schema": {
+                  "x-lib": {
+                    "a": {
+                      "$id": "https://schemas.invalid/a",
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/g"
+                        }
+                      ]
+                    }
+                  },
+                  "$defs": {
+                    "g": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/g"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#/x-lib/a",
+                      "unevaluatedProperties": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_identifier_named_from_the_document",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "x-lib": {
+                    "a": {
+                      "$id": "a"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/root#/x-lib/a"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_draft_4_id_under_defs",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "$defs": {
+                    "a": {
+                      "id": "https://schemas.invalid/a",
+                      "type": "string"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_identifier_applied_in_place_under_an_unknown_keyword",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "q": {
+                      "type": "string"
+                    }
+                  },
+                  "x-lib": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "$id": "https://schemas.invalid/y",
+                          "properties": {
+                            "p": {
+                              "$ref": "z"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "$ref": "#/x-lib/a"
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_draft_4_id_applied_in_place_under_defs",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "id": "https://schemas.invalid/root",
+                  "definitions": {
+                    "z": {
+                      "id": "https://schemas.invalid/z",
+                      "type": "string"
+                    }
+                  },
+                  "$defs": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "id": "https://other.invalid/y",
+                          "properties": {
+                            "p": {
+                              "$ref": "z"
+                            }
+                          }
+                        }
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/a"
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_draft_4_id_under_if",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "if": {
+                    "id": "https://other.invalid/y",
+                    "properties": {
+                      "p": {
+                        "$ref": "z"
+                      }
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/if"
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_2019_09_id_applied_in_place_under_dependencies",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "z": {
+                      "$id": "https://schemas.invalid/z",
+                      "type": "string"
+                    }
+                  },
+                  "dependencies": {
+                    "a": {
+                      "allOf": [
+                        {
+                          "$id": "https://other.invalid/y",
+                          "$ref": "z"
+                        }
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$ref": "#/dependencies/a"
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_anchor_twice",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "a": {
+                      "$anchor": "x",
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/a"
+                        }
+                      ]
+                    },
+                    "b": {
+                      "$anchor": "x"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#x",
+                      "unevaluatedProperties": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_anchor_and_a_dynamic_anchor",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a": {
+                      "$anchor": "x"
+                    },
+                    "b": {
+                      "$dynamicAnchor": "x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_draft_7_fragment_id_twice",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "definitions": {
+                    "a": {
+                      "$id": "#x"
+                    },
+                    "b": {
+                      "$id": "#x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_draft_4_fragment_id_twice",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "definitions": {
+                    "a": {
+                      "id": "#x"
+                    },
+                    "b": {
+                      "id": "#x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_identifier_where_the_dialect_writes_subschemas",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a": {
+                      "$id": "https://schemas.invalid/a",
+                      "type": "string"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_identifier_in_data_on_the_way",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "d": {
+                      "const": {
+                        "$id": "https://schemas.invalid/c",
+                        "k": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#/$defs/d/const/k"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "no_identifier_under_an_unknown_keyword",
+                "description": "Count.",
+                "output_schema": {
+                  "x-lib": {
+                    "a": {
+                      "type": "string"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#/x-lib/a"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_identifier_outside_no_reference_reaches",
+                "description": "Count.",
+                "output_schema": {
+                  "x-lib": {
+                    "a": {
+                      "$id": "https://schemas.invalid/a"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "one_name_in_two_resources",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a": {
+                      "$id": "https://schemas.invalid/a",
+                      "$anchor": "x"
+                    },
+                    "b": {
+                      "$id": "https://schemas.invalid/b",
+                      "$anchor": "x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_anchor_and_a_dynamic_anchor_on_one_subschema",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a": {
+                      "$anchor": "x",
+                      "$dynamicAnchor": "x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "an_identifier_under_an_unknown_keyword",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "an_identifier_named_from_the_document",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_draft_4_id_under_defs",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "an_identifier_applied_in_place_under_an_unknown_keyword",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_draft_4_id_applied_in_place_under_defs",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "a_draft_4_id_under_if",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "a_2019_09_id_applied_in_place_under_dependencies",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "an_anchor_twice",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "an_anchor_and_a_dynamic_anchor",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "a_draft_7_fragment_id_twice",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "a_draft_4_fragment_id_twice",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "an_identifier_where_the_dialect_writes_subschemas",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "an_identifier_in_data_on_the_way",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "no_identifier_under_an_unknown_keyword",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "an_identifier_outside_no_reference_reaches",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-16",
+              "name": "one_name_in_two_resources",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-17",
+              "name": "an_anchor_and_a_dynamic_anchor_on_one_subschema",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "audit": {
+        "$unordered": [
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_identifier_under_an_unknown_keyword",
+              "tool_call_id": "call-1",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_identifier_named_from_the_document",
+              "tool_call_id": "call-2",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "a_draft_4_id_under_defs",
+              "tool_call_id": "call-3",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_identifier_applied_in_place_under_an_unknown_keyword",
+              "tool_call_id": "call-4",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "a_draft_4_id_applied_in_place_under_defs",
+              "tool_call_id": "call-5",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "a_draft_4_id_under_if",
+              "tool_call_id": "call-6",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "a_2019_09_id_applied_in_place_under_dependencies",
+              "tool_call_id": "call-7",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_anchor_twice",
+              "tool_call_id": "call-8",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_anchor_and_a_dynamic_anchor",
+              "tool_call_id": "call-9",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "a_draft_7_fragment_id_twice",
+              "tool_call_id": "call-10",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "a_draft_4_fragment_id_twice",
+              "tool_call_id": "call-11",
+              "is_error": true,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_identifier_where_the_dialect_writes_subschemas",
+              "tool_call_id": "call-12",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_identifier_in_data_on_the_way",
+              "tool_call_id": "call-13",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "no_identifier_under_an_unknown_keyword",
+              "tool_call_id": "call-14",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_identifier_outside_no_reference_reaches",
+              "tool_call_id": "call-15",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "one_name_in_two_resources",
+              "tool_call_id": "call-16",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          },
+          {
+            "trigger": "on_tool_call",
+            "room_id": "room-1",
+            "tool_call": {
+              "name": "an_anchor_and_a_dynamic_anchor_on_one_subschema",
+              "tool_call_id": "call-17",
+              "is_error": false,
+              "refused": false,
+              "cancelled": false
+            }
+          }
+        ]
+      }
+    }
+  }
+}
