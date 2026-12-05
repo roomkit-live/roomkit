@@ -14,7 +14,7 @@ from roomkit.core.exceptions import RoomKitError
 from roomkit.core.task_utils import log_task_exception
 from roomkit.providers.ai.base import ProviderError
 from roomkit.telemetry.base import Attr
-from roomkit.voice.base import VoiceSession
+from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 
 # Re-exported: the realtime providers and callers import it from here.
@@ -527,14 +527,20 @@ class RealtimeVoiceProvider(ABC):
         # did. Without this the reconnect below would be a transition out of
         # ENDED, which RFC §12.1 forbids.
         session.renegotiate()
-        await self.connect(
-            session,
-            system_prompt=system_prompt,
-            voice=voice,
-            tools=tools,
-            temperature=temperature,
-            provider_config=provider_config,
-        )
+        try:
+            await self.connect(
+                session,
+                system_prompt=system_prompt,
+                voice=voice,
+                tools=tools,
+                temperature=temperature,
+                provider_config=provider_config,
+            )
+        except _SessionIdInUseError:
+            # Another session holds the id: this one, a stale handle, had no
+            # connection to reconfigure, and stays ended (RMK-2541).
+            session.state = VoiceSessionState.ENDED
+            raise
 
     async def send_event(self, session: VoiceSession, event: dict[str, Any]) -> None:
         """Send a raw provider-specific event to the underlying service.

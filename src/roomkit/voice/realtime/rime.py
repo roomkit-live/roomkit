@@ -68,6 +68,9 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
     the live conversation; changing the two fixed turn settings is refused.
     A dropped connection is reported, never silently replaced with a new
     conversation. ``full_duplex`` stays false: Prism exposes turn boundaries.
+    Each tool call is dispatched on a task of its own: a call booked as read
+    but cancelled by a disconnect before its dispatch ran is reported
+    cancelled without having been told.
     """
 
     def __init__(self, config: RimeRealtimeConfig) -> None:

@@ -37,6 +37,11 @@ from roomkit.voice.utils import pcm16_has_activity
 logger = logging.getLogger("roomkit.providers.openai.live")
 
 
+# What a connection whose disconnect asked for the close still reads: the
+# answer it waits for, the usage it bills, and an error (_on_error logs it).
+_READ_WHILE_CLOSING = frozenset({EVT_SESSION_CLOSED, EVT_SESSION_USAGE_UPDATED, EVT_ERROR})
+
+
 class OpenAILiveEventHandlersMixin(RealtimeVoiceProvider):
     """Server event → callback dispatch for the GPT-Live wire.
 
@@ -71,6 +76,11 @@ class OpenAILiveEventHandlersMixin(RealtimeVoiceProvider):
                 event_type,
                 {k: v for k, v in event.items() if k not in ("type", "delta", "audio")},
             )
+        if state.closing and event_type not in _READ_WHILE_CLOSING:
+            # Its disconnect told the session's last words, then asked for
+            # the close: what the service still streams reaches no session
+            # (RMK-2541).
+            return
         handler_name = self._EVENT_HANDLERS.get(event_type)
         if handler_name is not None:
             await getattr(self, handler_name)(state, event)

@@ -1084,6 +1084,31 @@ class TestLifecycle:
         assert errors == []
         assert session.state == VoiceSessionState.ENDED
 
+    async def test_what_streams_in_as_its_disconnect_waits_reaches_no_session(
+        self, session: VoiceSession
+    ) -> None:
+        """RMK-2541: the disconnect tells the session's last words, then asks
+        for the close and reads on until session.closed. The audio and the
+        transcript the service still streams meanwhile reach no session."""
+        provider = _provider(close_timeout_s=1.0)
+        told: list[str] = []
+        provider.on_transcription(lambda s, text, role, final: told.append(f"{role}:{text}"))
+        provider.on_audio(lambda s, audio: told.append("audio"))
+        ws, _ = await _connect(provider, session)
+
+        disconnecting = asyncio.create_task(provider.disconnect(session))
+        await until(lambda: "session.close" in ws.types())
+        ws.push({"type": "session.output_transcript.delta", "delta": "Late"})
+        ws.push({"type": "session.input_transcript.delta", "delta": "Late too"})
+        ws.push(
+            {"type": "session.output_audio.delta", "delta": base64.b64encode(b"\x00" * 4).decode()}
+        )
+        ws.push({"type": "session.closed", "reason": "client", "usage": {"seconds": 3}})
+        await asyncio.wait_for(disconnecting, timeout=1.0)
+
+        assert told == []
+        assert session._last_usage["live_seconds"] == 3
+
     @pytest.mark.parametrize("again", ["during-the-close", "after-it"])
     async def test_a_call_read_as_its_disconnect_waits_reaches_no_session(
         self, again: str

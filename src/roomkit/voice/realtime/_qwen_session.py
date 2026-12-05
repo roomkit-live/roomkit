@@ -96,6 +96,11 @@ class QwenSession:
         reason = "Connection closed"
         try:
             async for data in self.ws:
+                if self.provider._sessions.get(self.session.id) is not self:
+                    # A disconnect from a callback this reader ran took the
+                    # connection: what the socket still holds reaches no
+                    # session (RMK-2541).
+                    break
                 event = json.loads(data)
                 if event["type"] == "session.closed":
                     self._usage(event)

@@ -454,6 +454,43 @@ async def test_a_connect_from_the_error_callback_of_a_lost_connection_is_accepte
     assert sockets[1].closed
 
 
+async def test_a_call_queued_behind_a_hang_up_from_its_callback_reaches_no_session(
+    socket: Socket, session: VoiceSession
+) -> None:
+    """RMK-2541: the application hangs up from a call's callback, which runs
+    in the reader. A call the socket still holds behind it is told to no
+    session."""
+    provider = QwenLiveProvider(QwenLiveConfig("test", frontend_tools=True))
+    told: list[str] = []
+
+    def call(call_id: str) -> None:
+        item = {
+            "type": "function_call",
+            "status": "completed",
+            "call_id": call_id,
+            "name": "stock",
+        }
+        socket.push(
+            "session.event",
+            event={"type": "response.output_item.done", "item": {**item, "id": call_id}},
+        )
+
+    async def hang_up(s: VoiceSession, call_id: str, name: str, arguments: Any) -> None:
+        told.append(call_id)
+        if call_id == "c1":
+            call("c2")
+            await provider.disconnect(s)
+
+    provider.on_tool_call(hang_up)
+    await provider.connect(session, tools=[{"name": "stock", "parameters": {"type": "object"}}])
+    reader = provider._sessions[session.id].reader
+    call("c1")
+    assert reader is not None
+    await asyncio.wait_for(reader, 1)
+
+    assert told == ["c1"]
+
+
 @pytest.mark.parametrize("new_connection", ["connected", "connecting"])
 async def test_a_stale_disconnect_spares_the_newer_connection(
     monkeypatch: pytest.MonkeyPatch, new_connection: str

@@ -907,6 +907,9 @@ async def test_a_stale_session_s_call_reaches_not_the_newer_connection(
     assert wire.received(1) == before
     if isinstance(outcome, VoiceInjectionResult):
         assert outcome.status == "not_sent"
+    # The old session stays ended: a reconfigure that could not connect it
+    # again leaves it so (RMK-2541).
+    assert old.state == VoiceSessionState.ENDED
     assert new.state == VoiceSessionState.ACTIVE and not wire.closed(1)
     await provider.disconnect(new)
 
