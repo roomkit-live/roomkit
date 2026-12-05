@@ -16,10 +16,12 @@ import pytest
 from roomkit import RoomKit
 from roomkit.channels import TelegramChannel, WebSocketChannel
 from roomkit.models.channel import RetryPolicy
-from roomkit.models.enums import ChannelType
+from roomkit.models.enums import ChannelType, EventType
 from roomkit.models.event import (
     AudioContent,
     CompositeContent,
+    DeleteContent,
+    EditContent,
     EventContent,
     EventSource,
     LocationContent,
@@ -101,6 +103,8 @@ class _MethodTransport(httpx2.AsyncBaseTransport):
         for method, code in self._errors.items():
             if f"/{method}" in str(request.url) and len(self.requests) > self._passes:
                 return httpx2.Response(code, json=_error_response(code), request=request)
+        if request.url.path.endswith(("/deleteMessage", "/deleteMessages")):
+            return httpx2.Response(200, json={"ok": True, "result": True}, request=request)
         message_id = 70 + len(self.requests) - 1
         return httpx2.Response(200, json=_ok_response(message_id), request=request)
 
@@ -135,6 +139,15 @@ def _event(content: EventContent) -> RoomEvent:
         source=EventSource(channel_id="telegram", channel_type=ChannelType.TELEGRAM),
         content=content,
     )
+
+
+def _kept_ids(stored: RoomEvent | None) -> list[str]:
+    """The Telegram ids a delivery that succeeded kept on *stored*, which a
+    change of it names (RFC §5.13)."""
+    assert stored is not None
+    kept = stored.delivery_results["telegram"]
+    assert kept["status"] == "sent"
+    return kept["provider_result"]["metadata"]["sent_message_ids"]
 
 
 async def _kit_sending_to(provider: TelegramBotProvider) -> RoomKit:
@@ -632,7 +645,7 @@ class TestTelegramRichMessages:
 
         assert sent == ["sendPhoto"] * after_a_picture + methods
         assert stored is not None
-        assert ("telegram" in stored.delivery_results) is failed
+        assert stored.delivery_results["telegram"]["status"] == ("failed" if failed else "sent")
 
     @pytest.mark.asyncio
     async def test_falls_back_when_converter_errors(self, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -955,9 +968,7 @@ class TestTelegramComposites:
         stored = await kit.store.get_event(sent.id)
         await kit.close()
 
-        assert stored is not None
-        # A delivery set that all succeeded records nothing on the event.
-        assert stored.delivery_results == {}
+        assert _kept_ids(stored) == ["70", "71"]
         assert _sent(transport) == [
             ("sendMessage", {"text": "Here it is"}),
             ("sendPhoto", {"photo": _PNG}),
@@ -1048,9 +1059,7 @@ class TestTelegramDataUris:
         stored = await kit.store.get_event(sent.id)
         await kit.close()
 
-        assert stored is not None
-        # A delivery set that all succeeded records nothing on the event.
-        assert stored.delivery_results == {}
+        assert _kept_ids(stored) == ["70"]
         assert transport.methods == [method]
         form = _form(transport.requests[0])
         assert list(form) == ["chat_id", *said, field]
@@ -1073,8 +1082,7 @@ class TestTelegramDataUris:
         stored = await kit.store.get_event(sent.id)
         await kit.close()
 
-        assert stored is not None
-        assert stored.delivery_results == {}
+        assert _kept_ids(stored) == ["70", "71"]
         assert transport.methods == ["sendMessage", "sendPhoto"]
         assert json.loads(transport.requests[0].content) == {"chat_id": "9", "text": "Here it is"}
         form = _form(transport.requests[1])
@@ -1179,3 +1187,120 @@ class TestTelegramSignatureVerification:
         assert result.success is False
         assert provider.verify_signature(b"ignored", "old-secret") is True
         assert provider.verify_signature(b"ignored", "rejected-secret") is False
+
+
+class TestTelegramChanges:
+    """An edit or a delete of a message the bot sent, by the ids Telegram
+    gave it (RFC §6.6, Appendix A.13)."""
+
+    @staticmethod
+    def _bodies(transport: _MethodTransport, start: int = 0) -> list[tuple[str, dict[str, Any]]]:
+        """Each JSON request from the *start*-th on: its method and body."""
+        requests = list(zip(transport.methods, transport.requests, strict=True))
+        return [(method, json.loads(request.content)) for method, request in requests[start:]]
+
+    async def test_a_message_is_edited_then_deleted_by_its_telegram_id_through_the_kit(
+        self,
+    ) -> None:
+        """As an integrator changes a message: the channel declares the
+        changes its provider makes, the message's delivery keeps Telegram's
+        id, and the edit and the delete name it."""
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        kit = await _kit_sending_to(provider)
+
+        hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
+        edit = EditContent(target_event_id=hello.id, new_content=TextContent(body="Hello, fixed"))
+        await kit.send_event("r1", "app", edit, event_type=EventType.EDIT, participant_id="u1")
+        delete = DeleteContent(target_event_id=hello.id)
+        await kit.send_event("r1", "app", delete, event_type=EventType.DELETE, participant_id="u1")
+        stored = await kit.store.get_event(hello.id)
+        await kit.close()
+
+        assert stored is not None
+        assert stored.delivery_results["telegram"]["provider_message_id"] == "70"
+        assert self._bodies(transport) == [
+            ("sendMessage", {"chat_id": "9", "text": "Hello"}),
+            ("editMessageText", {"chat_id": "9", "message_id": 70, "text": "Hello, fixed"}),
+            ("deleteMessage", {"chat_id": "9", "message_id": 70}),
+        ]
+
+    async def test_a_message_sent_as_several_is_deleted_whole_and_edited_as_a_new_one(
+        self,
+    ) -> None:
+        """A text went out as several messages, its code block as a file: a
+        delete removes them all at once, an edit cannot rewrite them and
+        reaches the chat as its text form, a new message."""
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        kit = await _kit_sending_to(provider)
+
+        long = await kit.send_event("r1", "app", TextContent(body=_CODE), participant_id="u1")
+        parts = len(transport.requests)
+        edit = EditContent(target_event_id=long.id, new_content=TextContent(body="Short"))
+        await kit.send_event("r1", "app", edit, event_type=EventType.EDIT, participant_id="u1")
+        delete = DeleteContent(target_event_id=long.id)
+        await kit.send_event("r1", "app", delete, event_type=EventType.DELETE, participant_id="u1")
+        await kit.close()
+
+        assert parts > 1
+        assert self._bodies(transport, parts) == [
+            ("sendMessage", {"chat_id": "9", "text": "Correction: Short"}),
+            ("deleteMessages", {"chat_id": "9", "message_ids": list(range(70, 70 + parts))}),
+        ]
+
+    async def test_a_delete_of_more_than_a_hundred_messages_takes_one_call_per_hundred(
+        self,
+    ) -> None:
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+        ids = [str(n) for n in range(1, 102)]
+        delete = DeleteContent(target_event_id="e1", target_provider_message_ids=ids)
+
+        result = await provider.send(_event(delete), to="9")
+        await provider.close()
+
+        assert (result.success, result.provider_message_id) == (True, "1")
+        assert [body["message_ids"] for _, body in self._bodies(transport)] == [
+            list(range(1, 101)),
+            [101],
+        ]
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            EditContent(target_event_id="e1", new_content=TextContent(body="Hi")),
+            EditContent(
+                target_event_id="e1",
+                new_content=TextContent(body="Hi"),
+                target_provider_message_ids=["70", "71"],
+            ),
+            EditContent(
+                target_event_id="e1",
+                new_content=_PICTURE,
+                target_provider_message_ids=["70"],
+            ),
+            DeleteContent(target_event_id="e1"),
+            DeleteContent(target_event_id="e1", target_provider_message_ids=[]),
+        ],
+        ids=["edit-of-no-id", "edit-of-two", "edit-to-a-picture", "delete-of-no-id", "no-ids"],
+    )
+    async def test_a_change_it_cannot_make_is_refused_final_before_any_request(
+        self, change: EditContent | DeleteContent
+    ) -> None:
+        transport = _MethodTransport()
+        provider = TelegramBotProvider(_config())
+        provider._client = httpx2.AsyncClient(transport=transport)
+
+        result = await provider.send(_event(change), to="9")
+        await provider.close()
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "unsupported_change",
+            {"retryable": False},
+        )
+        assert transport.requests == []

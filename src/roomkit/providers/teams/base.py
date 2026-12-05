@@ -23,6 +23,16 @@ class TeamsProvider(ABC):
         """Provider name."""
         return self.__class__.__name__
 
+    @property
+    def changes_by_provider_message_id(self) -> bool:
+        """Whether :meth:`send` edits and deletes a message it sent, by the
+        activity ids Teams gave it (RFC §6.6, Appendix A.6): an
+        ``EditContent`` or a ``DeleteContent`` naming them in
+        ``target_provider_message_ids``. ``TeamsChannel`` then declares
+        edits and deletes on its bindings; without it, a change reaches the
+        conversation as its text form."""
+        return False
+
     @abstractmethod
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         """Send a Microsoft Teams message.

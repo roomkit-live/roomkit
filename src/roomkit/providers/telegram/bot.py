@@ -21,11 +21,14 @@ from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import (
     AudioContent,
     CompositeContent,
+    DeleteContent,
+    EditContent,
     EventContent,
     LocationContent,
     MediaContent,
     RichContent,
     RoomEvent,
+    TextContent,
     VideoContent,
 )
 from roomkit.providers.http_errors import final_refusal, fully_sent, partly_sent
@@ -47,9 +50,18 @@ _HEADER_CONTROL = re.compile(r"[\x00-\x08\x0a-\x1f\x7f]")
 # a document, a video, an audio (_method_of names the method).
 _FileContent = MediaContent | VideoContent | AudioContent
 
+# The most messages one deleteMessages call takes.
+_DELETE_BATCH = 100
+
 
 class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
     """Send messages via the Telegram Bot API."""
+
+    @property
+    def changes_by_provider_message_id(self) -> bool:
+        """Edits with ``editMessageText`` and deletes with
+        ``deleteMessage`` or ``deleteMessages`` (RFC Appendix A.13)."""
+        return True
 
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         """Send *event* as one message or several, in order: a composite part
@@ -61,8 +73,11 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
         Nothing to send is refused with ``empty_message``, and a media that
         is neither an http(s) link nor a ``data:`` URI it can upload
         (:func:`_upload_of`), a reference (RFC §6.4) among them, with
-        ``invalid_media``, before any message.
+        ``invalid_media``, before any message. An edit or a delete changes
+        the messages it names (:meth:`_change`).
         """
+        if isinstance(event.content, EditContent | DeleteContent):
+            return await self._change(to, event.content)
         parts = [part for part in _parts_of(event.content) if _has_content(part)]
         if not parts:
             return final_refusal("empty_message", result_cls=ProviderResult)
@@ -76,6 +91,56 @@ class TelegramBotProvider(TelegramBotAPI, TelegramProvider):
             if failure is not None:
                 return partly_sent(failure, sent)
         return fully_sent(sent)
+
+    async def _change(self, to: str, change: EditContent | DeleteContent) -> ProviderResult:
+        """Change the messages of chat *to* that *change* names by
+        Telegram's ids (RFC §6.6): an edit rewrites the one message a text
+        was sent as with its new text, ``editMessageText``; a delete removes
+        every message, ``deleteMessage`` for one, ``deleteMessages`` for
+        several. A change naming no message, or an edit of several or to
+        anything but a text, is refused with ``unsupported_change``."""
+        ids = change.target_provider_message_ids or []
+        if isinstance(change, DeleteContent) and ids:
+            return await self._delete(to, ids)
+        edits_one_text = (
+            isinstance(change, EditContent)
+            and len(ids) == 1
+            and isinstance(change.new_content, TextContent)
+        )
+        if not edits_one_text:
+            return final_refusal("unsupported_change", result_cls=ProviderResult)
+        rendered, entities = self._render(change.new_content.body)
+        payload: dict[str, Any] = {
+            "chat_id": to,
+            "message_id": _message_id(ids[0]),
+            "text": rendered,
+        }
+        if entities:
+            payload["entities"] = entities
+        return await self._api_call("editMessageText", payload)
+
+    async def _delete(self, to: str, ids: list[str]) -> ProviderResult:
+        """Delete the messages *ids* of chat *to*, the first's id naming the
+        result. ``deleteMessages`` skips a message Telegram cannot find, so
+        a retry deletes what is left."""
+        if len(ids) == 1:
+            calls = [("deleteMessage", {"chat_id": to, "message_id": _message_id(ids[0])})]
+        else:
+            calls = [
+                (
+                    "deleteMessages",
+                    {
+                        "chat_id": to,
+                        "message_ids": [_message_id(id_) for id_ in ids[i : i + _DELETE_BATCH]],
+                    },
+                )
+                for i in range(0, len(ids), _DELETE_BATCH)
+            ]
+        for method, payload in calls:
+            result = await self._api_call(method, payload)
+            if not result.success:
+                return result
+        return ProviderResult(success=True, provider_message_id=ids[0])
 
     async def _send_part(
         self,
@@ -378,6 +443,12 @@ def _upload_of(content: EventContent) -> tuple[str, bytes, str] | None:
     filename = content.filename if isinstance(content, MediaContent) else None
     name = filename or f"attachment.{mime_type.partition('/')[2] or 'bin'}"
     return name, data, mime_type
+
+
+def _message_id(provider_message_id: str) -> int | str:
+    """A message id as the Bot API takes it, an integer, from the text the
+    delivery kept; any other text is handed on as it is."""
+    return int(provider_message_id) if provider_message_id.isdigit() else provider_message_id
 
 
 def _kept(result: ProviderResult, sent: list[ProviderResult]) -> ProviderResult | None:

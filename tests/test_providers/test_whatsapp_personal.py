@@ -13,10 +13,12 @@ import pytest
 from roomkit import RoomKit
 from roomkit.channels import WebSocketChannel, WhatsAppPersonalChannel
 from roomkit.models.channel import RetryPolicy
-from roomkit.models.enums import ChannelType
+from roomkit.models.enums import ChannelType, EventType
 from roomkit.models.event import (
     AudioContent,
     CompositeContent,
+    DeleteContent,
+    EditContent,
     EventContent,
     EventSource,
     LocationContent,
@@ -709,11 +711,105 @@ class TestWhatsAppPersonalComposites:
         await kit.close()
 
         assert stored is not None
-        # A delivery set that all succeeded records nothing on the event.
-        assert stored.delivery_results == {}
+        # The delivery kept WhatsApp's ids, which a change of it names
+        # (RFC §5.13).
+        kept = stored.delivery_results["wa"]
+        assert kept["status"] == "sent"
+        assert kept["provider_result"]["metadata"]["sent_message_ids"] == ["wa-1", "wa-2", "wa-3"]
         assert source.client.mock_calls == [
             call.send_message(_JID, "Here it is"),
             call.send_image(_JID, _PNG, caption=""),
             call.send_message(_JID, "And more"),
         ]
         assert heard == ["wa-1", "wa-2", "wa-3"]
+
+
+@patch(
+    "roomkit.providers.whatsapp.personal._build_jid",
+    side_effect=_build_jid_str,
+)
+class TestWhatsAppPersonalChanges:
+    """An edit or a delete of a message the account sent, by the id
+    WhatsApp gave it (RFC §6.6, Appendix A.4)."""
+
+    async def test_a_message_is_edited_then_revoked_by_its_whatsapp_id_through_the_kit(
+        self, _mock_jid: MagicMock
+    ) -> None:
+        """As an integrator changes a message: the channel declares the
+        changes its provider makes, the message's delivery keeps WhatsApp's
+        id, and the edit and the delete name it, the delete revoking it for
+        everyone as the account that sent it."""
+        source = _make_source()
+        source.client.send_message.return_value = SimpleNamespace(ID="wa-1")
+        source.client.get_me.return_value = SimpleNamespace(JID="me@s.whatsapp.net")
+        channel = WhatsAppPersonalChannel("wa", provider=WhatsAppPersonalProvider(source))
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel("r1", "wa", metadata={channel.recipient_key: "+1234567890"})
+
+        hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
+        edit = EditContent(target_event_id=hello.id, new_content=TextContent(body="Hello, fixed"))
+        await kit.send_event("r1", "app", edit, event_type=EventType.EDIT, participant_id="u1")
+        delete = DeleteContent(target_event_id=hello.id)
+        await kit.send_event("r1", "app", delete, event_type=EventType.DELETE, participant_id="u1")
+        await kit.close()
+
+        client = source.client
+        assert client.send_message.call_args_list == [call(_JID, "Hello")]
+        [(jid, message_id, message)] = [c.args for c in client.edit_message.call_args_list]
+        assert (jid, message_id, message.conversation) == (_JID, "wa-1", "Hello, fixed")
+        assert client.revoke_message.call_args_list == [call(_JID, "me@s.whatsapp.net", "wa-1")]
+
+    async def test_a_revoke_failing_once_one_message_is_gone_is_final(
+        self, _mock_jid: MagicMock
+    ) -> None:
+        """A retry would revoke the first message again."""
+        source = _make_source()
+        source.client.get_me.return_value = SimpleNamespace(JID="me@s.whatsapp.net")
+        source.client.revoke_message.side_effect = [SimpleNamespace(ID="r"), Exception("gone")]
+        provider = WhatsAppPersonalProvider(source)
+        delete = DeleteContent(target_event_id="e1", target_provider_message_ids=["wa-1", "wa-2"])
+
+        result = await provider.send(_make_event(delete), "1234567890")
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "gone",
+            {"retryable": False},
+        )
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            EditContent(target_event_id="e1", new_content=TextContent(body="Hi")),
+            EditContent(
+                target_event_id="e1",
+                new_content=TextContent(body="Hi"),
+                target_provider_message_ids=["wa-1", "wa-2"],
+            ),
+            EditContent(
+                target_event_id="e1",
+                new_content=_PICTURE,
+                target_provider_message_ids=["wa-1"],
+            ),
+            DeleteContent(target_event_id="e1"),
+        ],
+        ids=["edit-of-no-id", "edit-of-two", "edit-to-a-picture", "delete-of-no-id"],
+    )
+    async def test_a_change_it_cannot_make_is_refused_final_before_any_message(
+        self, _mock_jid: MagicMock, change: EditContent | DeleteContent
+    ) -> None:
+        source = _make_source()
+        provider = WhatsAppPersonalProvider(source)
+
+        result = await provider.send(_make_event(change), "1234567890")
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "unsupported_change",
+            {"retryable": False},
+        )
+        assert source.client.mock_calls == []

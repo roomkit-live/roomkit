@@ -22,7 +22,8 @@ from pydantic import SecretStr, ValidationError
 
 from roomkit.channels import TeamsChannel, WebSocketChannel
 from roomkit.core.framework import RoomKit
-from roomkit.models.event import ChannelData, TextContent
+from roomkit.models.enums import EventType
+from roomkit.models.event import ChannelData, DeleteContent, EditContent, TextContent
 from roomkit.providers.teams import (
     BotFrameworkTeamsProvider,
     InMemoryConversationReferenceStore,
@@ -945,6 +946,128 @@ class TestBotFrameworkSend:
         header = jwt.get_unverified_header(wire.token_form()["client_assertion"])
         body = public.split("-----BEGIN CERTIFICATE-----")[1].split("-----END CERTIFICATE-----")[0]
         assert header.get("x5c") == ([body.strip()] if certificate_public else None)
+
+
+class TestBotFrameworkChanges:
+    """An edit or a delete of an activity the bot sent, by the id Teams gave
+    it, through botbuilder on Microsoft's wire (RFC §6.6, Appendix A.6)."""
+
+    CONVERSATION = "19:general@thread.tacv2"
+    ACTIVITIES = f"/emea/v3/conversations/{CONVERSATION}/activities"
+
+    @pytest.fixture
+    def provider(self) -> BotFrameworkTeamsProvider:
+        return BotFrameworkTeamsProvider(TeamsConfig(app_id="bot-app-id", app_password="pw"))
+
+    async def test_a_message_is_updated_then_deleted_by_its_activity_id_through_the_kit(
+        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    ) -> None:
+        """As an integrator changes a message: the channel declares the
+        changes its provider makes, the message's delivery keeps the
+        activity's id, and the edit and the delete name it."""
+        await provider.save_conversation_reference(_channel_activity())
+        channel = TeamsChannel("teams", provider=provider)
+        kit = RoomKit()
+        kit.register_channel(WebSocketChannel("app"))
+        kit.register_channel(channel)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "app")
+        await kit.attach_channel(
+            "r1", "teams", metadata={channel.recipient_key: self.CONVERSATION}
+        )
+
+        hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
+        edit = EditContent(target_event_id=hello.id, new_content=TextContent(body="Hello, fixed"))
+        await kit.send_event("r1", "app", edit, event_type=EventType.EDIT, participant_id="u1")
+        delete = DeleteContent(target_event_id=hello.id)
+        await kit.send_event("r1", "app", delete, event_type=EventType.DELETE, participant_id="u1")
+        stored = await kit.store.get_event(hello.id)
+        await kit.close()
+
+        assert stored is not None
+        assert stored.delivery_results["teams"]["provider_message_id"] == "reply-1"
+        [sent, updated, deleted] = wire.connector()
+        assert sent[0] == "POST"
+        assert (updated[0], updated[1]) == ("PUT", f"{self.ACTIVITIES}/reply-1")
+        assert (updated[2]["id"], updated[2]["text"]) == ("reply-1", "Hello, fixed")
+        assert (deleted[0], deleted[1]) == ("DELETE", f"{self.ACTIVITIES}/reply-1")
+
+    async def test_a_delete_removes_every_activity_it_names(
+        self, provider: BotFrameworkTeamsProvider, wire: _Wire
+    ) -> None:
+        await provider.save_conversation_reference(_channel_activity())
+        delete = DeleteContent(target_event_id="e1", target_provider_message_ids=["a-1", "a-2"])
+
+        result = await provider.send(
+            make_event().model_copy(update={"content": delete}), to=self.CONVERSATION
+        )
+
+        assert (result.success, result.provider_message_id) == (True, "a-1")
+        assert [(method, path) for method, path, _ in wire.connector()] == [
+            ("DELETE", f"{self.ACTIVITIES}/a-1"),
+            ("DELETE", f"{self.ACTIVITIES}/a-2"),
+        ]
+
+    async def test_a_delete_failing_once_one_activity_is_gone_is_final(
+        self,
+        provider: BotFrameworkTeamsProvider,
+        wire: _Wire,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """A retry would delete the first activity again."""
+        await provider.save_conversation_reference(_channel_activity())
+        deleted: list[str] = []
+
+        async def delete_activity(self: TurnContext, activity_id: str) -> None:
+            if deleted:
+                raise RuntimeError("Not found")
+            deleted.append(activity_id)
+
+        monkeypatch.setattr(TurnContext, "delete_activity", delete_activity)
+        delete = DeleteContent(target_event_id="e1", target_provider_message_ids=["a-1", "a-2"])
+
+        result = await provider.send(
+            make_event().model_copy(update={"content": delete}), to=self.CONVERSATION
+        )
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "Not found",
+            {"retryable": False},
+        )
+        assert deleted == ["a-1"]
+
+    @pytest.mark.parametrize(
+        "change",
+        [
+            EditContent(target_event_id="e1", new_content=TextContent(body="Hi")),
+            EditContent(
+                target_event_id="e1",
+                new_content=TextContent(body="Hi"),
+                target_provider_message_ids=["a-1", "a-2"],
+            ),
+            DeleteContent(target_event_id="e1"),
+        ],
+        ids=["edit-of-no-id", "edit-of-two", "delete-of-no-id"],
+    )
+    async def test_a_change_it_cannot_make_is_refused_final_before_any_request(
+        self,
+        provider: BotFrameworkTeamsProvider,
+        wire: _Wire,
+        change: EditContent | DeleteContent,
+    ) -> None:
+        await provider.save_conversation_reference(_channel_activity())
+
+        result = await provider.send(
+            make_event().model_copy(update={"content": change}), to=self.CONVERSATION
+        )
+
+        assert (result.success, result.error, result.metadata) == (
+            False,
+            "unsupported_change",
+            {"retryable": False},
+        )
+        assert wire.connector() == []
 
 
 @pytest.fixture(scope="module")

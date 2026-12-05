@@ -394,10 +394,11 @@ class TestTheDeclarationsChannelsShip:
     async def test_an_edit_and_a_delete_reach_a_platform_as_their_text(
         self, factory: Callable[..., Channel], provider_class: Callable[[], Any]
     ) -> None:
-        """Their providers send neither an edit nor a delete, and refuse
-        one handed to them (``empty_message``): each reaches the platform
-        as its text form, a new message (RFC §6.6, Appendix A.3 to A.6,
-        A.13)."""
+        """A provider that changes no message by the platform's id, as
+        these mocks and the Messenger and Twilio WhatsApp providers, makes
+        its channel declare neither change: each reaches the platform as
+        its text form, a new message (RFC §6.6, Appendix A.3 to A.6, A.13).
+        The providers that do are proven in their own tests."""
         provider = provider_class()
         target = factory("out", provider=provider)
         kit = RoomKit()

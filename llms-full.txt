@@ -1020,10 +1020,52 @@ beside `max_length=4096`).
 | `DeleteContent` | `supports_delete` → pass | `TextContent("[Message deleted]")` |
 
 Of the channels RoomKit ships, `WebSocketChannel` takes edits and deletes
-natively. `TelegramChannel`, `TeamsChannel`, `WhatsAppChannel`,
-`WhatsAppPersonalChannel` and `MessengerChannel` declare neither, as their
-providers send neither: an edit reaches them as `Correction: …` and a delete
-as `[Message deleted]`, each a new message.
+natively, by the event's id. `WhatsAppChannel` and `MessengerChannel` declare
+neither, as their providers send neither: an edit reaches them as
+`Correction: …` and a delete as `[Message deleted]`, each a new message.
+
+### Edits and Deletes by the Platform's Id
+
+A platform changes a message by the id it gave it, not by RoomKit's event id.
+`TelegramChannel`, `TeamsChannel` and `WhatsAppPersonalChannel` declare
+`supports_edit`, `supports_delete` and
+`ChannelCapabilities.changes_by_provider_message_id` when their provider says
+it changes a message so (`changes_by_provider_message_id` on
+`TelegramProvider`, `TeamsProvider` and `WhatsAppProvider`: true on
+`TelegramBotProvider`, `BotFrameworkTeamsProvider` and
+`WhatsAppPersonalProvider`, false on the mocks).
+
+Such a channel's delivery of a message keeps the platform's ids on the event's
+`delivery_results`, a success included: the provider's
+`provider_message_id`, or every id of a message sent as several in its
+result's `metadata["sent_message_ids"]`. A change of the message then reaches
+the provider's `send()` natively, those ids in the change's
+`target_provider_message_ids`:
+
+- an edit when the message was a text sent as one message and the new content
+  is a text (`editMessageText`, `updateActivity`, neonize's `edit_message`);
+- a delete of every message the send left, a send that failed part way through
+  included (`deleteMessage(s)`, `deleteActivity`, neonize's `revoke_message`).
+
+Any other change, or a change of a message whose delivery kept no id (sent
+before, through another channel, or never sent), reaches it as its text form.
+
+```python
+from roomkit import EventType, TextContent
+from roomkit.channels import TelegramChannel
+from roomkit.models import DeleteContent, EditContent
+from roomkit.providers.telegram import TelegramBotProvider, TelegramConfig
+
+telegram = TelegramChannel("tg", provider=TelegramBotProvider(TelegramConfig(bot_token="...")))
+kit.register_channel(telegram)
+await kit.attach_channel("r1", "tg", metadata={telegram.recipient_key: "123456"})
+
+hello = await kit.send_event("r1", "app", TextContent(body="Hello"), participant_id="u1")
+fix = EditContent(target_event_id=hello.id, new_content=TextContent(body="Hello, fixed"))
+await kit.send_event("r1", "app", fix, event_type=EventType.EDIT, participant_id="u1")
+gone = DeleteContent(target_event_id=hello.id)
+await kit.send_event("r1", "app", gone, event_type=EventType.DELETE, participant_id="u1")
+```
 
 ### Multichannel Transcoding Example
 

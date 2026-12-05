@@ -4754,6 +4754,7 @@
   },
   "roomkit.providers.teams.BotFrameworkTeamsProvider": {
     "__init__": ["def", "config", "*", "conversation_store=None"],
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "conversation_store": ["property"],
     "create_channel_conversation": ["async def", "service_url", "channel_id", "*", "tenant_id=None"],
@@ -4786,6 +4787,7 @@
   },
   "roomkit.providers.teams.MockTeamsProvider": {
     "__init__": ["def"],
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "name": ["property"],
     "send": ["async def", "event", "to"],
@@ -4799,6 +4801,7 @@
     "__init__": ["def", "teams_user_id", "aad_object_id", "name", "email", "user_principal_name", "role"]
   },
   "roomkit.providers.teams.TeamsProvider": {
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "name": ["property"],
     "send": ["async def", "event", "to"],
@@ -4818,6 +4821,7 @@
   },
   "roomkit.providers.telegram.MockTelegramProvider": {
     "__init__": ["def"],
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "name": ["property"],
     "send": ["async def", "event", "to"],
@@ -4843,6 +4847,7 @@
   "roomkit.providers.telegram.TelegramBotProvider": {
     "__init__": ["def", "config"],
     "answer_callback_query": ["async def", "callback_query_id", "text=''"],
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "delete_webhook": ["async def", "*", "drop_pending_updates=False"],
     "download_file": ["async def", "file_path"],
@@ -4872,6 +4877,7 @@
     "__init__": ["def", "content", "metadata", "message_id", "sender_id", "entities", "reply_to_message_id", "media_group_id"]
   },
   "roomkit.providers.telegram.TelegramProvider": {
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "name": ["property"],
     "send": ["async def", "event", "to"],
@@ -4960,6 +4966,7 @@
   },
   "roomkit.providers.twilio.TwilioWhatsAppProvider": {
     "__init__": ["def", "config"],
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "from_number": ["property"],
     "name": ["property"],
@@ -5006,6 +5013,7 @@
   },
   "roomkit.providers.whatsapp.MockWhatsAppProvider": {
     "__init__": ["def"],
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "name": ["property"],
     "parse_webhook": ["async def", "payload"],
@@ -5015,6 +5023,7 @@
   },
   "roomkit.providers.whatsapp.WhatsAppPersonalProvider": {
     "__init__": ["def", "source"],
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "mark_read": ["async def", "message_ids", "chat", "sender"],
     "name": ["property"],
@@ -5025,6 +5034,7 @@
     "send_typing": ["async def", "to", "*", "is_typing=True", "media='text'"]
   },
   "roomkit.providers.whatsapp.WhatsAppProvider": {
+    "changes_by_provider_message_id": ["property"],
     "close": ["async def"],
     "name": ["property"],
     "parse_webhook": ["async def", "payload"],

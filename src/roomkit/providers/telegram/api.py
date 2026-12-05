@@ -36,6 +36,8 @@ _TRUE_RESULT_METHODS = frozenset(
         "leaveChat",
         "sendChatAction",
         "answerCallbackQuery",
+        "deleteMessage",
+        "deleteMessages",
     }
 )
 

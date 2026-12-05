@@ -17,6 +17,15 @@ class WhatsAppProvider(ABC):
         """Provider name (e.g. 'meta', 'twilio_wa')."""
         return self.__class__.__name__
 
+    @property
+    def changes_by_provider_message_id(self) -> bool:
+        """Whether :meth:`send` edits and deletes a message it sent, by the
+        ids WhatsApp gave it (RFC §6.6, Appendix A.3): an ``EditContent`` or
+        a ``DeleteContent`` naming them in ``target_provider_message_ids``.
+        ``WhatsAppPersonalChannel`` then declares edits and deletes on its
+        bindings; without it, a change reaches the chat as its text form."""
+        return False
+
     @abstractmethod
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         """Send a WhatsApp message.

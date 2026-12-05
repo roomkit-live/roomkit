@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Awaitable, Callable
 from typing import TYPE_CHECKING, Any, cast
 
 from roomkit.models.delivery import ProviderResult
-from roomkit.models.event import RoomEvent
+from roomkit.models.event import DeleteContent, EditContent, RoomEvent, TextContent
 from roomkit.providers.http_errors import final_refusal
 from roomkit.providers.teams.base import TeamsProvider
 from roomkit.providers.teams.config import TeamsConfig
@@ -187,42 +188,86 @@ class BotFrameworkTeamsProvider(TeamsProvider):
         ] = await adapter.create_connector_client(parsed.service_url)
         return turn
 
+    @property
+    def changes_by_provider_message_id(self) -> bool:
+        """Edits with ``updateActivity`` and deletes with ``deleteActivity``
+        (RFC Appendix A.6)."""
+        return True
+
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
+        """Send *event*'s text to conversation *to*, in its thread when it
+        names one; an edit or a delete changes the activities it names
+        (:meth:`_change`)."""
+        if isinstance(event.content, EditContent | DeleteContent):
+            return await self._change(event.content, to)
         text = self._extract_text(event)
         if not text:
             return final_refusal("empty_message", result_cls=ProviderResult)
+        message_id: str | None = None
+        thread_id = event.channel_data.thread_id if event.channel_data else None
 
+        async def _send_callback(turn_context: TurnContext) -> None:
+            nonlocal message_id
+            from botbuilder.schema import Activity
+
+            if thread_id:
+                # botbuilder sends a reply to the turn's activity, its id
+                # as replyToId: the thread's first message, not the
+                # continuation's random id.
+                turn_context.activity.id = thread_id
+            response = await turn_context.send_activity(Activity(type="message", text=text))
+            if response and response.id:
+                message_id = response.id
+
+        failure = await self._in_conversation(to, _send_callback)
+        return failure or ProviderResult(success=True, provider_message_id=message_id)
+
+    async def _change(self, change: EditContent | DeleteContent, to: str) -> ProviderResult:
+        """Change the activities of conversation *to* that *change* names by
+        Teams' ids (RFC §6.6): an edit rewrites the one activity a text was
+        sent as with its new text, ``updateActivity``; a delete removes each
+        activity, ``deleteActivity``. Once one is deleted, a failure is
+        final, as a retry would delete it again. A change naming no
+        activity, or an edit of several or to anything but a text, is
+        refused with ``unsupported_change``."""
+        ids = change.target_provider_message_ids or []
+        deleted: list[str] = []
+        if isinstance(change, DeleteContent) and ids:
+            failure = await self._in_conversation(to, _deleting(ids, deleted))
+        elif (
+            isinstance(change, EditContent)
+            and len(ids) == 1
+            and isinstance(change.new_content, TextContent)
+        ):
+            failure = await self._in_conversation(to, _updating(ids[0], change.new_content.body))
+        else:
+            return final_refusal("unsupported_change", result_cls=ProviderResult)
+        if failure is not None and deleted:
+            metadata = {**failure.metadata, "retryable": False}
+            return failure.model_copy(update={"metadata": metadata})
+        return failure or ProviderResult(success=True, provider_message_id=ids[0])
+
+    async def _in_conversation(
+        self, to: str, act: Callable[[TurnContext], Awaitable[None]]
+    ) -> ProviderResult | None:
+        """Run *act* on a turn of conversation *to*, continued from its
+        stored reference: the failure, or None. An unknown conversation is
+        refused final, as a retry would meet it again."""
         ref = await self.conversation_store.get(to)
         if ref is None:
-            # A retry would meet the same unknown conversation.
             return final_refusal(
                 "no_conversation_reference",
                 {"conversation_id": to},
                 result_cls=ProviderResult,
             )
-
         try:
-            from botbuilder.schema import Activity, ConversationReference
+            from botbuilder.schema import ConversationReference
 
             conv_ref = ConversationReference().deserialize(ref)
-            message_id: str | None = None
-            thread_id = event.channel_data.thread_id if event.channel_data else None
-
-            async def _send_callback(turn_context: TurnContext) -> None:
-                nonlocal message_id
-                if thread_id:
-                    # botbuilder sends a reply to the turn's activity, its id
-                    # as replyToId: the thread's first message, not the
-                    # continuation's random id.
-                    turn_context.activity.id = thread_id
-                response = await turn_context.send_activity(Activity(type="message", text=text))
-                if response and response.id:
-                    message_id = response.id
-
             t0 = time.monotonic()
             await self._require_adapter().continue_conversation(
                 conv_ref,
-                _send_callback,
+                act,
                 self._config.app_id,
             )
             send_ms = (time.monotonic() - t0) * 1000
@@ -238,8 +283,7 @@ class BotFrameworkTeamsProvider(TeamsProvider):
             )
         except Exception as exc:
             return ProviderResult(success=False, error=str(exc))
-
-        return ProviderResult(success=True, provider_message_id=message_id)
+        return None
 
     async def save_conversation_reference(self, activity_dict: dict[str, Any]) -> None:
         """Extract and store a ConversationReference from an inbound Activity dict."""
@@ -441,6 +485,29 @@ class BotFrameworkTeamsProvider(TeamsProvider):
     async def close(self) -> None:
         self._adapter = None
         self._conversation_store = None
+
+
+def _deleting(ids: list[str], deleted: list[str]) -> Callable[[TurnContext], Awaitable[None]]:
+    """A turn's work deleting the activities *ids* in order, each appended
+    to *deleted* once Teams deleted it."""
+
+    async def act(turn_context: TurnContext) -> None:
+        for activity_id in ids:
+            await turn_context.delete_activity(activity_id)
+            deleted.append(activity_id)
+
+    return act
+
+
+def _updating(activity_id: str, text: str) -> Callable[[TurnContext], Awaitable[None]]:
+    """A turn's work rewriting activity *activity_id* with *text*."""
+
+    async def act(turn_context: TurnContext) -> None:
+        from botbuilder.schema import Activity
+
+        await turn_context.update_activity(Activity(id=activity_id, type="message", text=text))
+
+    return act
 
 
 def _account_to_member(account: Any) -> TeamsMember:

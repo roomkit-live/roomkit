@@ -18,6 +18,8 @@ from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import (
     AudioContent,
     CompositeContent,
+    DeleteContent,
+    EditContent,
     EventContent,
     LocationContent,
     MediaContent,
@@ -89,6 +91,13 @@ def _location_message(content: LocationContent) -> Any:
     return Message(locationMessage=location)
 
 
+def _text_message(text: str) -> Any:
+    """A WhatsApp text message, as an edit's new content."""
+    from neonize.proto.waE2E.WAWebProtobufsE2E_pb2 import Message
+
+    return Message(conversation=text)
+
+
 async def _send_audio(client: Any, jid: Any, url: str | bytes, *, ptt: bool = True) -> Any:
     """Send audio with the correct mimetype for WhatsApp.
 
@@ -125,12 +134,19 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
     def name(self) -> str:
         return "whatsapp-personal"
 
+    @property
+    def changes_by_provider_message_id(self) -> bool:
+        """Edits with neonize's ``edit_message`` and deletes with its
+        ``revoke_message`` (RFC Appendix A.4)."""
+        return True
+
     async def send(self, event: RoomEvent, to: str) -> ProviderResult:
         """Send *event* through the neonize client, one message per content:
         a composite part by part, in order, each as that part alone is sent,
         a text never folded into a media's caption (RFC §6.6), a system
         message or a template as its text, a tool call left out; a rich
-        text as its plain text.
+        text as its plain text. An edit or a delete changes the messages it
+        names (:meth:`_change`).
 
         What it cannot send, nothing at all, a content of another kind
         alone or a media neonize cannot be handed, is refused before any
@@ -140,6 +156,8 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
         client = self._source.client
         if client is None or self._source.status != SourceStatus.CONNECTED:
             return ProviderResult(success=False, error="WhatsApp personal source not connected")
+        if isinstance(event.content, EditContent | DeleteContent):
+            return await self._change(client, to, event.content)
         if not isinstance(event.content, (*_SENDABLE, CompositeContent)):
             return final_refusal(
                 f"Unsupported content type: {type(event.content).__name__}",
@@ -177,6 +195,42 @@ class WhatsAppPersonalProvider(WhatsAppProvider):
             sent = exc.sent if isinstance(exc, _PartlySentError) else []
             await self._report_sent(event.id, sent)
             return partly_sent(ProviderResult(success=False, error=exception_text(exc)), sent)
+
+    async def _change(
+        self, client: Any, to: str, change: EditContent | DeleteContent
+    ) -> ProviderResult:
+        """Change the messages of chat *to* that *change* names by
+        WhatsApp's ids (RFC §6.6): an edit rewrites the one message a text
+        was sent as with its new text; a delete revokes each message for
+        everyone, as the account that sent it. Once one is revoked, a
+        failure is final, as a retry would revoke it again. A change naming
+        no message, or an edit of several or to anything but a text, is
+        refused with ``unsupported_change``."""
+        ids = change.target_provider_message_ids or []
+        edits_one_text = (
+            isinstance(change, EditContent)
+            and len(ids) == 1
+            and isinstance(change.new_content, TextContent)
+        )
+        if not edits_one_text and not (isinstance(change, DeleteContent) and ids):
+            return final_refusal("unsupported_change", result_cls=ProviderResult)
+        jid = _build_jid(to)
+        revoked = 0
+        try:
+            if isinstance(change, EditContent) and isinstance(change.new_content, TextContent):
+                await client.edit_message(jid, ids[0], _text_message(change.new_content.body))
+            else:
+                me = (await client.get_me()).JID
+                for message_id in ids:
+                    await client.revoke_message(jid, me, message_id)
+                    revoked += 1
+        except Exception as exc:
+            logger.error("Failed to change WhatsApp personal message: %s", exc)
+            failure = ProviderResult(success=False, error=exception_text(exc))
+            if revoked:
+                return failure.model_copy(update={"metadata": {"retryable": False}})
+            return failure
+        return ProviderResult(success=True, provider_message_id=ids[0])
 
     async def _report_sent(self, event_id: str, sent: list[ProviderResult]) -> None:
         """Tell :attr:`on_sent` of each message in *sent* that has an id."""

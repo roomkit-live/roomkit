@@ -90,9 +90,10 @@ __all__ = [
 # ---------------------------------------------------------------------------
 
 # A channel declares supports_edit or supports_delete only when its provider
-# sends that change to the platform. None of these providers sends either:
-# an edit or a delete reaches the platform as its text form, a new message
-# (RFC §6.6, Appendix A).
+# sends that change to the platform. None of these constants does: an edit or
+# a delete reaches the platform as its text form, a new message (RFC §6.6,
+# Appendix A). Telegram, Teams and WhatsApp Personal declare both when their
+# provider changes a message by the platform's id (_with_provider_changes).
 
 SMS_CAPABILITIES = ChannelCapabilities(
     media_types=[ChannelMediaType.TEXT, ChannelMediaType.MEDIA],
@@ -256,6 +257,24 @@ RCS_CAPABILITIES = ChannelCapabilities(
 # ---------------------------------------------------------------------------
 
 
+def _with_provider_changes(
+    capabilities: ChannelCapabilities, provider: Any
+) -> ChannelCapabilities:
+    """*capabilities*, declaring edits and deletes by the platform's id when
+    *provider* says it changes a message so (RFC §6.6, Appendix A.4, A.6,
+    A.13): a change then reaches it natively with the ids its delivery of
+    the message kept, and as its text form without them."""
+    if getattr(provider, "changes_by_provider_message_id", False) is not True:
+        return capabilities
+    return capabilities.model_copy(
+        update={
+            "supports_edit": True,
+            "supports_delete": True,
+            "changes_by_provider_message_id": True,
+        }
+    )
+
+
 def SMSChannel(
     channel_id: str,
     *,
@@ -327,13 +346,15 @@ def WhatsAppPersonalChannel(
 
     Numbers are compared and stored in E.164 (see :func:`SMSChannel`). A
     private chat is its sender's conversation; a group is the group's,
-    answered in the group (its JID under ``phone_number``).
+    answered in the group (its JID under ``phone_number``). It takes edits
+    and deletes natively, by WhatsApp's ids, when *provider* changes a
+    message so (``changes_by_provider_message_id``, RFC §6.6).
     """
     return TransportChannel(
         channel_id,
         ChannelType.WHATSAPP_PERSONAL,
         provider=provider,
-        capabilities=WHATSAPP_PERSONAL_CAPABILITIES,
+        capabilities=_with_provider_changes(WHATSAPP_PERSONAL_CAPABILITIES, provider),
         country_code=default_country_code,
     )
 
@@ -357,12 +378,16 @@ def TelegramChannel(
     *,
     provider: Any = None,
 ) -> TransportChannel:
-    """Create a Telegram Bot transport channel."""
+    """Create a Telegram Bot transport channel.
+
+    It takes edits and deletes natively, by Telegram's ids, when *provider*
+    changes a message so (``changes_by_provider_message_id``, RFC §6.6).
+    """
     return TransportChannel(
         channel_id,
         ChannelType.TELEGRAM,
         provider=provider,
-        capabilities=TELEGRAM_CAPABILITIES,
+        capabilities=_with_provider_changes(TELEGRAM_CAPABILITIES, provider),
     )
 
 
@@ -371,12 +396,17 @@ def TeamsChannel(
     *,
     provider: Any = None,
 ) -> TransportChannel:
-    """Create a Microsoft Teams transport channel."""
+    """Create a Microsoft Teams transport channel.
+
+    It takes edits and deletes natively, by Teams' activity ids, when
+    *provider* changes a message so (``changes_by_provider_message_id``,
+    RFC §6.6).
+    """
     return TransportChannel(
         channel_id,
         ChannelType.TEAMS,
         provider=provider,
-        capabilities=TEAMS_CAPABILITIES,
+        capabilities=_with_provider_changes(TEAMS_CAPABILITIES, provider),
     )
 
 
