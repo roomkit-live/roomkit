@@ -84,6 +84,7 @@ from roomkit.turns.base import TurnTimeouts
 from roomkit.turns.memory import InMemoryTurnBackend
 from roomkit.video.backends.mock import MockVideoBackend
 from roomkit.voice.backends.mock import MockVoiceBackend
+from roomkit.voice.pipeline import AudioPipelineConfig, MockAudioRecorder, RecordingConfig
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 from roomkit.voice.stt.mock import MockSTTProvider
 from tests import redis_turn_mode
@@ -1732,6 +1733,98 @@ async def test_a_session_s_end_handler_ending_within_the_grace_ends(
     await kit.close()
 
     assert steps == ["ended"]
+
+
+async def _a_recorded_session(kind: str) -> tuple[RoomKit, MockAudioRecorder, Any]:
+    """A kit and a voice channel recording its sessions, a VoiceChannel's or
+    a RealtimeVoiceChannel's, and the call that starts a session: its
+    recording starts with it."""
+    recorder = MockAudioRecorder()
+    pipeline = AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig())
+    kit = RoomKit()
+    await kit.create_room(room_id="r")
+    if kind == "voice":
+        kit.register_channel(VoiceChannel("voice", backend=MockVoiceBackend(), pipeline=pipeline))
+        await kit.attach_channel("r", "voice")
+        return kit, recorder, lambda: kit.join("r", "voice", participant_id="u")
+    channel = RealtimeVoiceChannel(
+        "rt",
+        provider=MockRealtimeProvider(),
+        transport=MockRealtimeTransport(),
+        input_sample_rate=24000,
+        output_sample_rate=24000,
+        pipeline=pipeline,
+    )
+    kit.register_channel(channel)
+    await kit.attach_channel("r", "rt")
+    return kit, recorder, lambda: channel.start_session("r", "u", "ws")
+
+
+@pytest.mark.parametrize("kind", ["voice", "realtime"])
+async def test_a_session_s_recording_hook_ending_within_the_grace_ends(
+    kind: str, close_grace: float
+) -> None:
+    """A voice channel announces a session's recording on a task of its own
+    (ON_RECORDING_STARTED, then recording_started): the kit's work, which
+    the close gives the grace, as any running hook (RFC §12.10.4). It cut
+    that hook at once, recording_started never told (RMK-2549)."""
+    kit, recorder, start_session = await _a_recorded_session(kind)
+    entered, steps = asyncio.Event(), []
+
+    @kit.hook(HookTrigger.ON_RECORDING_STARTED, execution=HookExecution.ASYNC)
+    async def started(event: Any, context: Any) -> None:
+        entered.set()
+        try:
+            await asyncio.sleep(close_grace / 5)  # a notice to the participants, say
+            steps.append("ended")
+        except asyncio.CancelledError:
+            steps.append("cut")
+            raise
+
+    @kit.on("recording_started")
+    async def told(event: Any) -> None:
+        steps.append("recording_started")
+
+    await start_session()
+    await entered.wait()
+    await kit.close()
+
+    assert (steps, len(recorder.stopped)) == (["ended", "recording_started"], 1)
+
+
+@pytest.mark.parametrize("kind", ["voice", "realtime"])
+async def test_a_session_s_recording_whose_started_hook_closes_the_kit(kind: str) -> None:
+    """An ON_RECORDING_STARTED hook of a voice session's recording closes
+    the kit. The task announcing the recording awaits that hook, so the
+    close spares it: the hook's close returns, the recording is stopped
+    with the channel, and recording_started, resumed into the sealed kit,
+    is refused (RFC §12.10.4). The channel's close cancelled that task, and
+    the hook's close with it (RMK-2549)."""
+    kit, recorder, start_session = await _a_recorded_session(kind)
+    outcome: list[str] = []
+    returned = asyncio.Event()
+
+    @kit.hook(HookTrigger.ON_RECORDING_STARTED, execution=HookExecution.ASYNC)
+    async def closes(event: Any, context: Any) -> None:
+        try:
+            await kit.close()
+            outcome.append("closed")
+        except asyncio.CancelledError:
+            outcome.append("cut")
+            raise
+        finally:
+            returned.set()
+
+    @kit.on("recording_started")
+    async def told(event: Any) -> None:
+        outcome.append("recording_started")
+
+    await start_session()
+    await asyncio.wait_for(returned.wait(), 1.0)
+    for _ in range(20):
+        await asyncio.sleep(0)
+
+    assert (outcome, len(recorder.stopped)) == (["closed"], 1)
 
 
 class _ClosesAfterItsSend(_Transport):

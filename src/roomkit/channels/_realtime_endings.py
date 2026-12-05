@@ -18,7 +18,12 @@ from roomkit.channels._realtime_context import (
     spare_own_orphaned_call,
 )
 from roomkit.channels._realtime_tool_executor import report_interrupted_calls
-from roomkit.core.task_utils import CLOSE_WAIT_S, acting_tasks, wait_for_unspared
+from roomkit.core.task_utils import (
+    CLOSE_WAIT_S,
+    acting_tasks,
+    spared_by_close,
+    wait_for_unspared,
+)
 
 if TYPE_CHECKING:
     from roomkit.channels._realtime_tool_calls import RealtimeToolCall, ToolCallBook
@@ -105,9 +110,11 @@ def interrupt_for_ending(
 
 
 def cut_tasks(tasks: Iterable[asyncio.Task[Any]]) -> list[asyncio.Task[Any]]:
-    """Cancel each of *tasks* an ending reaches but the current one and those
-    holding the call that caused the ending; the tasks cancelled."""
-    spared = {*acting_tasks(), *held_by_causes()}
+    """Cancel each of *tasks* an ending reaches but the current one, those
+    holding the call that caused the ending, and those the current code runs
+    under (a recording's start awaiting the hook that ends it, RFC
+    §12.10.4); the tasks cancelled."""
+    spared = {*spared_by_close(), *held_by_causes()}
     cancelled = [task for task in dict.fromkeys(tasks) if task not in spared]
     for task in cancelled:
         task.cancel()
@@ -123,7 +130,7 @@ async def wait_for_cut(
     waits for that shutdown in turn (RFC §12.10.4, RMK-1019)."""
     cut = set(tasks)
     return await wait_for_unspared(
-        lambda: cut - {*acting_tasks(), *held_by_causes()}, timeout=timeout
+        lambda: cut - {*spared_by_close(), *held_by_causes()}, timeout=timeout
     )
 
 

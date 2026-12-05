@@ -29,7 +29,7 @@ from roomkit.channels._voice_turn import VoiceTurnMixin
 from roomkit.channels._voice_unheard import UnheardTurns
 from roomkit.channels.addressing import addressing_of
 from roomkit.channels.base import Channel, FrameworkAwareChannel
-from roomkit.core.task_utils import cancel_and_wait
+from roomkit.core.task_utils import cancel_and_wait, spared_by_close
 from roomkit.models.channel import ChannelCapabilities
 from roomkit.models.enums import (
     Access,
@@ -1177,7 +1177,7 @@ class VoiceChannel(
         return self._voice_session_spans.get(session.id)
 
     def _schedule_recording_hook(self, coro: Coroutine[Any, Any, Any], *, name: str) -> None:
-        self._schedule(coro, name=name)
+        self._schedule(coro, name=name, kit_work=True)
 
     # -------------------------------------------------------------------------
     # Helpers
@@ -2388,8 +2388,15 @@ class VoiceChannel(
             self._cancel_stt_stream(sid)
         # 2. Cancel scheduled fire-and-forget tasks and await completion
         # Cancelled and awaited, but the one running this close (a handler of
-        # a session's end that closes the kit), which would wait for itself.
-        await cancel_and_wait(*self._scheduled_tasks, log_errors_to=logger)
+        # a session's end that closes the kit), which would wait for itself,
+        # and one awaiting the code this close runs in (a recording's start
+        # awaiting the ON_RECORDING_STARTED hook that closes the kit), whose
+        # cancellation would cut that very hook (RFC §12.10.4).
+        spared = spared_by_close()
+        await cancel_and_wait(
+            *(task for task in self._scheduled_tasks if task not in spared),
+            log_errors_to=logger,
+        )
         self._scheduled_tasks.clear()
         # 3. Close the pipeline (its DSP pool was drained at step 0).
         if self._pipeline is not None:

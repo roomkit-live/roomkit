@@ -2424,12 +2424,22 @@ class RealtimeVoiceChannel(
             cached = self._event_loop
             if cached is not None and cached.is_running():
                 cached.call_soon_threadsafe(
-                    functools.partial(self._track_task, cached, coro, name=name)
+                    functools.partial(self._track_recording_hook, cached, coro, name=name)
                 )
             else:
                 coro.close()
             return
-        self._track_task(loop, coro, name=name)
+        self._track_recording_hook(loop, coro, name=name)
+
+    def _track_recording_hook(
+        self, loop: asyncio.AbstractEventLoop, coro: Coroutine[Any, Any, Any], *, name: str
+    ) -> None:
+        """Track a recording hook's task, which the kit holds too: its close
+        gives it the grace, then cuts it, as any running hook (RFC
+        §12.10.4)."""
+        task = self._track_task(loop, coro, name=name)
+        if self._framework is not None:
+            self._framework._hold_channel_work(task)
 
     # -- Internal callbacks --
 

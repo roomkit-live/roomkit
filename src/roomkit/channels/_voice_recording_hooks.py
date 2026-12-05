@@ -16,6 +16,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.channels._room_hooks import RoomHooks
+from roomkit.core.exceptions import KitClosedError
 from roomkit.models.enums import HookTrigger
 from roomkit.telemetry.context import reset_span, set_current_span
 from roomkit.voice.events import RecordingStartedEvent, RecordingStoppedEvent
@@ -118,7 +119,17 @@ class VoiceRecordingHooksMixin:
                 await RoomHooks(self._framework, room_id).fire(
                     HookTrigger.ON_RECORDING_STARTED, event
                 )
+                # A close one of them called has sealed the kit and closed this
+                # channel, its recording stopped: recording_started is work
+                # resumed into the sealed kit, refused (RFC §12.10.4).
+                self._framework._refuse_once_sealed()
                 await self._emit_recording_started(session, handle.id, room_id)
+        except KitClosedError:
+            logger.info(
+                "Voice recording %s: the kit closed during its start announcement; "
+                "recording_started is not told",
+                handle.id,
+            )
         except Exception:
             logger.exception("Error firing ON_RECORDING_STARTED hook")
 
