@@ -148,7 +148,8 @@ class CompactingMemory(_MemoryWrapper):
         prompt = summary_request(_INSTRUCTION, event_texts)
 
         key = (room_id, channel_id)
-        digest = hashlib.sha256(prompt.encode()).hexdigest()
+        # A lone surrogate, which no UTF-8 holds, is hashed as it is (RMK-2570).
+        digest = hashlib.sha256(prompt.encode("utf-8", "surrogatepass")).hexdigest()
         now = asyncio.get_running_loop().time()
         cached = self._summary_cache.get(key)
         if cached is not None:

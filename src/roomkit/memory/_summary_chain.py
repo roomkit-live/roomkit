@@ -99,9 +99,12 @@ def chain_for(
 
 def fingerprint(event: RoomEvent) -> str:
     """What *event* says as the channel reads it, digested: its text, which
-    is empty for a deleted event whose content is withheld (RFC §10.3)."""
+    is empty for a deleted event whose content is withheld (RFC §10.3). A
+    lone surrogate, which no UTF-8 holds, is digested as it is: a
+    ``UnicodeEncodeError`` would carry the text in its arguments
+    (RMK-2570)."""
     text = extract_event_text(event)
-    return hashlib.sha256(text.encode()).hexdigest()
+    return hashlib.sha256(text.encode("utf-8", "surrogatepass")).hexdigest()
 
 
 class SummaryChains:

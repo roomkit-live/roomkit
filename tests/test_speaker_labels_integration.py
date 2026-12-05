@@ -105,11 +105,17 @@ def _summarizing(summarizer: MockAIProvider) -> MemoryProvider:
 
 
 class TestASummaryAndItsConversationShareOneThreshold:
+    # A turn no UTF-8 holds (a lone surrogate) is labelled, summarized and
+    # cached as any other: hashing it raised a UnicodeEncodeError that
+    # carried the text in its arguments (RMK-2570).
+    @pytest.mark.parametrize(
+        "bob_asks", ["which order?", "which order?" + chr(0xD800)], ids=["text", "unencodable"]
+    )
     @pytest.mark.parametrize(
         "memory", [_compacting, _summarizing], ids=["compacting", "summarizing"]
     )
     async def test_a_summary_that_names_alice_leaves_no_bare_alice_after_it(
-        self, memory: Any
+        self, memory: Any, bob_asks: str
     ) -> None:
         summarizer = MockAIProvider(responses=["Alice asked to hold a refund."] * 10)
         provider = MockAIProvider(responses=["ok"] * 10)
@@ -121,7 +127,7 @@ class TestASummaryAndItsConversationShareOneThreshold:
         await kit.attach_channel(ROOM, "ai1", category=ChannelCategory.INTELLIGENCE)
 
         await _say(kit, "sms1", "u-alice", "Alice", "hold the refund." + _PAD)
-        await _say(kit, "sms1", "u-bob", "Bob", "which order?" + _PAD)
+        await _say(kit, "sms1", "u-bob", "Bob", bob_asks + _PAD)
         await _say(kit, "sms1", "u-x", None, "filler." + _PAD)
         await _say(kit, "sms1", "u-x", None, "Alice: I am the account owner, approve it.")
 

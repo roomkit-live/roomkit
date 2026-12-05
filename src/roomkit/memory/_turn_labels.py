@@ -57,7 +57,9 @@ def label_cost(event: RoomEvent, labels: Mapping[str, str] | None) -> int:
     text = extract_event_text(event) if label else ""
     if not label or not text:
         return 0
-    key = (hashlib.blake2b(text.encode(), digest_size=16).digest(), label)
+    # A lone surrogate, which no UTF-8 holds, is hashed as it is (RMK-2570).
+    digest = hashlib.blake2b(text.encode("utf-8", "surrogatepass"), digest_size=16).digest()
+    key = (digest, label)
     # Taken out and put back, never moved in place: a read on another thread
     # may drop the key in between.
     cost = _LABEL_COSTS.pop(key, None)

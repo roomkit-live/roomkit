@@ -274,9 +274,12 @@ class SummarizingMemory(_MemoryWrapper):
         *event_texts*, the lines the summarizer reads."""
         # Content-derived cache key to avoid cross-room and temporal collisions:
         # the lines as the summarizer reads them, which name the turns' authors
-        # for the agent the summary is for.
+        # for the agent the summary is for. A lone surrogate, which no UTF-8
+        # holds, is hashed as it is (RMK-2570).
         cache_key = hashlib.md5(
-            "\n".join([room_id, prior_summary or "", *event_texts]).encode(),
+            "\n".join([room_id, prior_summary or "", *event_texts]).encode(
+                "utf-8", "surrogatepass"
+            ),
             usedforsecurity=False,
         ).hexdigest()
         now = asyncio.get_running_loop().time()
