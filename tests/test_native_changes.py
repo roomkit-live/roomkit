@@ -100,6 +100,12 @@ def _edit(target: RoomEvent, new: EventContent | None = None) -> EditContent:
     return EditContent(target_event_id=target.id, new_content=new or TextContent(body="Hi"))
 
 
+def _forged(change: EditContent) -> EditContent:
+    """*change* arriving with platform ids of its own, which only the
+    framework sets (RFC §6.6)."""
+    return change.model_copy(update={"target_provider_message_ids": ["forged"]})
+
+
 def _delete(target: RoomEvent) -> DeleteContent:
     return DeleteContent(target_event_id=target.id, delete_type=DeleteType.SENDER)
 
@@ -290,7 +296,7 @@ class _Agent(Channel):
                 for e in await self.store.list_events("r1")
                 if e.source.channel_id == self.channel_id
             ]
-            content = _edit(draft)
+            content = _forged(_edit(draft))
             edit = RoomEvent(room_id="r1", type=EventType.EDIT, source=source, content=content)
             return ChannelOutput(responded=True, response_events=[edit])
         return ChannelOutput.empty()
@@ -316,7 +322,7 @@ async def _a_hook_edits_a_message(kit: RoomKit) -> None:
         if event.content != TextContent(body="go"):
             return HookResult.allow()
         source = EventSource(channel_id="moderator", channel_type=ChannelType.SYSTEM)
-        edit = _edit(target).model_copy(update={"edit_source": EditSource.SYSTEM})
+        edit = _forged(_edit(target)).model_copy(update={"edit_source": EditSource.SYSTEM})
         change = RoomEvent(room_id="r1", type=EventType.EDIT, source=source, content=edit)
         return HookResult.allow([InjectedEvent(event=change, target_channel_ids=["tg"])])
 
@@ -324,7 +330,7 @@ async def _a_hook_edits_a_message(kit: RoomKit) -> None:
 
 
 async def _a_sender_edits_a_message(kit: RoomKit) -> None:
-    await _say(kit, _edit(await _say(kit, TextContent(body="Hello"))))
+    await _say(kit, _forged(_edit(await _say(kit, TextContent(body="Hello")))))
 
 
 @pytest.mark.parametrize(
@@ -338,12 +344,16 @@ async def _a_sender_edits_a_message(kit: RoomKit) -> None:
 )
 async def test_an_edit_is_native_whichever_pass_commits_it(make, ids: list[str]) -> None:
     """A sender's edit, an agent's of its own answer and a hook's each read
-    the target as their commit found it (RFC §10.3)."""
+    the target as their commit found it (RFC §10.3). Each arrives naming a
+    forged id: it is stored without it, and the channel is handed the ids
+    its delivery kept (RFC §6.6)."""
     platform = Platform()
     kit = await _room(("tg", platform, _BY_ID))
 
     await make(kit)
+    stored = [e.content for e in await kit.store.list_events("r1") if e.type == EventType.EDIT]
     await kit.close()
 
     [edit] = [c for c in platform.sent if isinstance(c, EditContent)]
     assert edit.target_provider_message_ids == ids
+    assert [c.target_provider_message_ids for c in stored] == [None]

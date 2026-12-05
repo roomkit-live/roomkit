@@ -38,6 +38,7 @@ from roomkit.core._closing import Cascades, DoorRuns, event_cut_result, inbound_
 from roomkit.core._instructions import names_an_agent, without_fingerprint
 from roomkit.core._kit_turn_hooks import KitTurnHooks
 from roomkit.core._kit_wiring import KitEvents, KitWiringEnv
+from roomkit.core._native_changes import without_target_ids
 from roomkit.core._nested_calls import NestedCall, nested_in
 from roomkit.core._publication_keys import refuse_reserved
 from roomkit.core._reentrance import REENTRY_LOOP_CAP, Entry, RoomWork, chain_floor
@@ -2001,8 +2002,9 @@ class RoomKit(
         spend the same pre-commit budget as the locked gates (§13.6).
         """
         room_id = event.room_id
-        # Only a hook writes the routing stamps (RFC §19.4).
-        event = without_routing_stamps(event)
+        # Only a hook writes the routing stamps (RFC §19.4), and only the
+        # framework a change's platform ids (§6.6).
+        event = without_target_ids(without_routing_stamps(event))
         queued = self._queue_of(entry)
         async with contextlib.AsyncExitStack() as stack:
             try:

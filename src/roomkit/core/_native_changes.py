@@ -34,17 +34,35 @@ def changes_by_provider_ids(binding: ChannelBinding) -> bool:
 def delivered_ids(outcome: DeliveryResult | Mapping[str, Any] | None) -> list[str]:
     """The ids the platform gave the messages a delivery left sent: every id
     its provider's result names in ``metadata["sent_message_ids"]``, else its
-    ``provider_message_id``; none for a delivery that left nothing."""
-    if outcome is None:
-        return []
+    ``provider_message_id``; none for a delivery that left nothing, nor for
+    an outcome, or a provider result, a store holds as anything but an
+    object (RFC §5.13)."""
     if isinstance(outcome, DeliveryResult):
         outcome = outcome.model_dump(mode="json")
-    provider_result = outcome.get("provider_result") or {}
-    sent = (provider_result.get("metadata") or {}).get("sent_message_ids")
+    if not isinstance(outcome, Mapping):
+        return []
+    provider_result = outcome.get("provider_result")
+    if provider_result is not None and not isinstance(provider_result, Mapping):
+        return []
+    metadata = (provider_result or {}).get("metadata")
+    sent = metadata.get("sent_message_ids") if isinstance(metadata, Mapping) else None
     if isinstance(sent, list) and sent and all(isinstance(i, str) and i for i in sent):
         return list(sent)
     single = outcome.get("provider_message_id")
     return [single] if isinstance(single, str) and single else []
+
+
+def without_target_ids(event: RoomEvent) -> RoomEvent:
+    """*event* as a pass takes it: a change names no platform id as it
+    arrives, which the framework alone sets, on the change it hands a target
+    that changes by them (RFC §6.6)."""
+    content = event.content
+    if not isinstance(content, EditContent | DeleteContent):
+        return event
+    if content.target_provider_message_ids is None:
+        return event
+    cleared = content.model_copy(update={"target_provider_message_ids": None})
+    return event.model_copy(update={"content": cleared})
 
 
 def ids_to_record(

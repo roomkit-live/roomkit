@@ -16,6 +16,7 @@ from roomkit.core._changes import for_channels
 from roomkit.core._closing import Cascades, DoorRuns
 from roomkit.core._delivery_keys import DeliveryKeys, NamedDelivery
 from roomkit.core._instructions import FINGERPRINT, names_an_agent
+from roomkit.core._native_changes import without_target_ids
 from roomkit.core._nested_calls import nested_in
 from roomkit.core._publication_keys import admitted_key
 from roomkit.core._reentrance import (
@@ -832,8 +833,9 @@ class InboundMixin(HelpersMixin):
         *,
         defer_delivery: bool,
     ) -> InboundResult:
-        # Only a hook writes the routing stamps (RFC §19.4).
-        event = without_routing_stamps(event)
+        # Only a hook writes the routing stamps (RFC §19.4), and only the
+        # framework a change's platform ids (§6.6).
+        event = without_target_ids(without_routing_stamps(event))
         # A message nested in a pass's section (code under the lock) queues
         # what its hooks inject on that section's queue (RFC §9.4).
         queued = self._queue_of(entry)

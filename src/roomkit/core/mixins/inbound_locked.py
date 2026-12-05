@@ -31,6 +31,7 @@ from roomkit.core._changes import (
     with_target,
 )
 from roomkit.core._history_boundary import with_history_tail
+from roomkit.core._native_changes import without_target_ids
 from roomkit.core._observed import Observed, observed_once_over
 from roomkit.core._queued_injections import QueuedInjections
 from roomkit.core._reentrance import section
@@ -699,8 +700,9 @@ class InboundLockedMixin(HelpersMixin):
         pass starts them once it is over (RFC §10.1).
         """
         # Only a hook writes the routing stamps (RFC §19.4): a precheck's
-        # outcome keeps those its off-lock hooks wrote.
-        event = without_routing_stamps(event)
+        # outcome keeps those its off-lock hooks wrote. Only the framework
+        # names a change's platform ids, per target (§6.6).
+        event = without_target_ids(without_routing_stamps(event))
         ran = self._hooks_run_here(room_id, event, precheck)
         # Run sync hooks (before_broadcast). After an off-lock check (RFC
         # §9.5.1) its outcome comes first and only the locked hooks run here.
