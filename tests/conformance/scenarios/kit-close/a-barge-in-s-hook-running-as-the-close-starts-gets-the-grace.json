@@ -1,0 +1,129 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-barge-in-s-hook-running-as-the-close-starts-gets-the-grace",
+  "title": "A barge-in's ON_BARGE_IN hook running as the close starts gets the close's grace, as any hook: it runs on once let go",
+  "rules": [
+    "§12.10.4",
+    "§12.3.13",
+    "§9.2"
+  ],
+  "requirements": [
+    "RK-12.10.4-230"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "Python: tests/test_kit_close.py::test_a_session_s_barge_in_hook_ending_within_the_grace_ends[voice]. The transport signals a barge-in while the reply plays; its ON_BARGE_IN hook holds at a gate, the reply's playback ends, then the close starts with nothing running but the hook. Given the grace (30 s), the close waits for it before it closes the channels: let go, the hook takes 200 ms, then runs on to its second gate, and only then does the close reach the first channel's close (wire's, registered before the voice channel). A close that did not hold the hook would reach the channels' closes at once, within those 200 ms; holding it, the close reaches them after the hook whatever the time. The cut of the playback, the channel's work, is not observed here.",
+  "setup": {
+    "kit": {
+      "close_grace_ms": 30000
+    },
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "cut",
+        "trigger": "on_barge_in",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "barging",
+            "delay_ms": 200,
+            "after_do_gate": "barged-on"
+          }
+        ]
+      }
+    ],
+    "channels": [
+      {
+        "id": "wire",
+        "type": "websocket",
+        "category": "transport",
+        "close": [
+          {
+            "gate": "channels-closing"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "playback_gate": "playing"
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "Still speaking",
+      "background": true,
+      "as": "reply"
+    },
+    {
+      "wait_for": "playing"
+    },
+    {
+      "call": "voice.barge_in",
+      "channel_id": "phone",
+      "participant_id": "alice"
+    },
+    {
+      "wait_for": "barging"
+    },
+    {
+      "open": "playing"
+    },
+    {
+      "await": "reply"
+    },
+    {
+      "call": "close",
+      "background": true,
+      "as": "closing"
+    },
+    {
+      "open": "barging"
+    },
+    {
+      "wait_for": "barged-on",
+      "pending": "closing"
+    },
+    {
+      "open": "barged-on"
+    },
+    {
+      "wait_for": "channels-closing",
+      "after": "barged-on"
+    },
+    {
+      "open": "channels-closing"
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "cut": [
+        {
+          "voice": {
+            "participant_id": "alice",
+            "interrupted_text": "Still speaking"
+          }
+        }
+      ]
+    }
+  }
+}

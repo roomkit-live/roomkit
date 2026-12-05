@@ -1,0 +1,164 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-voice-turn-waiting-for-more-speech-is-cut-at-once",
+  "title": "A voice turn judged incomplete, waiting for more speech as the close starts, is cut at once: its wait running out within the grace completes nothing",
+  "rules": [
+    "§12.10.4",
+    "§12.3.12",
+    "§9.2"
+  ],
+  "requirements": [
+    "RK-12.10.4-229"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "Python: tests/test_kit_close.py::test_a_turn_waiting_for_more_speech_is_cut_at_once. A call held in its BEFORE_BROADCAST hook in another room keeps the close in its grace (30 s). The turn is judged incomplete and waits 500 ms of silence for more speech; the close starts, then the virtual clock passes the wait within the grace: cut at once with the speech end it is the tail of, the wait completes no turn, ON_TURN_COMPLETE never fires.",
+  "setup": {
+    "virtual_clock": true,
+    "kit": {
+      "close_grace_ms": 30000
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1"
+      },
+      {
+        "id": "held",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "holds",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "hold"
+            },
+            "gate": "grace-held"
+          }
+        ]
+      },
+      {
+        "name": "incomplete",
+        "trigger": "on_turn_incomplete",
+        "execution": "async"
+      },
+      {
+        "name": "turn_complete",
+        "trigger": "on_turn_complete",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "hello"
+      ],
+      "turns": [
+        false
+      ],
+      "turn_incomplete_wait_ms": 500
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "held",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "bob",
+        "content": {
+          "type": "text",
+          "body": "hold"
+        }
+      },
+      "background": true,
+      "as": "held_call"
+    },
+    {
+      "wait_for": "grace-held"
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "close",
+      "background": true,
+      "as": "closing"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 600
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "open": "grace-held"
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "await": "held_call"
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "incomplete": [
+        {
+          "voice": {
+            "participant_id": "alice",
+            "text": "hello"
+          }
+        }
+      ],
+      "turn_complete": []
+    }
+  }
+}

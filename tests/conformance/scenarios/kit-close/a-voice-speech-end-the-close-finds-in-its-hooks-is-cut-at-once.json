@@ -1,0 +1,160 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/a-voice-speech-end-the-close-finds-in-its-hooks-is-cut-at-once",
+  "title": "A voice speech end the close finds in its ON_TRANSCRIPTION hook is cut at once, as a model turn: it goes no further within the grace",
+  "rules": [
+    "§12.10.4",
+    "§12.2",
+    "§9.2"
+  ],
+  "requirements": [
+    "RK-12.10.4-229"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "Python: tests/test_kit_close.py::test_a_speech_end_is_cut_at_once_and_its_refusal_is_no_error. A call held in its BEFORE_BROADCAST hook in another room keeps the close in its grace (30 s). The speech end is held in its ON_TRANSCRIPTION hook as the close starts, then let go within the grace: cut at once, it never reaches its turn's completion, ON_TURN_COMPLETE, which a speech end given the grace reaches before the message the closed kit refuses. That the refusal is no error logged is a log, which no step reads.",
+  "setup": {
+    "kit": {
+      "close_grace_ms": 30000
+    },
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1"
+      },
+      {
+        "id": "held",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "holds",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "hold"
+            },
+            "gate": "grace-held"
+          }
+        ]
+      },
+      {
+        "name": "transcribed",
+        "trigger": "on_transcription",
+        "execution": "sync",
+        "reactions": [
+          {
+            "gate": "transcribing"
+          }
+        ]
+      },
+      {
+        "name": "turn_complete",
+        "trigger": "on_turn_complete",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "hello"
+      ],
+      "turns": [
+        true
+      ]
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "held",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "bob",
+        "content": {
+          "type": "text",
+          "body": "hold"
+        }
+      },
+      "background": true,
+      "as": "held_call"
+    },
+    {
+      "wait_for": "grace-held"
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "wait_for": "transcribing"
+    },
+    {
+      "call": "close",
+      "background": true,
+      "as": "closing"
+    },
+    {
+      "open": "transcribing"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "open": "grace-held"
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "await": "held_call"
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "transcribed": [
+        {
+          "voice": {
+            "participant_id": "alice",
+            "text": "hello"
+          }
+        }
+      ],
+      "turn_complete": []
+    }
+  }
+}

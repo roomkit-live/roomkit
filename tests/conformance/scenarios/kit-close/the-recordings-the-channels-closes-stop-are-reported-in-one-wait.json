@@ -1,0 +1,123 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "kit-close/the-recordings-the-channels-closes-stop-are-reported-in-one-wait",
+  "title": "The recordings the channels' closes stop are reported within the kit's close, every channel's ON_RECORDING_STOPPED running at once and to its end",
+  "rules": [
+    "§12.10.4",
+    "§12.3.7",
+    "§12.11",
+    "§9.2"
+  ],
+  "requirements": [
+    "RK-12.10.4-231"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "notes": "Python: tests/test_kit_close.py::test_a_session_s_recording_is_reported_stopped_at_the_close and ::test_the_stopped_hooks_of_every_channel_share_one_wait. Two voice channels each record their session as the kit closes. Each channel's close stops its recording and starts its report; the close waits for them once every channel has closed: both channels' ON_RECORDING_STOPPED hooks are held at a gate at once while the close is pending, then let go, both run on to their second gate, the close still pending. That the wait is 5 seconds, and that a slow close spends none of it, are not observed here: tests/test_kit_close.py::test_the_stopped_hooks_of_every_channel_share_one_wait covers the one bound, ::test_a_stopped_hook_gets_its_wait_after_a_slow_channel_s_close the slow close.",
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      },
+      {
+        "id": "r2"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "stopped",
+        "trigger": "on_recording_stopped",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "reporting",
+            "after_do_gate": "reported",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone-1",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "s-alice"
+      },
+      "recorder": {}
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "phone-2",
+      "room_id": "r2",
+      "participants": [
+        "bob"
+      ],
+      "session_ids": {
+        "bob": "s-bob"
+      },
+      "recorder": {}
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone-1"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone-2"
+    },
+    {
+      "call": "close",
+      "background": true,
+      "as": "closing"
+    },
+    {
+      "wait_for": "reporting",
+      "times": 2,
+      "pending": "closing"
+    },
+    {
+      "open": "reporting"
+    },
+    {
+      "wait_for": "reported",
+      "times": 2,
+      "pending": "closing"
+    },
+    {
+      "open": "reported"
+    },
+    {
+      "await": "closing",
+      "expect": {
+        "result": null
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "stopped": {
+        "$unordered": [
+          {
+            "room_id": "r1",
+            "voice": {
+              "participant_id": "alice"
+            }
+          },
+          {
+            "room_id": "r2",
+            "voice": {
+              "participant_id": "bob"
+            }
+          }
+        ]
+      }
+    }
+  }
+}
