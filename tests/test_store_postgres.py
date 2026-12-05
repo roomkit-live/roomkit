@@ -37,6 +37,7 @@ from roomkit.models.task import Observation, Task
 from roomkit.models.verification import Verification, VerificationRequest
 from roomkit.models.voice_delivery import VoiceDeliveryRecord
 from roomkit.store.base import marked_deleted
+from roomkit.turns._error_codec import error_record
 from tests.conftest import PoolCheckoutRecorder
 
 POSTGRES_DSN = os.environ.get("POSTGRES_DSN")
@@ -3596,10 +3597,14 @@ def _refused_reads(
             lambda: store.find_room_id_by_binding(_LONE, "p1"),
             "a room",
         ),
-        # The channel and the sender's address are hashed before any query
-        # (own_record_id); the identity reaches the driver.
         "find_room_id_by_participant": (
             lambda: store.find_room_id_by_participant("sms", "p1", identity_id=_LONE),
+            "a room",
+        ),
+        # The sender's address, hashed into its own record's id before the
+        # query (own_record_id), on the path routing every inbound message.
+        "find_room_id_by_participant's sender": (
+            lambda: store.find_room_id_by_participant("sms", _LONE),
             "a room",
         ),
         "find_room_ids_by_channel": (lambda: store.find_room_ids_by_channel(_LONE), "a room"),
@@ -3675,7 +3680,8 @@ async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(stor
     asyncpg cannot encode or a JSON text JSONB cannot hold, is refused with
     ``ValueError`` naming the record, the column where the driver names the
     argument, and the SQLSTATE, never the value; the refusal has no cause
-    and no context, and its traceback holds nothing of the value. asyncpg's
+    and no context, and neither its traceback, its ``repr``, its arguments
+    nor its record for the turn backend holds anything of the value. asyncpg's
     DataError quoted it, in its words for the first and in its context for
     the second (RMK-2542)."""
     room = await store.create_room(Room(id=uuid4().hex))
@@ -3693,7 +3699,15 @@ async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(stor
             outcomes[door] = "written"
         except Exception as error:
             outcomes[door] = f"{type(error).__name__}: {error}"
-            if _WITHHELD in "".join(traceback.format_exception(error)):
+            # Nor in what a log's %r, an error tracker or the turn
+            # backend's record of the error reads.
+            seen = (
+                "".join(traceback.format_exception(error)),
+                repr(error),
+                repr(error.args),
+                repr(error_record(error)),
+            )
+            if any(_WITHHELD in text for text in seen):
                 quoting.append(door)
             # The driver's error, its context quoting the JSON it read, kept.
             if error.__cause__ is not None or error.__context__ is not None:

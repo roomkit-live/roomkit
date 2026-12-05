@@ -59,6 +59,13 @@ def own_record_id(channel_id: str, sender_id: str) -> str:
     channel, so their next message finds it again, and never the id their
     channel gave, which may be an identity's or a participant's reached
     through other channels (RFC §5.5). The sender's address names it on
-    that channel (``People``, routing's step 1, RFC §10.4)."""
-    digest = hashlib.sha256("\x1f".join([channel_id, sender_id]).encode()).hexdigest()
+    that channel (``People``, routing's step 1, RFC §10.4).
+
+    A lone surrogate, which no UTF-8 holds, is hashed as it is
+    (``surrogatepass``) rather than raised: ``UnicodeEncodeError`` carries
+    the whole address in its arguments, on the path that routes every
+    inbound message; the store then refuses it, naming the record
+    (RMK-2542)."""
+    joined = "\x1f".join([channel_id, sender_id])
+    digest = hashlib.sha256(joined.encode("utf-8", "surrogatepass")).hexdigest()
     return f"pending-{digest[:16]}"
