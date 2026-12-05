@@ -469,6 +469,12 @@ def _named(hook: HookRegistration, scope: Iterable[HookRegistration | str]) -> H
     return replace(hook, name=name)
 
 
+class _HookTimeoutError(TimeoutError):
+    """The engine's own timeout of a hook's body (``hook.timeout``), told
+    apart from a ``TimeoutError`` the body raises itself, its own
+    ``asyncio.wait_for`` expiring, which is the hook's failure (RMK-2563)."""
+
+
 async def _run_body(
     hook: HookRegistration,
     event: RoomEvent | Any,
@@ -521,10 +527,15 @@ async def _hook_body(
     failed: BaseException | None = None
     cancelled: asyncio.CancelledError | None = None
     with lent_while_it_runs() as lent, orders_lent_while_it_runs():
+        deadline = asyncio.timeout(hook.timeout)
         try:
-            outcome = await asyncio.wait_for(hook.fn(*args), timeout=hook.timeout)
+            async with deadline:
+                outcome = await hook.fn(*args)
         except asyncio.CancelledError as cancel:
             cancelled = cancel
+        except TimeoutError as error:
+            # The engine's deadline, or the body's own error, its failure.
+            failed = _HookTimeoutError() if deadline.expired() else error
         except BaseException as error:
             failed = error
     if cancelled is not None:
@@ -533,7 +544,7 @@ async def _hook_body(
     try:
         await nested_calls_over(lent)
     except asyncio.CancelledError:
-        if isinstance(failed, TimeoutError) and timed_out_then_cut is not None:
+        if isinstance(failed, _HookTimeoutError) and timed_out_then_cut is not None:
             await timed_out_then_cut()
         raise
     if failed is not None:
@@ -1389,7 +1400,7 @@ class HookEngine:
                         self._report_timeout, room_id, hook, trigger
                     ),
                 )
-            except TimeoutError:
+            except _HookTimeoutError:
                 await self._report_timeout(room_id, hook, trigger)
                 result.hook_errors.append(
                     {"hook": hook.name, "error": f"timeout ({hook.timeout}s)"}
@@ -1823,7 +1834,7 @@ class HookEngine:
                 await _run_body(hook, event, context, room_id, budget, floor)
                 if span_id is not None:
                     self._telemetry.end_span(span_id)
-            except TimeoutError:
+            except _HookTimeoutError:
                 logger.warning(
                     "Async hook %s timed out after %.1fs",
                     hook.name,

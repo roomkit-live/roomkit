@@ -3,6 +3,10 @@
 from __future__ import annotations
 
 import asyncio
+import logging
+from typing import Any
+
+import pytest
 
 from roomkit.core.hooks import HookEngine, HookRegistration
 from roomkit.models.context import RoomContext
@@ -284,6 +288,54 @@ class TestAsyncHooks:
         await engine.run_async_hooks("r1", HookTrigger.AFTER_BROADCAST, make_event(), _ctx())
         assert "fast" in results
         assert "slow" not in results
+
+    @pytest.mark.parametrize("execution", [HookExecution.ASYNC, HookExecution.SYNC])
+    @pytest.mark.parametrize("cause", ["its-own", "the-engine-s"])
+    async def test_a_timeout_error_the_body_raises_is_its_failure(
+        self, execution: HookExecution, cause: str, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        # RMK-2563: a TimeoutError the hook's body raises itself (its own
+        # asyncio.wait_for expiring) is the hook's failure, logged as one; only
+        # the engine's own deadline is the hook's timeout, logged with its
+        # seconds and announced as hook_timeout (RFC §8.2). The body's own
+        # error was logged "timed out after 30.0s" and announced as a timeout.
+        engine = HookEngine()
+        announced: list[str] = []
+
+        async def emit(event_type: str, **_: Any) -> None:
+            announced.append(event_type)
+
+        engine._framework_emitter = emit
+
+        async def hook(event: RoomEvent, ctx: RoomContext) -> HookResult:
+            if cause == "its-own":
+                raise TimeoutError("its own wait expired")
+            await asyncio.sleep(10)
+            return HookResult.allow()
+
+        trigger = (
+            HookTrigger.AFTER_BROADCAST
+            if execution is HookExecution.ASYNC
+            else HookTrigger.BEFORE_BROADCAST
+        )
+        engine.register(
+            HookRegistration(trigger=trigger, execution=execution, fn=hook, timeout=0.01, name="h")
+        )
+        caplog.set_level(logging.WARNING, logger="roomkit.hooks")
+        if execution is HookExecution.ASYNC:
+            await engine.run_async_hooks("r1", trigger, make_event(), _ctx())
+        else:
+            await engine.run_sync_hooks("r1", trigger, make_event(), _ctx())
+
+        logged = [record.getMessage() for record in caplog.records]
+        kind = "Async" if execution is HookExecution.ASYNC else "Sync"
+        if cause == "its-own":
+            assert (logged, announced) == ([f"{kind} hook h failed"], [])
+        else:
+            assert (logged, announced) == (
+                [f"{kind} hook h timed out after 0.0s"],
+                ["hook_timeout"],
+            )
 
     async def test_async_error_isolation(self) -> None:
         engine = HookEngine()
