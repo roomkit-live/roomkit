@@ -31,6 +31,9 @@ def _build_mock_asyncpg() -> MagicMock:
     """Build a mock asyncpg module."""
     asyncpg = MagicMock()
     asyncpg.create_pool = AsyncMock()
+    # A class, as asyncpg's is: a store's record write catches it
+    # (values_withheld).
+    asyncpg.DataError = type("DataError", (Exception,), {})
     return asyncpg
 
 

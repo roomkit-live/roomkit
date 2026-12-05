@@ -42,6 +42,7 @@ from roomkit.core._changes import is_deleted
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
 from roomkit.models._json_form import (
     json_formed,
+    json_formed_private_state,
     json_formed_record,
     json_formed_results,
     json_formed_room_metadata,
@@ -1282,7 +1283,7 @@ class SQLiteStore(ConversationStore):
     async def set_private_state(
         self, room_id: str, key: str, value: dict[str, Any] | None
     ) -> None:
-        written = json.dumps(value) if value is not None else None
+        written = json.dumps(json_formed_private_state(value)) if value is not None else None
         await self._run(self._x_set_private_state, room_id, key, written)
 
     def _x_set_private_state(self, room_id: str, key: str, value: str | None) -> None:

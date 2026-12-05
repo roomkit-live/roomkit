@@ -326,6 +326,12 @@ def _with_member_formed[M: BaseModel](model: M, path: list[str], where: str) -> 
     return model.model_copy(update={name: formed})
 
 
+def json_formed_private_state(value: dict[str, Any]) -> dict[str, Any]:
+    """*value*, a room's private state a store keeps under a key, in its
+    JSON form, refused as :func:`json_formed_record` refuses (RMK-2542)."""
+    return _json_formed_as(value, "a room's private state")
+
+
 def json_formed_room_metadata(patch: dict[str, Any]) -> dict[str, Any]:
     """*patch*, the keys a write merges into a room's metadata, in its JSON
     form, refused as :func:`json_formed_record` refuses."""

@@ -8049,16 +8049,21 @@ What every store keeps alike (RFC §10.3, §14.1, §14.3):
   machine's local time. An `EventFilter`'s `after_time` and `before_time` are
   read so too.
 - A room's, a participant's, a binding's, a task's, an observation's and an
-  identity's `metadata`, a binding's capabilities' `custom`, and the keys
-  `patch_room_metadata()` merges, are written in the same JSON form as an
-  event's free members, refused the same way (`a room's metadata holds a
-  value of type bytes, which has no JSON form`).
+  identity's `metadata`, a binding's capabilities' `custom`, the keys
+  `patch_room_metadata()` merges, and a room's private state
+  (`set_private_state()`), are written in the same JSON form as an event's
+  free members, refused the same way (`a room's metadata holds a value of
+  type bytes, which has no JSON form`).
 - A voice delivery's outcome is stored without its `inbound` result, which
   is the caller's and outside the record's form. A value the database's driver still refuses in an event's write
   (Postgres: a lone surrogate in a text, a NUL in a JSON text) raises
   `ValueError` naming the column where the driver names one and the SQLSTATE,
   never the value: `an event's source_provider holds a value the database
-  refuses (22000)`.
+  refuses (22000)`. So does one in a record's write, naming the record: a
+  room, a room's private state, a participant, a binding, an identity, a
+  verification, a verification request, a task or an observation (`a
+  participant's display_name holds a value the database refuses
+  (22000)`).
 - `update_room_if(room, *, status, paused_at, last_activity_at)` writes the
   room as `update_room()` does only if the stored room still holds that
   status, `paused_at` and `last_activity_at`, else writes nothing and returns

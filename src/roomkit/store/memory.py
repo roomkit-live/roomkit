@@ -11,6 +11,7 @@ from roomkit.channels.addressing import written_recipient
 from roomkit.core.exceptions import RoomNotFoundError, TaskNotFoundError
 from roomkit.models._json_form import (
     json_formed,
+    json_formed_private_state,
     json_formed_record,
     json_formed_results,
 )
@@ -270,6 +271,8 @@ class InMemoryStore(ConversationStore):
     async def set_private_state(
         self, room_id: str, key: str, value: dict[str, Any] | None
     ) -> None:
+        if value is not None:
+            value = json_formed_private_state(value)
         room = self._rooms.get(room_id)
         if room is None:
             return

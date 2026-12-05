@@ -15,7 +15,7 @@ import os
 import socket
 import struct
 import traceback
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -3394,3 +3394,167 @@ async def test_a_value_the_driver_refuses_in_an_event_write_is_never_shown(
     assert _SECRET not in shown
     assert [error.__context__ for error in errors] == [None, None]
     assert await store.list_events("r1") == [kept]
+
+
+# A text asyncpg's client cannot encode, a lone surrogate, and a JSON text
+# Postgres's JSONB cannot hold, a NUL: each refusal of a record's write quoted
+# the value, in the client's words or in the server's context (RMK-2542).
+_WITHHELD = "s3cr3t-token"
+_LONE = _WITHHELD + chr(0xD800)
+_NUL = _WITHHELD + chr(0)
+
+
+def _request(room_id: str, **fields: Any) -> VerificationRequest:
+    """A verification request of *room_id*, *fields* in place of its own."""
+    now = datetime.now(UTC)
+    given: dict[str, Any] = {
+        "id": uuid4().hex,
+        "identity_id": "i1",
+        "room_id": room_id,
+        "channel_id": "sms",
+        "method": "otp",
+        "secret_hash": "h",
+        "window_start": now,
+        "created_at": now,
+        "expires_at": now + timedelta(minutes=5),
+        "max_attempts": 3,
+    }
+    return VerificationRequest(**{**given, **fields})
+
+
+def _refused_writes(
+    store: Any, room_id: str
+) -> dict[str, tuple[Callable[[], Awaitable[Any]], str]]:
+    """Each record write given a value Postgres refuses, and what the
+    refusal says. The room *room_id* holds participant ``p1``, binding
+    ``c1`` and task ``<room_id>-t1``."""
+
+    async def held_room() -> Room:
+        room = await store.get_room(room_id)
+        assert room is not None
+        return room
+
+    async def update_room() -> Any:
+        room = await held_room()
+        return await store.update_room(room.model_copy(update={"organization_id": _LONE}))
+
+    async def update_room_if() -> Any:
+        room = await held_room()
+        return await store.update_room_if(
+            room.model_copy(update={"metadata": {"v": _NUL}}),
+            status=room.status,
+            paused_at=room.paused_at,
+            last_activity_at=room.timers.last_activity_at,
+        )
+
+    async def update_participant() -> Any:
+        held = await store.get_participant(room_id, "p1")
+        return await store.update_participant(held.model_copy(update={"metadata": {"v": _NUL}}))
+
+    async def update_binding() -> Any:
+        held = await store.get_binding(room_id, "c1")
+        return await store.update_binding(held.model_copy(update={"metadata": {"v": _NUL}}))
+
+    async def update_task() -> Any:
+        held = await store.get_task(f"{room_id}-t1")
+        return await store.update_task(held.model_copy(update={"metadata": {"v": _NUL}}))
+
+    refused = "holds a value the database refuses"
+    sms = ChannelType.SMS
+    return {
+        "create_room": (
+            lambda: store.create_room(Room(id=uuid4().hex, organization_id=_LONE)),
+            f"a room's organization_id {refused} (22000)",
+        ),
+        "update_room": (update_room, f"a room's organization_id {refused} (22000)"),
+        "update_room_if": (update_room_if, f"a room {refused} (22P05)"),
+        "patch_room_metadata": (
+            lambda: store.patch_room_metadata(room_id, {"v": _NUL}),
+            f"a room {refused} (22P05)",
+        ),
+        "set_private_state": (
+            lambda: store.set_private_state(room_id, "k", {"v": _NUL}),
+            f"a room's private state {refused} (22P05)",
+        ),
+        "add_participant": (
+            lambda: store.add_participant(
+                Participant(id="p2", room_id=room_id, channel_id="sms", display_name=_LONE)
+            ),
+            f"a participant's display_name {refused} (22000)",
+        ),
+        "update_participant": (update_participant, f"a participant {refused} (22P05)"),
+        "add_binding": (
+            lambda: store.add_binding(
+                ChannelBinding(
+                    room_id=room_id, channel_id="c2", channel_type=sms, participant_id=_LONE
+                )
+            ),
+            f"a binding's participant_id {refused} (22000)",
+        ),
+        "update_binding": (update_binding, f"a binding {refused} (22P05)"),
+        "create_identity": (
+            lambda: store.create_identity(Identity(id=f"{room_id}-i", display_name=_LONE)),
+            f"an identity's display_name {refused} (22000)",
+        ),
+        "put_verification": (
+            lambda: store.put_verification(
+                Verification(identity_id=f"{room_id}-i", organization_id=_LONE)
+            ),
+            f"a verification's organization_id {refused} (22000)",
+        ),
+        "put_verification's record": (
+            lambda: store.put_verification(Verification(identity_id=f"{room_id}-i", method=_NUL)),
+            f"a verification {refused} (22P05)",
+        ),
+        "create_verification_request": (
+            lambda: store.create_verification_request(_request(room_id, organization_id=_LONE)),
+            f"a verification request's organization_id {refused} (22000)",
+        ),
+        "update_verification_request": (
+            lambda: store.update_verification_request(_request(room_id, method=_NUL)),
+            f"a verification request {refused} (22P05)",
+        ),
+        "add_task": (
+            lambda: store.add_task(Task(id=f"{room_id}-t2", room_id=room_id, title=_LONE)),
+            f"a task's title {refused} (22000)",
+        ),
+        "update_task": (update_task, f"a task {refused} (22P05)"),
+        "add_observation": (
+            lambda: store.add_observation(
+                Observation(id=f"{room_id}-o", room_id=room_id, channel_id="c1", content=_LONE)
+            ),
+            f"an observation's content {refused} (22000)",
+        ),
+    }
+
+
+async def test_a_value_postgres_refuses_is_named_by_its_record_never_quoted(store) -> None:
+    """RFC §14.3: a value of a record's write that Postgres refuses, a text
+    asyncpg cannot encode or a JSON text JSONB cannot hold, is refused with
+    ``ValueError`` naming the record, the column where the driver names the
+    argument, and the SQLSTATE, never the value; the refusal has no cause
+    and no context, and its traceback holds nothing of the value. asyncpg's
+    DataError quoted it, in its words for the first and in its context for
+    the second (RMK-2542)."""
+    room = await store.create_room(Room(id=uuid4().hex))
+    await store.add_participant(Participant(id="p1", room_id=room.id, channel_id="sms"))
+    await store.add_binding(
+        ChannelBinding(room_id=room.id, channel_id="c1", channel_type=ChannelType.SMS)
+    )
+    await store.add_task(Task(id=f"{room.id}-t1", room_id=room.id, title="t1"))
+    outcomes, quoting, chained = {}, [], []
+    for door, (write, _) in _refused_writes(store, room.id).items():
+        try:
+            await write()
+            outcomes[door] = "written"
+        except Exception as error:
+            outcomes[door] = f"{type(error).__name__}: {error}"
+            if _WITHHELD in "".join(traceback.format_exception(error)):
+                quoting.append(door)
+            # The driver's error, its context quoting the JSON it read, kept.
+            if error.__cause__ is not None or error.__context__ is not None:
+                chained.append(door)
+    assert outcomes == {
+        door: f"ValueError: {said}" for door, (_, said) in _refused_writes(store, room.id).items()
+    }
+    assert (quoting, chained) == ([], [])

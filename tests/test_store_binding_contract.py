@@ -2581,6 +2581,11 @@ async def _task_metadata(store: ConversationStore, room: Room, value: object) ->
     return [*found, added.metadata, *(o.metadata for o in await store.list_observations(room.id))]
 
 
+async def _private_state(store: ConversationStore, room: Room, value: object) -> list[_Metadata]:
+    await store.set_private_state(room.id, "k", {"v": value})
+    return [await store.get_private_state(room.id, "k") or {}]
+
+
 async def _identity_metadata(
     store: ConversationStore, room: Room, value: object
 ) -> list[_Metadata]:
@@ -2598,6 +2603,7 @@ _RECORD_METADATA = {
     "binding's capabilities": _binding_capabilities,
     "task and observation": _task_metadata,
     "identity": _identity_metadata,
+    "room's private state": _private_state,
 }
 
 
@@ -2606,8 +2612,9 @@ async def test_a_record_s_metadata_is_written_in_its_json_form(
     contract_store: ConversationStore, record: str
 ) -> None:
     """RFC §1.4: a room's, a participant's, a binding's, a task's, an
-    observation's and an identity's metadata are written in their JSON form
-    by each write of the three stores, as an event's free members are: an
+    observation's and an identity's metadata, and a room's private state
+    (RMK-2542), are written in their JSON form by each write of the three
+    stores, as an event's free members are: an
     instant in UTC, bytes as their UTF-8 text, a tuple as an array, an enum
     member as its value (HITL 511eeb91, C). The in-memory store kept the
     objects, SQLite kept the instant's offset and returned the objects, and
@@ -2679,6 +2686,10 @@ _METADATA_REFUSED = {
         lambda store, room, m: store.create_identity(Identity(id=uuid4().hex, metadata=m)),
         "an identity's metadata",
     ),
+    "room's private state": (
+        lambda store, room, m: store.set_private_state(room.id, "k", m),
+        "a room's private state",
+    ),
 }
 
 
@@ -2706,6 +2717,7 @@ async def test_a_record_s_metadata_without_a_json_form_is_refused(
             await contract_store.list_bindings(room.id),
             await contract_store.list_tasks(room.id),
             await contract_store.list_observations(room.id),
+            await contract_store.get_private_state(room.id, "k"),
         ]
     finally:
         await contract_store.delete_room(room.id)
@@ -2716,7 +2728,7 @@ async def test_a_record_s_metadata_without_a_json_form_is_refused(
         f"{where} holds a non-finite number, which has no JSON form",
     ]
     assert read is not None and read.metadata == {"kept": 1}
-    assert written == [[], [], [], []]
+    assert written == [[], [], [], [], None]
 
 
 async def test_a_value_is_written_without_building_it_again(

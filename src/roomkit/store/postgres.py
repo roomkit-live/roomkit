@@ -11,7 +11,7 @@ import contextvars
 import json
 import logging
 from collections.abc import AsyncGenerator, Generator, Sequence
-from contextlib import asynccontextmanager, contextmanager
+from contextlib import AbstractContextManager, asynccontextmanager, contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -24,6 +24,7 @@ from roomkit.core.exceptions import (
 )
 from roomkit.models._json_form import (
     json_formed,
+    json_formed_private_state,
     json_formed_record,
     json_formed_results,
     json_formed_room_metadata,
@@ -412,6 +413,37 @@ async def _execute_update(conn: Any, event: RoomEvent, room_id: str) -> str:
         event.responds_to,
         room_id,
     )
+
+
+# Each record write's columns, named in its query arguments' order, so that
+# asyncpg's refusal of an argument names its column, never its value
+# (values_withheld). A room's row is update_room's and update_room_if's.
+_WRITE_COLUMNS: dict[str, str] = {
+    "create_room": "id organization_id status event_count latest_index metadata timers"
+    " agent_response_policy created_at updated_at paused_at closed_at",
+    "room_row": "id organization_id status metadata timers agent_response_policy"
+    " updated_at closed_at paused_at",
+    "patch_room_metadata": "id metadata metadata updated_at",
+    "add_participant": "id room_id channel_id display_name role status identification"
+    " identity_id external_id joined_at resolved_at resolved_by metadata connected_via"
+    " candidates",
+    "update_participant": "room_id id channel_id display_name role status identification"
+    " identity_id external_id resolved_at resolved_by metadata connected_via candidates",
+    "add_binding": "channel_id room_id channel_type category direction access muted"
+    " output_muted visibility participant_id last_read_index attached_at capabilities"
+    " metadata rate_limit retry_policy is_group",
+    "update_binding": "room_id channel_id channel_type category direction access muted"
+    " output_muted visibility participant_id last_read_index capabilities metadata"
+    " rate_limit retry_policy is_group",
+    "create_identity": "id organization_id display_name email phone channel_addresses"
+    " external_id external_ids metadata",
+    "put_verification": "identity_id organization_id status data",
+    "create_verification_request": "id identity_id organization_id status data",
+    "update_verification_request": "id status data",
+    "add_task": "id room_id title description assigned_to status created_at metadata",
+    "update_task": "id title description assigned_to status metadata",
+    "add_observation": "id room_id channel_id content category confidence created_at metadata",
+}
 
 
 async def _insert_participant(conn: Any, participant: Participant) -> None:
@@ -878,6 +910,18 @@ class PostgresStore(ConversationStore):
             finally:
                 _bound_connection.reset(token)
 
+    def _values_withheld(
+        self, what: str, write: str | None = None
+    ) -> AbstractContextManager[None]:
+        """A write of *what*, a record, whose refusal by asyncpg of one of its
+        values, on the client or the server, is raised without the value,
+        naming the column of *write*'s argument it refused
+        (``_WRITE_COLUMNS``, :func:`values_withheld`, RMK-2542). Inside the
+        write's query span, so that the span ends on the refusal, not on the
+        driver's error."""
+        columns = _WRITE_COLUMNS[write].split() if write is not None else None
+        return values_withheld(what, self._asyncpg.DataError, columns)
+
     @contextmanager
     def _query_span(self, operation: str, table: str) -> Generator[str, None, None]:
         """Context manager for STORE_QUERY telemetry spans."""
@@ -1154,7 +1198,10 @@ class PostgresStore(ConversationStore):
 
     async def create_room(self, room: Room) -> Room:
         room = json_formed_record(room)
-        with self._query_span("create_room", "rooms"):
+        with (
+            self._query_span("create_room", "rooms"),
+            self._values_withheld("a room", "create_room"),
+        ):
             async with self._acquire() as conn:
                 # Never replaced: the room an id names is created once (§14.3).
                 created = await conn.execute(
@@ -1191,7 +1238,10 @@ class PostgresStore(ConversationStore):
 
     async def update_room(self, room: Room) -> Room:
         room = json_formed_record(room)
-        with self._query_span("update_room", "rooms"):
+        with (
+            self._query_span("update_room", "rooms"),
+            self._values_withheld("a room", "room_row"),
+        ):
             async with self._acquire() as conn:
                 return await _write_room_row(conn, room)
 
@@ -1207,7 +1257,10 @@ class PostgresStore(ConversationStore):
         comparison to the write, as :meth:`commit_event` holds it, so no
         commit of any process lands in between (RFC §5.1)."""
         room = json_formed_record(room)
-        with self._query_span("update_room_if", "rooms"):
+        with (
+            self._query_span("update_room_if", "rooms"),
+            self._values_withheld("a room", "room_row"),
+        ):
             async with self._acquire() as conn, conn.transaction():
                 row = await conn.fetchrow("SELECT * FROM rooms WHERE id = $1 FOR UPDATE", room.id)
                 if row is None or not room_holds(
@@ -1290,7 +1343,12 @@ class PostgresStore(ConversationStore):
     ) -> None:
         """One statement: the value written beside the room, or the key
         removed, and the copy the room's metadata may still hold removed."""
-        with self._query_span("set_private_state", "private_state"):
+        if value is not None:
+            value = json_formed_private_state(value)
+        with (
+            self._query_span("set_private_state", "private_state"),
+            self._values_withheld("a room's private state"),
+        ):
             async with self._acquire() as conn:
                 if value is None:
                     await conn.execute(_DROP_PRIVATE_STATE, room_id, key)
@@ -1311,7 +1369,10 @@ class PostgresStore(ConversationStore):
         maintained by ``commit_event`` are never touched.
         """
         patch = json_formed_room_metadata(patch)
-        with self._query_span("patch_room_metadata", "rooms"):
+        with (
+            self._query_span("patch_room_metadata", "rooms"),
+            self._values_withheld("a room", "patch_room_metadata"),
+        ):
             async with self._acquire() as conn:
                 row = await conn.fetchrow(
                     "UPDATE rooms SET"
@@ -1954,7 +2015,10 @@ class PostgresStore(ConversationStore):
 
     async def add_binding(self, binding: ChannelBinding) -> ChannelBinding:
         binding = json_formed_record(binding)
-        with self._query_span("add_binding", "bindings"):
+        with (
+            self._query_span("add_binding", "bindings"),
+            self._values_withheld("a binding", "add_binding"),
+        ):
             async with self._acquire() as conn:
                 await conn.execute(
                     "INSERT INTO bindings"
@@ -2002,7 +2066,10 @@ class PostgresStore(ConversationStore):
 
     async def update_binding(self, binding: ChannelBinding) -> ChannelBinding:
         binding = json_formed_record(binding)
-        with self._query_span("update_binding", "bindings"):
+        with (
+            self._query_span("update_binding", "bindings"),
+            self._values_withheld("a binding", "update_binding"),
+        ):
             async with self._acquire() as conn:
                 await conn.execute(
                     "UPDATE bindings SET channel_type=$3, category=$4, direction=$5,"
@@ -2052,7 +2119,10 @@ class PostgresStore(ConversationStore):
 
     async def add_participant(self, participant: Participant) -> Participant:
         participant = json_formed_record(participant)
-        with self._query_span("add_participant", "participants"):
+        with (
+            self._query_span("add_participant", "participants"),
+            self._values_withheld("a participant", "add_participant"),
+        ):
             async with self._acquire() as conn:
                 try:
                     await _insert_participant(conn, participant)
@@ -2075,7 +2145,10 @@ class PostgresStore(ConversationStore):
 
     async def update_participant(self, participant: Participant) -> Participant:
         participant = json_formed_record(participant)
-        with self._query_span("update_participant", "participants"):
+        with (
+            self._query_span("update_participant", "participants"),
+            self._values_withheld("a participant", "update_participant"),
+        ):
             async with self._acquire() as conn:
                 status = await conn.execute(
                     "UPDATE participants SET channel_id=$3, display_name=$4, role=$5,"
@@ -2211,62 +2284,64 @@ class PostgresStore(ConversationStore):
 
     async def create_identity(self, identity: Identity) -> Identity:
         identity = json_formed_record(identity)
-        async with self._acquire() as conn, conn.transaction():
-            # Under an id the store holds it replaces the stored identity, within
-            # its organization only: an identity of another is never overwritten
-            # (RFC §5.6, §17.2). The refusal is the write's own, so that a
-            # creation racing another's reads it once that commits.
-            status = await conn.execute(
-                "INSERT INTO identities"
-                " (id, organization_id, display_name, email, phone, channel_addresses,"
-                "  external_id, external_ids, metadata)"
-                " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
-                " ON CONFLICT (id) DO UPDATE SET"
-                "  organization_id=$2, display_name=$3, email=$4, phone=$5,"
-                "  channel_addresses=$6, external_id=$7, external_ids=$8, metadata=$9"
-                " WHERE COALESCE(identities.organization_id, '') = COALESCE($2, '')",
-                identity.id,
-                identity.organization_id,
-                identity.display_name,
-                identity.email,
-                identity.phone,
-                identity.channel_addresses,
-                identity.external_id,
-                identity.external_ids,
-                identity.metadata,
-            )
-            if status == "INSERT 0 0":
-                raise IdentityNotFoundError(f"Identity {identity.id} not found")
-            # In one order whoever files them, so that two replacements taking
-            # each other's addresses never wait on each other's rows. A row no read
-            # serves is the exception: taken over, it stays locked while the removal
-            # below waits, and two writers on such rows can still deadlock (RMK-1394).
-            declared = sorted(
-                (ch_type, addr)
-                for ch_type, addresses in identity.channel_addresses.items()
-                for addr in addresses
-            )
-            for ch_type, addr in declared:
-                # The identity's own organization: an address declared on
-                # the identity belongs to the tenant that owns it.
-                await _file_address(
-                    conn, ch_type, addr, identity.id, identity.organization_id or ""
+        with self._values_withheld("an identity"):
+            async with self._acquire() as conn, conn.transaction():
+                # Under an id the store holds it replaces the stored identity, within
+                # its organization only: an identity of another is never overwritten
+                # (RFC §5.6, §17.2). The refusal is the write's own, so that a
+                # creation racing another's reads it once that commits.
+                with self._values_withheld("an identity", "create_identity"):
+                    status = await conn.execute(
+                        "INSERT INTO identities"
+                        " (id, organization_id, display_name, email, phone, channel_addresses,"
+                        "  external_id, external_ids, metadata)"
+                        " VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)"
+                        " ON CONFLICT (id) DO UPDATE SET"
+                        "  organization_id=$2, display_name=$3, email=$4, phone=$5,"
+                        "  channel_addresses=$6, external_id=$7, external_ids=$8, metadata=$9"
+                        " WHERE COALESCE(identities.organization_id, '') = COALESCE($2, '')",
+                        identity.id,
+                        identity.organization_id,
+                        identity.display_name,
+                        identity.email,
+                        identity.phone,
+                        identity.channel_addresses,
+                        identity.external_id,
+                        identity.external_ids,
+                        identity.metadata,
+                    )
+                if status == "INSERT 0 0":
+                    raise IdentityNotFoundError(f"Identity {identity.id} not found")
+                # In one order whoever files them, so that two replacements taking
+                # each other's addresses never wait on each other's rows. A row no read
+                # serves is the exception: taken over, it stays locked while the removal
+                # below waits, and two writers on such rows can still deadlock (RMK-1394).
+                declared = sorted(
+                    (ch_type, addr)
+                    for ch_type, addresses in identity.channel_addresses.items()
+                    for addr in addresses
                 )
-            # What it no longer holds stops resolving to it, a row of another
-            # scope for an address it keeps among them (RFC §17.2). After the filing,
-            # so that a replacement refused for an address it takes from another
-            # has locked nothing that other is removing.
-            await conn.execute(
-                "DELETE FROM identity_addresses WHERE identity_id = $1"
-                " AND (organization_id <> $4 OR NOT EXISTS ("
-                " SELECT 1 FROM unnest($2::text[], $3::text[]) AS kept(channel_type, address)"
-                " WHERE kept.channel_type = identity_addresses.channel_type"
-                " AND kept.address = identity_addresses.address))",
-                identity.id,
-                [ch_type for ch_type, _ in declared],
-                [addr for _, addr in declared],
-                identity.organization_id or "",
-            )
+                for ch_type, addr in declared:
+                    # The identity's own organization: an address declared on
+                    # the identity belongs to the tenant that owns it.
+                    await _file_address(
+                        conn, ch_type, addr, identity.id, identity.organization_id or ""
+                    )
+                # What it no longer holds stops resolving to it, a row of another
+                # scope for an address it keeps among them (RFC §17.2). After the filing,
+                # so that a replacement refused for an address it takes from another
+                # has locked nothing that other is removing.
+                await conn.execute(
+                    "DELETE FROM identity_addresses WHERE identity_id = $1"
+                    " AND (organization_id <> $4 OR NOT EXISTS ("
+                    " SELECT 1 FROM unnest($2::text[], $3::text[]) AS kept(channel_type, address)"
+                    " WHERE kept.channel_type = identity_addresses.channel_type"
+                    " AND kept.address = identity_addresses.address))",
+                    identity.id,
+                    [ch_type for ch_type, _ in declared],
+                    [addr for _, addr in declared],
+                    identity.organization_id or "",
+                )
         return identity
 
     async def get_identity(self, identity_id: str) -> Identity | None:
@@ -2363,17 +2438,18 @@ class PostgresStore(ConversationStore):
 
     async def put_verification(self, verification: Verification) -> Verification:
         verification = json_formed_record(verification)
-        async with self._acquire() as conn:
-            await conn.execute(
-                "INSERT INTO verifications (identity_id, organization_id, status, data)"
-                " VALUES ($1, $2, $3, $4)"
-                " ON CONFLICT (identity_id, organization_id)"
-                " DO UPDATE SET status = $3, data = $4",
-                verification.identity_id,
-                verification.organization_id or "",
-                str(verification.status),
-                verification.model_dump(mode="json"),
-            )
+        with self._values_withheld("a verification", "put_verification"):
+            async with self._acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO verifications (identity_id, organization_id, status, data)"
+                    " VALUES ($1, $2, $3, $4)"
+                    " ON CONFLICT (identity_id, organization_id)"
+                    " DO UPDATE SET status = $3, data = $4",
+                    verification.identity_id,
+                    verification.organization_id or "",
+                    str(verification.status),
+                    verification.model_dump(mode="json"),
+                )
         return verification
 
     async def list_verifications_in_force(self) -> list[Verification]:
@@ -2389,16 +2465,18 @@ class PostgresStore(ConversationStore):
         self, request: VerificationRequest
     ) -> VerificationRequest:
         request = json_formed_record(request)
-        async with self._acquire() as conn:
-            await conn.execute(
-                "INSERT INTO verification_requests"
-                " (id, identity_id, organization_id, status, data) VALUES ($1, $2, $3, $4, $5)",
-                request.id,
-                request.identity_id,
-                request.organization_id or "",
-                str(request.status),
-                request.model_dump(mode="json"),
-            )
+        with self._values_withheld("a verification request", "create_verification_request"):
+            async with self._acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO verification_requests"
+                    " (id, identity_id, organization_id, status, data)"
+                    " VALUES ($1, $2, $3, $4, $5)",
+                    request.id,
+                    request.identity_id,
+                    request.organization_id or "",
+                    str(request.status),
+                    request.model_dump(mode="json"),
+                )
         return request
 
     async def get_verification_request(self, request_id: str) -> VerificationRequest | None:
@@ -2412,33 +2490,35 @@ class PostgresStore(ConversationStore):
         self, request: VerificationRequest
     ) -> VerificationRequest:
         request = json_formed_record(request)
-        async with self._acquire() as conn:
-            await conn.execute(
-                "UPDATE verification_requests SET status = $2, data = $3 WHERE id = $1",
-                request.id,
-                str(request.status),
-                request.model_dump(mode="json"),
-            )
+        with self._values_withheld("a verification request", "update_verification_request"):
+            async with self._acquire() as conn:
+                await conn.execute(
+                    "UPDATE verification_requests SET status = $2, data = $3 WHERE id = $1",
+                    request.id,
+                    str(request.status),
+                    request.model_dump(mode="json"),
+                )
         return request
 
     # ── Task operations ──────────────────────────────────────────
 
     async def add_task(self, task: Task) -> Task:
         task = json_formed_record(task)
-        async with self._acquire() as conn:
-            await conn.execute(
-                "INSERT INTO tasks"
-                " (id, room_id, title, description, assigned_to, status, created_at, metadata)"
-                " VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-                task.id,
-                task.room_id,
-                task.title,
-                task.description,
-                task.assigned_to,
-                task.status.value if hasattr(task.status, "value") else task.status,
-                task.created_at,
-                task.metadata,
-            )
+        with self._values_withheld("a task", "add_task"):
+            async with self._acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO tasks"
+                    " (id, room_id, title, description, assigned_to, status, created_at, metadata)"
+                    " VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    task.id,
+                    task.room_id,
+                    task.title,
+                    task.description,
+                    task.assigned_to,
+                    task.status.value if hasattr(task.status, "value") else task.status,
+                    task.created_at,
+                    task.metadata,
+                )
         return task
 
     async def get_task(self, task_id: str) -> Task | None:
@@ -2466,17 +2546,18 @@ class PostgresStore(ConversationStore):
 
     async def update_task(self, task: Task) -> Task:
         task = json_formed_record(task)
-        async with self._acquire() as conn:
-            updated = await conn.execute(
-                "UPDATE tasks SET title=$2, description=$3, assigned_to=$4,"
-                " status=$5, metadata=$6 WHERE id=$1",
-                task.id,
-                task.title,
-                task.description,
-                task.assigned_to,
-                task.status.value if hasattr(task.status, "value") else task.status,
-                task.metadata,
-            )
+        with self._values_withheld("a task", "update_task"):
+            async with self._acquire() as conn:
+                updated = await conn.execute(
+                    "UPDATE tasks SET title=$2, description=$3, assigned_to=$4,"
+                    " status=$5, metadata=$6 WHERE id=$1",
+                    task.id,
+                    task.title,
+                    task.description,
+                    task.assigned_to,
+                    task.status.value if hasattr(task.status, "value") else task.status,
+                    task.metadata,
+                )
         if updated == "UPDATE 0":
             raise TaskNotFoundError(task.id)
         return task
@@ -2485,20 +2566,22 @@ class PostgresStore(ConversationStore):
 
     async def add_observation(self, observation: Observation) -> Observation:
         observation = json_formed_record(observation)
-        async with self._acquire() as conn:
-            await conn.execute(
-                "INSERT INTO observations"
-                " (id, room_id, channel_id, content, category, confidence, created_at, metadata)"
-                " VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
-                observation.id,
-                observation.room_id,
-                observation.channel_id,
-                observation.content,
-                observation.category,
-                observation.confidence,
-                observation.created_at,
-                observation.metadata,
-            )
+        with self._values_withheld("an observation", "add_observation"):
+            async with self._acquire() as conn:
+                await conn.execute(
+                    "INSERT INTO observations"
+                    " (id, room_id, channel_id, content, category, confidence,"
+                    "  created_at, metadata)"
+                    " VALUES ($1, $2, $3, $4, $5, $6, $7, $8)",
+                    observation.id,
+                    observation.room_id,
+                    observation.channel_id,
+                    observation.content,
+                    observation.category,
+                    observation.confidence,
+                    observation.created_at,
+                    observation.metadata,
+                )
         return observation
 
     async def list_observations(self, room_id: str) -> list[Observation]:
