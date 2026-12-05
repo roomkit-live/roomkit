@@ -501,6 +501,25 @@ class InMemoryStore(ConversationStore):
         if held is not None and held != event.id:
             raise key_taken(event)
 
+    def _refuse_the_change_s_key(
+        self, room_id: str, change: RoomEvent, target: RoomEvent | None
+    ) -> None:
+        """Refuse *change* when its channel's key is held in *room_id* by
+        another event once its commit has rewritten *target*, before anything
+        is written (RFC §13.4, §14.3): the commit is one write, and at its end
+        each key is held by one event. A key the target gives up in the
+        commit is the change's to take; the one the target takes is not."""
+        if target is None:
+            self._refuse_taken_key(room_id, change)
+            return
+        _refuse_the_key_its_target_takes(change, target)
+        if not change.idempotency_key:
+            return
+        keys = self._idempotency.get(room_id, {})
+        held = keys.get((change.source.channel_id, change.idempotency_key))
+        if held is not None and held not in (change.id, target.id):
+            raise key_taken(change)
+
     def _refuse_held_index(self, event: RoomEvent) -> None:
         """Refuse *event* when another event holds its index in its room (RFC
         §8.1), before anything is written. Every index the room holds is
@@ -811,9 +830,8 @@ class InMemoryStore(ConversationStore):
         event = json_formed(event)
         target = json_formed(target)
         async with self._lock_for(room_id):
-            self._refuse_taken_key(room_id, event)
+            self._refuse_the_change_s_key(room_id, event, target)
             if target is not None:
-                _refuse_the_key_its_target_takes(event, target)
                 stored = self._events.get(target.id)
                 if stored is None or stored.room_id != room_id:
                     raise target_gone(target)

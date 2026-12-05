@@ -1186,6 +1186,35 @@ async def test_a_change_under_the_key_its_target_takes_is_refused(
         await store.delete_room(room.id)
 
 
+async def test_a_change_takes_the_key_its_target_gives_up_in_its_commit(
+    contract_store: ConversationStore,
+) -> None:
+    """RFC §13.4, §14.3: a change's commit is one write, and at its end each
+    key is held by one event: a change under the key its target gives up in
+    that commit takes it, and the target holds its new one."""
+    store = contract_store
+    room = await store.create_room(Room(id=uuid4().hex))
+    try:
+        target = await store.commit_event(
+            room.id, make_event(room_id=room.id, body="v1", idempotency_key="k1")
+        )
+        edit, edited = _edit_of(target, "v2")
+
+        committed = await store.commit_event(
+            room.id,
+            edit.model_copy(update={"idempotency_key": "k1"}),
+            target=edited.model_copy(update={"idempotency_key": "k9"}),
+        )
+
+        by_k1 = await store.get_event_by_idempotency_key(room.id, "k1", channel_id="ch1")
+        by_k9 = await store.get_event_by_idempotency_key(room.id, "k9", channel_id="ch1")
+        assert by_k1 is not None and by_k1.id == committed.id
+        assert by_k9 is not None
+        assert (by_k9.id, by_k9.content) == (target.id, TextContent(body="v2"))
+    finally:
+        await store.delete_room(room.id)
+
+
 async def test_a_delete_marks_its_target_s_edits_deleted(
     contract_store: ConversationStore,
 ) -> None:
