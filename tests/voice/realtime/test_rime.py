@@ -513,6 +513,54 @@ async def test_fatal_connection_failure_ends_the_existing_channel_transport(
             await kit.close()
 
 
+@pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+@pytest.mark.parametrize("fatal_event", [None, "error", "session.idle_timeout"])
+async def test_a_connect_from_the_error_callback_of_a_lost_connection_is_accepted(
+    fatal_event: str | None, same_session: bool
+) -> None:
+    """RMK-2520: a lost connection is reported once it is closed, its
+    session ended and its id free: the error callback connects the session
+    again."""
+    handshakes = 0
+
+    async def handler(ws: ServerConnection) -> None:
+        nonlocal handshakes
+        handshakes += 1
+        await prism_handshake(ws)
+        if handshakes > 1:
+            await ws.wait_closed()
+        elif fatal_event:
+            error = {"scope": "session", "code": "unavailable", "message": "Service stopped"}
+            await send(ws, type=fatal_event, error=error)
+            await ws.wait_closed()
+
+    async with server(handler) as url:
+        rt, lost = provider(url), session()
+        again = lost if same_session else session()
+        heard: list[tuple[VoiceSession, VoiceSessionState]] = []
+        connected: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+        async def connect_again(s: VoiceSession, code: str, message: str) -> None:
+            heard.append((s, s.state))
+            if same_session:
+                s.renegotiate()
+            try:
+                await rt.connect(again)
+            except Exception as exc:
+                connected.set_exception(exc)
+            else:
+                connected.set_result(None)
+
+        rt.on_error(connect_again)
+        await asyncio.wait_for(rt.connect(lost), 1)
+        await asyncio.wait_for(connected, 1)
+
+        assert heard == [(lost, VoiceSessionState.ENDED)]
+        assert again.state == VoiceSessionState.ACTIVE
+        await asyncio.wait_for(rt.close(), 1)
+        assert again.state == VoiceSessionState.ENDED
+
+
 async def test_interrupt_and_truncation_target_the_playing_message() -> None:
     audio_received = asyncio.Event()
     commands = []

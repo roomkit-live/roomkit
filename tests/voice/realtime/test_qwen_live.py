@@ -408,6 +408,52 @@ async def test_a_connect_of_a_session_id_in_use_is_refused(
         await provider.disconnect(session)
 
 
+@pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
+async def test_a_connect_from_the_error_callback_of_a_lost_connection_is_accepted(
+    monkeypatch: pytest.MonkeyPatch, same_session: bool
+) -> None:
+    """RMK-2520: a lost connection is reported once its session is ended and
+    its id free: the error callback connects the session again."""
+    sockets = [Socket(), Socket()]
+    opened: list[Socket] = []
+
+    async def handshake(*args: Any, **kwargs: Any) -> Socket:
+        opened.append(sockets[len(opened)])
+        return opened[-1]
+
+    monkeypatch.setattr("websockets.asyncio.client.connect", handshake)
+    provider = QwenLiveProvider(QwenLiveConfig("test"))
+    lost = VoiceSession(id="voice", room_id="room", channel_id="qwen", participant_id="user")
+    again = (
+        lost
+        if same_session
+        else VoiceSession(id="voice", room_id="room", channel_id="qwen", participant_id="user")
+    )
+    heard: list[tuple[VoiceSession, VoiceSessionState]] = []
+    connected: asyncio.Future[None] = asyncio.get_running_loop().create_future()
+
+    async def connect_again(s: VoiceSession, code: str, message: str) -> None:
+        heard.append((s, s.state))
+        if same_session:
+            s.renegotiate()
+        try:
+            await provider.connect(again)
+        except Exception as exc:
+            connected.set_exception(exc)
+        else:
+            connected.set_result(None)
+
+    provider.on_error(connect_again)
+    await provider.connect(lost)
+    sockets[0].incoming.put_nowait(None)
+    await asyncio.wait_for(connected, 1)
+
+    assert heard == [(lost, VoiceSessionState.ENDED)]
+    assert again.state == VoiceSessionState.ACTIVE and not sockets[1].closed
+    await provider.disconnect(again)
+    assert sockets[1].closed
+
+
 @pytest.mark.parametrize("new_connection", ["connected", "connecting"])
 async def test_a_stale_disconnect_spares_the_newer_connection(
     monkeypatch: pytest.MonkeyPatch, new_connection: str

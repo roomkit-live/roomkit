@@ -197,14 +197,15 @@ class PrismSession:
             await self.close()
 
     async def fail(self, code: str, message: str) -> None:
-        # The channel recognizes fatal errors by the shared session's state.
-        # Mark it before the callback so it also releases its audio transport.
+        """End the connection, lost or failed for good, and report *code*.
+
+        The connection closes first, which ends the session (the channel
+        recognizes a fatal error by the session's state, and releases its
+        audio transport) and frees the session id: a callback told of the
+        loss can connect the session again (RMK-2520)."""
         self.terminal_error = True
-        self.session.state = VoiceSessionState.ENDED
-        try:
-            await self.fire("error", code, message)
-        finally:
-            await self.close()
+        await self.close()
+        await self.fire("error", code, message)
 
     async def close(self) -> None:
         current = asyncio.current_task()
