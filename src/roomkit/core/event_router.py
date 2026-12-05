@@ -59,6 +59,7 @@ from roomkit.models.event import (
 from roomkit.models.response_metadata import TurnEntries, turn_summary
 from roomkit.models.task import Observation, Task
 from roomkit.providers.utils import _aclose_stream
+from roomkit.store.base import refuse_mistyped
 from roomkit.turns.owner import TurnClient, drop_unread, registry_turn_client
 
 logger = logging.getLogger("roomkit.event_router")
@@ -792,6 +793,11 @@ class EventRouter:
                                 delivery_output = await channel.deliver(
                                     transcoded_event, binding, context
                                 )
+                            # A response its delivery returned holding a member
+                            # of another type than it takes fails the delivery,
+                            # refused as the store refuses it (RFC §5.4).
+                            if delivery_output is not None:
+                                refuse_mistyped(*delivery_output.response_events)
                             tr.delivery_output = delivery_output
                             breaker.record_success()
                         except (Exception, asyncio.CancelledError) as exc:
@@ -953,11 +959,14 @@ class EventRouter:
 
         Raises:
             ValueError: a response it returned holds more than five composite
-                levels (RFC §5.3): the reaction failed, nothing of it kept.
+                levels (RFC §5.3), or a member of another type than it takes
+                (RFC §5.4), refused as the store refuses it: the reaction
+                failed, nothing of it kept.
         """
         output = await self._reaction(channel, event, binding, context)
         for response in output.response_events:
             refuse_too_deep(response.content)
+        refuse_mistyped(*output.response_events)
         return output
 
     async def _reaction(

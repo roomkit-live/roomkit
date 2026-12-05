@@ -62,6 +62,7 @@ from roomkit.models.enums import (
 )
 from roomkit.models.event import refuse_too_deep, with_pipeline_id
 from roomkit.models.response_metadata import merge_caller_record
+from roomkit.store.base import refuse_mistyped
 
 if TYPE_CHECKING:
     from roomkit.channels.base import Channel
@@ -739,8 +740,12 @@ class InboundMixin(HelpersMixin):
         # call it makes into the room is adopted beside, on its budget.
         with admission_order(room_id, entry.budget):
             event = await channel.handle_inbound(message, parse_context)
-        # The event its channel built is refused as the message is (RFC §5.3).
+        # The event its channel built is refused as the message is (RFC §5.3),
+        # and one holding a member of another type than it takes as the store
+        # refuses it (RFC §5.4), before any resolver or hook reads it: the
+        # refusal names the member, never its value.
         refuse_too_deep(event.content)
+        refuse_mistyped(event)
 
         event = _apply_message_fields(event, message)
         event = _at_least_as_deep(_in_its_room(event, room_id))
