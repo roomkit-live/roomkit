@@ -194,10 +194,19 @@ class QwenLiveProvider(RealtimeVoiceProvider):
         state = self._sessions.get(session_id)
         return bool(state and state.assistant.open)
 
+    def _state_of(self, session: VoiceSession) -> QwenSession | None:
+        """*session*'s connection; ``None`` when it has none, or when its id
+        is another session's now: a call on a session whose connection is
+        gone reaches no other (RMK-2521)."""
+        state = self._sessions.get(session.id)
+        if state is None or state.session is not session:
+            return None
+        return state
+
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
         if len(audio) % 2:
             raise ValueError("Incomplete PCM16 sample")
-        state = self._sessions.get(session.id)
+        state = self._state_of(session)
         if state and audio and not state.closing:
             await state.send("session.input_audio.append", audio=base64.b64encode(audio).decode())
 
@@ -209,7 +218,7 @@ class QwenLiveProvider(RealtimeVoiceProvider):
             return VoiceInjectionResult(
                 status="not_sent", reason="qwen_live_injection_unsupported"
             )
-        state = self._sessions.get(session.id)
+        state = self._state_of(session)
         if state is None or state.closing or state.closed.is_set():
             return VoiceInjectionResult(status="not_sent", reason="qwen_session_unavailable")
         await state.send(
@@ -223,6 +232,10 @@ class QwenLiveProvider(RealtimeVoiceProvider):
         return VoiceInjectionResult(status="sent")
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
+        if self._state_of(session) is None:
+            # Its calls, if any, are a newer session's under the id (RMK-2521).
+            self._log_dropped_result(session, call_id)
+            return
         held, booked = self._answerable_tool_call(session, call_id)
         if held and self._sessions.get(session.id) is booked and not booked.closing:
             await booked.send(
@@ -234,7 +247,9 @@ class QwenLiveProvider(RealtimeVoiceProvider):
         """The duplex model handles overlapping speech itself."""
 
     async def send_event(self, session: VoiceSession, event: dict[str, Any]) -> None:
-        state = self._sessions[session.id]
+        state = self._state_of(session)
+        if state is None:
+            raise KeyError(session.id)
         await state.ws.send(json.dumps({"event_id": uuid4().hex, **event}))
 
     async def disconnect(self, session: VoiceSession) -> None:

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from typing import Any, ClassVar
 
 from roomkit.providers.ai.tool_calls import realtime_call_arguments
@@ -44,6 +45,7 @@ class OpenAILiveHostedDelegationMixin(RealtimeVoiceProvider):
 
     # Connection state owned by OpenAILiveProvider.__init__; declared for typing.
     _states: dict[str, _LiveSession]
+    _state_of: Callable[[VoiceSession], _LiveSession | None]
     _delegation: HostedReasoning | IntegratorReasoning
 
     # Nested Responses event type → handler. The three terminal types share one.
@@ -199,12 +201,16 @@ class OpenAILiveHostedDelegationMixin(RealtimeVoiceProvider):
             )
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
+        state = self._state_of(session)
+        if state is None:
+            # Its calls, if any, are a newer session's under the id (RMK-2521).
+            self._log_dropped_result(session, call_id)
+            return
         held, booked = self._answerable_tool_call(session, call_id)
         if not held:
             return
         issuer, key = booked
-        state = self._states.get(session.id)
-        if state is None or issuer is not state:
+        if issuer is not state:
             # Issued by a connection that is gone: no one reads its result.
             self._log_dropped_result(session, call_id)
             return

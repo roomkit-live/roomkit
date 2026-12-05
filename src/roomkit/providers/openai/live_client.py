@@ -11,6 +11,7 @@ from __future__ import annotations
 import base64
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 from roomkit.providers.openai.live_append import chunk_framed_text, chunk_text, tokenizer
@@ -39,10 +40,11 @@ class OpenAILiveClientMixin(RealtimeVoiceProvider):
 
     # Owned by OpenAILiveProvider.__init__; declared for typing.
     _states: dict[str, _LiveSession]
+    _state_of: Callable[[VoiceSession], _LiveSession | None]
     _resampler: LinearResamplerProvider
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or not state.started.is_set():
             return
         if state.input_rate != state.session_rate:
@@ -70,7 +72,7 @@ class OpenAILiveClientMixin(RealtimeVoiceProvider):
         role: str = "user",
         silent: bool = False,
     ) -> VoiceInjectionResult:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or not state.started.is_set():
             return VoiceInjectionResult(
                 status="not_sent", reason="voice_not_connected", retryable=True
@@ -109,7 +111,7 @@ class OpenAILiveClientMixin(RealtimeVoiceProvider):
         *,
         spoken: bool,
     ) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return
         event_type = EVT_COMMENTARY_APPEND if spoken else EVT_THINKING_APPEND
@@ -157,7 +159,7 @@ class OpenAILiveClientMixin(RealtimeVoiceProvider):
         )
 
     async def send_event(self, session: VoiceSession, event: dict[str, Any]) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return
         await state.ws.send(json.dumps(event))

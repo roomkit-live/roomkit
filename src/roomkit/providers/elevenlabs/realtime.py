@@ -325,6 +325,8 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
                 await self.disconnect(session)
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
+        if self._held_by_another(session):
+            return
         lock = self._audio_locks.get(session.id)
         if lock is None:
             # Backwards-compatible path for an integrator that installed the
@@ -366,7 +368,7 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         an ``assistant`` line is sent as an instruction to say it (RFC §12.4).
         """
         conversation = self._conversations.get(session.id)
-        if conversation is None:
+        if conversation is None or self._held_by_another(session):
             return VoiceInjectionResult(
                 status="not_sent", reason="voice_not_connected", retryable=True
             )
@@ -407,8 +409,18 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         """The future the SDK handler for ``call_id`` awaits, off the book;
         ``None`` for a call that timed out, whose session ended, or that was
         never issued (RFC §12.4)."""
+        if self._held_by_another(session):
+            # Its calls, if any, are a newer session's under the id (RMK-2521).
+            self._log_dropped_result(session, call_id)
+            return None
         held, future = self._answerable_tool_call(session, call_id)
         return future if held else None
+
+    def _held_by_another(self, session: VoiceSession) -> bool:
+        """Whether *session*'s id is another session's now: a call on a
+        session whose connection is gone reaches no other (RMK-2521)."""
+        current = self._sessions.get(session.id)
+        return current is not None and current is not session
 
     async def interrupt(self, session: VoiceSession) -> None:
         # ElevenLabs decides interruption server-side from its own VAD; the
@@ -416,7 +428,7 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         # the one lever it offers — it tells the agent the user is active,
         # which holds off its next turn.
         conversation = self._conversations.get(session.id)
-        if conversation is not None:
+        if conversation is not None and not self._held_by_another(session):
             await conversation.register_user_activity()
 
     async def send_event(self, session: VoiceSession, event: dict[str, Any]) -> None:

@@ -42,6 +42,7 @@ from roomkit.providers.openai.realtime import OpenAIRealtimeProvider
 from roomkit.providers.personaplex.realtime import PersonaPlexRealtimeProvider
 from roomkit.providers.xai.realtime import XAIRealtimeProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
+from roomkit.voice.realtime import VoiceInjectionResult
 from roomkit.voice.realtime.mock import MockRealtimeProvider
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 from tests.conference.test_conference_realtime import until
@@ -109,6 +110,10 @@ class _Wire:
         register(lambda *args: heard.set())
         push()
         await asyncio.wait_for(heard.wait(), timeout=1.0)
+
+    def received(self, index: int) -> int:
+        """How many messages connection *index* carried to the service."""
+        return len(self.opened[index].sent)
 
 
 class _OpenAISocket(_OpenAIFakeWS):
@@ -196,6 +201,16 @@ class _GeminiLive:
     def __init__(self) -> None:
         self.closed = False
         self.said: asyncio.Queue[Any] = asyncio.Queue()
+        self.sent: list[Any] = []
+
+    async def send_realtime_input(self, **kwargs: Any) -> None:
+        self.sent.append(kwargs)
+
+    async def send_client_content(self, **kwargs: Any) -> None:
+        self.sent.append(kwargs)
+
+    async def send_tool_response(self, **kwargs: Any) -> None:
+        self.sent.append(kwargs)
 
     def receive(self) -> Any:
         return self._messages()
@@ -253,7 +268,12 @@ class _ElevenLabsWire(_Wire):
             await self._through_close_gate()
             conversation.ended.set()
 
+        async def say(conversation: _FakeAsyncConversation, *args: Any) -> None:
+            conversation.__dict__.setdefault("said", []).append(args)
+
         self.monkeypatch.setattr(_FakeAsyncConversation, "end_session", end_session)
+        for method in ("send_user_message", "send_contextual_update", "register_user_activity"):
+            self.monkeypatch.setattr(_FakeAsyncConversation, method, say, raising=False)
         return ElevenLabsRealtimeProvider(
             ElevenLabsRealtimeConfig(api_key="xi-test-key", agent_id="agent-123")
         )
@@ -269,7 +289,8 @@ class _ElevenLabsWire(_Wire):
             self.opened.append(conversation)
             await conversation.started.wait()
             await self._through_gate()
-            await conversation.audio_interface.start(AsyncMock())
+            conversation.heard = AsyncMock()
+            await conversation.audio_interface.start(conversation.heard)
             await connecting
         except BaseException:
             connecting.cancel()
@@ -277,6 +298,10 @@ class _ElevenLabsWire(_Wire):
 
     def closed(self, index: int) -> bool:
         return self.opened[index].ended.is_set()
+
+    def received(self, index: int) -> int:
+        conversation = self.opened[index]
+        return conversation.heard.await_count + len(conversation.__dict__.get("said", []))
 
     async def lose(self, index: int) -> None:
         """The service ends the conversation, which the SDK reports."""
@@ -332,6 +357,19 @@ class _AnamSession:
     def __init__(self) -> None:
         self.closed = False
         self.audio: asyncio.Queue[Any] = asyncio.Queue()
+        self.sent: list[Any] = []
+
+    def send_user_audio(self, audio: bytes, sample_rate: int, num_channels: int) -> None:
+        self.sent.append(audio)
+
+    async def send_message(self, content: str) -> None:
+        self.sent.append(content)
+
+    async def talk(self, content: str) -> None:
+        self.sent.append(content)
+
+    def interrupt(self) -> None:
+        self.sent.append("interrupt")
 
     async def _frames(self) -> Any:
         while (frame := await self.audio.get()) is not _ENDED:
@@ -408,12 +446,13 @@ class _PersonaPlexSocket:
         self.wire = wire
         self.closed = False
         self.said: asyncio.Queue[Any] = asyncio.Queue()
+        self.sent: list[bytes] = []
 
     async def recv(self) -> bytes:
         return b"\x00"
 
     async def send(self, data: bytes) -> None:
-        pass
+        self.sent.append(data)
 
     async def close(self) -> None:
         await self.wire._through_close_gate()
@@ -435,7 +474,7 @@ class _PersonaPlexSocket:
 class _PersonaPlexWire(_Wire):
     def provider(self) -> RealtimeVoiceProvider:
         opus = SimpleNamespace(
-            OpusStreamWriter=lambda rate: SimpleNamespace(),
+            OpusStreamWriter=lambda rate: SimpleNamespace(append_pcm=lambda pcm: b"\x01"),
             OpusStreamReader=lambda rate: SimpleNamespace(),
         )
         self.monkeypatch.setitem(sys.modules, "sphn", opus)
@@ -481,6 +520,9 @@ class _MockWire(_Wire):
 
     def closed(self, index: int) -> bool:
         return self.opened[index].state == VoiceSessionState.ENDED
+
+    def received(self, index: int) -> int:
+        return 0
 
 
 _CONNECTING = [
@@ -815,3 +857,47 @@ async def test_a_session_connected_again_as_its_disconnect_tells_what_it_leaves_
     await _refused(provider, _session(), wire)
     await provider.disconnect(again)
     assert wire.closed(1)
+
+
+# Each call a session makes on its provider's connection, after connect().
+_STALE_CALLS: dict[str, Any] = {
+    "send_audio": lambda provider, session: provider.send_audio(session, b"\x00\x00" * 480),
+    "inject_text": lambda provider, session: provider.inject_text(session, "Hello"),
+    "interrupt": lambda provider, session: provider.interrupt(session),
+    "send_event": lambda provider, session: provider.send_event(session, {"type": "ping"}),
+    "truncate_audio": lambda provider, session: provider.truncate_audio(session, 10),
+    "send_activity_start": lambda provider, session: provider.send_activity_start(session),
+    "send_activity_end": lambda provider, session: provider.send_activity_end(session),
+    "start_audio_stream": lambda provider, session: provider.start_audio_stream(session),
+    "reconfigure": lambda provider, session: provider.reconfigure(session, system_prompt="Hi"),
+}
+
+
+@pytest.mark.parametrize("call", list(_STALE_CALLS))
+@pytest.mark.parametrize("make", _CONNECTING)
+async def test_a_stale_session_s_call_reaches_not_the_newer_connection(
+    make: type[_Wire], call: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A provider acts on the connection of the session object it is handed
+    (RMK-2521): once a new session object holds the id, a call on the old one
+    goes out on no connection, as on a session not connected."""
+    wire = make(monkeypatch)
+    provider = wire.provider()
+    old, new = _session(), _session()
+    await wire.connect(provider, old)
+    await provider.disconnect(old)
+    await wire.connect(provider, new)
+    before = wire.received(1)
+
+    try:
+        outcome = await asyncio.wait_for(_STALE_CALLS[call](provider, old), timeout=1.0)
+    except (NotImplementedError, RuntimeError):
+        # The call unsupported, or refused: reconfigure() connects the old
+        # session again by default, under an id in use.
+        outcome = None
+
+    assert wire.received(1) == before
+    if isinstance(outcome, VoiceInjectionResult):
+        assert outcome.status == "not_sent"
+    assert new.state == VoiceSessionState.ACTIVE and not wire.closed(1)
+    await provider.disconnect(new)

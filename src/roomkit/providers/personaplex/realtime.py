@@ -260,7 +260,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         logger.info("PersonaPlex session connected: %s (voice=%s)", session.id, voice_prompt)
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or state.ws is None:
             return
         # Convert int16 PCM to float32 for Opus encoder
@@ -288,7 +288,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
         )
 
     async def interrupt(self, session: VoiceSession) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or state.ws is None:
             return
         logger.debug("Sending pause control (session %s)", session.id)
@@ -301,7 +301,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
             ``{"type": "control", "action": 0-3}`` — control message
             ``{"type": "ping"}`` — keepalive ping
         """
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or state.ws is None:
             return
         msg_type = event.get("type", "")
@@ -378,6 +378,15 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
             return
         session.state = VoiceSessionState.ENDED
         await self._fire(self._error_callbacks, session, code, message, label="error")
+
+    def _state_of(self, session: VoiceSession) -> _SessionState | None:
+        """*session*'s connection; ``None`` when it has none, or when its id
+        is another session's now: a call on a session whose connection is
+        gone reaches no other (RMK-2521)."""
+        state = self._states.get(session.id)
+        if state is None or state.session is not session:
+            return None
+        return state
 
     def _connected_again(self, session: VoiceSession) -> bool:
         """Whether *session* holds its id again, through a new connection,

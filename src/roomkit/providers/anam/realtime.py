@@ -239,7 +239,7 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
         )
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or state.anam_session is None:
             return
         try:
@@ -264,7 +264,7 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
             return VoiceInjectionResult(
                 status="not_sent", reason="voice_silent_injection_unsupported"
             )
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or state.anam_session is None:
             return VoiceInjectionResult(
                 status="not_sent", reason="voice_not_connected", retryable=True
@@ -286,7 +286,7 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
         )
 
     async def interrupt(self, session: VoiceSession) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None or state.anam_session is None:
             return
         try:
@@ -352,6 +352,15 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
             return
         session.state = VoiceSessionState.ENDED
         await self._fire(self._error_callbacks, session, code, message, label="error")
+
+    def _state_of(self, session: VoiceSession) -> _SessionState | None:
+        """*session*'s connection; ``None`` when it has none, or when its id
+        is another session's now: a call on a session whose connection is
+        gone reaches no other (RMK-2521)."""
+        state = self._states.get(session.id)
+        if state is None or state.session is not session:
+            return None
+        return state
 
     def _connected_again(self, session: VoiceSession) -> bool:
         """Whether *session* holds its id again, through a new connection,

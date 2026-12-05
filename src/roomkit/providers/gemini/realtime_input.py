@@ -77,11 +77,12 @@ class GeminiLiveInputMixin(RealtimeVoiceProvider):
     # Owned by GeminiLiveProvider / its other mixins; declared for typing.
     _sessions: dict[str, _GeminiSessionState]
     _get_active_state: Callable[[VoiceSession], _GeminiSessionState | None]
+    _state_of: Callable[[VoiceSession], _GeminiSessionState | None]
     _blob_cls: Any
     _mime_cache: dict[int, str]
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
-        state = self._sessions.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return
 

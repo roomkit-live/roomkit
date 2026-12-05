@@ -206,6 +206,15 @@ class OpenAILiveProvider(
         state = self._states.get(session_id)
         return state is not None and state.responding
 
+    def _state_of(self, session: VoiceSession) -> _LiveSession | None:
+        """*session*'s connection; ``None`` when it has none, or when its id
+        is another session's now: a call on a session whose connection is
+        gone reaches no other (RMK-2521)."""
+        state = self._states.get(session.id)
+        if state is None or state.session is not session:
+            return None
+        return state
+
     @staticmethod
     def _import_websockets() -> Any:
         try:
@@ -581,7 +590,7 @@ class OpenAILiveProvider(
         session: the connection is replaced and reseeded from the remembered
         settings (RFC §12.4.1).
         """
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             await super().reconfigure(
                 session,

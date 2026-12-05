@@ -498,6 +498,48 @@ async def test_a_stale_disconnect_spares_the_newer_connection(
     assert sockets[1].closed
 
 
+async def test_a_stale_session_s_calls_reach_not_the_newer_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RMK-2521: once a new session object holds the id, the old one's calls
+    go out on no connection, as on a session not connected, and a result it
+    submits leaves the new connection's call owed."""
+    sockets = [Socket(), Socket()]
+    opened: list[Socket] = []
+
+    async def handshake(*args: Any, **kwargs: Any) -> Socket:
+        opened.append(sockets[len(opened)])
+        return opened[-1]
+
+    monkeypatch.setattr("websockets.asyncio.client.connect", handshake)
+    provider = QwenLiveProvider(QwenLiveConfig("test", frontend_tools=True))
+    issued = asyncio.Event()
+    provider.on_tool_call(lambda *args: issued.set())
+    old, new = (
+        VoiceSession(id="voice", room_id="room", channel_id="qwen", participant_id="user")
+        for _ in range(2)
+    )
+    tools = [{"name": "stock", "parameters": {"type": "object"}}]
+    await provider.connect(old, tools=tools)
+    await provider.disconnect(old)
+    await provider.connect(new, tools=tools)
+    item = {"type": "function_call", "status": "completed", "call_id": "c1", "name": "stock"}
+    sockets[1].push("session.event", event={"type": "response.output_item.done", "item": item})
+    await asyncio.wait_for(issued.wait(), 1)
+    before = len(sockets[1].sent)
+
+    await provider.send_audio(old, b"\x01\x02")
+    injected = await provider.inject_text(old, "Hello")
+    await provider.submit_tool_result(old, "c1", "37")
+    with pytest.raises(KeyError):
+        await provider.send_event(old, {"type": "session.item.create"})
+
+    assert injected.status == "not_sent"
+    assert len(sockets[1].sent) == before
+    assert provider._holds_tool_call(new, "c1")
+    await provider.disconnect(new)
+
+
 async def test_shutdown_waits_only_for_the_handshake(
     socket: Socket, session: VoiceSession, monkeypatch: pytest.MonkeyPatch
 ) -> None:

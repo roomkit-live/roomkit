@@ -60,9 +60,9 @@ class _Gemini:
         cancellation = SimpleNamespace(tool_call_cancellation=SimpleNamespace(ids=[call_id]))
         await self.provider._handle_server_response(self.session, cancellation)
 
-    async def sent(self, call_id: str) -> bool:
+    async def sent(self, call_id: str, by: VoiceSession | None = None) -> bool:
         self.live.send_tool_response.reset_mock()
-        await self.provider.submit_tool_result(self.session, call_id, '{"ok": true}')
+        await self.provider.submit_tool_result(by or self.session, call_id, '{"ok": true}')
         return self.live.send_tool_response.await_count > 0
 
     async def stop(self) -> None:
@@ -85,9 +85,9 @@ class _OpenAIRealtime:
     async def abandon(self, call_id: str) -> None:
         await self.provider._abandon_open_calls(self.session)
 
-    async def sent(self, call_id: str) -> bool:
+    async def sent(self, call_id: str, by: VoiceSession | None = None) -> bool:
         self.ws.send.reset_mock()
-        await self.provider.submit_tool_result(self.session, call_id, '{"ok": true}')
+        await self.provider.submit_tool_result(by or self.session, call_id, '{"ok": true}')
         return any(
             json.loads(c.args[0]).get("item", {}).get("call_id") == call_id
             for c in self.ws.send.await_args_list
@@ -119,9 +119,9 @@ class _GPTLive:
     async def abandon(self, call_id: str) -> None:
         await self.provider._abandon_open_calls(self.provider._states[self.session.id])
 
-    async def sent(self, call_id: str) -> bool:
+    async def sent(self, call_id: str, by: VoiceSession | None = None) -> bool:
         before = len(self.ws.sent)
-        await self.provider.submit_tool_result(self.session, call_id, '{"ok": true}')
+        await self.provider.submit_tool_result(by or self.session, call_id, '{"ok": true}')
         return any(call_id in str(frame) for frame in self.ws.sent[before:])
 
     async def stop(self) -> None:
@@ -148,9 +148,9 @@ class _Deepgram:
         # book's own abandonment, as _finalize_session runs it.
         await self.provider._abandon_open_tool_calls(self.session, [call_id])
 
-    async def sent(self, call_id: str) -> bool:
+    async def sent(self, call_id: str, by: VoiceSession | None = None) -> bool:
         before = len(self.ws.sent)
-        await self.provider.submit_tool_result(self.session, call_id, '{"ok": true}')
+        await self.provider.submit_tool_result(by or self.session, call_id, '{"ok": true}')
         return any(call_id in str(frame) for frame in self.ws.sent[before:])
 
     async def stop(self) -> None:
@@ -181,12 +181,14 @@ class _ElevenLabs:
         ids = self.provider._reject_pending_tools(self.session, "ended")
         await self.provider._abandon_tool_calls(self.session, ids)
 
-    async def sent(self, call_id: str) -> bool:
+    async def sent(self, call_id: str, by: VoiceSession | None = None) -> bool:
         """The SDK sends what the waiting handler returns: sent when one
-        returns the result."""
-        await self.provider.submit_tool_result(self.session, call_id, '{"ok": true}')
+        returns the result. A submission that leaves the call booked resolved
+        no handler."""
+        held = self.provider._holds_tool_call(self.session, call_id)
+        await self.provider.submit_tool_result(by or self.session, call_id, '{"ok": true}')
         task = self.waiting.get(call_id)
-        if task is None:
+        if task is None or not held or self.provider._holds_tool_call(self.session, call_id):
             return False
         await asyncio.wait([task], timeout=1)
         return task.done() and not task.cancelled() and task.exception() is None
@@ -237,9 +239,9 @@ class _Scripted:
     async def abandon(self, call_id: str) -> None:
         await self.provider.cancel(self.session, [call_id])
 
-    async def sent(self, call_id: str) -> bool:
+    async def sent(self, call_id: str, by: VoiceSession | None = None) -> bool:
         before = len(self.provider.sent_ids)
-        await self.provider.submit_tool_result(self.session, call_id, '{"ok": true}')
+        await self.provider.submit_tool_result(by or self.session, call_id, '{"ok": true}')
         return len(self.provider.sent_ids) > before
 
     async def stop(self) -> None:
@@ -274,6 +276,25 @@ async def test_a_result_for_an_abandoned_or_unknown_id_goes_out_on_no_provider(n
     assert (late, unknown, reissued) == (False, False, True)
     assert abandoned[0] == ["c1"]
     assert sum(ids.count("c1") for ids in abandoned) == 1
+
+
+@pytest.mark.parametrize("name", [name for name in PROVIDERS if name != "scripted"])
+async def test_a_stale_session_s_result_answers_not_the_newer_connection_s_call(
+    name: str,
+) -> None:
+    """RMK-2521: once a new session object holds the id, a result the old
+    one submits under an id the new connection issued goes out nowhere, and
+    leaves that call owed to the new session."""
+    driver = PROVIDERS[name]()
+    provider = await driver.start()
+    await driver.issue("c1")
+
+    stale = await driver.sent("c1", by=_session(VoiceSessionState.ENDED))
+    owed = provider._holds_tool_call(driver.session, "c1")
+    answered = await driver.sent("c1")
+    await driver.stop()
+
+    assert (stale, owed, answered) == (False, True, True)
 
 
 async def test_a_cancellation_naming_a_call_twice_abandons_it_once() -> None:

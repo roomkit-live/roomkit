@@ -136,9 +136,18 @@ class GeminiLiveProvider(
         # the old behavior.
         return not (self._model.startswith("gemini-3.") or self._model.startswith("gemini-3-"))
 
+    def _state_of(self, session: VoiceSession) -> _GeminiSessionState | None:
+        """*session*'s connection state; ``None`` when it has none, or when
+        its id is another session's now: a call on a session whose
+        connection is gone reaches no other (RMK-2521)."""
+        state = self._sessions.get(session.id)
+        if state is None or state.session is not session:
+            return None
+        return state
+
     def _get_active_state(self, session: VoiceSession) -> _GeminiSessionState | None:
         """Return session state if the session is connected, else None."""
-        state = self._sessions.get(session.id)
+        state = self._state_of(session)
         if state is None or state.live_session is None:
             return None
         return state
@@ -306,7 +315,7 @@ class GeminiLiveProvider(
         with its next non-silent injection (a handoff greeting), which the
         model follows (RFC §12.4).
         """
-        state = self._sessions.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return
 

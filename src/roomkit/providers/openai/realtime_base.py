@@ -262,7 +262,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         logger.info("%s Realtime session connected: %s", self._log_tag, session.id)
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         if ws is None:
             return
         codec = self._audio_codecs.get(session.id, (None, None))[0]
@@ -294,7 +294,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         becomes a ``system`` instruction to say it (RFC §12.4): as a user
         message, the model would answer its own line.
         """
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         if ws is None:
             return VoiceInjectionResult(
                 status="not_sent", reason="voice_not_connected", retryable=True
@@ -339,11 +339,13 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         await self._request_response(session, ws, "text injected")
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
+        ws = self._connection_of(session)
+        if ws is None:
+            # Its calls, if any, are a newer session's under the id (RMK-2521).
+            self._log_dropped_result(session, call_id)
+            return
         held, _ = self._answerable_tool_call(session, call_id)
         if not held:
-            return
-        ws = self._connections.get(session.id)
-        if ws is None:
             return
         # Off the response's books before the send yields, as off the open
         # calls: a call issued under the id meanwhile is a new call, which
@@ -372,7 +374,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         await self._continue_after_tool_results(session)
 
     async def interrupt(self, session: VoiceSession) -> None:
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         if ws is None:
             return
         logger.debug("[%s →] response.cancel", self._log_tag)
@@ -387,7 +389,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         received so callback jitter or an underrun can never produce an API
         error for truncating beyond the generated item.
         """
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         state = self._output_audio.get(session.id)
         bytes_per_ms = self._output_bytes_per_ms.get(session.id, 0.0)
         if ws is None or state is None or bytes_per_ms <= 0:
@@ -427,7 +429,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
             raise
 
     async def send_event(self, session: VoiceSession, event: dict[str, Any]) -> None:
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         if ws is None:
             return
         await ws.send(json.dumps(event))
@@ -438,6 +440,8 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         Nothing goes on the wire, audio flows continuously via
         ``input_audio_buffer.append``; a continuation waits for the caller's turn to end.
         """
+        if self._connection_of(session) is None:
+            return
         self._caller_speaking.add(session.id)
         logger.debug("[%s] activity_start (session %s)", self._log_tag, session.id)
 
@@ -446,13 +450,21 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
 
         The request also covers a continuation held while the caller spoke.
         """
-        self._caller_speaking.discard(session.id)
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         if ws is None:
             return
+        self._caller_speaking.discard(session.id)
         logger.debug("[%s →] input_audio_buffer.commit (session %s)", self._log_tag, session.id)
         await ws.send(json.dumps({"type": "input_audio_buffer.commit"}))
         await self._request_response(session, ws, "activity end", owed=True)
+
+    def _connection_of(self, session: VoiceSession) -> Any:
+        """The socket of *session*'s connection; ``None`` when it has none,
+        or when its id is another session's now: a call on a session whose
+        connection is gone reaches no other (RMK-2521)."""
+        if self._sessions.get(session.id) is not session:
+            return None
+        return self._connections.get(session.id)
 
     def _forget_session(self, session_id: str) -> None:
         """Drop every per-session record but the socket and the receive task."""
@@ -539,7 +551,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         Fields left at ``None`` stay unchanged; an empty ``tools`` list clears
         them.
         """
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         if ws is None:
             logger.debug("reconfigure skipped: no live connection (session %s)", session.id)
             return

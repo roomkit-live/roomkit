@@ -187,7 +187,7 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
     ) -> VoiceInjectionResult:
         """Add history silently, or request a typed turn / application instruction."""
         state = self._sessions.get(session.id)
-        if state is None or state.closed:
+        if state is None or state.closed or state.session is not session:
             return VoiceInjectionResult(status="not_sent", reason="disconnected")
         if role not in {"user", "system", "assistant"}:
             raise ValueError("Prism injection role must be user, system or assistant")
@@ -213,7 +213,7 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
         state = self._sessions.get(session.id)
-        if state is None or state.closed:
+        if state is None or state.closed or state.session is not session:
             self._log_dropped_result(session, call_id)
             return
         await state.tools.result(call_id, result)
@@ -289,8 +289,10 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
         await super().close()
 
     def _state(self, session: VoiceSession) -> PrismSession:
+        # A session whose id another session holds now is not connected: a
+        # call on it reaches no other session's connection (RMK-2521).
         state = self._sessions.get(session.id)
-        if state is None or state.closed:
+        if state is None or state.closed or state.session is not session:
             raise RuntimeError("Prism session is not connected")
         return state
 

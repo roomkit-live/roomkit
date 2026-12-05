@@ -644,7 +644,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
     # -- Outbound client API -------------------------------------------------
 
     async def send_audio(self, session: VoiceSession, audio: bytes) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return
         await state.ws.send(audio)
@@ -674,7 +674,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         instruction ("speak more slowly from now on") is ``role="system",
         silent=True``.
         """
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return VoiceInjectionResult(
                 status="not_sent", reason="voice_not_connected", retryable=True
@@ -748,11 +748,13 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         # Released as its result goes, before the send yields: the channel
         # frees the id at the same step, so a call Deepgram issues under it
         # meanwhile is a new call to both (RFC §12.4).
+        state = self._state_of(session)
+        if state is None:
+            # Its calls, if any, are a newer session's under the id (RMK-2521).
+            self._log_dropped_result(session, call_id)
+            return
         held, pending = self._answerable_tool_call(session, call_id)
         if not held:
-            return
-        state = self._states.get(session.id)
-        if state is None:
             return
         response = {
             "type": "FunctionCallResponse",
@@ -772,7 +774,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         flushes playback on the resulting ``on_speech_start``. All that is left
         here is to stop reporting the session as responding.
         """
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return
         state.responding = False
@@ -796,7 +798,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         and ``UpdateSpeak`` swaps the voice, so — unlike the base implementation —
         an agent handoff keeps the WebSocket and the conversation context.
         """
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             await super().reconfigure(
                 session,
@@ -841,7 +843,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
                 state.speak = speak
 
     async def send_event(self, session: VoiceSession, event: dict[str, Any]) -> None:
-        state = self._states.get(session.id)
+        state = self._state_of(session)
         if state is None:
             return
         await state.ws.send(json.dumps(event))
@@ -858,6 +860,15 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         if current is not None and current.session is session:
             return
         await self._fire(self._error_callbacks, session, code, message, label="error")
+
+    def _state_of(self, session: VoiceSession) -> _SessionState | None:
+        """*session*'s connection; ``None`` when it has none, or when its id
+        is another session's now: a call on a session whose connection is
+        gone reaches no other (RMK-2521)."""
+        state = self._states.get(session.id)
+        if state is None or state.session is not session:
+            return None
+        return state
 
     async def _finalize_session(self, session_id: str, state: _SessionState) -> None:
         """Retire one state and all resources it owns, once.

@@ -43,6 +43,7 @@ class GeminiLiveToolsMixin(RealtimeVoiceProvider):
     _model: str
     _sessions: dict[str, _GeminiSessionState]
     _get_active_state: Callable[[VoiceSession], _GeminiSessionState | None]
+    _state_of: Callable[[VoiceSession], _GeminiSessionState | None]
     _log_event: Callable[..., None]
     _send_text: Callable[[_GeminiSessionState, str, str, bool], Coroutine[Any, Any, None]]
     _send_image: Callable[[_GeminiSessionState, bytes, str, str, bool], Coroutine[Any, Any, None]]
@@ -68,12 +69,14 @@ class GeminiLiveToolsMixin(RealtimeVoiceProvider):
         # id it does not know is an error the application never asked for.
         # Checked before the connection is: the call was released the moment
         # its socket was lost, so a result arriving during the back-off or
-        # after the session ended is stale, not an error (RFC §12.4).
-        if not self._holds_tool_call(session, call_id):
+        # after the session ended is stale, not an error (RFC §12.4). So is
+        # a result from a session whose id another session holds now: the
+        # call is that session's connection's (RMK-2521).
+        state = self._state_of(session)
+        if not self._holds_tool_call(session, call_id) or state is None:
             self._log_dropped_result(session, call_id)
             return
-        state = self._sessions.get(session.id)
-        if state is None or state.live_session is None:
+        if state.live_session is None:
             raise RuntimeError("Cannot deliver tool result without an active Gemini connection")
         # A scheduling the config cannot take is refused before the call
         # leaves the book: it stays owed, and is abandoned as any other.

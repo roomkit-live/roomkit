@@ -174,3 +174,31 @@ async def test_a_call_booked_after_its_connection_s_teardown_is_abandoned_by_the
     assert cancelled == [(old, ["c1"]), (new, ["c2"])]
     assert not provider._holds_tool_call(new, "c2")
     await provider.disconnect(new)
+
+
+@pytest.mark.parametrize(("make", "config"), _PROVIDERS)
+async def test_a_stale_session_s_turn_holds_not_the_newer_connection_s_continuation(
+    make: Any, config: dict[str, Any]
+) -> None:
+    """RMK-2521: the old session's send_activity_start() marks no caller
+    speaking on the connection a new session made under its id: the result
+    of that connection's call still continues its response."""
+    provider = make()
+    first, second = _FakeWS(), _FakeWS()
+    websockets = SimpleNamespace(connect=AsyncMock(side_effect=[first, second]))
+    provider._import_websockets = lambda: websockets
+    rates = {"input_sample_rate": 8000, "output_sample_rate": 8000}
+    old, new = _session(), _session()
+    await provider.connect(old, provider_config=config, **rates)
+    await provider.disconnect(old)
+    await provider.connect(new, provider_config=config, **rates)
+    second.push({"type": "response.created", "response": {}})
+    second.push(_call("c1"))
+    await until(lambda: provider._holds_tool_call(new, "c1"))
+
+    await provider.send_activity_start(old)
+
+    await provider.submit_tool_result(new, "c1", "{}")
+    second.push({"type": "response.done", "response": {"status": "completed"}})
+    await until(lambda: bool(second.of_type("response.create")))
+    await provider.disconnect(new)

@@ -54,7 +54,7 @@ async def test_anam_does_not_report_swallowed_failure_as_sent(session) -> None:
     missing = await provider.inject_text(session, "result")
     assert missing.status == "not_sent" and missing.retryable
     sdk = AsyncMock()
-    provider._states[session.id] = SimpleNamespace(anam_session=sdk)
+    provider._states[session.id] = SimpleNamespace(session=session, anam_session=sdk)
     result = await provider.inject_text(session, "result")
     assert result.status == "sent"
     sdk.send_message.assert_awaited_once_with("result")

@@ -344,6 +344,47 @@ async def test_a_stale_disconnect_spares_the_newer_connection(new_connection: st
         await asyncio.wait_for(rt.close(), 1)
 
 
+async def test_a_stale_session_s_calls_reach_not_the_newer_connection() -> None:
+    """RMK-2521: once a new session object holds the id, the old one's calls
+    are those of a session not connected, and a result it submits leaves
+    the new connection's call owed."""
+    handshakes = 0
+
+    async def handler(ws: ServerConnection) -> None:
+        nonlocal handshakes
+        handshakes += 1
+        await prism_handshake(ws)
+        if handshakes > 1:
+            await receive(ws)
+            await send(
+                ws,
+                type="response.function_call_arguments.done",
+                response_id="parent",
+                call_id="call",
+                name="lookup",
+                arguments="{}",
+            )
+        await ws.wait_closed()
+
+    async with server(handler) as url:
+        rt, old, new = provider(url), session(), session()
+        called = asyncio.Event()
+        rt.on_tool_call(lambda *_: called.set())
+        await asyncio.wait_for(rt.connect(old), 1)
+        await asyncio.wait_for(rt.disconnect(old), 1)
+        await asyncio.wait_for(rt.connect(new), 1)
+        await asyncio.wait_for(called.wait(), 1)
+
+        with pytest.raises(RuntimeError, match="not connected"):
+            await rt.send_audio(old, b"\x00\x00")
+        injected = await asyncio.wait_for(rt.inject_text(old, "Hello", silent=True), 1)
+        await rt.submit_tool_result(old, "call", "{}")
+
+        assert injected.status == "not_sent"
+        assert rt._holds_tool_call(new, "call")
+        await asyncio.wait_for(rt.close(), 1)
+
+
 async def test_concurrent_close_waits_for_pending_tool_cleanup() -> None:
     called, closing, release = asyncio.Event(), asyncio.Event(), asyncio.Event()
 

@@ -280,7 +280,7 @@ class OpenAIRealtimeProvider(OpenAIRealtimeBase):
         if not image_data:
             raise ValueError("OpenAI Realtime image data must not be empty")
 
-        ws = self._connections.get(session.id)
+        ws = self._connection_of(session)
         if ws is None:
             return
 
