@@ -2,9 +2,10 @@
 xAI (RMK-2494, RMK-2499).
 
 A connection going away reports the calls it leaves to the application,
-whose callback may await while the session connects again under the same id.
-The teardown then leaves the new connection's records alone: its G.711 codec
-and the response it holds open stay its own.
+whose callback may await while the session connects again under the same id;
+a disconnect also waits for its receive task to stop. The teardown then leaves
+the new connection's records alone: its G.711 codec, the response it holds
+open and the calls it issued stay its own.
 """
 
 from __future__ import annotations
@@ -47,25 +48,47 @@ def _call(call_id: str) -> dict[str, Any]:
     return {"type": "response.output_item.done", "item": item}
 
 
+class _SlowToStopWS(_FakeWS):
+    """A socket whose read, once cancelled, ends when the test lets it: a
+    disconnect waits meanwhile for its receive task to stop."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.read_cancelled, self.read_stops = asyncio.Event(), asyncio.Event()
+
+    async def __anext__(self) -> str:
+        try:
+            return await super().__anext__()
+        except asyncio.CancelledError:
+            self.read_cancelled.set()
+            await self.read_stops.wait()
+            raise
+
+
 @pytest.mark.parametrize(("make", "config"), _PROVIDERS)
 @pytest.mark.parametrize("same_session", [False, True], ids=["new-session", "same-session"])
-@pytest.mark.parametrize("ending", ["lost", "disconnected"])
+@pytest.mark.parametrize("ending", ["lost", "disconnected", "disconnected-as-its-read-stops"])
 async def test_a_teardown_spares_a_newer_connection_of_its_id(
     make: Any, config: dict[str, Any], same_session: bool, ending: str
 ) -> None:
     provider = make()
-    first, second = _FakeWS(), _FakeWS()
+    first, second = _SlowToStopWS(), _FakeWS()
     websockets = SimpleNamespace(connect=AsyncMock(side_effect=[first, second]))
     provider._import_websockets = lambda: websockets
     errors: list[VoiceSession] = []
     provider.on_error(lambda session, code, message: errors.append(session))
     reported, release = asyncio.Event(), asyncio.Event()
+    cancelled: list[str] = []
 
     async def application_hears_the_call_cancelled(session: VoiceSession, ids: Any) -> None:
+        cancelled.extend(ids)
         reported.set()
         await release.wait()
 
     provider.on_tool_call_cancelled(application_hears_the_call_cancelled)
+    # Either the application holds the report of c1, or the old read is
+    # slow to stop.
+    (release if ending == "disconnected-as-its-read-stops" else first.read_stops).set()
     rates = {"input_sample_rate": 8000, "output_sample_rate": 8000}
     old = _session()
     await provider.connect(old, provider_config=config, **rates)
@@ -76,18 +99,25 @@ async def test_a_teardown_spares_a_newer_connection_of_its_id(
         teardown = None
     else:
         teardown = asyncio.create_task(provider.disconnect(old))
-    await reported.wait()
+    if ending == "disconnected-as-its-read-stops":
+        await first.read_cancelled.wait()
+    else:
+        await reported.wait()
 
-    # The application connects the session again while it hears of c1.
+    # The application connects the session again while it hears of c1, or
+    # while the disconnect waits for the old read to stop.
     new = old if same_session else _session()
     await provider.connect(new, provider_config=config, **rates)
     second.push({"type": "response.created", "response": {}})
     second.push(_call("c2"))
     await until(lambda: provider._holds_tool_call(new, "c2"))
     release.set()
+    first.read_stops.set()
     if teardown is not None:
         await teardown
     await until(lambda: first.closed)
+    assert cancelled == ["c1"], "the new connection's call was reported cancelled"
+    assert provider._holds_tool_call(new, "c2")
 
     await provider.send_audio(new, b"\x00\x00" * 160)
     [append] = second.of_type("input_audio_buffer.append")
