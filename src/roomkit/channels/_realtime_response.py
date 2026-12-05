@@ -373,7 +373,17 @@ class RealtimeResponseMixin:
         )
 
     async def _end_failed_provider_session(self, session: VoiceSession) -> None:
-        """Release channel and transport state after a fatal provider loss."""
+        """Release channel and transport state after a fatal provider loss.
+
+        The provider ended the session and freed its id before telling the
+        channel. The teardown waits one loop turn, for the provider's own
+        retirement, and never for the error callbacks: a session a callback
+        told of the loss connects again (``renegotiate()``, then the
+        provider's ``connect()``) before awaiting anything is kept, with its
+        transport (RMK-2499); one connected again later is ended all the
+        same, its transport closed, and its new provider connection serves
+        no one (RMK-2519). A participant who comes back is a new session
+        (RFC §12.2)."""
         # Yield once so the provider can finish its own map/socket retirement.
         await asyncio.sleep(0)
         if session.state != VoiceSessionState.ENDED:

@@ -2351,20 +2351,29 @@ class TestFatalProviderCleanup:
         assert channel.get_room_sessions(room_id) == []
         assert [c.method for c in transport.calls].count("disconnect") == 1
 
-    async def test_a_session_connected_again_as_its_loss_is_told_is_kept(
+    @pytest.mark.parametrize(
+        ("awaited", "kept"), [(0, True), (3, False)], ids=["at-once", "after-awaiting"]
+    )
+    async def test_a_session_connected_again_as_its_loss_is_told(
         self,
         channel: RealtimeVoiceChannel,
         provider: MockRealtimeProvider,
         transport: MockRealtimeTransport,
         room_id: str,
         advance,
+        awaited: int,
+        kept: bool,
     ) -> None:
-        """RMK-2499: the provider ends the session and reports its connection
-        lost, and a callback told of it connects the session again under its
-        id. The channel keeps the session and its new connection."""
+        """The provider ends the session and reports its connection lost, and
+        a callback told of it connects the session again under its id. Done
+        at once, the channel keeps the session, its transport and its new
+        connection (RMK-2499). The channel's teardown does not wait for the
+        callback: one that awaits anything first finds the session ended,
+        its transport closed (RMK-2519)."""
         session = await channel.start_session(room_id, "user-1", "fake-ws")
 
         async def connects_again(s: VoiceSession, code: str, message: str) -> None:
+            await advance(awaited)
             s.renegotiate()
             await provider.connect(s)
 
@@ -2374,11 +2383,14 @@ class TestFatalProviderCleanup:
         await provider.simulate_error(session, "connection_closed", "peer closed")
         await advance()
 
-        assert session.state == VoiceSessionState.ACTIVE
-        assert channel.get_room_sessions(room_id) == [session]
-        assert [c.method for c in provider.calls].count("disconnect") == 1
-        assert [c.method for c in transport.calls].count("disconnect") == 0
-        await channel.end_session(session)
+        assert channel.get_room_sessions(room_id) == ([session] if kept else [])
+        assert [c.method for c in transport.calls].count("disconnect") == (0 if kept else 1)
+        if kept:
+            await channel.end_session(session)
+        else:
+            # The late connection is the provider's alone: the channel ended
+            # the session before it came.
+            await provider.disconnect(session)
 
     async def test_recoverable_provider_error_keeps_active_session(
         self,
