@@ -1643,6 +1643,69 @@ _MISTYPED: dict[str, tuple[str, str, object, str]] = {
         ),
         "an event's member content.new_content takes a content, not a value of type dict",
     ),
+    # A member that takes any value holding another container than it takes:
+    # its contents take anything, its container does not (RMK-2530).
+    "raw_payload as a text": (
+        "source",
+        "raw_payload",
+        "s3cr3t",
+        "an event source's raw_payload takes an object, not a text",
+    ),
+    "delivery_results as an array": (
+        "event",
+        "delivery_results",
+        ["s3cr3t"],
+        "an event's delivery_results takes an object, not an array",
+    ),
+    "tool arguments as a text": (
+        "event",
+        "content",
+        ToolCallContent.model_construct(tool_name="t", tool_id="c1", arguments="s3cr3t"),
+        "an event's member content.arguments takes an object, not a text",
+    ),
+    "structured content as an array": (
+        "event",
+        "content",
+        ToolCallContent.model_construct(
+            tool_name="t", tool_id="c1", structured_content=["s3cr3t"]
+        ),
+        "an event's member content.structured_content takes an object or null, not an array",
+    ),
+    "system data as a text": (
+        "event",
+        "content",
+        SystemContent.model_construct(body="x", data="s3cr3t"),
+        "an event's member content.data takes an object, not a text",
+    ),
+    "buttons as an object": (
+        "event",
+        "content",
+        RichContent.model_construct(body="x", buttons={"token": "s3cr3t"}),
+        "an event's member content.buttons takes an array of objects, not an object",
+    ),
+    "a button as a text": (
+        "event",
+        "content",
+        RichContent.model_construct(body="x", buttons=["s3cr3t"]),
+        "an event's member content.buttons.0 takes an object, not a text",
+    ),
+    "cards as a text": (
+        "event",
+        "content",
+        RichContent.model_construct(body="x", cards="s3cr3t"),
+        "an event's member content.cards takes an array of objects, not a text",
+    ),
+    "a composite part's arguments as a text": (
+        "event",
+        "content",
+        CompositeContent.model_construct(
+            parts=[
+                TextContent(body="a"),
+                ToolCallContent.model_construct(tool_name="t", tool_id="c1", arguments="s3cr3t"),
+            ]
+        ),
+        "an event's member content.parts.1.arguments takes an object, not a text",
+    ),
     # Any other typed member of an event, by its path (RMK-2530).
     "source.channel_id": (
         "source",

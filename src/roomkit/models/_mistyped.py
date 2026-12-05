@@ -38,11 +38,25 @@ from roomkit.models.event import (
     EditContent,
     EventContent,
     EventSource,
+    RichContent,
     RoomEvent,
+    SystemContent,
+    ToolCallContent,
 )
 
 _TEXT_OR_NULL = "a text or null"
 _OBJECT = "an object"
+_OBJECT_OR_NULL = "an object or null"
+_OBJECTS = "an array of objects"
+
+# The container each member that takes any value takes, by its content's
+# type: the strict read leaves the member out whole, so its container is
+# checked here, its contents taking anything (RMK-2530).
+_FREE_CONTAINERS: dict[type[BaseModel], tuple[tuple[str, str], ...]] = {
+    ToolCallContent: (("arguments", _OBJECT), ("structured_content", _OBJECT_OR_NULL)),
+    SystemContent: (("data", _OBJECT),),
+    RichContent: (("buttons", _OBJECTS), ("cards", _OBJECTS)),
+}
 
 # ChannelData's members, in the order they are written, and what each takes.
 _CHANNEL_DATA_MEMBERS = (
@@ -135,6 +149,10 @@ def _of_type(value: object) -> str:
 def _takes(what: str, value: object) -> bool:
     if what == _OBJECT:
         return isinstance(value, dict)
+    if what == _OBJECT_OR_NULL:
+        return value is None or isinstance(value, dict)
+    if what == _OBJECTS:
+        return isinstance(value, list)
     return value is None or isinstance(value, str)
 
 
@@ -161,7 +179,42 @@ def mistyped_member(event: RoomEvent) -> str | None:
             "an event source's participant_id takes a text or null,"
             f" not {json_type(participant_id)}"
         )
-    return _first_mistyped(event)
+    return _first_free_container(event) or _first_mistyped(event)
+
+
+def _first_free_container(event: RoomEvent) -> str | None:
+    """The refusal of a member that takes any value whose container is not
+    the one it takes (an object, or an array of objects), its contents
+    unread; None when each holds its container."""
+    raw_payload = event.source.raw_payload
+    if not _takes(_OBJECT, raw_payload):
+        return f"an event source's raw_payload takes an object, not {json_type(raw_payload)}"
+    if not _takes(_OBJECT, event.delivery_results):
+        return (
+            f"an event's delivery_results takes an object, not {json_type(event.delivery_results)}"
+        )
+    return _free_container_of(event.content, "content")
+
+
+def _free_container_of(content: object, path: str) -> str | None:
+    """The refusal of a container of *content*, at *path*, or of a content
+    it holds (a composite's part, an edit's new content)."""
+    for name, takes in _FREE_CONTAINERS.get(type(content), ()):
+        value = getattr(content, name)
+        if not _takes(takes, value):
+            return f"an event's member {path}.{name} takes {takes}, not {json_type(value)}"
+        if takes == _OBJECTS:
+            for index, item in enumerate(value):
+                if not _takes(_OBJECT, item):
+                    where = f"{path}.{name}.{index}"
+                    return f"an event's member {where} takes an object, not {json_type(item)}"
+    if isinstance(content, CompositeContent) and isinstance(content.parts, list):
+        for index, part in enumerate(content.parts):
+            if (refusal := _free_container_of(part, f"{path}.parts.{index}")) is not None:
+                return refusal
+    if isinstance(content, EditContent):
+        return _free_container_of(content.new_content, f"{path}.new_content")
+    return None
 
 
 # The members that take any value, which no type refuses: left out of the

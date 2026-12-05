@@ -13,7 +13,7 @@ from roomkit.core.hooks import HookEngine, HookRegistration
 from roomkit.models.context import RoomContext
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import EventStatus, HookExecution, HookTrigger
-from roomkit.models.event import RoomEvent, TextContent
+from roomkit.models.event import RoomEvent, TextContent, ToolCallContent
 from roomkit.models.framework_event import FrameworkEvent
 from roomkit.models.hook import HookResult, InjectedEvent
 from roomkit.models.room import Room
@@ -91,6 +91,31 @@ def _with_content_as_a_dict(event: RoomEvent) -> RoomEvent:
     content (RMK-2530)."""
     changed = event.model_copy(deep=True, update={"id": uuid4().hex})
     changed.content = {"type": "text", "body": "s3cr3t"}  # type: ignore[assignment]
+    return changed
+
+
+_ARGUMENTS_AS_A_TEXT = "an event's member content.arguments takes an object, not a text"
+
+
+def _with_arguments_as_a_text(event: RoomEvent) -> RoomEvent:
+    """A copy of *event* whose content is a tool call whose arguments, a
+    member that takes any object, an assignment set past its model's check
+    to a text (RMK-2530)."""
+    changed = event.model_copy(deep=True, update={"id": uuid4().hex})
+    call = ToolCallContent(tool_name="t", tool_id="c1")
+    call.arguments = "s3cr3t"  # type: ignore[assignment]
+    changed.content = call
+    return changed
+
+
+_RAW_PAYLOAD_AS_A_TEXT = "an event source's raw_payload takes an object, not a text"
+
+
+def _with_raw_payload_as_a_text(event: RoomEvent) -> RoomEvent:
+    """A copy of *event* whose source's raw payload an assignment set past
+    its model's check to a text (RMK-2530)."""
+    changed = event.model_copy(deep=True, update={"id": uuid4().hex})
+    changed.source.raw_payload = "s3cr3t"  # type: ignore[assignment]
     return changed
 
 
@@ -228,6 +253,10 @@ class TestInbound:
             ("injection", _with_a_mistyped_body, _MISTYPED_BODY),
             ("modify", _with_content_as_a_dict, _CONTENT_AS_A_DICT),
             ("injection", _with_content_as_a_dict, _CONTENT_AS_A_DICT),
+            ("modify", _with_arguments_as_a_text, _ARGUMENTS_AS_A_TEXT),
+            ("injection", _with_arguments_as_a_text, _ARGUMENTS_AS_A_TEXT),
+            ("modify", _with_raw_payload_as_a_text, _RAW_PAYLOAD_AS_A_TEXT),
+            ("injection", _with_raw_payload_as_a_text, _RAW_PAYLOAD_AS_A_TEXT),
         ],
         ids=[
             "modify",
@@ -237,6 +266,10 @@ class TestInbound:
             "body injection",
             "content as a dict modify",
             "content as a dict injection",
+            "arguments as a text modify",
+            "arguments as a text injection",
+            "raw payload as a text modify",
+            "raw payload as a text injection",
         ],
     )
     async def test_a_result_holding_a_mistyped_member_is_the_hook_s_failure(
