@@ -466,6 +466,92 @@ class TestVadMode:
         assert len(seen["barge_in"]) == 1
         assert "I wanted to ask about my booking" in [words for words, _ in judged]
 
+    async def test_a_transport_report_leaves_a_held_segment_to_its_look(
+        self, clock: VirtualClock
+    ) -> None:
+        """A transport's report of speech the VAD holds as possible echo (begun
+        over an earlier reply) leaves the segment's own look in place: it cuts
+        the reply and lets the segment through as the user's turn, never
+        discarded as echo at its end (RMK-2588)."""
+        kit, channel, session, backend, seen = await _room(
+            _FinalAtEndSTT("wait"),
+            vad=True,
+            strategy=InterruptionStrategy.CONFIRMED,
+            min_speech_ms=300,
+            capabilities=VoiceCapability.BARGE_IN,
+            echo_guard_ms=0,
+        )
+        transcripts: list[str] = []
+
+        @kit.hook(HookTrigger.ON_TRANSCRIPTION, HookExecution.ASYNC)
+        async def on_transcription(event: Any, context: Any) -> None:
+            transcripts.append(event.text)
+
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001  over reply A: held
+        for _ in range(5):
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(20)
+        channel._playing_sessions.pop(session.id)  # noqa: SLF001  A ends
+        for _ in range(5):
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(20)
+        channel._playing_sessions[session.id] = TTSPlaybackState(  # noqa: SLF001  B starts
+            session_id=session.id, text="Anything else?", started_at=datetime.now(UTC)
+        )
+        channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001  its first frame over B
+        await backend.simulate_barge_in(session)  # the transport reports it, after the frame
+        await clock.advance(0)
+        for _ in range(20):  # the speech goes on over B
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(0)
+            await clock.advance(20)
+
+        assert len(seen["barge_in"]) == 1
+        channel._on_pipeline_speech_end(session, _LOUD.data * 31)  # noqa: SLF001
+        await _closed(kit, channel)
+        assert transcripts == ["wait"]
+
+    async def test_a_transport_report_gives_a_held_segment_with_no_look_its_own(
+        self, clock: VirtualClock
+    ) -> None:
+        """A segment held with no look of its own, begun inside
+        allow_during_first_ms, is judged when the transport reports it past
+        that window: its own held look cuts the reply and lets it through as
+        the user's turn (RMK-2588)."""
+        kit, channel, session, backend, seen = await _room(
+            _FinalAtEndSTT("wait"),
+            vad=True,
+            strategy=InterruptionStrategy.CONFIRMED,
+            min_speech_ms=300,
+            allow_during_first_ms=500,
+            capabilities=VoiceCapability.BARGE_IN,
+            echo_guard_ms=0,
+        )
+        transcripts: list[str] = []
+
+        @kit.hook(HookTrigger.ON_TRANSCRIPTION, HookExecution.ASYNC)
+        async def on_transcription(event: Any, context: Any) -> None:
+            transcripts.append(event.text)
+
+        reply = channel._playing_sessions[session.id]  # noqa: SLF001
+        reply.started_at = datetime.now(UTC) - timedelta(seconds=0.1)
+        channel._on_pipeline_vad_event(session, _ONSET)  # noqa: SLF001  too early: held, no look
+        for _ in range(10):
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(20)
+        reply.started_at = datetime.now(UTC) - timedelta(seconds=0.7)  # past the window
+        await backend.simulate_barge_in(session)  # the transport reports the speech
+        await clock.advance(0)
+        for _ in range(20):  # the speech goes on
+            channel._on_pipeline_speech_frame(session, _LOUD)  # noqa: SLF001
+            await clock.advance(0)
+            await clock.advance(20)
+
+        assert len(seen["barge_in"]) == 1
+        channel._on_pipeline_speech_end(session, _LOUD.data * 31)  # noqa: SLF001
+        await _closed(kit, channel)
+        assert transcripts == ["wait"]
+
 
 class TestContinuousMode:
     async def test_energy_does_not_cut_a_recognized_backchannel(self, clock: VirtualClock) -> None:

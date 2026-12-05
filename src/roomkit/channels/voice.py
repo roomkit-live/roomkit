@@ -1838,7 +1838,9 @@ class VoiceChannel(
             with self._state_lock:
                 self._confirm_tasks[session.id] = task
 
-    def _judge_segment_over_reply(self, session: VoiceSession, playback: TTSPlaybackState) -> None:
+    def _judge_segment_over_reply(
+        self, session: VoiceSession, playback: TTSPlaybackState, *, speech_duration_ms: int = 0
+    ) -> None:
         """Judge a VAD segment still under way as *playback* starts, as speech
         over that reply (RFC §12.6; HITL df02547c): the strategy's first look
         now, its second on the speech heard over the reply, counted from the
@@ -1846,7 +1848,10 @@ class VoiceChannel(
 
         A segment held as possible echo of an earlier reply stays held and is
         let through on confirmation; one that was the user's turn already is
-        not held, and a confirmation only cuts the reply.
+        not held, and a confirmation only cuts the reply. *speech_duration_ms*
+        is the speech heard over the reply so far: none as it starts, the
+        segment's when a transport's report finds it held with no look of its
+        own (RMK-2588).
         """
         with self._state_lock:
             binding_info = self._session_bindings.get(session.id)
@@ -1861,6 +1866,7 @@ class VoiceChannel(
         decision = self._judge_barge_in(
             session.id,
             playback,
+            speech_duration_ms=speech_duration_ms,
             speech_text=words,
             transcript_expected=transcript_expected,
             speech_final=False,
@@ -2585,6 +2591,28 @@ class VoiceChannel(
         # decay), skip barge-in — nothing is actually playing.
         done_ev = self._playback_done_events.get(session.id)
         if done_ev is not None and done_ev.is_set():
+            return
+
+        with self._state_lock:
+            held = (
+                session.id in self._speech_started_at and session.id in self._suppressed_sessions
+            )
+            judged = session.id in self._confirm_tasks or session.id in self._held_for_transcript
+        if held:
+            # A VAD segment held as possible echo is this speech, and only its
+            # own look lets it through as the user's turn on confirmation: a
+            # look of the transport's would cut the reply and leave the
+            # segment held, discarded as echo at its end (RMK-2588). One
+            # already judged (its look armed, or held for its words) is left
+            # to that; one held with no look (begun inside
+            # allow_during_first_ms, say) gets its own now, from the speech
+            # heard so far.
+            if judged:
+                logger.debug("Backend barge-in for %s left to the VAD's held segment", session.id)
+            else:
+                self._judge_segment_over_reply(
+                    session, playback, speech_duration_ms=self._speech_heard_ms(session.id)
+                )
             return
 
         # The transport reports detected speech, not a decision. It carries no
