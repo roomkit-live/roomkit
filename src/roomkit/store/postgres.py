@@ -297,6 +297,36 @@ async def _execute_insert(conn: Any, event: RoomEvent) -> None:
     )
 
 
+# The values the read of a rewrite's held key sends, in their parameters'
+# order: what a refusal of one names in place of the value.
+_HELD_KEY_COLUMNS = ("room_id", "source_channel_id", "idempotency_key", "id")
+
+
+async def _refuse_a_held_key(
+    conn: Any, event: RoomEvent, refused: type[Exception], *, room_id: str
+) -> None:
+    """Refuse a rewrite of *event*'s row in *room_id* at a key its source
+    channel holds there for another event (RFC §13.4), before the row is
+    written: Postgres reports the first unique index the row violates, the
+    room's index before the key's, where the other stores refuse the key
+    first. A row *room_id* does not hold is left to the update, which writes
+    nothing and is read as gone first."""
+    if not event.idempotency_key:
+        return
+    with values_withheld("an event", refused, _HELD_KEY_COLUMNS):
+        held = await conn.fetchval(
+            "SELECT 1 FROM events WHERE room_id = $1 AND source_channel_id = $2"
+            " AND idempotency_key = $3 AND id <> $4"
+            " AND EXISTS (SELECT 1 FROM events WHERE id = $4 AND room_id = $1)",
+            room_id,
+            event.source.channel_id,
+            event.idempotency_key,
+            event.id,
+        )
+    if held is not None:
+        raise key_taken(event)
+
+
 async def _update_event_row(
     conn: Any, event: RoomEvent, refused: type[Exception], *, room_id: str
 ) -> bool:
@@ -309,8 +339,10 @@ async def _update_event_row(
     the room's sequence moved past it. The stored delivery results stay:
     only ``record_delivery_results`` writes them (RFC §10.3). An index or a
     key another event holds in the room is refused as an insert refuses it
-    (:func:`_insert_event`). A value the driver refuses, an error of
-    *refused*, is raised without it (:func:`values_withheld`)."""
+    (:func:`_insert_event`), the key first (:func:`_refuse_a_held_key`). A
+    value the driver refuses, an error of *refused*, is raised without it
+    (:func:`values_withheld`)."""
+    await _refuse_a_held_key(conn, event, refused, room_id=room_id)
     try:
         with values_withheld("an event", refused, _UPDATE_COLUMNS):
             status = await _execute_update(conn, event, room_id)

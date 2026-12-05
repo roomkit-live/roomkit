@@ -1090,13 +1090,16 @@ async def test_a_rewrite_onto_an_index_another_event_holds_is_refused(
         await store.delete_room(room.id)
 
 
+@pytest.mark.parametrize("index_held_too", [False, True], ids=["key", "key-and-index"])
 @pytest.mark.parametrize("door", ["update_event", "a change's target", "a target written alone"])
 async def test_a_rewrite_onto_a_key_another_event_holds_is_refused(
-    contract_store: ConversationStore, door: str
+    contract_store: ConversationStore, door: str, index_held_too: bool
 ) -> None:
     """RFC §13.4, §14.3: a key its channel holds in the room for another
     event is refused to a rewrite as to an insert, one event per key, nothing
-    of the rewrite written: a change's commit fails whole."""
+    of the rewrite written: a change's commit fails whole. A rewrite onto an
+    index another event holds too is refused for its key, the key first in
+    every store (RMK-2557)."""
     store = contract_store
     room = await store.create_room(Room(id=uuid4().hex))
     try:
@@ -1104,7 +1107,9 @@ async def test_a_rewrite_onto_a_key_another_event_holds_is_refused(
         target = await store.commit_event(
             room.id, make_event(room_id=room.id, body="v1", idempotency_key="k2")
         )
-        onto = {"idempotency_key": "k1", "content": TextContent(body="v2")}
+        onto: dict[str, Any] = {"idempotency_key": "k1", "content": TextContent(body="v2")}
+        if index_held_too:
+            onto["index"] = 0
 
         with pytest.raises(IdempotencyKeyTakenError):
             if door == "update_event":
@@ -1117,7 +1122,11 @@ async def test_a_rewrite_onto_a_key_another_event_holds_is_refused(
 
         stored = await store.get_event(target.id)
         assert stored is not None
-        assert (stored.idempotency_key, stored.content) == ("k2", TextContent(body="v1"))
+        assert (stored.idempotency_key, stored.index, stored.content) == (
+            "k2",
+            1,
+            TextContent(body="v1"),
+        )
     finally:
         await store.delete_room(room.id)
 
@@ -1255,7 +1264,8 @@ async def test_a_change_s_target_is_refused_before_its_key(
             room.id, make_event(room_id=room.id, body="v1", idempotency_key="kt")
         )
         if target_is == "gone":
-            target = make_event(room_id=room.id, body="v1")
+            # Under a key another event holds: gone is refused first.
+            target = make_event(room_id=room.id, body="v1", idempotency_key="k5")
         edit, edited = _edit_of(target, "v2")
         rewrite: dict[str, Any] = {
             "gone": {},
