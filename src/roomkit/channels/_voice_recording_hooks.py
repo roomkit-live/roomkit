@@ -10,6 +10,7 @@ supplies only how it finds a session's room, its span and its task scheduler.
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from collections.abc import Coroutine, Generator
 from contextlib import contextmanager
@@ -17,6 +18,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.channels._room_hooks import RoomHooks
 from roomkit.core.exceptions import KitClosedError
+from roomkit.core.task_utils import CLOSE_WAIT_S, spared_by_close, wait_for_unspared
 from roomkit.models.enums import HookTrigger
 from roomkit.telemetry.context import reset_span, set_current_span
 from roomkit.voice.events import RecordingStartedEvent, RecordingStoppedEvent
@@ -27,6 +29,9 @@ if TYPE_CHECKING:
     from roomkit.voice.pipeline.engine import AudioPipeline
 
 logger = logging.getLogger("roomkit.voice")
+
+_STOPPED = "recording_stopped:"
+"""The name a recording-stopped announcement's task starts with."""
 
 
 @runtime_checkable
@@ -44,10 +49,13 @@ class RecordingHooksHost(Protocol):
             too, so it must still answer while the session is ending.
         _recording_span: The telemetry span to parent the hooks under.
         _schedule_recording_hook: Run a hook coroutine as a tracked task.
+        _scheduled_tasks: The tasks the channel tracks, the recording hooks'
+            among them.
     """
 
     channel_id: str
     _framework: RoomKit | None
+    _scheduled_tasks: set[asyncio.Task[Any]]
 
     def _recording_room(self, session: VoiceSession) -> str | None: ...
 
@@ -64,6 +72,7 @@ class VoiceRecordingHooksMixin:
 
     channel_id: str
     _framework: RoomKit | None
+    _scheduled_tasks: set[asyncio.Task[Any]]
 
     def _recording_room(self, session: VoiceSession) -> str | None: ...
 
@@ -91,8 +100,22 @@ class VoiceRecordingHooksMixin:
             return
         self._schedule_recording_hook(
             self._fire_recording_stopped_hook(session, result, room_id),
-            name=f"recording_stopped:{session.id}",
+            name=f"{_STOPPED}{session.id}",
         )
+
+    async def _settle_recording_stops(self) -> None:
+        """Wait, within :data:`CLOSE_WAIT_S`, for the ON_RECORDING_STOPPED
+        announcements the channel's close started as it stopped its sessions'
+        recordings, so the integrator learns where each file was written
+        (RFC §12.10.4). What still runs then is left to the close's cut; one
+        a close is called from is not waited for."""
+        stops = {
+            task
+            for task in self._scheduled_tasks
+            if not task.done() and task.get_name().startswith(_STOPPED)
+        }
+        if stops:
+            await wait_for_unspared(lambda: stops - spared_by_close(), timeout=CLOSE_WAIT_S)
 
     @contextmanager
     def _recording_span_ctx(self, session: VoiceSession) -> Generator[None, None, None]:
@@ -153,11 +176,18 @@ class VoiceRecordingHooksMixin:
                         session, result.id, room_id, duration_seconds=result.duration_seconds
                     )
 
+                hooks = RoomHooks(self._framework, room_id)
+                if self._framework._closed:
+                    # The kit's close stopped the recording with the channel,
+                    # whose close waits for this announcement within a bound:
+                    # the hooks run in it, not as observers the close would
+                    # cut before they ran (RMK-2561).
+                    await hooks.run_async(HookTrigger.ON_RECORDING_STOPPED, event)
+                    await reported()
+                    return
                 # The framework event once the hooks have ended, the stop not
                 # waiting for them (RFC §9.3).
-                await RoomHooks(self._framework, room_id).fire(
-                    HookTrigger.ON_RECORDING_STOPPED, event, then=reported
-                )
+                await hooks.fire(HookTrigger.ON_RECORDING_STOPPED, event, then=reported)
         except Exception:
             logger.exception("Error firing ON_RECORDING_STOPPED hook")
 

@@ -2448,9 +2448,12 @@ class VoiceChannel(
             log_errors_to=logger,
         )
         self._scheduled_tasks.clear()
-        # 3. Close the pipeline (its DSP pool was drained at step 0).
+        # 3. Close the pipeline (its DSP pool was drained at step 0). It stops
+        #    the sessions' recordings and reports each: their ON_RECORDING_STOPPED
+        #    hooks are waited for, within a bound (RMK-2561).
         if self._pipeline is not None:
             self._pipeline.close()
+            await self._settle_recording_stops()
         # 3b. Close audio bridge
         if self._bridge is not None:
             self._bridge.close()

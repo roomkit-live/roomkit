@@ -236,6 +236,9 @@ class AudioPipeline:
         # ON_RECORDING_STARTED has been heard (RFC §17.6); the inbound tap
         # reads ``_recording_handles``, so nothing is captured meanwhile.
         self._pending_recording_handles: dict[str, RecordingHandle] = {}
+        # The session each recording is of, to report its stop with at the
+        # pipeline's close as at the session's end.
+        self._recording_sessions: dict[str, VoiceSession] = {}
         # Per-session lock for process_outbound — serializes concurrent
         # outbound calls (bridge forwarding + TTS) for the same target
         # session to protect the recorder handle and other per-session state.
@@ -1025,6 +1028,7 @@ class AudioPipeline:
         # A recording still awaiting its announcement is stopped too — that is
         # how a handler refuses during ON_RECORDING_STARTED, and how a session
         # that ends mid-announcement does not leave a recorder open.
+        self._recording_sessions.pop(session_id, None)
         handle = self._recording_handles.pop(session_id, None) or (
             self._pending_recording_handles.pop(session_id, None)
         )
@@ -1108,6 +1112,7 @@ class AudioPipeline:
         heard (RFC §17.6). That wait is what makes the hook a consent point
         rather than a notification of capture already under way.
         """
+        self._recording_sessions[session.id] = session
         pending: list[Any] = []
         for cb in self._recording_started_callbacks:
             try:
@@ -1280,20 +1285,29 @@ class AudioPipeline:
             except Exception:
                 logger.exception("Failed to close debug taps for %s", session.id)
 
+        self._recording_sessions.pop(session.id, None)
         handle = self._recording_handles.pop(session.id, None) or (
             self._pending_recording_handles.pop(session.id, None)
         )
-        if handle is not None and self._config.recorder is not None:
-            try:
-                recording_result = self._config.recorder.stop(handle)
-                for cb in self._recording_stopped_callbacks:
-                    try:
-                        result = cb(session, recording_result)
-                        _maybe_schedule(result, self._home_loop)
-                    except Exception:
-                        logger.exception("Recording stopped callback error")
-            except Exception:
-                logger.exception("Failed to stop recording for session %s", session.id)
+        if handle is not None:
+            self._stop_and_report(session, handle)
+
+    def _stop_and_report(self, session: VoiceSession, handle: RecordingHandle) -> None:
+        """Stop *session*'s recording *handle* and tell the recording-stopped
+        callbacks its result: at the session's end, and at the pipeline's
+        close for a session still recording (RFC §12.10.4)."""
+        if self._config.recorder is None:
+            return
+        try:
+            recording_result = self._config.recorder.stop(handle)
+            for cb in self._recording_stopped_callbacks:
+                try:
+                    result = cb(session, recording_result)
+                    _maybe_schedule(result, self._home_loop)
+                except Exception:
+                    logger.exception("Recording stopped callback error")
+        except Exception:
+            logger.exception("Failed to stop recording for session %s", session.id)
 
     # -----------------------------------------------------------------
     # Lifecycle
@@ -1336,6 +1350,7 @@ class AudioPipeline:
                     logger.exception("Failed to stop recording during reset")
         self._recording_handles.clear()
         self._pending_recording_handles.clear()
+        self._recording_sessions.clear()
         # Close debug taps from any previous session
         for session_id, dt in self._debug_tap_sessions.items():
             try:
@@ -1358,14 +1373,24 @@ class AudioPipeline:
         self._outbound_locks.clear()
         with self._aec_active_sources_lock:
             self._aec_active_sources.clear()
-        # Stop active recordings before closing providers
-        for handle in self._recording_handles.values():
-            if self._config.recorder is not None:
+        # Stop active recordings before closing providers, each reported as
+        # at its session's end, so ON_RECORDING_STOPPED tells where it was
+        # written (RMK-2561).
+        for session_id, handle in [
+            *self._recording_handles.items(),
+            *self._pending_recording_handles.items(),
+        ]:
+            session = self._recording_sessions.get(session_id)
+            if session is not None:
+                self._stop_and_report(session, handle)
+            elif self._config.recorder is not None:
                 try:
                     self._config.recorder.stop(handle)
                 except Exception:
                     logger.exception("Failed to stop recording during close")
         self._recording_handles.clear()
+        self._pending_recording_handles.clear()
+        self._recording_sessions.clear()
         failures: list[Exception] = []
 
         def _close(provider: Any) -> None:

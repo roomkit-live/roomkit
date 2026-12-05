@@ -2184,6 +2184,32 @@ async def _a_recorded_session(kind: str) -> tuple[RoomKit, MockAudioRecorder, An
 
 
 @pytest.mark.parametrize("kind", ["voice", "realtime"])
+async def test_a_session_s_recording_is_reported_stopped_at_the_close(kind: str) -> None:
+    """The kit's close stops a voice session's recording with its channel:
+    ON_RECORDING_STOPPED fires with the recording's result, and
+    recording_stopped is told, so the integrator learns where the file is
+    (RFC §12.10.4). The pipeline's close stopped the recording silently,
+    and neither came (RMK-2561)."""
+    kit, recorder, start_session = await _a_recorded_session(kind)
+    stopped: list[str] = []
+
+    @kit.hook(HookTrigger.ON_RECORDING_STOPPED, execution=HookExecution.ASYNC)
+    async def on_stopped(event: Any, context: Any) -> None:
+        await asyncio.sleep(0)  # an upload's first step, say
+        stopped.append(f"hook {event.id}")
+
+    @kit.on("recording_stopped")
+    async def told(event: Any) -> None:
+        stopped.append("recording_stopped")
+
+    await start_session()
+    await kit.close()
+
+    [result] = recorder.stopped
+    assert stopped == [f"hook {result.id}", "recording_stopped"]
+
+
+@pytest.mark.parametrize("kind", ["voice", "realtime"])
 async def test_a_session_s_recording_hook_ending_within_the_grace_ends(
     kind: str, close_grace: float
 ) -> None:

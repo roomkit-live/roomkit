@@ -2350,7 +2350,9 @@ class RealtimeVoiceChannel(
         await self._await_teardowns_under_way()
 
         # What the ended sessions left is settled first: the sweep below would
-        # cut it.
+        # cut it. Their recordings' ON_RECORDING_STOPPED hooks among it, within
+        # a bound (RMK-2561).
+        await self._settle_recording_stops()
         await self._settle_ended_sessions()
 
         await self._cancel_scheduled_tasks()
