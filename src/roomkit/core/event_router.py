@@ -432,13 +432,15 @@ def _refuse_its_answer(
 ) -> None:
     """Fail *tr*'s delivery when a response its channel's ``deliver()``
     returned holds a member of another type than it takes, refused as the
-    store refuses it (RFC §5.4). The channel delivered: its circuit breaker
+    store refuses it (RFC §5.4): nothing of that output is kept, so the
+    delivery reads failed alone. The channel delivered: its circuit breaker
     counted that success, never this refusal."""
     if output is None:
         return
     try:
         refuse_mistyped(*output.response_events)
     except ValueError as refusal:
+        tr.delivery_output = None
         tr.error = str(refusal)
         tr.error_exc = refusal
         log_failure(

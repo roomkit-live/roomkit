@@ -4,7 +4,9 @@ as the store refuses it, naming the member and never its value (RFC §5.4)."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
+from typing import Any
 
 import pytest
 
@@ -14,6 +16,7 @@ from roomkit.models.context import RoomContext
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import EventType, HookTrigger
 from roomkit.models.event import EventSource, RoomEvent, TextContent
+from roomkit.models.framework_event import FrameworkEvent
 from roomkit.models.hook import HookResult
 from tests.test_framework import SimpleChannel
 
@@ -54,6 +57,14 @@ class _AnswersItsDelivery(SimpleChannel):
     ) -> ChannelOutput:
         await super().deliver(event, binding, context)
         return ChannelOutput(responded=True, response_events=[_reply(event, self)])
+
+
+class _AnswersItsDeliveryWithUpdates(_AnswersItsDelivery):
+    async def deliver(
+        self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+    ) -> ChannelOutput:
+        output = await super().deliver(event, binding, context)
+        return output.model_copy(update={"metadata_updates": {"refused_answer_wrote": True}})
 
 
 async def _room(sender: SimpleChannel, peer: SimpleChannel) -> tuple[RoomKit, list[str]]:
@@ -156,3 +167,31 @@ async def test_a_delivery_s_refused_answer_never_opens_its_channel_s_breaker() -
 
     await kit.close()
     assert failures == [("ValueError", _REFUSAL)] * 7
+
+
+async def test_a_delivery_s_refused_answer_is_announced_failed_alone_and_kept_out() -> None:
+    """Nothing of a refused answer's output is kept: its delivery is
+    announced failed, never succeeded too, it counts once in the broadcast,
+    and its metadata updates reach no room."""
+    kit, _ = await _room(SimpleChannel("sms1"), _AnswersItsDeliveryWithUpdates("ws1"))
+    announced: list[tuple[str, str | None, Any]] = []
+    failed = asyncio.Event()
+    for name in ("delivery_succeeded", "delivery_failed", "broadcast_partial_failure"):
+
+        @kit.on(name)
+        async def note(event: FrameworkEvent, name: str = name) -> None:
+            announced.append((name, event.channel_id, (event.data or {}).get("total")))
+            if name == "delivery_failed":
+                failed.set()
+
+    await kit.process_inbound(_message(), room_id="r1")
+    # The failure is announced last: once it is, nothing else of it comes.
+    await asyncio.wait_for(failed.wait(), 2)
+
+    room = await kit.get_room("r1")
+    await kit.close()
+    assert sorted(announced) == [
+        ("broadcast_partial_failure", None, 1),
+        ("delivery_failed", "ws1", None),
+    ]
+    assert "refused_answer_wrote" not in room.metadata
