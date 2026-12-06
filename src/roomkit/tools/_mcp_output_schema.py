@@ -160,10 +160,10 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     from referencing import Registry
 
     keywords = _REFERENCES[specification.name]
-    for base, subschema in _subschemas(specification, schema):
-        _check_written(specification, base, subschema, keywords)
     resource = specification.create_resource(schema)
     try:
+        for written_in, subschema in _subschemas(specification, schema):
+            _check_written(specification, written_in, subschema, keywords)
         base = resource.id() or ""
         twice = declared_twice(specification, base, schema)
         if twice is not None:
@@ -212,8 +212,13 @@ def _check_resolvable(reference: str, base: str) -> None:
     """Refuse a relative URI reference *base* resolves none of: a base with a
     scheme, no authority and a path that does not start with a slash (a URN,
     a mailto URI) resolves only an empty reference or a fragment, as
-    roomkit-rs's engine reads RFC 3986."""
-    if not reference or reference.startswith("#") or urlsplit(reference).scheme:
+    roomkit-rs's engine reads RFC 3986; refuse one that is no URI reference
+    as it is read."""
+    try:
+        scheme = urlsplit(reference).scheme
+    except ValueError as error:
+        raise _UnreadError(f"a reference is no URI reference ({reference[:_SHOWN]!r})") from error
+    if not reference or reference.startswith("#") or scheme:
         return
     parts = urlsplit(base)
     if parts.scheme and not parts.netloc and not parts.path.startswith("/"):

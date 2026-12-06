@@ -625,6 +625,40 @@ _UNREACHED = {
         {},
         "a URI reference cannot be resolved against its base ('x')",
     ),
+    "an-identifier-that-is-no-uri-reference": (
+        {"$defs": {"a": {"$id": "http://[x/"}}},
+        {},
+        "a reference is no URI reference ('http://[x/')",
+    ),
+    "a-root-identifier-that-is-no-uri-reference": (
+        {"$id": "http://[x/", "properties": {"p": {"type": "string"}}},
+        {},
+        "a reference is no URI reference ('http://[x/')",
+    ),
+    "a-reference-to-an-array-of-schemas": (
+        {"allOf": [{"anyOf": [{}]}], "properties": {"p": {"$ref": "#/allOf"}}},
+        {},
+        "a reference names no schema ('#/allOf')",
+    ),
+    "of-two-references-to-equal-values-the-one-applied": (
+        {
+            "properties": {"p": {"$ref": "#/x-b"}},
+            "$defs": {"c": {"$ref": "#/x-a"}},
+            "x-a": 5,
+            "x-b": 5,
+        },
+        {},
+        "a reference names no schema ('#/x-b')",
+    ),
+    "of-two-references-naming-nothing-alike-the-one-applied": (
+        {
+            "$id": "http://a.invalid/r",
+            "properties": {"p": {"$ref": "#k"}},
+            "$defs": {"b": {"$id": "b"}, "u": {"$ref": "b#k"}},
+        },
+        {},
+        "a reference names nothing ('#k')",
+    ),
 }
 
 
