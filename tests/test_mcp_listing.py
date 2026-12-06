@@ -672,6 +672,36 @@ def test_a_reference_reaching_no_schema_is_named_as_written(
     assert str(raised.value) == f"Invalid schema for tool count: {why}"
 
 
+# A reference reaching no schema only where the root's dialect applies
+# nothing, an object below the root naming a dialect: read in the root's
+# dialect, the schema is valid. roomkit-rs's outside_the_root_dialect().
+_OUTSIDE_THE_ROOT_DIALECT = {
+    "dependencies-in-2020-12": {
+        "x-meta": {"$schema": "https://json-schema.org/draft/2020-12/schema"},
+        "dependencies": {"a": {"$ref": "#/x-data"}},
+        "x-data": 5,
+    },
+    "a-ref-sibling-in-draft-7": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "definitions": {"d": {"$schema": "http://json-schema.org/draft-07/schema#"}},
+        "properties": {"p": {"$ref": "#/definitions/d", "items": {"$ref": "#/x-data"}}},
+        "x-data": 5,
+    },
+    "additional-items-in-2020-12": {
+        "x-meta": {"$schema": "https://json-schema.org/draft/2020-12/schema"},
+        "additionalItems": {"$ref": "#/x-data"},
+        "x-data": 5,
+    },
+}
+
+
+@pytest.mark.parametrize(
+    "schema", _OUTSIDE_THE_ROOT_DIALECT.values(), ids=_OUTSIDE_THE_ROOT_DIALECT
+)
+def test_a_reference_the_root_dialect_does_not_apply_is_not_read(schema: dict[str, Any]) -> None:
+    check_structured_content("count", schema, SimpleNamespace(structured_content={}))
+
+
 def test_a_schema_breaking_its_meta_schema_is_refused_in_the_engine_s_words() -> None:
     # jsonschema's best match; roomkit-rs gives its own engine's (RMK-2554).
     reading = read_schema("count", {"type": 5})
