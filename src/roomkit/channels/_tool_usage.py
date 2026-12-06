@@ -123,7 +123,10 @@ class ToolUsageMemory:
         if keep_images and isinstance(result, list):
             head = _format_head(name, arguments)
             mem.images.extend(
-                _KeptImage(head, p, source, i) for i, p in enumerate(result) if _replayable(p)
+                # Separate occurrences may share the very same image object from a handler.
+                _KeptImage(head, p.model_copy(), source, i)
+                for i, p in enumerate(result)
+                if _replayable(p)
             )
             del mem.images[:-_IMAGES_REPLAYED]
 

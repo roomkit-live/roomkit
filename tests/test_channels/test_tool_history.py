@@ -18,6 +18,7 @@ from roomkit import HookResult, ToolCallEvent
 from roomkit.channels._tool_event_result import tool_event_result
 from roomkit.channels._tool_history import ToolRound, tool_rounds, with_tool_rounds
 from roomkit.channels._tool_usage import ToolUsageMemory
+from roomkit.channels._turn_notes import with_turn_images
 from roomkit.channels.ai import AIChannel
 from roomkit.core.framework import RoomKit
 from roomkit.memory import BudgetAwareMemory, SlidingWindowMemory
@@ -688,3 +689,24 @@ def test_large_live_capture_is_restored_only_to_its_own_unambiguous_result() -> 
     assert memory.result_images("r1", [end]) == {8: [image]}
     other = end.model_copy(update={"index": 11})
     assert memory.result_images("r1", [end, other]) == {}
+
+
+def test_the_fallback_label_identifies_the_missing_call_even_for_identical_pixels() -> None:
+    memory = ToolUsageMemory()
+    image = AIImagePart(url="data:image/png;base64,AAAA")
+    for call in ("first", "second"):
+        memory.record("r1", call, {}, [image], source=("trigger", call))
+    rows = [
+        row.model_copy(update={"responds_to": "trigger"})
+        for row in _call_rows(8, "second", [image], name="second")
+    ]
+    (round_,) = tool_rounds(rows, resolves=lambda _: True, images=memory.result_images("r1", rows))
+    assert round_.visual_results is not None
+    messages = with_turn_images(
+        [round_.visual_results, AIMessage(role="user", content="and now?")],
+        memory.render_images("r1"),
+    )
+    content = messages[-1].content
+    assert isinstance(content, list)
+    assert content[-2].text == "first() returned:"
+    assert content[-1] == image

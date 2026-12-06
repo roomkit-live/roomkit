@@ -1,10 +1,8 @@
 """A tool's image stays in view on later turns (RFC §6.4, RMK-708).
 
-From one turn to the next the history replays what a tool returned as text:
-an image a tool returned (a drawing, a screenshot) was seen on its own turn
-and gone after, and "set the lights to that picture's colours" was answered
-blind. The latest images ride each later turn's input, after its
-notes, for a model that sees, as agent frameworks keep the last few.
+A retained image stays with its tool result while the history includes that
+result. With the original call outside the window, it follows the input's
+notes under its call label, so a follow-up can still refer to the picture.
 """
 
 from __future__ import annotations
@@ -13,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from roomkit import InboundMessage, RoomKit, TextContent
 from roomkit.channels._mark_copies import COPIED_MARK
 from roomkit.channels._tool_usage import ToolUsageMemory
 from roomkit.channels._turn_notes import (
@@ -28,7 +27,8 @@ from roomkit.channels.ai import AIChannel
 from roomkit.memory import SlidingWindowMemory, current_turn_footprint
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
-from roomkit.models.enums import ChannelCategory, ChannelType
+from roomkit.models.enums import ChannelCategory, ChannelType, EventType
+from roomkit.models.event import RoomEvent
 from roomkit.models.room import Room
 from roomkit.providers.ai.base import (
     AIContext,
@@ -38,11 +38,13 @@ from roomkit.providers.ai.base import (
     AITextPart,
     AITool,
     AIToolCall,
+    AIToolResultPart,
     ProviderError,
 )
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.speaking.thinker import transcript_line
 from tests.conftest import make_event
+from tests.test_framework import SimpleChannel
 from tests.tool_loop_modes import LoopRun, read_reply, respond
 
 _PNG = (
@@ -310,3 +312,56 @@ def test_the_thinker_reads_no_replayed_image_as_said() -> None:
 
     assert "set my lights" in line
     assert "Images your tools returned" not in line and "returned:" not in line
+
+
+async def test_application_instruction_keeps_images_on_the_actual_trigger() -> None:
+    class Instructed(AIChannel):
+        async def _build_context(
+            self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+        ) -> AIContext:
+            history = list(context.recent_events)
+            if not any(row.id == event.id for row in history):
+                history.append(event)
+            instruction = RoomEvent(
+                room_id=event.room_id,
+                source=event.source,
+                index=event.index,
+                type=EventType.INSTRUCTION,
+                content=TextContent(body="Answer the question."),
+            )
+            return await super()._build_context(
+                instruction, binding, context.model_copy(update={"recent_events": history})
+            )
+
+    provider = MockAIProvider(ai_responses=[_draw_round("call", "fox"), _DONE, _DONE], vision=True)
+    kit = RoomKit()
+    try:
+        kit.register_channel(SimpleChannel("sms"))
+        kit.register_channel(
+            Instructed("ai1", provider=provider, tools=[_DRAW], tool_handler=_draw)
+        )
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "sms")
+        await kit.attach_channel("r1", "ai1", category=ChannelCategory.INTELLIGENCE)
+        for words in ("draw a fox", "what colour was it?"):
+            await kit.process_inbound(
+                InboundMessage(
+                    channel_id="sms", sender_id="client", content=TextContent(body=words)
+                ),
+                room_id="r1",
+            )
+        live, later = provider.calls[-2:]
+
+        def returned(ctx: AIContext) -> list[AIToolResultPart]:
+            return [
+                part
+                for msg in ctx.messages
+                if isinstance(msg.content, list)
+                for part in msg.content
+                if isinstance(part, AIToolResultPart)
+            ]
+
+        assert returned(live) and returned(live) == returned(later)
+        assert isinstance(later.messages[-1].content, str)
+    finally:
+        await kit.close()

@@ -53,6 +53,14 @@ def set_turn_request(request: TurnRequest) -> None:
     _TURN_REQUEST.set(request)
 
 
+def turn_trigger_id(room_id: str, channel_id: str) -> str | None:
+    """The event to which the room owner attributes this channel's response rows."""
+    request = _TURN_REQUEST.get()
+    if request is not None and (request.room_id, request.channel_id) == (room_id, channel_id):
+        return request.event.id
+    return None
+
+
 def _carried(room_id: str, channel_id: str) -> list[RoomEvent]:
     """The rows the current turn brought, when it is *channel_id*'s in *room_id*."""
     request = _TURN_REQUEST.get()

@@ -248,6 +248,8 @@ class AIContextMixin(_AIChannelContract):
         that snapshots go stale. Without a provider, the metadata toolset
         is used.
         """
+        from roomkit.turns._wiring_env import turn_trigger_id
+
         await compile_mark_patterns()
         binding = _without_former_vision(binding)
         turn, settings = await self._resolve_turn(binding, context)
@@ -260,7 +262,8 @@ class AIContextMixin(_AIChannelContract):
         tools = self._turn_base_tools(turn, binding, host.tools)
 
         loop_ctx = self._get_loop_ctx()
-        loop_ctx.image_source_event = event.id
+        # A channel wrapper may give the model a separate application instruction.
+        loop_ctx.image_source_event = turn_trigger_id(event.room_id, self.channel_id) or event.id
         loop_ctx.source_routes = host.routes(tools)
         # The context is built for the provider the turn runs on (RFC §6.4).
         provider = await self._route_turn(loop_ctx, turn_request(event, binding.room_id))
@@ -423,8 +426,7 @@ class AIContextMixin(_AIChannelContract):
             retrieved=memory_result.notes,
         )
         messages = with_turn_notes(messages, notes)
-        # The latest images the room's tools returned, after the notes: a
-        # replayed result only says what they showed in its tool's words.
+        # Only a retained image missing from its result still needs an input label.
         messages = with_turn_images(messages, self._turn_images(loop_ctx))
         if answered is not None:
             loop_ctx.answered_input = messages[answered]

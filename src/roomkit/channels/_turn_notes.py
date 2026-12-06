@@ -173,13 +173,12 @@ def with_turn_images(
         return messages
     # A visible tool result already presents its live pixels at the original
     # position. Only images outside that history need the labelled fallback.
-    shown = list(_result_images(messages))
+    shown = {id(image) for image in _result_images(messages)}
     if shown:
         remaining = [parts[0]]
         for label, image in zip(parts[1::2], parts[2::2], strict=True):
-            if isinstance(image, AIImagePart) and image in shown:
-                shown.remove(image)
-            else:
+            # Each retained occurrence has its own part, even for identical pixels.
+            if id(image) not in shown:
                 remaining.extend((label, image))
         if len(remaining) == 1:
             return messages
