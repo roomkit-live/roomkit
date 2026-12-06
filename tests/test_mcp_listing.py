@@ -567,6 +567,55 @@ def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
         check_structured_content("count", schema, result)
 
 
+# Two faults a schema writes, each named by n1 or n2, and the schema writing
+# them in a given order.
+_TWO_FAULTS: dict[str, tuple[Callable[[dict[str, Any], dict[str, Any]], Any], Any, Any]] = {
+    "pointers-under-properties": (
+        lambda first, second: {"properties": {**first, **second}},
+        {"a": {"$ref": "#/n1"}},
+        {"b": {"$ref": "#/n2"}},
+    ),
+    "pointers-under-keywords": (
+        lambda first, second: {**first, **second},
+        {"not": {"$ref": "#/n1"}},
+        {"propertyNames": {"$ref": "#/n2"}},
+    ),
+    "identifiers-outside-the-subschemas": (
+        lambda first, second: {
+            "x-lib": {"n1": {"$id": "http://y.invalid/n1"}, "n2": {"$id": "http://y.invalid/n2"}},
+            **first,
+            **second,
+        },
+        {"not": {"$ref": "#/x-lib/n1"}},
+        {"propertyNames": {"$ref": "#/x-lib/n2"}},
+    ),
+    "references-that-are-no-uri-reference": (
+        lambda first, second: {**first, **second},
+        {"not": {"$ref": "n1 x"}},
+        {"propertyNames": {"$ref": "n2 x"}},
+    ),
+    "anchors-declared-twice": (
+        lambda first, second: {**first, **second},
+        {"allOf": [{"$anchor": "n1"}, {"$anchor": "n1"}]},
+        {"anyOf": [{"$anchor": "n2"}, {"$anchor": "n2"}]},
+    ),
+}
+
+
+@pytest.mark.parametrize("swapped", [False, True], ids=["n1-first", "n2-first"])
+@pytest.mark.parametrize(("written", "n1", "n2"), _TWO_FAULTS.values(), ids=_TWO_FAULTS)
+def test_of_two_faults_a_reading_names_the_first_written(
+    written: Callable[[dict[str, Any], dict[str, Any]], Any], n1: Any, n2: Any, swapped: bool
+) -> None:
+    # Whatever the interpreter's hash seed; which fault roomkit-rs names
+    # among several is its own (RMK-2554).
+    invalid = read_schema("count", written(n2, n1) if swapped else written(n1, n2)).invalid
+    first, second = ("n2", "n1") if swapped else ("n1", "n2")
+    assert invalid is not None
+    assert first in invalid
+    assert second not in invalid
+
+
 def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -46,8 +46,9 @@ def declarations(
         if identifier is not None:
             uri = urljoin(uri, identifier)
         yield uri, resource, contents
-        for each in _written_in(dialect, contents):
-            pending.append((uri, dialect.detect(each), each))
+        # In the order they are written: the first declarer is met first.
+        written = [(uri, dialect.detect(each), each) for each in _written_in(dialect, contents)]
+        pending.extend(reversed(written))
 
 
 def crawled(specification: Any, base: str, schema: Any) -> Any:
@@ -107,11 +108,9 @@ def outside_subschemas(specification: Any, base: str, schema: Any) -> set[int]:
 def _written_in(dialect: Any, contents: dict[str, Any]) -> Iterator[Any]:
     """The subschemas *contents* writes in *dialect*, as ``referencing``
     finds them, the object values of Draft 4-7 ``dependencies`` all
-    included."""
-    dependencies = contents.get("dependencies")
-    if dialect.name not in _DEPENDENCIES or not isinstance(dependencies, dict):
-        yield from dialect.subresources_of(contents)
-        return
-    written = {key: value for key, value in contents.items() if key != "dependencies"}
-    yield from dialect.subresources_of(written)
-    yield from (value for value in dependencies.values() if isinstance(value, dict))
+    included, in the order they are written."""
+    for key, value in contents.items():
+        if key == "dependencies" and dialect.name in _DEPENDENCIES and isinstance(value, dict):
+            yield from (each for each in value.values() if isinstance(each, dict))
+        else:
+            yield from dialect.subresources_of({key: value})

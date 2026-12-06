@@ -88,6 +88,13 @@ class _UnreadError(Exception):
 
 
 @dataclass(frozen=True, slots=True)
+class _Reference:
+    """A reference the walk looks up where it meets it."""
+
+    written: str
+
+
+@dataclass(frozen=True, slots=True)
 class SchemaReading:
     """An output schema as read: the validator a result is checked with, or
     why the schema is invalid (``Invalid schema for tool …``)."""
@@ -199,11 +206,18 @@ def _resolve_applied(
     """Walk the subschemas the dialect applies, from the root and through the
     references, resolving each reference met; refuse one written *outside*
     the subschemas that writes an identifier, reached by the reference
-    *via*."""
+    *via*. The walk meets what each subschema writes in the order it is
+    written, so of several faults it names the first, whatever the
+    interpreter's hash seed."""
     pending: list[tuple[Any, Any, Any, str]] = [(resolver, specification, schema, "")]
     read: set[int] = set()
     while pending:
         resolver, dialect, contents, via = pending.pop()
+        if isinstance(contents, _Reference):
+            reached = _reach(resolver, contents.written)
+            if reached is not None:
+                pending.append((reached.resolver, dialect, reached.contents, contents.written))
+            continue
         if not isinstance(contents, dict) or id(contents) in read:
             continue
         read.add(id(contents))
@@ -212,19 +226,14 @@ def _resolve_applied(
             raise _UnreadError(
                 f"a reference reaches an identifier outside the subschemas ({via[:_SHOWN]!r})"
             )
-        for keyword in keywords:
-            reference = contents.get(keyword)
-            if isinstance(reference, str):
-                reached = _reach(resolver, reference)
-                if reached is not None:
-                    pending.append((reached.resolver, dialect, reached.contents, reference))
-        if specification.name in _REF_ALONE and "$ref" in contents:
-            # Its siblings are not read in these dialects.
-            continue
-        for subresource in _applied_subresources(specification, contents):
-            pending.append(
-                (resolver.in_subresource(subresource), dialect, subresource.contents, via)
-            )
+        met = [
+            (resolver, dialect, each, via)
+            if isinstance(each, _Reference)
+            else (resolver.in_subresource(each), dialect, each.contents, via)
+            for each in _applied(specification, keywords, contents)
+        ]
+        # The first written is met first.
+        pending.extend(reversed(met))
 
 
 def _reach(resolver: Any, reference: str) -> Any:
@@ -241,42 +250,63 @@ def _reach(resolver: Any, reference: str) -> Any:
         return None
 
 
-def _applied_subresources(specification: Any, contents: dict[str, Any]) -> Iterator[Any]:
-    """The subschemas of *contents* its dialect applies to a result."""
-    rest = {
-        key: value
-        for key, value in contents.items()
-        if key not in _DEFINITIONS and key not in _NOT_APPLIED
-    }
-    if "if" not in rest:
-        rest.pop("then", None)
-        rest.pop("else", None)
-    dependencies = rest.pop("dependencies", None)
-    for subresource in specification.create_resource(rest).subresources():
+def _applied(
+    specification: Any, keywords: tuple[str, ...], contents: dict[str, Any]
+) -> Iterator[Any]:
+    """The references *contents* writes, and the subschemas its dialect
+    applies to a result, in the order they are written."""
+    alone = specification.name in _REF_ALONE and "$ref" in contents
+    for key, value in contents.items():
+        if key in keywords:
+            if isinstance(value, str):
+                yield _Reference(value)
+        elif not alone:
+            # Its siblings are not read in these dialects.
+            yield from _applied_at(specification, contents, key, value)
+
+
+def _applied_at(
+    specification: Any, contents: dict[str, Any], key: str, value: Any
+) -> Iterator[Any]:
+    """The subschemas the member *key* of *contents* applies to a result."""
+    if key in _DEFINITIONS or key in _NOT_APPLIED:
+        return
+    if key in ("then", "else") and "if" not in contents:
+        return
+    if key == "dependencies":
+        if specification.name in _REF_ALONE and isinstance(value, dict):
+            # A schema dependency, whatever the kind of the dependencies before it.
+            for each in value.values():
+                if isinstance(each, dict):
+                    yield specification.create_resource(each)
+        return
+    for subresource in specification.create_resource({key: value}).subresources():
         if isinstance(subresource.contents, dict):
             yield subresource
-    if specification.name in _REF_ALONE and isinstance(dependencies, dict):
-        # A schema dependency, whatever the kind of the dependencies before it.
-        for value in dependencies.values():
-            if isinstance(value, dict):
-                yield specification.create_resource(value)
 
 
 def _subschemas(specification: Any, schema: Any) -> Iterator[dict[str, Any]]:
     """Every subschema *schema* writes, definitions and unapplied ones
-    included, ``dependencies`` read whatever the kind of its first value."""
+    included, ``dependencies`` read whatever the kind of its first value,
+    in the order they are written."""
     pending = [schema]
     while pending:
         contents = pending.pop()
         if not isinstance(contents, dict):
             continue
         yield contents
-        written = {key: value for key, value in contents.items() if key != "dependencies"}
-        resource = specification.create_resource(written)
-        pending.extend(sub.contents for sub in resource.subresources())
-        dependencies = contents.get("dependencies")
-        if isinstance(dependencies, dict):
-            pending.extend(dependencies.values())
+        pending.extend(reversed(list(_written(specification, contents))))
+
+
+def _written(specification: Any, contents: dict[str, Any]) -> Iterator[Any]:
+    """The subschemas *contents* writes, in the order they are written."""
+    for key, value in contents.items():
+        if key == "dependencies":
+            if isinstance(value, dict):
+                yield from value.values()
+            continue
+        for subresource in specification.create_resource({key: value}).subresources():
+            yield subresource.contents
 
 
 def _check_syntax(reference: str) -> None:
