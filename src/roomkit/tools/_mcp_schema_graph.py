@@ -328,7 +328,7 @@ class _Reading:
         *node*: what it reaches in place, and what roomkit-rs's engine
         compiles of it. That engine is given an empty reference as ``#``,
         and what a ``$recursiveRef`` other than ``#`` names as a ``$ref``
-        too (roomkit-rs's ``adapted``)."""
+        too, which it compiles unless empty (roomkit-rs's ``adapted``)."""
         named = "#" if keyword == "$recursiveRef" or not value else value
         resolved = self._lookup(resolver, named)
         target = LEAF
@@ -340,7 +340,7 @@ class _Reading:
         step = self._step(keyword, named, contents, resolved, target, resolver)
         if step is not None:
             node.steps.append(step)
-        if keyword == "$recursiveRef" and value != "#":
+        if keyword == "$recursiveRef" and value not in ("#", ""):
             self._fill_named(node, contents, value, resolver)
 
     def _fill_named(self, node: Node, contents: dict[str, Any], value: str, resolver: Any) -> None:

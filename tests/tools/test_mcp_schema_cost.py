@@ -346,6 +346,16 @@ def _rooted(written: dict[str, Any], dialect: str | None = None) -> dict[str, An
     return json.loads(json.dumps(schema))
 
 
+def _landing_on_the_root(written: dict[str, Any]) -> dict[str, Any]:
+    """As :func:`_rooted` in 2019-09, the root and s declaring
+    ``$recursiveAnchor: true``: a ``$recursiveRef`` in e lands on the
+    root."""
+    schema = _rooted(written, _D2019)
+    schema["$recursiveAnchor"] = True
+    schema["$defs"]["s"]["$recursiveAnchor"] = True
+    return schema
+
+
 def _recursive(named: str, keyword: str = "$recursiveRef") -> dict[str, Any]:
     """A resource r whose root writes *keyword* ``"#"``, the root naming r
     as *named* says."""
@@ -462,6 +472,29 @@ _COMPILES = {
     "a-recursive-ref-naming-another-resource": (
         _rooted({"$recursiveRef": _uri("r")}, _D2019),
         25,
+    ),
+    # Whether it names another document is read from what it names, not from
+    # a $ref beside it: s, e's own resource, adds no scope.
+    "a-recursive-ref-naming-its-resource-beside-a-ref-elsewhere": (
+        _rooted({"$ref": _uri("r"), "$recursiveRef": _uri("s")}, _D2019),
+        25,
+    ),
+    # The engine compiles no empty $ref: an empty $recursiveRef compiles only
+    # where it lands, the root, from e in each scope.
+    "an-empty-recursive-ref-landing-on-the-root": (
+        _landing_on_the_root({"$recursiveRef": ""}),
+        35,
+    ),
+    # A meta-schema a dynamic reference names, which the engine's registry
+    # retrieves for the $ref it is given, is compiled in each scope, as one a
+    # $ref names.
+    "a-recursive-ref-naming-a-meta-schema": (
+        _rooted({"$recursiveRef": _D2019}, _D2019),
+        472,
+    ),
+    "a-dynamic-ref-naming-a-meta-schema": (
+        _rooted({"$dynamicRef": _D2020}, _D2020),
+        499,
     ),
     # Any other reference naming the subschema writing it compiles nothing.
     **{
