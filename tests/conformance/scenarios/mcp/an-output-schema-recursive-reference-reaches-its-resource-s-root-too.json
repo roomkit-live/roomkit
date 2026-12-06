@@ -1,0 +1,216 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-recursive-reference-reaches-its-resource-s-root-too",
+  "title": "A 2019-09 $recursiveRef written neither # nor empty reaches its resource's root too, as an engine applies it: a reference there that names nothing, or reaches what is no schema, fails the call whatever the result; one whose references there resolve is read",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py; roomkit-rs: roomkit-mcp's output_schema (RMK-2597, HITL ee4a2602). Each tool's schema reaches, by a pointer, the subschema s of the resource r, which writes $recursiveRef: '#/$defs/x'. An engine applies a 2019-09 $recursiveRef as '#', r's root, where properties.q holds a $ref: to r's x-data, the value 5, which is no schema; to '#/$defs/nope', which names nothing; or to '#/$defs/x', which resolves. The result {} never reaches q: the schema is invalid as it is read, as for a reference the $recursiveRef reaches as written. Each tool answers with the structured content written, the server validating nothing; a failure is the host's. The error the host logs names the reference as written (a test in each implementation pins those words).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_recursive_reference_whose_resource_root_reaches_no_schema",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_recursive_reference_whose_resource_root_names_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_recursive_reference_whose_resource_root_resolves",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_recursive_reference_whose_resource_root_reaches_no_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/x-data"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "x": {
+                          "type": "object"
+                        },
+                        "s": {
+                          "$recursiveRef": "#/$defs/x"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/s"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_recursive_reference_whose_resource_root_names_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/nope"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "x": {
+                          "type": "object"
+                        },
+                        "s": {
+                          "$recursiveRef": "#/$defs/x"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/s"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_recursive_reference_whose_resource_root_resolves",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/x"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "x": {
+                          "type": "object"
+                        },
+                        "s": {
+                          "$recursiveRef": "#/$defs/x"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/s"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_recursive_reference_whose_resource_root_reaches_no_schema",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_recursive_reference_whose_resource_root_names_nothing",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_recursive_reference_whose_resource_root_resolves",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
