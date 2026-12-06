@@ -659,6 +659,55 @@ _UNREACHED = {
         {},
         "a reference names nothing ('#k')",
     ),
+    "a-recursive-reference-as-written-to-no-schema": (
+        {
+            "$schema": "https://json-schema.org/draft/2019-09/schema",
+            "properties": {"p": {"$recursiveRef": "#/$defs/x"}},
+            "$defs": {"x": {"$ref": "#/x-data"}},
+            "x-data": 5,
+        },
+        {},
+        "a reference names no schema ('#/x-data')",
+    ),
+    "an-empty-reference-to-a-root-reaching-no-schema": (
+        {
+            "$defs": {
+                "r": {
+                    "$id": "http://a.invalid/r",
+                    "properties": {"q": {"$ref": "#/x-data"}},
+                    "x-data": 5,
+                    "$defs": {"e": {"$ref": ""}},
+                }
+            },
+            "properties": {"p": {"$ref": "http://a.invalid/r#/$defs/e"}},
+        },
+        {},
+        "a reference names no schema ('#/x-data')",
+    ),
+    "a-recursive-reference-as-written-to-one-naming-nothing": (
+        {
+            "$schema": "https://json-schema.org/draft/2019-09/schema",
+            "$id": "http://a.invalid/r",
+            "properties": {"p": {"$recursiveRef": "#/$defs/x"}},
+            "$defs": {"b": {"$id": "b"}, "x": {"$ref": "b#/nope"}},
+        },
+        {},
+        "a reference names nothing ('b#/nope')",
+    ),
+    "an-empty-reference-to-a-root-naming-nothing": (
+        {
+            "$defs": {
+                "r": {
+                    "$id": "http://a.invalid/r",
+                    "properties": {"q": {"$ref": "b#/nope"}},
+                    "$defs": {"b": {"$id": "b"}, "e": {"$ref": ""}},
+                }
+            },
+            "properties": {"p": {"$ref": "http://a.invalid/r#/$defs/e"}},
+        },
+        {},
+        "a reference names nothing ('b#/nope')",
+    ),
 }
 
 
