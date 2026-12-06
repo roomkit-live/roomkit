@@ -1,0 +1,318 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-ref-to-a-dynamic-anchor-resolves-where-it-is-written",
+  "title": "A $ref naming a $dynamicAnchor resolves where it is written, as a plain anchor, whatever resource of the dynamic scope declares that name too",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py and _mcp_schema_static.py; roomkit-rs: roomkit-mcp's output_schema (RMK-2598, HITL 31d2fc24). In the first four schemas, p holds a $ref, written in b or at the root, to https://schemas.invalid/c#n, where c declares n as a $dynamicAnchor on a subschema typing a string (evaluating the member b, in the fourth tool, where p refuses unevaluated members). The resource writing the $ref (b), or the outer root, declares n as a $dynamicAnchor too, so it is in the dynamic scope when the $ref is followed. A $ref is no $dynamicRef: it resolves to c's n, so 5 breaks the schema, \"x\" holds it, and so does {\"b\": 1}, which c's n evaluates. The last schema writes the $ref as a fragment, #n, in c, a resource a URN identifies (urn:example:c), under a root declaring n too on a subschema refusing strings: it resolves to c's n as well, so \"x\" holds it. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_ref_to_a_dynamic_anchor_its_referrer_declares_too_breaks",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_ref_to_a_dynamic_anchor_its_referrer_declares_too_holds",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_ref_to_a_dynamic_anchor_the_outer_root_declares_too_holds",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_gathering_through_a_ref_to_a_dynamic_anchor_holds",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_ref_to_a_dynamic_anchor_in_a_urn_resource_holds",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_ref_to_a_dynamic_anchor_its_referrer_declares_too_breaks",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "b": {
+                      "$id": "https://schemas.invalid/b",
+                      "$defs": {
+                        "na": {
+                          "$dynamicAnchor": "n"
+                        }
+                      },
+                      "$ref": "https://schemas.invalid/c#n"
+                    },
+                    "c": {
+                      "$id": "https://schemas.invalid/c",
+                      "$defs": {
+                        "na": {
+                          "$dynamicAnchor": "n",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/b"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 5}",
+                "structured_content": {
+                  "p": 5
+                }
+              },
+              {
+                "name": "a_ref_to_a_dynamic_anchor_its_referrer_declares_too_holds",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "b": {
+                      "$id": "https://schemas.invalid/b",
+                      "$defs": {
+                        "na": {
+                          "$dynamicAnchor": "n"
+                        }
+                      },
+                      "$ref": "https://schemas.invalid/c#n"
+                    },
+                    "c": {
+                      "$id": "https://schemas.invalid/c",
+                      "$defs": {
+                        "na": {
+                          "$dynamicAnchor": "n",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/b"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"x\"}",
+                "structured_content": {
+                  "p": "x"
+                }
+              },
+              {
+                "name": "a_ref_to_a_dynamic_anchor_the_outer_root_declares_too_holds",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$dynamicAnchor": "n",
+                  "type": "object",
+                  "$defs": {
+                    "c": {
+                      "$id": "https://schemas.invalid/c",
+                      "$defs": {
+                        "na": {
+                          "$dynamicAnchor": "n",
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/c#n"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"x\"}",
+                "structured_content": {
+                  "p": "x"
+                }
+              },
+              {
+                "name": "a_gathering_through_a_ref_to_a_dynamic_anchor_holds",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$dynamicAnchor": "n",
+                  "type": "object",
+                  "$defs": {
+                    "c": {
+                      "$id": "https://schemas.invalid/c",
+                      "$defs": {
+                        "na": {
+                          "$dynamicAnchor": "n",
+                          "properties": {
+                            "b": true
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/c#n",
+                      "unevaluatedProperties": false
+                    }
+                  }
+                },
+                "returns": "{\"p\": {\"b\": 1}}",
+                "structured_content": {
+                  "p": {
+                    "b": 1
+                  }
+                }
+              },
+              {
+                "name": "a_ref_to_a_dynamic_anchor_in_a_urn_resource_holds",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "urn:example:root",
+                  "$dynamicAnchor": "n",
+                  "not": {
+                    "type": "string"
+                  },
+                  "$defs": {
+                    "c": {
+                      "$id": "urn:example:c",
+                      "$defs": {
+                        "na": {
+                          "$dynamicAnchor": "n",
+                          "type": "string"
+                        }
+                      },
+                      "properties": {
+                        "q": {
+                          "$ref": "#n"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "urn:example:c"
+                    }
+                  }
+                },
+                "returns": "{\"p\": {\"q\": \"x\"}}",
+                "structured_content": {
+                  "p": {
+                    "q": "x"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_ref_to_a_dynamic_anchor_its_referrer_declares_too_breaks",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_ref_to_a_dynamic_anchor_its_referrer_declares_too_holds",
+              "is_error": false,
+              "content": "{\"p\": \"x\"}"
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_ref_to_a_dynamic_anchor_the_outer_root_declares_too_holds",
+              "is_error": false,
+              "content": "{\"p\": \"x\"}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_gathering_through_a_ref_to_a_dynamic_anchor_holds",
+              "is_error": false,
+              "content": "{\"p\": {\"b\": 1}}"
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_ref_to_a_dynamic_anchor_in_a_urn_resource_holds",
+              "is_error": false,
+              "content": "{\"p\": {\"q\": \"x\"}}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
