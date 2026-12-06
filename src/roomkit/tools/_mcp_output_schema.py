@@ -155,7 +155,6 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     and its check resolve references in, and the resolver of its root."""
     from jsonschema_specifications import REGISTRY
     from referencing import Registry
-    from referencing.exceptions import Unresolvable
 
     keywords = _REFERENCES[specification.name]
     for subschema in _subschemas(specification, schema):
@@ -174,8 +173,6 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
         resolver = REGISTRY.combine(own).resolver(base_uri=base)
         outside = outside_subschemas(specification, base, schema)
         _resolve_applied(specification, keywords, resolver, schema, outside)
-    except Unresolvable as error:
-        raise _UnreadError(f"a reference names nothing ({_shown(error)})") from error
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
     return own, resolver
@@ -241,11 +238,11 @@ def _reach(resolver: Any, reference: str) -> Any:
     which only a result that reaches it fails."""
     from referencing.exceptions import Unresolvable
 
-    if reference.partition("#")[2]:
-        return resolver.lookup(reference)
     try:
         return resolver.lookup(reference)
-    except Unresolvable:
+    except Unresolvable as error:
+        if reference.partition("#")[2]:
+            raise _UnreadError(f"a reference names nothing ({reference[:_SHOWN]!r})") from error
         # A whole document the host does not hold.
         return None
 
@@ -316,12 +313,3 @@ def _check_syntax(reference: str) -> None:
         urlsplit(reference)
     except ValueError as error:
         raise _UnreadError(f"a reference is no URI reference ({reference[:_SHOWN]!r})") from error
-
-
-def _shown(error: Exception) -> str:
-    """The reference an ``Unresolvable`` names, without the document it was
-    looked up in."""
-    reference = getattr(error, "ref", None)
-    if isinstance(reference, str):
-        return repr(reference[:_SHOWN])
-    return type(error).__name__

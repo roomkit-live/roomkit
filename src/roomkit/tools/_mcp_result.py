@@ -14,7 +14,7 @@ from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.utils import parse_data_uri
 from roomkit.tools._mcp_check_budget import TooCostlyError, check_budget
 from roomkit.tools._mcp_check_text import shown
-from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
+from roomkit.tools._mcp_output_schema import _SHOWN, SchemaReading, read_schema
 from roomkit.tools.compose import ToolResult
 from roomkit.tools.result import cut_result
 
@@ -205,7 +205,10 @@ def check_structured_content(
             ) from e
         except Unresolvable as e:
             # A whole document the host does not hold, which this result reaches.
-            raise RuntimeError(f"Invalid schema for tool {name}: {e}") from e
+            raise RuntimeError(
+                f"Invalid schema for tool {name}: a reference names a document not held"
+                f" ({_not_held(e)!r})"
+            ) from e
         except (RecursionError, re.error) as e:
             raise RuntimeError(f"Invalid schema for tool {name}: {type(e).__name__}") from e
     if error is None:
@@ -213,6 +216,20 @@ def check_structured_content(
     with _engine_failures_as_invalid(name):
         text = shown(error, result.structured_content)
     raise RuntimeError(f"Invalid structured content returned by tool {name}: {text}")
+
+
+def _not_held(error: Exception) -> str:
+    """The URI of the document not held an ``Unresolvable`` names: the one
+    its reference resolves to, which ``referencing`` gave the registry's
+    retrieval, last in the chain of causes."""
+    uri = ""
+    cause: BaseException | None = error
+    while cause is not None:
+        reference = getattr(cause, "ref", None)
+        if isinstance(reference, str):
+            uri = reference
+        cause = cause.__cause__ or cause.__context__
+    return uri[:_SHOWN]
 
 
 @contextmanager

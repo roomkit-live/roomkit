@@ -567,6 +567,57 @@ def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
         check_structured_content("count", schema, result)
 
 
+# A reference that reaches no schema, the result checked, and the call's
+# error, in roomkit-rs's words: the reference as written, or the URI of the
+# document it names (RMK-2554).
+_UNREACHED = {
+    "a-pointer-naming-nothing": (
+        {"allOf": [{"$ref": "#/$defs/nope"}]},
+        {},
+        "a reference names nothing ('#/$defs/nope')",
+    ),
+    "an-anchor-naming-nothing": (
+        {"properties": {"p": {"$ref": "#x"}}},
+        {},
+        "a reference names nothing ('#x')",
+    ),
+    "an-anchor-naming-nothing-under-an-identifier": (
+        {"$id": "http://a.invalid/r", "properties": {"p": {"$ref": "#x"}}},
+        {},
+        "a reference names nothing ('#x')",
+    ),
+    "a-pointer-naming-nothing-in-an-embedded-document": (
+        {
+            "$id": "http://a.invalid/r",
+            "$defs": {"b": {"$id": "b"}},
+            "properties": {"p": {"$ref": "b#/nope"}},
+        },
+        {},
+        "a reference names nothing ('b#/nope')",
+    ),
+    "a-document-not-held": (
+        {"$id": "http://other.invalid/root", "properties": {"p": {"$ref": "z"}}},
+        {"p": 1},
+        "a reference names a document not held ('http://other.invalid/z')",
+    ),
+    "a-document-not-held-without-a-base": (
+        {"properties": {"p": {"$ref": "z"}}},
+        {"p": 1},
+        "a reference names a document not held ('z')",
+    ),
+}
+
+
+@pytest.mark.parametrize(("schema", "content", "why"), _UNREACHED.values(), ids=_UNREACHED)
+def test_a_reference_reaching_no_schema_is_named_as_written(
+    schema: dict[str, Any], content: dict[str, Any], why: str
+) -> None:
+    result = SimpleNamespace(structured_content=content)
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("count", schema, result)
+    assert str(raised.value) == f"Invalid schema for tool count: {why}"
+
+
 # Two faults a schema writes, each named by n1 or n2, and the schema writing
 # them in a given order.
 _TWO_FAULTS: dict[str, tuple[Callable[[dict[str, Any], dict[str, Any]], Any], Any, Any]] = {
