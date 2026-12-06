@@ -25,6 +25,7 @@ _D4 = "http://json-schema.org/draft-04/schema#"
 _D7 = "http://json-schema.org/draft-07/schema#"
 _D2019 = "https://json-schema.org/draft/2019-09/schema"
 _D2020 = "https://json-schema.org/draft/2020-12/schema"
+_D3 = "http://json-schema.org/draft-03/schema"
 
 
 def _diamond(levels: int) -> dict[str, Any]:
@@ -288,10 +289,10 @@ def _compared(names: int, references: int) -> dict[str, Any]:
     }
 
 
-def _meta(resources: int) -> dict[str, Any]:
-    """*resources* resources, each referencing the 2020-12 meta-schema, the
-    root referencing each."""
-    defs = {f"r{at}": {"$id": _uri(f"r{at}"), "$ref": _D2020} for at in range(resources)}
+def _meta(resources: int, keyword: str = "$ref") -> dict[str, Any]:
+    """*resources* resources, each naming the 2020-12 meta-schema by
+    *keyword*, the root referencing each."""
+    defs = {f"r{at}": {"$id": _uri(f"r{at}"), keyword: _D2020} for at in range(resources)}
     properties = {f"p{at}": {"$ref": f"r{at}"} for at in range(resources)}
     return {"$id": _uri("root"), "$defs": defs, "properties": properties}
 
@@ -630,11 +631,41 @@ def test_a_reading_counts_each_compile_beyond_a_subschemas_first(
     assert _counted(schema) == count
 
 
-def test_a_meta_schema_is_none_of_the_subschemas_read() -> None:
-    # The root, 98 references and 98 resources: 10,000 + 10 x 197, past
-    # which 98 compiles of the meta-schema, 12,054, fail the call.
-    assert _too_costly(_meta(98)) == (
-        "it is too costly to check (more than 11970 subschema applications)"
+def _beside(schema: dict[str, Any], pointer: tuple[str, ...], value: Any) -> dict[str, Any]:
+    """*schema* with *value* written at *pointer*."""
+    held = schema
+    for key in pointer[:-1]:
+        held = held[key]
+    held[pointer[-1]] = value
+    return schema
+
+
+# The root, 98 references and 98 resources: 10,000 + 10 x 197, past which 98
+# compiles of the meta-schema, 12,054, fail the call; a dynamic reference
+# naming it compiles it as a $ref does, even beside data naming the Draft 3
+# meta-schema, which roomkit-rs's engine never compiles. A document not held
+# a dynamic reference names is no reference that cannot be read: one more
+# subschema read.
+_META_PAST_THE_BOUND = {
+    "referenced": (_meta(98), 11970),
+    "dynamically-referenced": (_meta(98, "$dynamicRef"), 11970),
+    "beside-draft-3-data": (
+        _beside(_meta(98, "$dynamicRef"), ("default",), {"$dynamicRef": _D3}),
+        11970,
+    ),
+    "beside-a-document-not-held": (
+        _beside(_meta(98), ("properties", "q"), {"$dynamicRef": "https://x.invalid/a"}),
+        11980,
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    ("schema", "bound"), _META_PAST_THE_BOUND.values(), ids=_META_PAST_THE_BOUND
+)
+def test_a_meta_schema_is_none_of_the_subschemas_read(schema: dict[str, Any], bound: int) -> None:
+    assert _too_costly(schema) == (
+        f"it is too costly to check (more than {bound} subschema applications)"
     )
 
 

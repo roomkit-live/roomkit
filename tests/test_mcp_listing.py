@@ -605,6 +605,21 @@ _UNREACHED = {
         {"p": 1},
         "a reference names a document not held ('z')",
     ),
+    # A pointer into a document not held a dynamic reference names, by the URI
+    # it names.
+    "a-dynamic-reference-to-a-pointer-in-a-document-not-held": (
+        {"properties": {"n": {"$dynamicRef": "https://x.invalid/a#/x"}}},
+        {},
+        "a reference names nothing ('https://x.invalid/a#/x')",
+    ),
+    "a-recursive-reference-to-a-pointer-in-a-document-not-held": (
+        {
+            "$schema": "https://json-schema.org/draft/2019-09/schema",
+            "properties": {"n": {"$recursiveRef": "https://x.invalid/a#/x"}},
+        },
+        {},
+        "a reference names nothing ('https://x.invalid/a#/x')",
+    ),
     "draft-3-reached-by-a-relative-reference": (
         {"$id": "http://json-schema.org/draft-03/x", "$defs": {"u": {"$ref": "schema#/type"}}},
         {},
