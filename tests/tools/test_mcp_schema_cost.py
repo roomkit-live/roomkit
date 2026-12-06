@@ -872,6 +872,31 @@ _APART = {
         },
         "a reference reaches an identifier outside the subschemas ('#/x-k')",
     ),
+    # A dynamic reference lands on a resource of its dynamic scope declaring
+    # its anchor, which the engines apply (RMK-2601).
+    **{
+        f"an-identifier-reached-where-a-{keyword}-reference-lands": (
+            {
+                "$schema": dialect,
+                "$defs": {
+                    "r": {
+                        "$id": _uri("r"),
+                        **anchor,
+                        "properties": {"q": {"$ref": "#/x-k"}},
+                        "x-k": {"$id": _uri("k")},
+                        "$defs": {"m": {"$ref": _uri("r2") + "#/$defs/s"}},
+                    },
+                    "r2": {"$id": _uri("r2"), **anchor, "$defs": {"s": landing, "x": {}}},
+                },
+                "properties": {"p": {"$ref": _uri("r") + "#/$defs/m"}},
+            },
+            "a reference reaches an identifier outside the subschemas ('#/x-k')",
+        )
+        for keyword, dialect, anchor, landing in (
+            ("recursive", _D2019, {"$recursiveAnchor": True}, {"$recursiveRef": "#/$defs/x"}),
+            ("dynamic", _D2020, {"$dynamicAnchor": "n"}, {"$dynamicRef": "#n"}),
+        )
+    },
     "an-anchor-twice": (
         {
             "$id": _uri("root"),

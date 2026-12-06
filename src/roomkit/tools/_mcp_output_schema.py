@@ -99,6 +99,12 @@ class _Reference:
     written: str
 
 
+_LANDING = object()
+"""Where a 2019-09 ``$recursiveRef`` lands, which the walk looks up where it
+meets it: a resource of the dynamic scope declaring ``$recursiveAnchor:
+true``, the one ``jsonschema`` applies (``lookup_recursive_ref``)."""
+
+
 @dataclass(frozen=True, slots=True)
 class SchemaReading:
     """An output schema as read: the validator a result is checked with, or
@@ -278,6 +284,11 @@ def _resolve_applied(
     read: set[int] = set()
     while pending:
         resolver, dialect, contents, via = pending.pop()
+        if contents is _LANDING:
+            landed = _landed(resolver)
+            if landed is not None:
+                pending.append((landed.resolver, dialect, landed.contents, via))
+            continue
         if isinstance(contents, _Reference):
             reached = _reach(resolver, contents.written)
             if reached is None:
@@ -296,7 +307,7 @@ def _resolve_applied(
             )
         met = [
             (resolver, dialect, each, via)
-            if isinstance(each, _Reference)
+            if isinstance(each, _Reference) or each is _LANDING
             else (resolver.in_subresource(each), dialect, each.contents, via)
             for each in _applied(specification, keywords, contents)
         ]
@@ -318,6 +329,19 @@ def _reach(resolver: Any, reference: str) -> Any:
         return None
 
 
+def _landed(resolver: Any) -> Any:
+    """Where a 2019-09 ``$recursiveRef`` met with *resolver* lands, or
+    ``None`` where its resource's root cannot be looked up, which its
+    reference to ``#`` says."""
+    from referencing.exceptions import Unresolvable
+    from referencing.jsonschema import lookup_recursive_ref
+
+    try:
+        return lookup_recursive_ref(resolver)
+    except Unresolvable:
+        return None
+
+
 def _applied(
     specification: Any, keywords: tuple[str, ...], contents: dict[str, Any]
 ) -> Iterator[Any]:
@@ -325,7 +349,7 @@ def _applied(
     applies to a result, in the order they are written. A 2019-09
     ``$recursiveRef`` other than ``#`` reaches what it names and its
     resource's root, which an engine applies in its place, the only value
-    2019-09 defines."""
+    2019-09 defines; any reaches where it lands (:data:`_LANDING`)."""
     alone = specification.name in _REF_ALONE and "$ref" in contents
     for key, value in contents.items():
         if key in keywords:
@@ -333,6 +357,8 @@ def _applied(
                 yield _Reference(value)
                 if key == "$recursiveRef" and value not in ("#", ""):
                     yield _Reference("#")
+                if key == "$recursiveRef":
+                    yield _LANDING
         elif not alone:
             # Its siblings are not read in these dialects.
             yield from _applied_at(specification, contents, key, value)
