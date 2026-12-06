@@ -21,20 +21,35 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from typing import Any
-from urllib.parse import urljoin
+from urllib.parse import urljoin, urlsplit
 
 _DEPENDENCIES = frozenset({"draft-04", "draft-06", "draft-07"})
 """The dialects where ``dependencies`` holds schemas."""
 
 
-def declarations(
-    specification: Any, base: str, schema: Any
-) -> Iterator[tuple[str, Any, dict[str, Any]]]:
+def crawl_start(specification: Any, schema: Any) -> str:
+    """The URI a crawl of *schema* starts from, which it joins the root's
+    identifier to: the root is then held at the URI a reference naming it
+    resolves to (``./r`` at ``r``, ``HTTPS://h/r`` at ``https://h/r``). From
+    a relative identifier itself, the join would repeat its directory
+    (``dir/dir/r``)."""
+    identifier = specification.create_resource(schema).id()
+    if not identifier:
+        return ""
+    try:
+        return identifier if urlsplit(identifier).scheme else "./"
+    except ValueError:
+        # No URI reference: refused where what the root writes is checked.
+        return ""
+
+
+def declarations(specification: Any, schema: Any) -> Iterator[tuple[str, Any, dict[str, Any]]]:
     """Each subschema *schema* writes where its dialect writes one, as
     ``referencing``'s crawl finds them: with the URI of the resource it is
     written in, and its ``referencing`` resource. The object values of Draft
     4-7 ``dependencies`` are all read, whatever the values beside them."""
-    pending: list[tuple[str, Any, Any]] = [(base, specification, schema)]
+    start = crawl_start(specification, schema)
+    pending: list[tuple[str, Any, Any]] = [(start, specification, schema)]
     while pending:
         uri, dialect, contents = pending.pop()
         if not isinstance(contents, dict):
@@ -64,7 +79,7 @@ def crawled(specification: Any, base: str, schema: Any) -> Any:
 
     resources = {base: specification.create_resource(schema)}
     anchors: dict[tuple[str, str], Any] = {}
-    for uri, resource, _ in declarations(specification, base, schema):
+    for uri, resource, _ in declarations(specification, schema):
         if resource.id() is not None:
             resources[uri] = resource
         for anchor in resource.anchors():
@@ -73,12 +88,12 @@ def crawled(specification: Any, base: str, schema: Any) -> Any:
     return attrs.evolve(Registry(), resources=HashTrieMap(resources), anchors=HashTrieMap(anchors))
 
 
-def declared_twice(specification: Any, base: str, schema: Any) -> str | None:
+def declared_twice(specification: Any, schema: Any) -> str | None:
     """An anchor name two subschemas of one resource of *schema* declare,
     if any: ``$anchor``, ``$dynamicAnchor``, or an identifier that is a
     fragment alone before 2019-09."""
     declarers: dict[tuple[str, str], int] = {}
-    for uri, resource, contents in declarations(specification, base, schema):
+    for uri, resource, contents in declarations(specification, schema):
         for anchor in resource.anchors():
             if not isinstance(anchor.name, str):
                 # No reference can name it: the meta-schema check, or none.
@@ -88,10 +103,10 @@ def declared_twice(specification: Any, base: str, schema: Any) -> str | None:
     return None
 
 
-def outside_subschemas(specification: Any, base: str, schema: Any) -> set[int]:
+def outside_subschemas(specification: Any, schema: Any) -> set[int]:
     """The objects *schema* holds that its crawl finds as no subschema,
     by ``id``: written where their dialect writes none, or below."""
-    declared = {id(contents) for _, _, contents in declarations(specification, base, schema)}
+    declared = {id(contents) for _, _, contents in declarations(specification, schema)}
     outside: set[int] = set()
     pending = [schema]
     while pending:

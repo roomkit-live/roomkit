@@ -62,7 +62,14 @@ def static_copy(
         written = subschema["$ref"]
         pointed = _pointed(registry, _resolved(uri, written), parents)
         if pointed is not None:
-            rewritten[id(subschema)] = _Pointed(pointed, written)
+            document, pointer = pointed
+            if urljoin(uri, document) != document:
+                # Joined to the base again, a relative URI repeats its
+                # directory: the document stays named as it is written. Any
+                # other is named whole: a gathering resolves what a resource
+                # embedded in place writes against the base around it.
+                document = written.partition("#")[0]
+            rewritten[id(subschema)] = _Pointed(f"{document}#{pointer}", written)
     if not rewritten:
         return None
     memo: dict[int, Any] = {}
@@ -83,9 +90,9 @@ def _resolved(base: str, reference: str) -> str:
 
 def _pointed(
     registry: Any, uri: str, parents: dict[int, dict[int, tuple[int, str]]]
-) -> str | None:
-    """*uri* written as its document and a JSON pointer, where its fragment
-    names a ``$dynamicAnchor``; ``None`` otherwise. *parents* holds each
+) -> tuple[str, str] | None:
+    """The document *uri* names, and the JSON pointer there, where its
+    fragment names a ``$dynamicAnchor``; ``None`` otherwise. *parents* holds each
     document's index, built once."""
     from referencing.exceptions import Unresolvable
     from referencing.jsonschema import DynamicAnchor
@@ -104,7 +111,7 @@ def _pointed(
     if index is None:
         index = parents[id(contents)] = _parents(contents)
     pointer = _pointer(index, contents, anchor.resource.contents)
-    return None if pointer is None else f"{document}#{pointer}"
+    return None if pointer is None else (document, pointer)
 
 
 def _parents(root: Any) -> dict[int, tuple[int, str]]:

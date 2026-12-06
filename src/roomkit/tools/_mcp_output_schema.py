@@ -50,7 +50,12 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 from roomkit.tools._mcp_check_landing import landed
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
-from roomkit.tools._mcp_schema_declarations import crawled, declared_twice, outside_subschemas
+from roomkit.tools._mcp_schema_declarations import (
+    crawl_start,
+    crawled,
+    declared_twice,
+    outside_subschemas,
+)
 from roomkit.tools._mcp_schema_static import names_an_anchor, static_copy
 
 logger = logging.getLogger("roomkit.tools.mcp")
@@ -182,34 +187,34 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, _Registered
     its copy where a ``$ref`` names a ``$dynamicAnchor``
     (:mod:`~roomkit.tools._mcp_schema_static`)."""
     keywords = _REFERENCES[specification.name]
-    base = specification.create_resource(schema).id() or ""
     try:
         anchored: list[tuple[str, dict[str, Any]]] = []
         for written_in, subschema in _subschemas(specification, schema):
             _check_written(specification, written_in, subschema, keywords)
             if names_an_anchor(subschema):
                 anchored.append((_joined(specification, written_in, subschema), subschema))
-        twice = declared_twice(specification, base, schema)
+        twice = declared_twice(specification, schema)
         if twice is not None:
             raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
-        read = _registered(specification, base, schema)
+        read = _registered(specification, schema)
         copied = static_copy(read.held, schema, anchored)
-        checked = read if copied is None else _registered(specification, base, copied)
-        outside = outside_subschemas(specification, base, checked.schema)
+        checked = read if copied is None else _registered(specification, copied)
+        outside = outside_subschemas(specification, checked.schema)
         _resolve_applied(specification, keywords, checked.resolver, checked.schema, outside)
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
     return read.resolver, checked
 
 
-def _registered(specification: Any, base: str, schema: Any) -> _Registered:
+def _registered(specification: Any, schema: Any) -> _Registered:
     """*schema* crawled once, anchors found then, not at each lookup."""
     from jsonschema_specifications import REGISTRY
     from referencing import Registry
 
-    resource = specification.create_resource(schema)
+    start = crawl_start(specification, schema)
+    base = _joined(specification, start, schema)
     try:
-        own = Registry().with_resource(base, resource).crawl()
+        own = Registry().with_resource(start, specification.create_resource(schema)).crawl()
     except (AttributeError, TypeError):
         own = crawled(specification, base, schema)
     held = REGISTRY.combine(own)
@@ -390,7 +395,7 @@ def _subschemas(specification: Any, schema: Any) -> Iterator[tuple[str, dict[str
     included, ``dependencies`` read whatever the kind of its first value,
     in the order they are written: with the URI of the resource it is
     written in."""
-    pending: list[tuple[str, Any]] = [("", schema)]
+    pending: list[tuple[str, Any]] = [(crawl_start(specification, schema), schema)]
     while pending:
         base, contents = pending.pop()
         if not isinstance(contents, dict):

@@ -612,6 +612,25 @@ _READINGS = {
         {"p": {"b": 1}},
         None,
     ),
+    "a-gathering-through-a-ref-to-a-dynamic-anchor-of-a-relative-resource-embedded-in-place": (
+        {
+            "$id": "r",
+            "properties": {
+                "p": {
+                    "allOf": [
+                        {
+                            "$id": "e",
+                            "$ref": "#n",
+                            "$defs": {"na": {"$dynamicAnchor": "n", "properties": {"k": {}}}},
+                        }
+                    ],
+                    "unevaluatedProperties": False,
+                }
+            },
+        },
+        {"p": {"k": 1}},
+        None,
+    ),
     "a-ref-to-a-dynamic-anchor-under-a-2019-09-root": (
         _ref_to_a_dynamic_anchor(b=True, older_root=True),
         {"p": 5},
