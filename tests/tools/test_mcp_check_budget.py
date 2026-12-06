@@ -267,15 +267,6 @@ _PAST_ITS_BUDGET = {
         _recursive_gathering(3),
         _scope_result(50, 3),
     ),
-    # A $ref to a $dynamicAnchor's name walks the dynamic scope as well.
-    "a-ref-to-a-dynamic-anchor-walking-the-scope-at-each-item": (
-        _scope_walk({"$ref": "#n"}),
-        _scope_result(20, 100),
-    ),
-    "a-gathering-looking-up-a-dynamic-anchor-by-ref-at-each-item": (
-        _scope_walk({"$ref": "#n", "unevaluatedProperties": False}),
-        _scope_result(20, 10),
-    ),
     # Subschemas with nothing to check, each applied: a validator built.
     "empty-subschemas-applied-at-each-item": (
         {"$schema": _D7, "items": {"allOf": [{}] * 200}},

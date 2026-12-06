@@ -9,18 +9,19 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   resolved against the resource writing it, is invalid;
 - formats are not checked, neither in the result nor in the schema;
 - references resolve within the schema and the meta-schemas of the dialects
-  read, nothing fetched. One with a fragment (a JSON pointer, an anchor) that
-  names nothing, in the schema or in a document not held, invalidates the
-  schema whether a result reaches it or not, wherever the dialect applies a
-  subschema to a result: from the root and through what the references reach,
-  a document the schema embeds included; not a definition no such reference
-  reaches, a ``then`` or ``else`` without ``if``, the siblings of a ``$ref``
-  before 2019-09, ``contentSchema``, an example or an annotation; so does one
-  reaching a value that is no schema there. A reference that is no URI
-  reference, or an identifier or a reference its base cannot resolve (a
-  relative one under a URN), invalidates the schema wherever a subschema
-  writes it. One naming a whole document not held fails only where a result
-  reaches it;
+  read, nothing fetched; a ``$ref`` naming a ``$dynamicAnchor`` resolves to it
+  where it is written (:mod:`~roomkit.tools._mcp_schema_static`). One with a
+  fragment (a JSON pointer, an anchor) that names nothing, in the schema or in
+  a document not held, invalidates the schema whether a result reaches it or
+  not, wherever the dialect applies a subschema to a result: from the root and
+  through what the references reach, a document the schema embeds included;
+  not a definition no such reference reaches, a ``then`` or ``else`` without
+  ``if``, the siblings of a ``$ref`` before 2019-09, ``contentSchema``, an
+  example or an annotation; so does one reaching a value that is no schema
+  there. A reference that is no URI reference, or an identifier or a
+  reference its base cannot resolve (a relative one under a URN), invalidates
+  the schema wherever a subschema writes it. One naming a whole document not
+  held fails only where a result reaches it;
 - an identifier or an anchor declares something only where the dialect
   writes subschemas: an identifier written elsewhere, in a subschema a
   reference's JSON pointer reaches or one that subschema applies,
@@ -49,6 +50,7 @@ from urllib.parse import urldefrag, urljoin, urlsplit
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
 from roomkit.tools._mcp_schema_declarations import crawled, declared_twice, outside_subschemas
+from roomkit.tools._mcp_schema_static import names_an_anchor, static_copy
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
@@ -113,14 +115,16 @@ def read_schema(name: str, schema: Any) -> SchemaReading:
     try:
         validator, specification = _dialect(name, schema)
         validator.check_schema(schema, format_checker=None)
-        registry, resolver = _check_references(schema, specification)
+        resolver, checked = _check_references(schema, specification)
         too_costly = too_costly_to_read(specification, resolver, schema)
         if too_costly is not None:
             return SchemaReading(invalid=too_costly)
         # The resolver of the root in the registry crawled once: built from
         # the registry, jsonschema would crawl the root again at each anchor
         # a dynamic reference misses.
-        checking = counted(validator)(schema, registry=registry, _resolver=resolver)
+        checking = counted(validator)(
+            checked.schema, registry=checked.registry, _resolver=checked.resolver
+        )
         return SchemaReading(validator=checking)
     except SchemaError as error:
         return SchemaReading(invalid=error.message[:_SHOWN])
@@ -152,33 +156,56 @@ def _dialect(name: str, schema: Any) -> tuple[Any, Any]:
     return getattr(jsonschema, validator), specification_with(uri)
 
 
-def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
-    """Check what every subschema writes, then resolve the references where
-    *schema* is applied to a result; the registry, crawled once, its reading
-    and its check resolve references in, and the resolver of its root."""
-    from jsonschema_specifications import REGISTRY
-    from referencing import Registry
+@dataclass(frozen=True, slots=True)
+class _Registered:
+    """A schema, the registry it is crawled into once, that registry with
+    the meta-schemas held beside it, and the resolver of its root there."""
 
+    schema: Any
+    registry: Any
+    held: Any
+    resolver: Any
+
+
+def _check_references(schema: Any, specification: Any) -> tuple[Any, _Registered]:
+    """Check what every subschema writes, then resolve the references where
+    *schema* is applied to a result: the resolver of its root, which its
+    reading counts in, and what a result is checked against, the schema or
+    its copy where a ``$ref`` names a ``$dynamicAnchor``
+    (:mod:`~roomkit.tools._mcp_schema_static`)."""
     keywords = _REFERENCES[specification.name]
-    resource = specification.create_resource(schema)
+    base = specification.create_resource(schema).id() or ""
     try:
+        anchored: list[tuple[str, dict[str, Any]]] = []
         for written_in, subschema in _subschemas(specification, schema):
             _check_written(specification, written_in, subschema, keywords)
-        base = resource.id() or ""
+            if names_an_anchor(subschema):
+                anchored.append((_joined(specification, written_in, subschema), subschema))
         twice = declared_twice(specification, base, schema)
         if twice is not None:
             raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
-        # Anchors found once, not at each lookup.
-        try:
-            own = Registry().with_resource(base, resource).crawl()
-        except (AttributeError, TypeError):
-            own = crawled(specification, base, schema)
-        resolver = REGISTRY.combine(own).resolver(base_uri=base)
-        outside = outside_subschemas(specification, base, schema)
-        _resolve_applied(specification, keywords, resolver, schema, outside)
+        read = _registered(specification, base, schema)
+        copied = static_copy(specification, read.held, schema, anchored)
+        checked = read if copied is None else _registered(specification, base, copied)
+        outside = outside_subschemas(specification, base, checked.schema)
+        _resolve_applied(specification, keywords, checked.resolver, checked.schema, outside)
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
-    return own, resolver
+    return read.resolver, checked
+
+
+def _registered(specification: Any, base: str, schema: Any) -> _Registered:
+    """*schema* crawled once, anchors found then, not at each lookup."""
+    from jsonschema_specifications import REGISTRY
+    from referencing import Registry
+
+    resource = specification.create_resource(schema)
+    try:
+        own = Registry().with_resource(base, resource).crawl()
+    except (AttributeError, TypeError):
+        own = crawled(specification, base, schema)
+    held = REGISTRY.combine(own)
+    return _Registered(schema, own, held, held.resolver(base_uri=base))
 
 
 def _check_written(

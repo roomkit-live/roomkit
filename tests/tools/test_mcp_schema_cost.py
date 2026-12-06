@@ -1345,12 +1345,12 @@ def test_a_document_a_schema_dependency_embeds_is_found_beside_an_array() -> Non
 def _too_costly(schema: dict[str, Any]) -> str | None:
     """Why reading *schema* finds it too costly to check, if it does."""
     _, specification = _dialect("count", schema)
-    _, reading = _check_references(schema, specification)
+    reading, _ = _check_references(schema, specification)
     return too_costly_to_read(specification, reading, schema)
 
 
 def _counted(schema: dict[str, Any]) -> int | None:
     """What reading *schema* counts, unbounded."""
     _, specification = _dialect("count", schema)
-    _, reading = _check_references(schema, specification)
+    reading, _ = _check_references(schema, specification)
     return count(read_graph(specification, reading, schema), 1 << 62)

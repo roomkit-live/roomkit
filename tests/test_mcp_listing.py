@@ -358,6 +358,29 @@ _STRICT_TREE = {
 }
 
 
+def _ref_to_a_dynamic_anchor(
+    *, b: bool = False, root: bool = False, named: str | None = None
+) -> dict[str, Any]:
+    """A schema whose ``p`` references c's ``n``, a ``$dynamicAnchor`` on a
+    subschema typing a string, or gathering what it evaluates where it
+    evaluates the member *named*: through b, which declares ``n`` too, or
+    directly; the root declaring ``n`` too where asked."""
+    uri = "https://schemas.invalid/"
+    na: dict[str, Any] = {"$dynamicAnchor": "n", "type": "string"}
+    p: dict[str, Any] = {"$ref": f"{uri}c#n"}
+    if named is not None:
+        na = {"$dynamicAnchor": "n", "properties": {named: True}}
+        p["unevaluatedProperties"] = False
+    defs: dict[str, Any] = {"c": {"$id": f"{uri}c", "$defs": {"na": na}}}
+    if b:
+        defs["b"] = {"$id": f"{uri}b", "$defs": {"na": {"$dynamicAnchor": "n"}}, **p}
+        p = {"$ref": f"{uri}b"}
+    schema: dict[str, Any] = {"$id": f"{uri}root", "$defs": defs, "properties": {"p": p}}
+    if root:
+        schema |= {"$dynamicAnchor": "n", "type": "object"}
+    return schema
+
+
 def _tree(depth: int) -> dict[str, Any]:
     node: dict[str, Any] = {"data": 1, "children": []}
     for _ in range(depth):
@@ -539,6 +562,23 @@ _READINGS = {
         None,
     ),
     "a-strict-dynamic-ref-tree-30-deep": (_STRICT_TREE, _tree(30), None),
+    # A $ref naming a $dynamicAnchor resolves where it is written, whatever
+    # resource of the dynamic scope declares the name too (RMK-2598).
+    "a-ref-to-a-dynamic-anchor-its-referrer-declares-too": (
+        _ref_to_a_dynamic_anchor(b=True),
+        {"p": 5},
+        "Invalid structured content",
+    ),
+    "a-ref-to-a-dynamic-anchor-the-outer-root-declares-too": (
+        _ref_to_a_dynamic_anchor(root=True),
+        {"p": "x"},
+        None,
+    ),
+    "a-gathering-through-a-ref-to-a-dynamic-anchor": (
+        _ref_to_a_dynamic_anchor(root=True, named="b"),
+        {"p": {"b": 1}},
+        None,
+    ),
     "a-cycle-an-if-keeps-the-result-out-of": (
         {
             "$defs": {"a": {"if": {"type": "string"}, "then": {"$ref": "#/$defs/a"}}},
