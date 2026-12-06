@@ -1,0 +1,537 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-reference-reaching-no-schema-fails-the-call",
+  "title": "A tool listed with an output schema whose reference reaches no schema fails the call: a fragment naming nothing, a document not held a result reaches, a value that is no schema, Draft 3's meta-schema once the reference is resolved, or a URI reference its base cannot resolve",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-030",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py and tools/_mcp_result.py; roomkit-rs: roomkit-mcp's output_schema (RMK-2554, RMK-2569, HITL 1c8f7c80). Each tool answers with the structured content written, the server validating nothing; a failure is the host's. The error the host logs names the reference as written, and a document not held by the URI its reference resolves to (a test in each implementation pins those words). A reference resolved against the resource writing it that names Draft 3's meta-schema invalidates the schema wherever a subschema writes it, as one written to it does; one that reaches a value that is neither an object nor a boolean wherever the dialect applies it, whether a result reaches it or not. A base URI with a scheme, no authority and a path that does not start with a slash (a URN, a mailto URI) resolves no relative URI reference but an empty one or a fragment: an identifier or a reference written so under it invalidates the schema wherever a subschema writes it. Failing: `a_pointer_naming_nothing`, `an_anchor_naming_nothing`, `a_pointer_naming_nothing_in_an_embedded_document`, `a_document_not_held`, `a_document_not_held_from_a_schema_without_a_base`, `draft_3_reached_by_a_relative_reference`, `draft_3_reached_by_a_relative_reference_no_result_reaches`, `a_reference_to_an_array_of_a_meta_schema`, `a_reference_to_a_number_no_result_reaches`, `a_relative_identifier_under_a_urn`, `a_relative_reference_under_a_urn_no_result_reaches`, `a_relative_identifier_under_a_mailto_uri`. Passing: `a_fragment_reference_under_a_urn`, `an_anchor_under_a_urn`, `absolute_identifiers_under_a_urn`, `a_reference_to_a_boolean`, `a_relative_reference_to_a_held_meta_schema`.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_pointer_naming_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "an_anchor_naming_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_pointer_naming_nothing_in_an_embedded_document",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_document_not_held",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_document_not_held_from_a_schema_without_a_base",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "draft_3_reached_by_a_relative_reference",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "draft_3_reached_by_a_relative_reference_no_result_reaches",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "a_reference_to_an_array_of_a_meta_schema",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "a_reference_to_a_number_no_result_reaches",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "a_relative_identifier_under_a_urn",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "a_relative_reference_under_a_urn_no_result_reaches",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "a_relative_identifier_under_a_mailto_uri",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "a_fragment_reference_under_a_urn",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "an_anchor_under_a_urn",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "absolute_identifiers_under_a_urn",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-16",
+                  "name": "a_reference_to_a_boolean",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-17",
+                  "name": "a_relative_reference_to_a_held_meta_schema",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_pointer_naming_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/$defs/nope"
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_anchor_naming_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://a.invalid/r",
+                  "properties": {
+                    "p": {
+                      "$ref": "#x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_pointer_naming_nothing_in_an_embedded_document",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://a.invalid/r",
+                  "$defs": {
+                    "b": {
+                      "$id": "b"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "b#/nope"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_document_not_held",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://other.invalid/root",
+                  "properties": {
+                    "p": {
+                      "$ref": "z"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_document_not_held_from_a_schema_without_a_base",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "$ref": "z"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "draft_3_reached_by_a_relative_reference",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://json-schema.org/draft-03/x",
+                  "properties": {
+                    "p": {
+                      "$ref": "schema"
+                    }
+                  }
+                },
+                "returns": "{\"p\": {}}",
+                "structured_content": {
+                  "p": {}
+                }
+              },
+              {
+                "name": "draft_3_reached_by_a_relative_reference_no_result_reaches",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://json-schema.org/draft-03/x",
+                  "$defs": {
+                    "u": {
+                      "$ref": "schema"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_reference_to_an_array_of_a_meta_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "$ref": "http://json-schema.org/draft-07/schema#/definitions/simpleTypes/enum"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_reference_to_a_number_no_result_reaches",
+                "description": "Count.",
+                "output_schema": {
+                  "x-data": 5,
+                  "properties": {
+                    "p": {
+                      "$ref": "#/x-data"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_relative_identifier_under_a_urn",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "urn:example:root",
+                  "$defs": {
+                    "a": {
+                      "$id": "x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_relative_reference_under_a_urn_no_result_reaches",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "urn:example:root",
+                  "$defs": {
+                    "u": {
+                      "$ref": "other"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_relative_identifier_under_a_mailto_uri",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "mailto:a@b.invalid",
+                  "$defs": {
+                    "a": {
+                      "$id": "x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_fragment_reference_under_a_urn",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "urn:example:root",
+                  "$defs": {
+                    "a": {
+                      "type": "string"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#/$defs/a"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"s\"}",
+                "structured_content": {
+                  "p": "s"
+                }
+              },
+              {
+                "name": "an_anchor_under_a_urn",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "urn:example:root",
+                  "$defs": {
+                    "a": {
+                      "$anchor": "k",
+                      "type": "string"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#k"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"s\"}",
+                "structured_content": {
+                  "p": "s"
+                }
+              },
+              {
+                "name": "absolute_identifiers_under_a_urn",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "urn:example:root",
+                  "$defs": {
+                    "a": {
+                      "$id": "urn:example:a",
+                      "type": "string"
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "urn:example:a"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"s\"}",
+                "structured_content": {
+                  "p": "s"
+                }
+              },
+              {
+                "name": "a_reference_to_a_boolean",
+                "description": "Count.",
+                "output_schema": {
+                  "x-data": true,
+                  "properties": {
+                    "p": {
+                      "$ref": "#/x-data"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_relative_reference_to_a_held_meta_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://json-schema.org/draft-07/x",
+                  "properties": {
+                    "p": {
+                      "$ref": "schema#/definitions/nonNegativeInteger"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_pointer_naming_nothing",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "an_anchor_naming_nothing",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_pointer_naming_nothing_in_an_embedded_document",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_document_not_held",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_document_not_held_from_a_schema_without_a_base",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "draft_3_reached_by_a_relative_reference",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "draft_3_reached_by_a_relative_reference_no_result_reaches",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "a_reference_to_an_array_of_a_meta_schema",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "a_reference_to_a_number_no_result_reaches",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "a_relative_identifier_under_a_urn",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "a_relative_reference_under_a_urn_no_result_reaches",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "a_relative_identifier_under_a_mailto_uri",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "a_fragment_reference_under_a_urn",
+              "is_error": false,
+              "content": "{\"p\": \"s\"}"
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "an_anchor_under_a_urn",
+              "is_error": false,
+              "content": "{\"p\": \"s\"}"
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "absolute_identifiers_under_a_urn",
+              "is_error": false,
+              "content": "{\"p\": \"s\"}"
+            },
+            {
+              "tool_call_id": "call-16",
+              "name": "a_reference_to_a_boolean",
+              "is_error": false,
+              "content": "{\"p\": 1}"
+            },
+            {
+              "tool_call_id": "call-17",
+              "name": "a_relative_reference_to_a_held_meta_schema",
+              "is_error": false,
+              "content": "{\"p\": 1}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
