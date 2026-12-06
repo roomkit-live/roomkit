@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Smart Turn v3.2 now normalizes the audio input and reads the model’s completion probability directly. Pauses can hold an unfinished sentence at the default threshold.
+
 - A final AI generation stopped at its output or context limit records
   `truncated` even when it has already delivered part of the answer.
 

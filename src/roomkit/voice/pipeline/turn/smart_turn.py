@@ -262,18 +262,17 @@ class SmartTurnDetector(TurnDetector):
                 samples,
                 sampling_rate=_EXPECTED_SAMPLE_RATE,
                 return_tensors="np",
+                do_normalize=True,
             )
             input_features = features["input_features"]  # (1, 80, T)
 
             # ONNX inference
             input_name = self._session.get_inputs()[0].name
             output = self._session.run(None, {input_name: input_features})
-            # The single logit, whatever container onnxruntime's stubs type the
-            # output as (they allow a SparseTensor, which is not subscriptable).
-            logit = float(np.asarray(output[0]).reshape(-1)[0])
-
-            # Sigmoid
-            prob = 1.0 / (1.0 + np.exp(-logit))
+            # The v3.2 export ends in Sigmoid despite naming its output "logits".
+            prob = float(np.asarray(output[0]).reshape(-1)[0])
+            if not 0.0 <= prob <= 1.0:
+                raise ValueError("invalid Smart Turn completion probability")
             is_complete = prob >= self._config.threshold
 
             self._consecutive_failures = 0

@@ -14,7 +14,7 @@ from tests.private_module import load_private_copy
 # Helpers
 # ---------------------------------------------------------------------------
 
-# We need real numpy for the detector's PCM conversion and sigmoid.
+# We need real numpy for the detector's PCM conversion.
 # Import it once; if unavailable, skip the whole module.
 np = pytest.importorskip("numpy")
 
@@ -51,13 +51,13 @@ def _make_provider(ort_mod, tr_mod=None, **config_kwargs):
         return st_mod.SmartTurnDetector(config), st_mod
 
 
-def _make_session(ort_mod, logit: float):
-    """Create an ONNX InferenceSession mock that returns *logit*."""
+def _make_session(ort_mod, probability: float):
+    """Create an ONNX InferenceSession mock that returns a completion probability."""
     session = MagicMock()
     input_info = MagicMock()
     input_info.name = "input_features"
     session.get_inputs.return_value = [input_info]
-    session.run.return_value = [np.array([[logit]], dtype=np.float32)]
+    session.run.return_value = [np.array([[probability]], dtype=np.float32)]
     ort_mod.InferenceSession = MagicMock(return_value=session)
     return session
 
@@ -115,12 +115,12 @@ class TestSmartTurnDetectorEvaluateNoAudio:
 
 class TestSmartTurnDetectorEvaluateWithAudio:
     def test_evaluate_complete_turn(self):
-        """Logit > 0 -> sigmoid > 0.5 -> turn complete."""
+        """A probability above the threshold completes the turn."""
         ort_mod = _make_mock_ort()
         tr_mod = _make_mock_transformers()
         detector, st_mod = _make_provider(ort_mod, tr_mod)
 
-        _make_session(ort_mod, logit=2.0)
+        _make_session(ort_mod, probability=0.80)
 
         # 8s of 16kHz int16 PCM
         audio = (b"\x01\x00") * 128000
@@ -129,16 +129,18 @@ class TestSmartTurnDetectorEvaluateWithAudio:
         with patch.dict(sys.modules, {"onnxruntime": ort_mod, "transformers": tr_mod}):
             decision = detector.evaluate(ctx)
 
-        assert decision.is_complete == True  # noqa: E712  (np.bool_ vs bool)
+        assert decision.is_complete is True
+        assert decision.confidence == pytest.approx(0.8)
+        assert tr_mod.WhisperFeatureExtractor.return_value.call_args.kwargs["do_normalize"] is True
         assert detector._consecutive_failures == 0
 
     def test_evaluate_incomplete_turn(self):
-        """Logit < 0 -> sigmoid < 0.5 -> turn incomplete."""
+        """A positive probability below the threshold holds the turn."""
         ort_mod = _make_mock_ort()
         tr_mod = _make_mock_transformers()
         detector, st_mod = _make_provider(ort_mod, tr_mod)
 
-        _make_session(ort_mod, logit=-3.0)
+        _make_session(ort_mod, probability=0.20)
 
         audio = (b"\x01\x00") * 128000
         ctx = TurnContext(audio_bytes=audio, audio_sample_rate=16000)
@@ -146,7 +148,8 @@ class TestSmartTurnDetectorEvaluateWithAudio:
         with patch.dict(sys.modules, {"onnxruntime": ort_mod, "transformers": tr_mod}):
             decision = detector.evaluate(ctx)
 
-        assert decision.is_complete == False  # noqa: E712  (np.bool_ vs bool)
+        assert decision.is_complete is False
+        assert decision.confidence == pytest.approx(0.8)
 
 
 class TestSmartTurnDetectorFailureCounter:

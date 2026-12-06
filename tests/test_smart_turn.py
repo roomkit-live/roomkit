@@ -198,7 +198,7 @@ class TestAudioThreading:
 
         channel = VoiceChannel("ch1", stt=stt, backend=backend, pipeline=config)
 
-        mock_fw = AsyncMock()
+        mock_fw = MagicMock()
         mock_fw._build_context = AsyncMock(return_value=AsyncMock())
         mock_fw.hook_engine.run_async_hooks = AsyncMock()
         mock_fw.hook_engine.has_hooks = MagicMock(return_value=True)
@@ -255,7 +255,7 @@ class TestAudioThreading:
 
         channel = VoiceChannel("ch1", stt=stt, backend=backend, pipeline=config)
 
-        mock_fw = AsyncMock()
+        mock_fw = MagicMock()
         mock_fw._build_context = AsyncMock(return_value=AsyncMock())
         mock_fw.hook_engine.run_async_hooks = AsyncMock()
         mock_fw.hook_engine.has_hooks = MagicMock(return_value=True)
@@ -314,7 +314,7 @@ class TestAudioThreading:
 
         channel = VoiceChannel("ch1", stt=stt, backend=backend, pipeline=config)
 
-        mock_fw = AsyncMock()
+        mock_fw = MagicMock()
         mock_fw._build_context = AsyncMock(return_value=AsyncMock())
         mock_fw.hook_engine.run_async_hooks = AsyncMock()
         mock_fw.hook_engine.has_hooks = MagicMock(return_value=True)
@@ -335,7 +335,7 @@ class TestAudioThreading:
         assert session.id not in channel._pending_audio
 
     async def test_pending_audio_cleared_on_unbind(self):
-        from unittest.mock import AsyncMock
+        from unittest.mock import MagicMock
 
         from roomkit.channels.voice import VoiceChannel
         from roomkit.models.channel import ChannelBinding
@@ -352,7 +352,7 @@ class TestAudioThreading:
 
         channel = VoiceChannel("ch1", backend=backend, pipeline=config)
 
-        mock_fw = AsyncMock()
+        mock_fw = MagicMock()
         channel.set_framework(mock_fw)
 
         session = VoiceSession(id="s1", room_id="r1", participant_id="p1", channel_id="ch1")
@@ -387,7 +387,7 @@ class TestConcurrentInitialization:
                 return [_Input()]
 
             def run(self, _outputs, _feeds):
-                return [np.array([[4.0]], dtype=np.float32)]
+                return [np.array([[0.98]], dtype=np.float32)]
 
         class _Extractor:
             def __init__(self, **kwargs):
