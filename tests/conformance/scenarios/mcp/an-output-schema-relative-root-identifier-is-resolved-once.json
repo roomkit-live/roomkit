@@ -1,0 +1,405 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-relative-root-identifier-is-resolved-once",
+  "title": "A root's $id is the base its references and the resources it embeds resolve against, joined once where it is relative, and the root is held at the URI it resolves to",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py; roomkit-rs: roomkit-mcp's output_schema (RMK-2611). The root's `$id` is the relative 'dir/outer', but in the seventh and eighth tools. In the first four, it embeds a resource whose `$id` is 'middle', so dir/middle, which m's `$ref: 'middle'` names: {} passes its `type: object` and 5 fails it, in 2020-12; {} passes in 2019-09 and Draft 7. In the fifth, m names an anchor of that resource; in the sixth, by a `$ref`, a `$dynamicAnchor` of the root's own. In the seventh, m names the root './outer' as 'outer'; in the eighth, the root 'HTTPS://schemas.invalid/outer' with its scheme in lower case, which is the same URI (RFC 3986). In the ninth, m embeds dir/data where it is applied, which leads, through a resource declaring no `$recursiveAnchor`, to a tree whose child is a `$recursiveRef`: its dynamic scope holds dir/data. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_reference_below_the_root_s_directory",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_result_breaking_what_it_names",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_reference_below_the_root_s_directory_in_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_reference_below_the_root_s_directory_in_draft_7",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "an_anchor_below_the_root_s_directory",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "a_dynamic_anchor_of_the_root_named_by_a_ref",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "a_root_named_without_its_dot_segment",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "a_root_named_with_its_scheme_in_lower_case",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "a_recursive_reference_below_the_root_s_directory",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_reference_below_the_root_s_directory",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "dir/outer",
+                  "properties": {
+                    "m": {
+                      "$ref": "middle"
+                    }
+                  },
+                  "$defs": {
+                    "middle": {
+                      "$id": "middle",
+                      "type": "object"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {}
+                }
+              },
+              {
+                "name": "a_result_breaking_what_it_names",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "dir/outer",
+                  "properties": {
+                    "m": {
+                      "$ref": "middle"
+                    }
+                  },
+                  "$defs": {
+                    "middle": {
+                      "$id": "middle",
+                      "type": "object"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": 5
+                }
+              },
+              {
+                "name": "a_reference_below_the_root_s_directory_in_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "dir/outer",
+                  "properties": {
+                    "m": {
+                      "$ref": "middle"
+                    }
+                  },
+                  "$defs": {
+                    "middle": {
+                      "$id": "middle",
+                      "type": "object"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {}
+                }
+              },
+              {
+                "name": "a_reference_below_the_root_s_directory_in_draft_7",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "$id": "dir/outer",
+                  "properties": {
+                    "m": {
+                      "$ref": "middle"
+                    }
+                  },
+                  "definitions": {
+                    "middle": {
+                      "$id": "middle",
+                      "type": "object"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {}
+                }
+              },
+              {
+                "name": "an_anchor_below_the_root_s_directory",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "dir/outer",
+                  "properties": {
+                    "m": {
+                      "$ref": "middle#a"
+                    }
+                  },
+                  "$defs": {
+                    "middle": {
+                      "$id": "middle",
+                      "$defs": {
+                        "x": {
+                          "$anchor": "a",
+                          "type": "object"
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {}
+                }
+              },
+              {
+                "name": "a_dynamic_anchor_of_the_root_named_by_a_ref",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "dir/outer",
+                  "properties": {
+                    "m": {
+                      "$ref": "#a"
+                    }
+                  },
+                  "$defs": {
+                    "x": {
+                      "$dynamicAnchor": "a",
+                      "type": "object"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {}
+                }
+              },
+              {
+                "name": "a_root_named_without_its_dot_segment",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "./outer",
+                  "type": "object",
+                  "properties": {
+                    "m": {
+                      "$ref": "outer"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {}
+                }
+              },
+              {
+                "name": "a_root_named_with_its_scheme_in_lower_case",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$id": "HTTPS://schemas.invalid/outer",
+                  "type": "object",
+                  "properties": {
+                    "m": {
+                      "$ref": "https://schemas.invalid/outer"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {}
+                }
+              },
+              {
+                "name": "a_recursive_reference_below_the_root_s_directory",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "dir/outer",
+                  "properties": {
+                    "m": {
+                      "$id": "data",
+                      "$ref": "https://schemas.invalid/page"
+                    }
+                  },
+                  "$defs": {
+                    "page": {
+                      "$id": "https://schemas.invalid/page",
+                      "properties": {
+                        "tree": {
+                          "$ref": "https://schemas.invalid/tree"
+                        }
+                      }
+                    },
+                    "tree": {
+                      "$id": "https://schemas.invalid/tree",
+                      "$recursiveAnchor": true,
+                      "type": "object",
+                      "properties": {
+                        "child": {
+                          "$recursiveRef": "#"
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m": {
+                    "tree": {
+                      "child": {}
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_reference_below_the_root_s_directory",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_result_breaking_what_it_names",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_reference_below_the_root_s_directory_in_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_reference_below_the_root_s_directory_in_draft_7",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "an_anchor_below_the_root_s_directory",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "a_dynamic_anchor_of_the_root_named_by_a_ref",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "a_root_named_without_its_dot_segment",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "a_root_named_with_its_scheme_in_lower_case",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "a_recursive_reference_below_the_root_s_directory",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
