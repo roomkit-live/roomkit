@@ -80,7 +80,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- **An MCP tool's output schema resolves a `$ref` naming a `$dynamicAnchor` where it is written** (RMK-2598): `jsonschema` looked such a `$ref` up through the dynamic scope, as a `$dynamicRef`, so where the resource writing it, or one around it, declared the same name too, a result was checked against that resource's subschema: `{"p": 5}` passed a `$ref` naming a subschema typing a string, and a member that subschema evaluates failed `unevaluatedProperties`. A result is now checked against the subschema the `$ref` names, as in roomkit-rs.
+- **An MCP tool's output schema resolves a `$ref` naming a `$dynamicAnchor` where it is written** (RMK-2598): `jsonschema` looked such a `$ref` up through the dynamic scope, as a `$dynamicRef`, so where the resource writing it, or one around it, declared the same name too, a result was checked against that resource's subschema: `{"p": 5}` passed a `$ref` naming a subschema typing a string, and a member that subschema evaluates failed `unevaluatedProperties`. A result is now checked against the subschema the `$ref` names, as in roomkit-rs, in a resource a URN identifies or below a 2019-09 root too.
 
 - Smart Turn v3.2 now normalizes the audio input and reads the model’s completion probability directly. Pauses can hold an unfinished sentence at the default threshold.
 

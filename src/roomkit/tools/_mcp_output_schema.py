@@ -185,7 +185,7 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, _Registered
         if twice is not None:
             raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
         read = _registered(specification, base, schema)
-        copied = static_copy(specification, read.held, schema, anchored)
+        copied = static_copy(read.held, schema, anchored)
         checked = read if copied is None else _registered(specification, base, copied)
         outside = outside_subschemas(specification, base, checked.schema)
         _resolve_applied(specification, keywords, checked.resolver, checked.schema, outside)

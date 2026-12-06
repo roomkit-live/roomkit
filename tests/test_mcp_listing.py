@@ -359,12 +359,13 @@ _STRICT_TREE = {
 
 
 def _ref_to_a_dynamic_anchor(
-    *, b: bool = False, root: bool = False, named: str | None = None
+    *, b: bool = False, root: bool = False, named: str | None = None, older_root: bool = False
 ) -> dict[str, Any]:
     """A schema whose ``p`` references c's ``n``, a ``$dynamicAnchor`` on a
     subschema typing a string, or gathering what it evaluates where it
     evaluates the member *named*: through b, which declares ``n`` too, or
-    directly; the root declaring ``n`` too where asked."""
+    directly; the root declaring ``n`` too where asked, or written in
+    2019-09, b and c in 2020-12."""
     uri = "https://schemas.invalid/"
     na: dict[str, Any] = {"$dynamicAnchor": "n", "type": "string"}
     p: dict[str, Any] = {"$ref": f"{uri}c#n"}
@@ -378,6 +379,10 @@ def _ref_to_a_dynamic_anchor(
     schema: dict[str, Any] = {"$id": f"{uri}root", "$defs": defs, "properties": {"p": p}}
     if root:
         schema |= {"$dynamicAnchor": "n", "type": "object"}
+    if older_root:
+        schema["$schema"] = "https://json-schema.org/draft/2019-09/schema"
+        for resource in defs.values():
+            resource["$schema"] = "https://json-schema.org/draft/2020-12/schema"
     return schema
 
 
@@ -577,6 +582,28 @@ _READINGS = {
     "a-gathering-through-a-ref-to-a-dynamic-anchor": (
         _ref_to_a_dynamic_anchor(root=True, named="b"),
         {"p": {"b": 1}},
+        None,
+    ),
+    "a-ref-to-a-dynamic-anchor-under-a-2019-09-root": (
+        _ref_to_a_dynamic_anchor(b=True, older_root=True),
+        {"p": 5},
+        "Invalid structured content",
+    ),
+    "a-ref-to-a-dynamic-anchor-in-a-urn-resource": (
+        {
+            "$id": "urn:example:root",
+            "$dynamicAnchor": "n",
+            "not": {"type": "string"},
+            "$defs": {
+                "c": {
+                    "$id": "urn:example:c",
+                    "$defs": {"na": {"$dynamicAnchor": "n", "type": "string"}},
+                    "properties": {"q": {"$ref": "#n"}},
+                }
+            },
+            "properties": {"p": {"$ref": "urn:example:c"}},
+        },
+        {"p": {"q": "x"}},
         None,
     ),
     "a-cycle-an-if-keeps-the-result-out-of": (

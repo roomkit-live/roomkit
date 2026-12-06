@@ -8,7 +8,8 @@ looks a ``$dynamicAnchor`` up through the dynamic scope whatever keyword names
 it, and ``jsonschema`` follows a ``$ref`` and a ``$dynamicRef`` by the same
 lookup, in a check and in its gathering of what was evaluated. In the copy,
 each such ``$ref`` names the anchor's subschema by its JSON pointer instead,
-which resolves to it alone, as roomkit-rs's engine resolves the ``$ref``.
+which resolves to it alone, as roomkit-rs's engine resolves the ``$ref``,
+and shows as the reference written, in the error of a result.
 ``referencing`` comes with the ``mcp`` extra: imported where it is used.
 """
 
@@ -19,11 +20,24 @@ from collections.abc import Iterable
 from typing import Any
 from urllib.parse import quote, urldefrag, urljoin
 
-_DYNAMIC = "draft2020-12"
-"""The dialect whose anchors may be dynamic."""
-
 _SAFE = "!$&'()*+,;=:@-._~"
 """What a JSON pointer's segment keeps as it is in a URI fragment."""
+
+
+class _Pointed(str):
+    """A ``$ref`` of the copy: the JSON pointer it resolves by, shown as the
+    reference the schema writes, wherever an error's message or subschema
+    shows it."""
+
+    written: str
+
+    def __new__(cls, pointed: str, written: str) -> _Pointed:
+        reference = super().__new__(cls, pointed)
+        reference.written = written
+        return reference
+
+    def __repr__(self) -> str:
+        return repr(self.written)
 
 
 def names_an_anchor(subschema: dict[str, Any]) -> bool:
@@ -36,22 +50,19 @@ def names_an_anchor(subschema: dict[str, Any]) -> bool:
 
 
 def static_copy(
-    specification: Any,
-    registry: Any,
-    schema: Any,
-    anchored: Iterable[tuple[str, dict[str, Any]]],
+    registry: Any, schema: Any, anchored: Iterable[tuple[str, dict[str, Any]]]
 ) -> Any | None:
     """A copy of *schema* where each ``$ref`` of the subschemas *anchored*,
     each with the URI of the resource it is in, that names a
     ``$dynamicAnchor`` names its subschema by its JSON pointer; ``None``
     where none does."""
-    if specification.name != _DYNAMIC:
-        return None
-    rewritten: dict[int, str] = {}
+    parents: dict[int, dict[int, tuple[int, str]]] = {}
+    rewritten: dict[int, _Pointed] = {}
     for uri, subschema in anchored:
-        pointed = _pointed(registry, urljoin(uri, subschema["$ref"]))
+        written = subschema["$ref"]
+        pointed = _pointed(registry, _resolved(uri, written), parents)
         if pointed is not None:
-            rewritten[id(subschema)] = pointed
+            rewritten[id(subschema)] = _Pointed(pointed, written)
     if not rewritten:
         return None
     memo: dict[int, Any] = {}
@@ -61,9 +72,21 @@ def static_copy(
     return copied
 
 
-def _pointed(registry: Any, uri: str) -> str | None:
+def _resolved(base: str, reference: str) -> str:
+    """*reference* resolved against *base* as ``referencing`` resolves it: a
+    fragment against the base as it is, which ``urljoin`` drops where the
+    base is a URN."""
+    if reference.startswith("#"):
+        return urldefrag(base).url + reference
+    return urljoin(base, reference)
+
+
+def _pointed(
+    registry: Any, uri: str, parents: dict[int, dict[int, tuple[int, str]]]
+) -> str | None:
     """*uri* written as its document and a JSON pointer, where its fragment
-    names a ``$dynamicAnchor``; ``None`` otherwise."""
+    names a ``$dynamicAnchor``; ``None`` otherwise. *parents* holds each
+    document's index, built once."""
     from referencing.exceptions import Unresolvable
     from referencing.jsonschema import DynamicAnchor
 
@@ -77,23 +100,39 @@ def _pointed(registry: Any, uri: str) -> str | None:
         return None
     if not isinstance(anchor, DynamicAnchor):
         return None
-    pointer = _pointer(contents, anchor.resource.contents)
+    index = parents.get(id(contents))
+    if index is None:
+        index = parents[id(contents)] = _parents(contents)
+    pointer = _pointer(index, contents, anchor.resource.contents)
     return None if pointer is None else f"{document}#{pointer}"
 
 
-def _pointer(root: Any, target: Any) -> str | None:
-    """The JSON pointer from *root* to the object *target* is, written for a
-    URI fragment; ``None`` where *root* does not hold it."""
-    pending: list[tuple[Any, tuple[str, ...]]] = [(root, ())]
+def _parents(root: Any) -> dict[int, tuple[int, str]]:
+    """Each object and array *root* holds, by its id: the id of the one
+    holding it, and the key or index it is held at."""
+    index: dict[int, tuple[int, str]] = {}
+    pending = [root]
     while pending:
-        each, path = pending.pop()
-        if each is target:
-            return "".join(f"/{_segment(step)}" for step in path)
-        if isinstance(each, dict):
-            pending.extend((value, (*path, str(key))) for key, value in each.items())
-        elif isinstance(each, list):
-            pending.extend((value, (*path, str(at))) for at, value in enumerate(each))
-    return None
+        each = pending.pop()
+        steps = each.items() if isinstance(each, dict) else enumerate(each)
+        for step, value in steps:
+            if isinstance(value, dict | list):
+                index[id(value)] = (id(each), str(step))
+                pending.append(value)
+    return index
+
+
+def _pointer(parents: dict[int, tuple[int, str]], root: Any, target: Any) -> str | None:
+    """The JSON pointer from *root* to the object *target*, written for a URI
+    fragment; ``None`` where *root* does not hold it."""
+    steps: list[str] = []
+    at = id(target)
+    while at != id(root):
+        if at not in parents:
+            return None
+        at, step = parents[at]
+        steps.append(step)
+    return "".join(f"/{_segment(step)}" for step in reversed(steps))
 
 
 def _segment(step: str) -> str:

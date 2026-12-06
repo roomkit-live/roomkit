@@ -329,16 +329,50 @@ def test_a_check_past_its_budget_fails_the_call(schema: dict[str, Any], result: 
     assert str(raised.value).startswith(_TOO_COSTLY)
 
 
-def test_an_invalid_result_shows_its_error_as_jsonschema_writes_it() -> None:
-    schema = {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]}
-    result = {"n": "one"}
+@pytest.mark.parametrize(
+    ("schema", "result", "shown"),
+    [
+        (
+            {"type": "object", "properties": {"n": {"type": "integer"}}, "required": ["n"]},
+            {"n": "one"},
+            "Failed validating 'type' in schema['properties']['n']",
+        ),
+        # Checked against a copy where the $ref names the anchor's subschema
+        # by its JSON pointer: shown as the server wrote it, in the subschema
+        # and in a message naming it (RMK-2598).
+        (
+            {
+                "$defs": {"na": {"$dynamicAnchor": "n", "type": "string"}},
+                "properties": {"n": {"$ref": "#n", "minLength": 3}},
+            },
+            {"n": "x"},
+            "{'$ref': '#n', 'minLength': 3}",
+        ),
+        (
+            {
+                "$defs": {"na": {"$dynamicAnchor": "n", "type": "string"}},
+                "properties": {"n": {"not": {"$ref": "#n"}}},
+            },
+            {"n": "x"},
+            "'x' should not be valid under {'$ref': '#n'}",
+        ),
+    ],
+    ids=[
+        "a-subschema",
+        "a-subschema-checked-through-a-copy",
+        "a-message-naming-a-subschema-checked-through-a-copy",
+    ],
+)
+def test_an_invalid_result_shows_its_error_as_jsonschema_writes_it(
+    schema: dict[str, Any], result: Any, shown: str
+) -> None:
     error = jsonschema.exceptions.best_match(
         jsonschema.Draft202012Validator(schema).iter_errors(result)
     )
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, SimpleNamespace(structured_content=result))
     assert str(raised.value) == f"Invalid structured content returned by tool count: {error}"
-    assert "Failed validating 'type' in schema['properties']['n']" in str(raised.value)
+    assert shown in str(raised.value)
 
 
 @pytest.mark.usefixtures("small_check_budget")
