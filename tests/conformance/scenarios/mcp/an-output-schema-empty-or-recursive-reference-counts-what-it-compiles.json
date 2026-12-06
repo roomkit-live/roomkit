@@ -1,0 +1,2493 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-empty-or-recursive-reference-counts-what-it-compiles",
+  "title": "An output schema's count takes an empty reference as its resource's root and a $recursiveRef naming another subschema as compiling it too: such a reference to a wide resource, reached in scopes that double at each level, makes the schema too costly to read",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-063"
+  ],
+  "notes": "Python: tools/_mcp_schema_graph.py; roomkit-rs: roomkit-mcp's output_schema cost (RMK-2593). Two resources at each level apply both of the next level's, so the scopes reaching the last level double at each level; the last level names e by a JSON pointer into resource s, whose 100 properties, or resource r's, e reaches. An empty reference names its resource's root as # does, and a $recursiveRef naming anything but # compiles what it names too: s, or r, compiles once per scope, and the count passes the bound (both counted nothing of it before, and a 64 KB schema of this shape took one engine 10.9 s and 6.2 GB to build). The control, e a small subschema, stays within the bound. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "an_empty_reference_to_a_wide_root_in_doubling_scopes",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_recursive_reference_naming_a_wide_resource_in_doubling_scopes",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_small_target_in_doubling_scopes",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "an_empty_reference_to_a_wide_root_in_doubling_scopes",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "a0": {
+                      "$id": "https://schemas.invalid/a0",
+                      "allOf": [
+                        {
+                          "$ref": "a1"
+                        },
+                        {
+                          "$ref": "b1"
+                        }
+                      ]
+                    },
+                    "b0": {
+                      "$id": "https://schemas.invalid/b0",
+                      "allOf": [
+                        {
+                          "$ref": "a1"
+                        },
+                        {
+                          "$ref": "b1"
+                        }
+                      ]
+                    },
+                    "a1": {
+                      "$id": "https://schemas.invalid/a1",
+                      "allOf": [
+                        {
+                          "$ref": "a2"
+                        },
+                        {
+                          "$ref": "b2"
+                        }
+                      ]
+                    },
+                    "b1": {
+                      "$id": "https://schemas.invalid/b1",
+                      "allOf": [
+                        {
+                          "$ref": "a2"
+                        },
+                        {
+                          "$ref": "b2"
+                        }
+                      ]
+                    },
+                    "a2": {
+                      "$id": "https://schemas.invalid/a2",
+                      "allOf": [
+                        {
+                          "$ref": "a3"
+                        },
+                        {
+                          "$ref": "b3"
+                        }
+                      ]
+                    },
+                    "b2": {
+                      "$id": "https://schemas.invalid/b2",
+                      "allOf": [
+                        {
+                          "$ref": "a3"
+                        },
+                        {
+                          "$ref": "b3"
+                        }
+                      ]
+                    },
+                    "a3": {
+                      "$id": "https://schemas.invalid/a3",
+                      "allOf": [
+                        {
+                          "$ref": "a4"
+                        },
+                        {
+                          "$ref": "b4"
+                        }
+                      ]
+                    },
+                    "b3": {
+                      "$id": "https://schemas.invalid/b3",
+                      "allOf": [
+                        {
+                          "$ref": "a4"
+                        },
+                        {
+                          "$ref": "b4"
+                        }
+                      ]
+                    },
+                    "a4": {
+                      "$id": "https://schemas.invalid/a4",
+                      "allOf": [
+                        {
+                          "$ref": "a5"
+                        },
+                        {
+                          "$ref": "b5"
+                        }
+                      ]
+                    },
+                    "b4": {
+                      "$id": "https://schemas.invalid/b4",
+                      "allOf": [
+                        {
+                          "$ref": "a5"
+                        },
+                        {
+                          "$ref": "b5"
+                        }
+                      ]
+                    },
+                    "a5": {
+                      "$id": "https://schemas.invalid/a5",
+                      "allOf": [
+                        {
+                          "$ref": "a6"
+                        },
+                        {
+                          "$ref": "b6"
+                        }
+                      ]
+                    },
+                    "b5": {
+                      "$id": "https://schemas.invalid/b5",
+                      "allOf": [
+                        {
+                          "$ref": "a6"
+                        },
+                        {
+                          "$ref": "b6"
+                        }
+                      ]
+                    },
+                    "a6": {
+                      "$id": "https://schemas.invalid/a6",
+                      "allOf": [
+                        {
+                          "$ref": "a7"
+                        },
+                        {
+                          "$ref": "b7"
+                        }
+                      ]
+                    },
+                    "b6": {
+                      "$id": "https://schemas.invalid/b6",
+                      "allOf": [
+                        {
+                          "$ref": "a7"
+                        },
+                        {
+                          "$ref": "b7"
+                        }
+                      ]
+                    },
+                    "a7": {
+                      "$id": "https://schemas.invalid/a7",
+                      "properties": {
+                        "p": {
+                          "$ref": "https://schemas.invalid/s#/$defs/e"
+                        }
+                      }
+                    },
+                    "b7": {
+                      "$id": "https://schemas.invalid/b7",
+                      "properties": {
+                        "p": {
+                          "$ref": "https://schemas.invalid/s#/$defs/e"
+                        }
+                      }
+                    },
+                    "s": {
+                      "$id": "https://schemas.invalid/s",
+                      "properties": {
+                        "k0": {
+                          "type": "string"
+                        },
+                        "k1": {
+                          "type": "string"
+                        },
+                        "k2": {
+                          "type": "string"
+                        },
+                        "k3": {
+                          "type": "string"
+                        },
+                        "k4": {
+                          "type": "string"
+                        },
+                        "k5": {
+                          "type": "string"
+                        },
+                        "k6": {
+                          "type": "string"
+                        },
+                        "k7": {
+                          "type": "string"
+                        },
+                        "k8": {
+                          "type": "string"
+                        },
+                        "k9": {
+                          "type": "string"
+                        },
+                        "k10": {
+                          "type": "string"
+                        },
+                        "k11": {
+                          "type": "string"
+                        },
+                        "k12": {
+                          "type": "string"
+                        },
+                        "k13": {
+                          "type": "string"
+                        },
+                        "k14": {
+                          "type": "string"
+                        },
+                        "k15": {
+                          "type": "string"
+                        },
+                        "k16": {
+                          "type": "string"
+                        },
+                        "k17": {
+                          "type": "string"
+                        },
+                        "k18": {
+                          "type": "string"
+                        },
+                        "k19": {
+                          "type": "string"
+                        },
+                        "k20": {
+                          "type": "string"
+                        },
+                        "k21": {
+                          "type": "string"
+                        },
+                        "k22": {
+                          "type": "string"
+                        },
+                        "k23": {
+                          "type": "string"
+                        },
+                        "k24": {
+                          "type": "string"
+                        },
+                        "k25": {
+                          "type": "string"
+                        },
+                        "k26": {
+                          "type": "string"
+                        },
+                        "k27": {
+                          "type": "string"
+                        },
+                        "k28": {
+                          "type": "string"
+                        },
+                        "k29": {
+                          "type": "string"
+                        },
+                        "k30": {
+                          "type": "string"
+                        },
+                        "k31": {
+                          "type": "string"
+                        },
+                        "k32": {
+                          "type": "string"
+                        },
+                        "k33": {
+                          "type": "string"
+                        },
+                        "k34": {
+                          "type": "string"
+                        },
+                        "k35": {
+                          "type": "string"
+                        },
+                        "k36": {
+                          "type": "string"
+                        },
+                        "k37": {
+                          "type": "string"
+                        },
+                        "k38": {
+                          "type": "string"
+                        },
+                        "k39": {
+                          "type": "string"
+                        },
+                        "k40": {
+                          "type": "string"
+                        },
+                        "k41": {
+                          "type": "string"
+                        },
+                        "k42": {
+                          "type": "string"
+                        },
+                        "k43": {
+                          "type": "string"
+                        },
+                        "k44": {
+                          "type": "string"
+                        },
+                        "k45": {
+                          "type": "string"
+                        },
+                        "k46": {
+                          "type": "string"
+                        },
+                        "k47": {
+                          "type": "string"
+                        },
+                        "k48": {
+                          "type": "string"
+                        },
+                        "k49": {
+                          "type": "string"
+                        },
+                        "k50": {
+                          "type": "string"
+                        },
+                        "k51": {
+                          "type": "string"
+                        },
+                        "k52": {
+                          "type": "string"
+                        },
+                        "k53": {
+                          "type": "string"
+                        },
+                        "k54": {
+                          "type": "string"
+                        },
+                        "k55": {
+                          "type": "string"
+                        },
+                        "k56": {
+                          "type": "string"
+                        },
+                        "k57": {
+                          "type": "string"
+                        },
+                        "k58": {
+                          "type": "string"
+                        },
+                        "k59": {
+                          "type": "string"
+                        },
+                        "k60": {
+                          "type": "string"
+                        },
+                        "k61": {
+                          "type": "string"
+                        },
+                        "k62": {
+                          "type": "string"
+                        },
+                        "k63": {
+                          "type": "string"
+                        },
+                        "k64": {
+                          "type": "string"
+                        },
+                        "k65": {
+                          "type": "string"
+                        },
+                        "k66": {
+                          "type": "string"
+                        },
+                        "k67": {
+                          "type": "string"
+                        },
+                        "k68": {
+                          "type": "string"
+                        },
+                        "k69": {
+                          "type": "string"
+                        },
+                        "k70": {
+                          "type": "string"
+                        },
+                        "k71": {
+                          "type": "string"
+                        },
+                        "k72": {
+                          "type": "string"
+                        },
+                        "k73": {
+                          "type": "string"
+                        },
+                        "k74": {
+                          "type": "string"
+                        },
+                        "k75": {
+                          "type": "string"
+                        },
+                        "k76": {
+                          "type": "string"
+                        },
+                        "k77": {
+                          "type": "string"
+                        },
+                        "k78": {
+                          "type": "string"
+                        },
+                        "k79": {
+                          "type": "string"
+                        },
+                        "k80": {
+                          "type": "string"
+                        },
+                        "k81": {
+                          "type": "string"
+                        },
+                        "k82": {
+                          "type": "string"
+                        },
+                        "k83": {
+                          "type": "string"
+                        },
+                        "k84": {
+                          "type": "string"
+                        },
+                        "k85": {
+                          "type": "string"
+                        },
+                        "k86": {
+                          "type": "string"
+                        },
+                        "k87": {
+                          "type": "string"
+                        },
+                        "k88": {
+                          "type": "string"
+                        },
+                        "k89": {
+                          "type": "string"
+                        },
+                        "k90": {
+                          "type": "string"
+                        },
+                        "k91": {
+                          "type": "string"
+                        },
+                        "k92": {
+                          "type": "string"
+                        },
+                        "k93": {
+                          "type": "string"
+                        },
+                        "k94": {
+                          "type": "string"
+                        },
+                        "k95": {
+                          "type": "string"
+                        },
+                        "k96": {
+                          "type": "string"
+                        },
+                        "k97": {
+                          "type": "string"
+                        },
+                        "k98": {
+                          "type": "string"
+                        },
+                        "k99": {
+                          "type": "string"
+                        }
+                      },
+                      "$defs": {
+                        "e": {
+                          "$ref": ""
+                        }
+                      }
+                    },
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "properties": {
+                        "k0": {
+                          "type": "string"
+                        },
+                        "k1": {
+                          "type": "string"
+                        },
+                        "k2": {
+                          "type": "string"
+                        },
+                        "k3": {
+                          "type": "string"
+                        },
+                        "k4": {
+                          "type": "string"
+                        },
+                        "k5": {
+                          "type": "string"
+                        },
+                        "k6": {
+                          "type": "string"
+                        },
+                        "k7": {
+                          "type": "string"
+                        },
+                        "k8": {
+                          "type": "string"
+                        },
+                        "k9": {
+                          "type": "string"
+                        },
+                        "k10": {
+                          "type": "string"
+                        },
+                        "k11": {
+                          "type": "string"
+                        },
+                        "k12": {
+                          "type": "string"
+                        },
+                        "k13": {
+                          "type": "string"
+                        },
+                        "k14": {
+                          "type": "string"
+                        },
+                        "k15": {
+                          "type": "string"
+                        },
+                        "k16": {
+                          "type": "string"
+                        },
+                        "k17": {
+                          "type": "string"
+                        },
+                        "k18": {
+                          "type": "string"
+                        },
+                        "k19": {
+                          "type": "string"
+                        },
+                        "k20": {
+                          "type": "string"
+                        },
+                        "k21": {
+                          "type": "string"
+                        },
+                        "k22": {
+                          "type": "string"
+                        },
+                        "k23": {
+                          "type": "string"
+                        },
+                        "k24": {
+                          "type": "string"
+                        },
+                        "k25": {
+                          "type": "string"
+                        },
+                        "k26": {
+                          "type": "string"
+                        },
+                        "k27": {
+                          "type": "string"
+                        },
+                        "k28": {
+                          "type": "string"
+                        },
+                        "k29": {
+                          "type": "string"
+                        },
+                        "k30": {
+                          "type": "string"
+                        },
+                        "k31": {
+                          "type": "string"
+                        },
+                        "k32": {
+                          "type": "string"
+                        },
+                        "k33": {
+                          "type": "string"
+                        },
+                        "k34": {
+                          "type": "string"
+                        },
+                        "k35": {
+                          "type": "string"
+                        },
+                        "k36": {
+                          "type": "string"
+                        },
+                        "k37": {
+                          "type": "string"
+                        },
+                        "k38": {
+                          "type": "string"
+                        },
+                        "k39": {
+                          "type": "string"
+                        },
+                        "k40": {
+                          "type": "string"
+                        },
+                        "k41": {
+                          "type": "string"
+                        },
+                        "k42": {
+                          "type": "string"
+                        },
+                        "k43": {
+                          "type": "string"
+                        },
+                        "k44": {
+                          "type": "string"
+                        },
+                        "k45": {
+                          "type": "string"
+                        },
+                        "k46": {
+                          "type": "string"
+                        },
+                        "k47": {
+                          "type": "string"
+                        },
+                        "k48": {
+                          "type": "string"
+                        },
+                        "k49": {
+                          "type": "string"
+                        },
+                        "k50": {
+                          "type": "string"
+                        },
+                        "k51": {
+                          "type": "string"
+                        },
+                        "k52": {
+                          "type": "string"
+                        },
+                        "k53": {
+                          "type": "string"
+                        },
+                        "k54": {
+                          "type": "string"
+                        },
+                        "k55": {
+                          "type": "string"
+                        },
+                        "k56": {
+                          "type": "string"
+                        },
+                        "k57": {
+                          "type": "string"
+                        },
+                        "k58": {
+                          "type": "string"
+                        },
+                        "k59": {
+                          "type": "string"
+                        },
+                        "k60": {
+                          "type": "string"
+                        },
+                        "k61": {
+                          "type": "string"
+                        },
+                        "k62": {
+                          "type": "string"
+                        },
+                        "k63": {
+                          "type": "string"
+                        },
+                        "k64": {
+                          "type": "string"
+                        },
+                        "k65": {
+                          "type": "string"
+                        },
+                        "k66": {
+                          "type": "string"
+                        },
+                        "k67": {
+                          "type": "string"
+                        },
+                        "k68": {
+                          "type": "string"
+                        },
+                        "k69": {
+                          "type": "string"
+                        },
+                        "k70": {
+                          "type": "string"
+                        },
+                        "k71": {
+                          "type": "string"
+                        },
+                        "k72": {
+                          "type": "string"
+                        },
+                        "k73": {
+                          "type": "string"
+                        },
+                        "k74": {
+                          "type": "string"
+                        },
+                        "k75": {
+                          "type": "string"
+                        },
+                        "k76": {
+                          "type": "string"
+                        },
+                        "k77": {
+                          "type": "string"
+                        },
+                        "k78": {
+                          "type": "string"
+                        },
+                        "k79": {
+                          "type": "string"
+                        },
+                        "k80": {
+                          "type": "string"
+                        },
+                        "k81": {
+                          "type": "string"
+                        },
+                        "k82": {
+                          "type": "string"
+                        },
+                        "k83": {
+                          "type": "string"
+                        },
+                        "k84": {
+                          "type": "string"
+                        },
+                        "k85": {
+                          "type": "string"
+                        },
+                        "k86": {
+                          "type": "string"
+                        },
+                        "k87": {
+                          "type": "string"
+                        },
+                        "k88": {
+                          "type": "string"
+                        },
+                        "k89": {
+                          "type": "string"
+                        },
+                        "k90": {
+                          "type": "string"
+                        },
+                        "k91": {
+                          "type": "string"
+                        },
+                        "k92": {
+                          "type": "string"
+                        },
+                        "k93": {
+                          "type": "string"
+                        },
+                        "k94": {
+                          "type": "string"
+                        },
+                        "k95": {
+                          "type": "string"
+                        },
+                        "k96": {
+                          "type": "string"
+                        },
+                        "k97": {
+                          "type": "string"
+                        },
+                        "k98": {
+                          "type": "string"
+                        },
+                        "k99": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "a0"
+                },
+                "returns": "{\"p\": {}}",
+                "structured_content": {
+                  "p": {}
+                }
+              },
+              {
+                "name": "a_recursive_reference_naming_a_wide_resource_in_doubling_scopes",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "a0": {
+                      "$id": "https://schemas.invalid/a0",
+                      "allOf": [
+                        {
+                          "$ref": "a1"
+                        },
+                        {
+                          "$ref": "b1"
+                        }
+                      ]
+                    },
+                    "b0": {
+                      "$id": "https://schemas.invalid/b0",
+                      "allOf": [
+                        {
+                          "$ref": "a1"
+                        },
+                        {
+                          "$ref": "b1"
+                        }
+                      ]
+                    },
+                    "a1": {
+                      "$id": "https://schemas.invalid/a1",
+                      "allOf": [
+                        {
+                          "$ref": "a2"
+                        },
+                        {
+                          "$ref": "b2"
+                        }
+                      ]
+                    },
+                    "b1": {
+                      "$id": "https://schemas.invalid/b1",
+                      "allOf": [
+                        {
+                          "$ref": "a2"
+                        },
+                        {
+                          "$ref": "b2"
+                        }
+                      ]
+                    },
+                    "a2": {
+                      "$id": "https://schemas.invalid/a2",
+                      "allOf": [
+                        {
+                          "$ref": "a3"
+                        },
+                        {
+                          "$ref": "b3"
+                        }
+                      ]
+                    },
+                    "b2": {
+                      "$id": "https://schemas.invalid/b2",
+                      "allOf": [
+                        {
+                          "$ref": "a3"
+                        },
+                        {
+                          "$ref": "b3"
+                        }
+                      ]
+                    },
+                    "a3": {
+                      "$id": "https://schemas.invalid/a3",
+                      "allOf": [
+                        {
+                          "$ref": "a4"
+                        },
+                        {
+                          "$ref": "b4"
+                        }
+                      ]
+                    },
+                    "b3": {
+                      "$id": "https://schemas.invalid/b3",
+                      "allOf": [
+                        {
+                          "$ref": "a4"
+                        },
+                        {
+                          "$ref": "b4"
+                        }
+                      ]
+                    },
+                    "a4": {
+                      "$id": "https://schemas.invalid/a4",
+                      "allOf": [
+                        {
+                          "$ref": "a5"
+                        },
+                        {
+                          "$ref": "b5"
+                        }
+                      ]
+                    },
+                    "b4": {
+                      "$id": "https://schemas.invalid/b4",
+                      "allOf": [
+                        {
+                          "$ref": "a5"
+                        },
+                        {
+                          "$ref": "b5"
+                        }
+                      ]
+                    },
+                    "a5": {
+                      "$id": "https://schemas.invalid/a5",
+                      "allOf": [
+                        {
+                          "$ref": "a6"
+                        },
+                        {
+                          "$ref": "b6"
+                        }
+                      ]
+                    },
+                    "b5": {
+                      "$id": "https://schemas.invalid/b5",
+                      "allOf": [
+                        {
+                          "$ref": "a6"
+                        },
+                        {
+                          "$ref": "b6"
+                        }
+                      ]
+                    },
+                    "a6": {
+                      "$id": "https://schemas.invalid/a6",
+                      "properties": {
+                        "p": {
+                          "$ref": "https://schemas.invalid/s#/$defs/e"
+                        }
+                      }
+                    },
+                    "b6": {
+                      "$id": "https://schemas.invalid/b6",
+                      "properties": {
+                        "p": {
+                          "$ref": "https://schemas.invalid/s#/$defs/e"
+                        }
+                      }
+                    },
+                    "s": {
+                      "$id": "https://schemas.invalid/s",
+                      "properties": {
+                        "k0": {
+                          "type": "string"
+                        },
+                        "k1": {
+                          "type": "string"
+                        },
+                        "k2": {
+                          "type": "string"
+                        },
+                        "k3": {
+                          "type": "string"
+                        },
+                        "k4": {
+                          "type": "string"
+                        },
+                        "k5": {
+                          "type": "string"
+                        },
+                        "k6": {
+                          "type": "string"
+                        },
+                        "k7": {
+                          "type": "string"
+                        },
+                        "k8": {
+                          "type": "string"
+                        },
+                        "k9": {
+                          "type": "string"
+                        },
+                        "k10": {
+                          "type": "string"
+                        },
+                        "k11": {
+                          "type": "string"
+                        },
+                        "k12": {
+                          "type": "string"
+                        },
+                        "k13": {
+                          "type": "string"
+                        },
+                        "k14": {
+                          "type": "string"
+                        },
+                        "k15": {
+                          "type": "string"
+                        },
+                        "k16": {
+                          "type": "string"
+                        },
+                        "k17": {
+                          "type": "string"
+                        },
+                        "k18": {
+                          "type": "string"
+                        },
+                        "k19": {
+                          "type": "string"
+                        },
+                        "k20": {
+                          "type": "string"
+                        },
+                        "k21": {
+                          "type": "string"
+                        },
+                        "k22": {
+                          "type": "string"
+                        },
+                        "k23": {
+                          "type": "string"
+                        },
+                        "k24": {
+                          "type": "string"
+                        },
+                        "k25": {
+                          "type": "string"
+                        },
+                        "k26": {
+                          "type": "string"
+                        },
+                        "k27": {
+                          "type": "string"
+                        },
+                        "k28": {
+                          "type": "string"
+                        },
+                        "k29": {
+                          "type": "string"
+                        },
+                        "k30": {
+                          "type": "string"
+                        },
+                        "k31": {
+                          "type": "string"
+                        },
+                        "k32": {
+                          "type": "string"
+                        },
+                        "k33": {
+                          "type": "string"
+                        },
+                        "k34": {
+                          "type": "string"
+                        },
+                        "k35": {
+                          "type": "string"
+                        },
+                        "k36": {
+                          "type": "string"
+                        },
+                        "k37": {
+                          "type": "string"
+                        },
+                        "k38": {
+                          "type": "string"
+                        },
+                        "k39": {
+                          "type": "string"
+                        },
+                        "k40": {
+                          "type": "string"
+                        },
+                        "k41": {
+                          "type": "string"
+                        },
+                        "k42": {
+                          "type": "string"
+                        },
+                        "k43": {
+                          "type": "string"
+                        },
+                        "k44": {
+                          "type": "string"
+                        },
+                        "k45": {
+                          "type": "string"
+                        },
+                        "k46": {
+                          "type": "string"
+                        },
+                        "k47": {
+                          "type": "string"
+                        },
+                        "k48": {
+                          "type": "string"
+                        },
+                        "k49": {
+                          "type": "string"
+                        },
+                        "k50": {
+                          "type": "string"
+                        },
+                        "k51": {
+                          "type": "string"
+                        },
+                        "k52": {
+                          "type": "string"
+                        },
+                        "k53": {
+                          "type": "string"
+                        },
+                        "k54": {
+                          "type": "string"
+                        },
+                        "k55": {
+                          "type": "string"
+                        },
+                        "k56": {
+                          "type": "string"
+                        },
+                        "k57": {
+                          "type": "string"
+                        },
+                        "k58": {
+                          "type": "string"
+                        },
+                        "k59": {
+                          "type": "string"
+                        },
+                        "k60": {
+                          "type": "string"
+                        },
+                        "k61": {
+                          "type": "string"
+                        },
+                        "k62": {
+                          "type": "string"
+                        },
+                        "k63": {
+                          "type": "string"
+                        },
+                        "k64": {
+                          "type": "string"
+                        },
+                        "k65": {
+                          "type": "string"
+                        },
+                        "k66": {
+                          "type": "string"
+                        },
+                        "k67": {
+                          "type": "string"
+                        },
+                        "k68": {
+                          "type": "string"
+                        },
+                        "k69": {
+                          "type": "string"
+                        },
+                        "k70": {
+                          "type": "string"
+                        },
+                        "k71": {
+                          "type": "string"
+                        },
+                        "k72": {
+                          "type": "string"
+                        },
+                        "k73": {
+                          "type": "string"
+                        },
+                        "k74": {
+                          "type": "string"
+                        },
+                        "k75": {
+                          "type": "string"
+                        },
+                        "k76": {
+                          "type": "string"
+                        },
+                        "k77": {
+                          "type": "string"
+                        },
+                        "k78": {
+                          "type": "string"
+                        },
+                        "k79": {
+                          "type": "string"
+                        },
+                        "k80": {
+                          "type": "string"
+                        },
+                        "k81": {
+                          "type": "string"
+                        },
+                        "k82": {
+                          "type": "string"
+                        },
+                        "k83": {
+                          "type": "string"
+                        },
+                        "k84": {
+                          "type": "string"
+                        },
+                        "k85": {
+                          "type": "string"
+                        },
+                        "k86": {
+                          "type": "string"
+                        },
+                        "k87": {
+                          "type": "string"
+                        },
+                        "k88": {
+                          "type": "string"
+                        },
+                        "k89": {
+                          "type": "string"
+                        },
+                        "k90": {
+                          "type": "string"
+                        },
+                        "k91": {
+                          "type": "string"
+                        },
+                        "k92": {
+                          "type": "string"
+                        },
+                        "k93": {
+                          "type": "string"
+                        },
+                        "k94": {
+                          "type": "string"
+                        },
+                        "k95": {
+                          "type": "string"
+                        },
+                        "k96": {
+                          "type": "string"
+                        },
+                        "k97": {
+                          "type": "string"
+                        },
+                        "k98": {
+                          "type": "string"
+                        },
+                        "k99": {
+                          "type": "string"
+                        }
+                      },
+                      "$defs": {
+                        "e": {
+                          "$recursiveRef": "https://schemas.invalid/r"
+                        }
+                      }
+                    },
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "properties": {
+                        "k0": {
+                          "type": "string"
+                        },
+                        "k1": {
+                          "type": "string"
+                        },
+                        "k2": {
+                          "type": "string"
+                        },
+                        "k3": {
+                          "type": "string"
+                        },
+                        "k4": {
+                          "type": "string"
+                        },
+                        "k5": {
+                          "type": "string"
+                        },
+                        "k6": {
+                          "type": "string"
+                        },
+                        "k7": {
+                          "type": "string"
+                        },
+                        "k8": {
+                          "type": "string"
+                        },
+                        "k9": {
+                          "type": "string"
+                        },
+                        "k10": {
+                          "type": "string"
+                        },
+                        "k11": {
+                          "type": "string"
+                        },
+                        "k12": {
+                          "type": "string"
+                        },
+                        "k13": {
+                          "type": "string"
+                        },
+                        "k14": {
+                          "type": "string"
+                        },
+                        "k15": {
+                          "type": "string"
+                        },
+                        "k16": {
+                          "type": "string"
+                        },
+                        "k17": {
+                          "type": "string"
+                        },
+                        "k18": {
+                          "type": "string"
+                        },
+                        "k19": {
+                          "type": "string"
+                        },
+                        "k20": {
+                          "type": "string"
+                        },
+                        "k21": {
+                          "type": "string"
+                        },
+                        "k22": {
+                          "type": "string"
+                        },
+                        "k23": {
+                          "type": "string"
+                        },
+                        "k24": {
+                          "type": "string"
+                        },
+                        "k25": {
+                          "type": "string"
+                        },
+                        "k26": {
+                          "type": "string"
+                        },
+                        "k27": {
+                          "type": "string"
+                        },
+                        "k28": {
+                          "type": "string"
+                        },
+                        "k29": {
+                          "type": "string"
+                        },
+                        "k30": {
+                          "type": "string"
+                        },
+                        "k31": {
+                          "type": "string"
+                        },
+                        "k32": {
+                          "type": "string"
+                        },
+                        "k33": {
+                          "type": "string"
+                        },
+                        "k34": {
+                          "type": "string"
+                        },
+                        "k35": {
+                          "type": "string"
+                        },
+                        "k36": {
+                          "type": "string"
+                        },
+                        "k37": {
+                          "type": "string"
+                        },
+                        "k38": {
+                          "type": "string"
+                        },
+                        "k39": {
+                          "type": "string"
+                        },
+                        "k40": {
+                          "type": "string"
+                        },
+                        "k41": {
+                          "type": "string"
+                        },
+                        "k42": {
+                          "type": "string"
+                        },
+                        "k43": {
+                          "type": "string"
+                        },
+                        "k44": {
+                          "type": "string"
+                        },
+                        "k45": {
+                          "type": "string"
+                        },
+                        "k46": {
+                          "type": "string"
+                        },
+                        "k47": {
+                          "type": "string"
+                        },
+                        "k48": {
+                          "type": "string"
+                        },
+                        "k49": {
+                          "type": "string"
+                        },
+                        "k50": {
+                          "type": "string"
+                        },
+                        "k51": {
+                          "type": "string"
+                        },
+                        "k52": {
+                          "type": "string"
+                        },
+                        "k53": {
+                          "type": "string"
+                        },
+                        "k54": {
+                          "type": "string"
+                        },
+                        "k55": {
+                          "type": "string"
+                        },
+                        "k56": {
+                          "type": "string"
+                        },
+                        "k57": {
+                          "type": "string"
+                        },
+                        "k58": {
+                          "type": "string"
+                        },
+                        "k59": {
+                          "type": "string"
+                        },
+                        "k60": {
+                          "type": "string"
+                        },
+                        "k61": {
+                          "type": "string"
+                        },
+                        "k62": {
+                          "type": "string"
+                        },
+                        "k63": {
+                          "type": "string"
+                        },
+                        "k64": {
+                          "type": "string"
+                        },
+                        "k65": {
+                          "type": "string"
+                        },
+                        "k66": {
+                          "type": "string"
+                        },
+                        "k67": {
+                          "type": "string"
+                        },
+                        "k68": {
+                          "type": "string"
+                        },
+                        "k69": {
+                          "type": "string"
+                        },
+                        "k70": {
+                          "type": "string"
+                        },
+                        "k71": {
+                          "type": "string"
+                        },
+                        "k72": {
+                          "type": "string"
+                        },
+                        "k73": {
+                          "type": "string"
+                        },
+                        "k74": {
+                          "type": "string"
+                        },
+                        "k75": {
+                          "type": "string"
+                        },
+                        "k76": {
+                          "type": "string"
+                        },
+                        "k77": {
+                          "type": "string"
+                        },
+                        "k78": {
+                          "type": "string"
+                        },
+                        "k79": {
+                          "type": "string"
+                        },
+                        "k80": {
+                          "type": "string"
+                        },
+                        "k81": {
+                          "type": "string"
+                        },
+                        "k82": {
+                          "type": "string"
+                        },
+                        "k83": {
+                          "type": "string"
+                        },
+                        "k84": {
+                          "type": "string"
+                        },
+                        "k85": {
+                          "type": "string"
+                        },
+                        "k86": {
+                          "type": "string"
+                        },
+                        "k87": {
+                          "type": "string"
+                        },
+                        "k88": {
+                          "type": "string"
+                        },
+                        "k89": {
+                          "type": "string"
+                        },
+                        "k90": {
+                          "type": "string"
+                        },
+                        "k91": {
+                          "type": "string"
+                        },
+                        "k92": {
+                          "type": "string"
+                        },
+                        "k93": {
+                          "type": "string"
+                        },
+                        "k94": {
+                          "type": "string"
+                        },
+                        "k95": {
+                          "type": "string"
+                        },
+                        "k96": {
+                          "type": "string"
+                        },
+                        "k97": {
+                          "type": "string"
+                        },
+                        "k98": {
+                          "type": "string"
+                        },
+                        "k99": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "a0",
+                  "$schema": "https://json-schema.org/draft/2019-09/schema"
+                },
+                "returns": "{\"p\": {}}",
+                "structured_content": {
+                  "p": {}
+                }
+              },
+              {
+                "name": "a_small_target_in_doubling_scopes",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "a0": {
+                      "$id": "https://schemas.invalid/a0",
+                      "allOf": [
+                        {
+                          "$ref": "a1"
+                        },
+                        {
+                          "$ref": "b1"
+                        }
+                      ]
+                    },
+                    "b0": {
+                      "$id": "https://schemas.invalid/b0",
+                      "allOf": [
+                        {
+                          "$ref": "a1"
+                        },
+                        {
+                          "$ref": "b1"
+                        }
+                      ]
+                    },
+                    "a1": {
+                      "$id": "https://schemas.invalid/a1",
+                      "allOf": [
+                        {
+                          "$ref": "a2"
+                        },
+                        {
+                          "$ref": "b2"
+                        }
+                      ]
+                    },
+                    "b1": {
+                      "$id": "https://schemas.invalid/b1",
+                      "allOf": [
+                        {
+                          "$ref": "a2"
+                        },
+                        {
+                          "$ref": "b2"
+                        }
+                      ]
+                    },
+                    "a2": {
+                      "$id": "https://schemas.invalid/a2",
+                      "allOf": [
+                        {
+                          "$ref": "a3"
+                        },
+                        {
+                          "$ref": "b3"
+                        }
+                      ]
+                    },
+                    "b2": {
+                      "$id": "https://schemas.invalid/b2",
+                      "allOf": [
+                        {
+                          "$ref": "a3"
+                        },
+                        {
+                          "$ref": "b3"
+                        }
+                      ]
+                    },
+                    "a3": {
+                      "$id": "https://schemas.invalid/a3",
+                      "allOf": [
+                        {
+                          "$ref": "a4"
+                        },
+                        {
+                          "$ref": "b4"
+                        }
+                      ]
+                    },
+                    "b3": {
+                      "$id": "https://schemas.invalid/b3",
+                      "allOf": [
+                        {
+                          "$ref": "a4"
+                        },
+                        {
+                          "$ref": "b4"
+                        }
+                      ]
+                    },
+                    "a4": {
+                      "$id": "https://schemas.invalid/a4",
+                      "allOf": [
+                        {
+                          "$ref": "a5"
+                        },
+                        {
+                          "$ref": "b5"
+                        }
+                      ]
+                    },
+                    "b4": {
+                      "$id": "https://schemas.invalid/b4",
+                      "allOf": [
+                        {
+                          "$ref": "a5"
+                        },
+                        {
+                          "$ref": "b5"
+                        }
+                      ]
+                    },
+                    "a5": {
+                      "$id": "https://schemas.invalid/a5",
+                      "allOf": [
+                        {
+                          "$ref": "a6"
+                        },
+                        {
+                          "$ref": "b6"
+                        }
+                      ]
+                    },
+                    "b5": {
+                      "$id": "https://schemas.invalid/b5",
+                      "allOf": [
+                        {
+                          "$ref": "a6"
+                        },
+                        {
+                          "$ref": "b6"
+                        }
+                      ]
+                    },
+                    "a6": {
+                      "$id": "https://schemas.invalid/a6",
+                      "allOf": [
+                        {
+                          "$ref": "a7"
+                        },
+                        {
+                          "$ref": "b7"
+                        }
+                      ]
+                    },
+                    "b6": {
+                      "$id": "https://schemas.invalid/b6",
+                      "allOf": [
+                        {
+                          "$ref": "a7"
+                        },
+                        {
+                          "$ref": "b7"
+                        }
+                      ]
+                    },
+                    "a7": {
+                      "$id": "https://schemas.invalid/a7",
+                      "properties": {
+                        "p": {
+                          "$ref": "https://schemas.invalid/s#/$defs/e"
+                        }
+                      }
+                    },
+                    "b7": {
+                      "$id": "https://schemas.invalid/b7",
+                      "properties": {
+                        "p": {
+                          "$ref": "https://schemas.invalid/s#/$defs/e"
+                        }
+                      }
+                    },
+                    "s": {
+                      "$id": "https://schemas.invalid/s",
+                      "properties": {
+                        "k0": {
+                          "type": "string"
+                        },
+                        "k1": {
+                          "type": "string"
+                        },
+                        "k2": {
+                          "type": "string"
+                        },
+                        "k3": {
+                          "type": "string"
+                        },
+                        "k4": {
+                          "type": "string"
+                        },
+                        "k5": {
+                          "type": "string"
+                        },
+                        "k6": {
+                          "type": "string"
+                        },
+                        "k7": {
+                          "type": "string"
+                        },
+                        "k8": {
+                          "type": "string"
+                        },
+                        "k9": {
+                          "type": "string"
+                        },
+                        "k10": {
+                          "type": "string"
+                        },
+                        "k11": {
+                          "type": "string"
+                        },
+                        "k12": {
+                          "type": "string"
+                        },
+                        "k13": {
+                          "type": "string"
+                        },
+                        "k14": {
+                          "type": "string"
+                        },
+                        "k15": {
+                          "type": "string"
+                        },
+                        "k16": {
+                          "type": "string"
+                        },
+                        "k17": {
+                          "type": "string"
+                        },
+                        "k18": {
+                          "type": "string"
+                        },
+                        "k19": {
+                          "type": "string"
+                        },
+                        "k20": {
+                          "type": "string"
+                        },
+                        "k21": {
+                          "type": "string"
+                        },
+                        "k22": {
+                          "type": "string"
+                        },
+                        "k23": {
+                          "type": "string"
+                        },
+                        "k24": {
+                          "type": "string"
+                        },
+                        "k25": {
+                          "type": "string"
+                        },
+                        "k26": {
+                          "type": "string"
+                        },
+                        "k27": {
+                          "type": "string"
+                        },
+                        "k28": {
+                          "type": "string"
+                        },
+                        "k29": {
+                          "type": "string"
+                        },
+                        "k30": {
+                          "type": "string"
+                        },
+                        "k31": {
+                          "type": "string"
+                        },
+                        "k32": {
+                          "type": "string"
+                        },
+                        "k33": {
+                          "type": "string"
+                        },
+                        "k34": {
+                          "type": "string"
+                        },
+                        "k35": {
+                          "type": "string"
+                        },
+                        "k36": {
+                          "type": "string"
+                        },
+                        "k37": {
+                          "type": "string"
+                        },
+                        "k38": {
+                          "type": "string"
+                        },
+                        "k39": {
+                          "type": "string"
+                        },
+                        "k40": {
+                          "type": "string"
+                        },
+                        "k41": {
+                          "type": "string"
+                        },
+                        "k42": {
+                          "type": "string"
+                        },
+                        "k43": {
+                          "type": "string"
+                        },
+                        "k44": {
+                          "type": "string"
+                        },
+                        "k45": {
+                          "type": "string"
+                        },
+                        "k46": {
+                          "type": "string"
+                        },
+                        "k47": {
+                          "type": "string"
+                        },
+                        "k48": {
+                          "type": "string"
+                        },
+                        "k49": {
+                          "type": "string"
+                        },
+                        "k50": {
+                          "type": "string"
+                        },
+                        "k51": {
+                          "type": "string"
+                        },
+                        "k52": {
+                          "type": "string"
+                        },
+                        "k53": {
+                          "type": "string"
+                        },
+                        "k54": {
+                          "type": "string"
+                        },
+                        "k55": {
+                          "type": "string"
+                        },
+                        "k56": {
+                          "type": "string"
+                        },
+                        "k57": {
+                          "type": "string"
+                        },
+                        "k58": {
+                          "type": "string"
+                        },
+                        "k59": {
+                          "type": "string"
+                        },
+                        "k60": {
+                          "type": "string"
+                        },
+                        "k61": {
+                          "type": "string"
+                        },
+                        "k62": {
+                          "type": "string"
+                        },
+                        "k63": {
+                          "type": "string"
+                        },
+                        "k64": {
+                          "type": "string"
+                        },
+                        "k65": {
+                          "type": "string"
+                        },
+                        "k66": {
+                          "type": "string"
+                        },
+                        "k67": {
+                          "type": "string"
+                        },
+                        "k68": {
+                          "type": "string"
+                        },
+                        "k69": {
+                          "type": "string"
+                        },
+                        "k70": {
+                          "type": "string"
+                        },
+                        "k71": {
+                          "type": "string"
+                        },
+                        "k72": {
+                          "type": "string"
+                        },
+                        "k73": {
+                          "type": "string"
+                        },
+                        "k74": {
+                          "type": "string"
+                        },
+                        "k75": {
+                          "type": "string"
+                        },
+                        "k76": {
+                          "type": "string"
+                        },
+                        "k77": {
+                          "type": "string"
+                        },
+                        "k78": {
+                          "type": "string"
+                        },
+                        "k79": {
+                          "type": "string"
+                        },
+                        "k80": {
+                          "type": "string"
+                        },
+                        "k81": {
+                          "type": "string"
+                        },
+                        "k82": {
+                          "type": "string"
+                        },
+                        "k83": {
+                          "type": "string"
+                        },
+                        "k84": {
+                          "type": "string"
+                        },
+                        "k85": {
+                          "type": "string"
+                        },
+                        "k86": {
+                          "type": "string"
+                        },
+                        "k87": {
+                          "type": "string"
+                        },
+                        "k88": {
+                          "type": "string"
+                        },
+                        "k89": {
+                          "type": "string"
+                        },
+                        "k90": {
+                          "type": "string"
+                        },
+                        "k91": {
+                          "type": "string"
+                        },
+                        "k92": {
+                          "type": "string"
+                        },
+                        "k93": {
+                          "type": "string"
+                        },
+                        "k94": {
+                          "type": "string"
+                        },
+                        "k95": {
+                          "type": "string"
+                        },
+                        "k96": {
+                          "type": "string"
+                        },
+                        "k97": {
+                          "type": "string"
+                        },
+                        "k98": {
+                          "type": "string"
+                        },
+                        "k99": {
+                          "type": "string"
+                        }
+                      },
+                      "$defs": {
+                        "e": {
+                          "type": "object"
+                        }
+                      }
+                    },
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "properties": {
+                        "k0": {
+                          "type": "string"
+                        },
+                        "k1": {
+                          "type": "string"
+                        },
+                        "k2": {
+                          "type": "string"
+                        },
+                        "k3": {
+                          "type": "string"
+                        },
+                        "k4": {
+                          "type": "string"
+                        },
+                        "k5": {
+                          "type": "string"
+                        },
+                        "k6": {
+                          "type": "string"
+                        },
+                        "k7": {
+                          "type": "string"
+                        },
+                        "k8": {
+                          "type": "string"
+                        },
+                        "k9": {
+                          "type": "string"
+                        },
+                        "k10": {
+                          "type": "string"
+                        },
+                        "k11": {
+                          "type": "string"
+                        },
+                        "k12": {
+                          "type": "string"
+                        },
+                        "k13": {
+                          "type": "string"
+                        },
+                        "k14": {
+                          "type": "string"
+                        },
+                        "k15": {
+                          "type": "string"
+                        },
+                        "k16": {
+                          "type": "string"
+                        },
+                        "k17": {
+                          "type": "string"
+                        },
+                        "k18": {
+                          "type": "string"
+                        },
+                        "k19": {
+                          "type": "string"
+                        },
+                        "k20": {
+                          "type": "string"
+                        },
+                        "k21": {
+                          "type": "string"
+                        },
+                        "k22": {
+                          "type": "string"
+                        },
+                        "k23": {
+                          "type": "string"
+                        },
+                        "k24": {
+                          "type": "string"
+                        },
+                        "k25": {
+                          "type": "string"
+                        },
+                        "k26": {
+                          "type": "string"
+                        },
+                        "k27": {
+                          "type": "string"
+                        },
+                        "k28": {
+                          "type": "string"
+                        },
+                        "k29": {
+                          "type": "string"
+                        },
+                        "k30": {
+                          "type": "string"
+                        },
+                        "k31": {
+                          "type": "string"
+                        },
+                        "k32": {
+                          "type": "string"
+                        },
+                        "k33": {
+                          "type": "string"
+                        },
+                        "k34": {
+                          "type": "string"
+                        },
+                        "k35": {
+                          "type": "string"
+                        },
+                        "k36": {
+                          "type": "string"
+                        },
+                        "k37": {
+                          "type": "string"
+                        },
+                        "k38": {
+                          "type": "string"
+                        },
+                        "k39": {
+                          "type": "string"
+                        },
+                        "k40": {
+                          "type": "string"
+                        },
+                        "k41": {
+                          "type": "string"
+                        },
+                        "k42": {
+                          "type": "string"
+                        },
+                        "k43": {
+                          "type": "string"
+                        },
+                        "k44": {
+                          "type": "string"
+                        },
+                        "k45": {
+                          "type": "string"
+                        },
+                        "k46": {
+                          "type": "string"
+                        },
+                        "k47": {
+                          "type": "string"
+                        },
+                        "k48": {
+                          "type": "string"
+                        },
+                        "k49": {
+                          "type": "string"
+                        },
+                        "k50": {
+                          "type": "string"
+                        },
+                        "k51": {
+                          "type": "string"
+                        },
+                        "k52": {
+                          "type": "string"
+                        },
+                        "k53": {
+                          "type": "string"
+                        },
+                        "k54": {
+                          "type": "string"
+                        },
+                        "k55": {
+                          "type": "string"
+                        },
+                        "k56": {
+                          "type": "string"
+                        },
+                        "k57": {
+                          "type": "string"
+                        },
+                        "k58": {
+                          "type": "string"
+                        },
+                        "k59": {
+                          "type": "string"
+                        },
+                        "k60": {
+                          "type": "string"
+                        },
+                        "k61": {
+                          "type": "string"
+                        },
+                        "k62": {
+                          "type": "string"
+                        },
+                        "k63": {
+                          "type": "string"
+                        },
+                        "k64": {
+                          "type": "string"
+                        },
+                        "k65": {
+                          "type": "string"
+                        },
+                        "k66": {
+                          "type": "string"
+                        },
+                        "k67": {
+                          "type": "string"
+                        },
+                        "k68": {
+                          "type": "string"
+                        },
+                        "k69": {
+                          "type": "string"
+                        },
+                        "k70": {
+                          "type": "string"
+                        },
+                        "k71": {
+                          "type": "string"
+                        },
+                        "k72": {
+                          "type": "string"
+                        },
+                        "k73": {
+                          "type": "string"
+                        },
+                        "k74": {
+                          "type": "string"
+                        },
+                        "k75": {
+                          "type": "string"
+                        },
+                        "k76": {
+                          "type": "string"
+                        },
+                        "k77": {
+                          "type": "string"
+                        },
+                        "k78": {
+                          "type": "string"
+                        },
+                        "k79": {
+                          "type": "string"
+                        },
+                        "k80": {
+                          "type": "string"
+                        },
+                        "k81": {
+                          "type": "string"
+                        },
+                        "k82": {
+                          "type": "string"
+                        },
+                        "k83": {
+                          "type": "string"
+                        },
+                        "k84": {
+                          "type": "string"
+                        },
+                        "k85": {
+                          "type": "string"
+                        },
+                        "k86": {
+                          "type": "string"
+                        },
+                        "k87": {
+                          "type": "string"
+                        },
+                        "k88": {
+                          "type": "string"
+                        },
+                        "k89": {
+                          "type": "string"
+                        },
+                        "k90": {
+                          "type": "string"
+                        },
+                        "k91": {
+                          "type": "string"
+                        },
+                        "k92": {
+                          "type": "string"
+                        },
+                        "k93": {
+                          "type": "string"
+                        },
+                        "k94": {
+                          "type": "string"
+                        },
+                        "k95": {
+                          "type": "string"
+                        },
+                        "k96": {
+                          "type": "string"
+                        },
+                        "k97": {
+                          "type": "string"
+                        },
+                        "k98": {
+                          "type": "string"
+                        },
+                        "k99": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "a0"
+                },
+                "returns": "{\"p\": {}}",
+                "structured_content": {
+                  "p": {}
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "an_empty_reference_to_a_wide_root_in_doubling_scopes",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_recursive_reference_naming_a_wide_resource_in_doubling_scopes",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_small_target_in_doubling_scopes",
+              "is_error": false,
+              "content": "{\"p\": {}}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
