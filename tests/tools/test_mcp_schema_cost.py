@@ -7,6 +7,7 @@ pair lands on the bound exactly. What a check of a result may spend is in
 
 from __future__ import annotations
 
+import json
 from types import SimpleNamespace
 from typing import Any
 
@@ -325,6 +326,26 @@ def _named_through_the_root(x: dict[str, Any]) -> dict[str, Any]:
     return {"$id": _uri("root"), "$ref": "a", "$defs": {"a": resource, "t": t}}
 
 
+def _rooted(written: dict[str, Any], dialect: str | None = None) -> dict[str, Any]:
+    """Two levels of resources two by two, a2 and b2 each naming e by a
+    pointer into resource s, e writing *written*; r a resource of two
+    properties, s's root."""
+    schema = _holding({"properties": {"p": {"$ref": _uri("s") + "#/$defs/e"}}})
+    schema["$defs"]["s"] = {
+        "$id": _uri("s"),
+        "properties": {"q": {"type": "string"}, "t": {"type": "string"}},
+        "$defs": {"e": written},
+    }
+    schema["$defs"]["r"] = {
+        "$id": _uri("r"),
+        "properties": {"q": {"type": "string"}, "t": {"type": "string"}},
+    }
+    if dialect is not None:
+        schema["$schema"] = dialect
+    # As a listing parses it: a2 and b2 each holding their own p.
+    return json.loads(json.dumps(schema))
+
+
 def _recursive(named: str, keyword: str = "$recursiveRef") -> dict[str, Any]:
     """A resource r whose root writes *keyword* ``"#"``, the root naming r
     as *named* says."""
@@ -430,6 +451,18 @@ _COMPILES = {
     # root named r by its $id.
     "a-recursive-ref-to-its-resource-named-by-a-pointer": (_recursive("#/$defs/r"), 2),
     "a-recursive-ref-to-its-resource-named-by-its-id": (_recursive("r"), 0),
+    # An empty reference names its resource's root as "#" does, and counts
+    # as it: s, reached from e in each of a2's and b2's scopes.
+    **{
+        f"an-{name}-ref-to-a-root-reached-by-a-pointer": (_rooted({"$ref": written}), 16)
+        for name, written in (("empty", ""), ("anchored", "#"))
+    },
+    # A $recursiveRef naming another subschema compiles what it names too, as
+    # a $ref to it: r beside s, from e in each of a2's and b2's scopes.
+    "a-recursive-ref-naming-another-resource": (
+        _rooted({"$recursiveRef": _uri("r")}, _D2019),
+        25,
+    ),
     # Any other reference naming the subschema writing it compiles nothing.
     **{
         f"a-{keyword.strip('$')}-to-the-subschema-writing-it": (

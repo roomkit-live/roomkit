@@ -305,17 +305,7 @@ class _Reading:
         for keyword, value in contents.items():
             if keyword in self._references:
                 if isinstance(value, str):
-                    named = "#" if keyword == "$recursiveRef" else value
-                    resolved = self._lookup(resolver, named)
-                    target = LEAF
-                    if resolved is not None:
-                        target = self._target(resolved.contents, resolved.resolver)
-                    node.groups.append(self._reference(keyword, value, target))
-                    if target == LEAF:
-                        target = self._held_target(resolved)
-                    step = self._step(keyword, named, contents, resolved, target, resolver)
-                    if step is not None:
-                        node.steps.append(step)
+                    self._fill_reference(node, contents, keyword, value, resolver)
                 continue
             shape = self._applied.get(keyword)
             if shape is None or (keyword in ("then", "else") and "if" not in contents):
@@ -330,6 +320,41 @@ class _Reading:
             if keyword == "if" and not alone:
                 # jsonschema-rs compiles then and else with their if.
                 node.steps.extend(self._branches(contents, resolver))
+
+    def _fill_reference(
+        self, node: Node, contents: dict[str, Any], keyword: str, value: str, resolver: Any
+    ) -> None:
+        """Reads the reference *keyword*, written *value* in *contents*, into
+        *node*: what it reaches in place, and what roomkit-rs's engine
+        compiles of it. That engine is given an empty reference as ``#``,
+        and what a ``$recursiveRef`` other than ``#`` names as a ``$ref``
+        too (roomkit-rs's ``adapted``)."""
+        named = "#" if keyword == "$recursiveRef" or not value else value
+        resolved = self._lookup(resolver, named)
+        target = LEAF
+        if resolved is not None:
+            target = self._target(resolved.contents, resolved.resolver)
+        node.groups.append(self._reference(keyword, value, target))
+        if target == LEAF:
+            target = self._held_target(resolved)
+        step = self._step(keyword, named, contents, resolved, target, resolver)
+        if step is not None:
+            node.steps.append(step)
+        if keyword == "$recursiveRef" and value != "#":
+            self._fill_named(node, contents, value, resolver)
+
+    def _fill_named(self, node: Node, contents: dict[str, Any], value: str, resolver: Any) -> None:
+        """Adds to *node* what the ``$ref`` the engine is given for a
+        ``$recursiveRef`` written *value* compiles."""
+        resolved = self._lookup(resolver, value)
+        target = LEAF
+        if resolved is not None:
+            target = self._target(resolved.contents, resolved.resolver)
+        if target == LEAF:
+            target = self._held_target(resolved)
+        step = self._step("$ref", value, contents, resolved, target, resolver)
+        if step is not None:
+            node.steps.append(step)
 
     def _branches(self, contents: dict[str, Any], resolver: Any) -> Iterator[int]:
         for branch in ("then", "else"):
@@ -348,10 +373,11 @@ class _Reading:
         resolver: Any,
     ) -> Reference | None:
         """The reference *contents* writes as jsonschema-rs compiles it, or
-        ``None`` where it compiles nothing: empty, reaching nothing the
-        schema holds, or a ``$ref`` or ``$dynamicRef`` naming the subschema
-        writing it. A ``$recursiveRef`` naming it is a target of its own,
-        compiled again where a JSON pointer named the subschema."""
+        ``None`` where it compiles nothing: reaching nothing the schema
+        holds, or a ``$ref`` or ``$dynamicRef`` naming the subschema writing
+        it (an empty one is named ``#``). A ``$recursiveRef`` naming it is a
+        target of its own, compiled again where a JSON pointer named the
+        subschema."""
         if not named or target == LEAF:
             return None
         if resolved.contents is contents and keyword != "$recursiveRef":
