@@ -204,6 +204,24 @@ _COUNTS = {
         },
         1,
     ),
+    # A reference into another document resolves there: a $ref to a's n
+    # names a's subschema, though the root declares n too, and comes back
+    # to no gatherer.
+    "a-ref-to-another-document-s-dynamic-anchor-no-cycle": (
+        {
+            "$id": "https://schemas.invalid/root",
+            "$defs": {
+                "a": {
+                    "$id": "https://schemas.invalid/a",
+                    "$defs": {"na": {"$dynamicAnchor": "n"}},
+                }
+            },
+            "$dynamicAnchor": "n",
+            "$ref": "https://schemas.invalid/a#n",
+            "unevaluatedItems": False,
+        },
+        3,
+    ),
 }
 
 
@@ -357,6 +375,16 @@ def _landing_on_the_root(written: dict[str, Any]) -> dict[str, Any]:
     return schema
 
 
+def _dynamic_landing_on_the_root(written: dict[str, Any]) -> dict[str, Any]:
+    """As :func:`_rooted` in 2020-12, the root and r declaring
+    ``$dynamicAnchor: n``: a ``$dynamicRef`` in e naming r's n lands on the
+    root."""
+    schema = _rooted(written, _D2020)
+    schema["$dynamicAnchor"] = "n"
+    schema["$defs"]["r"]["$dynamicAnchor"] = "n"
+    return schema
+
+
 def _recursive(named: str, keyword: str = "$recursiveRef") -> dict[str, Any]:
     """A resource r whose root writes *keyword* ``"#"``, the root naming r
     as *named* says."""
@@ -486,6 +514,37 @@ _COMPILES = {
         _landing_on_the_root({"$recursiveRef": ""}),
         35,
     ),
+    # What it names resolves in that document: c's n, not that of b, the
+    # resource writing the reference.
+    "a-dynamic-ref-naming-another-document-s-anchor": (
+        {
+            "$id": _uri("root"),
+            "$defs": {
+                "b": {
+                    "$id": _uri("b"),
+                    "$defs": {
+                        "na": {"$dynamicAnchor": "n"},
+                        "g": {"allOf": [{"$dynamicRef": _uri("c") + "#n"}]},
+                    },
+                },
+                "c": {
+                    "$id": _uri("c"),
+                    "$defs": {"na": {"$dynamicAnchor": "n"}},
+                },
+            },
+            "properties": {"p": {"$ref": _uri("b") + "#/$defs/g"}},
+        },
+        3,
+    ),
+    # A $dynamicRef naming a document compiles what it names too, as a $ref
+    # with the same value: r, though the reference lands on the root, from e
+    # in each scope.
+    "a-dynamic-ref-naming-a-document-landing-on-the-root": (
+        _dynamic_landing_on_the_root({"$dynamicRef": _uri("r") + "#n"}),
+        48,
+    ),
+    # Where it lands on what it names, that one compile is all.
+    "a-dynamic-ref-naming-a-document": (_rooted({"$dynamicRef": _uri("r")}, _D2020), 16),
     # A meta-schema a dynamic reference names, which the engine's registry
     # retrieves for the $ref it is given, is compiled in each scope, as one a
     # $ref names.
@@ -574,7 +633,8 @@ _COMPILES = {
     ),
     # b's $dynamicRef lands on the outermost declarer of n in the scope, dc
     # in c, not da in a; the root compiled both by a pointer first. dc and
-    # k again: 2; the resources searched and the names bound add 6.
+    # k again: 2; the resources searched and the names bound add 6; what it
+    # names, da, compiles again too, as a $ref to a#n would: 5.
     "a-dynamic-ref-lands-on-the-outermost-declarer": (
         {
             "$id": _uri("root"),
@@ -596,7 +656,7 @@ _COMPILES = {
                 "b": {"$id": "b", "properties": {"s": {"$dynamicRef": "a#n"}}},
             },
         },
-        8,
+        13,
     ),
     # The specification's: the gathering's 4, the anchor name the root's
     # scope binds, and the one tree's landing on the root compares.

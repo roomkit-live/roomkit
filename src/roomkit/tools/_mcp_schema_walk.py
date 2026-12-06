@@ -12,6 +12,10 @@ jsonschema-rs compiles it, and counts:
   written: one target named two ways compiles twice. It compiles the
   subschemas the target applies, in the order the schema writes them, each
   reference as it comes;
+- a ``$recursiveRef`` other than ``#``, and a ``$dynamicRef`` naming a
+  document (its value not starting with ``#``), also compile what they
+  name, as a ``$ref`` written there with the same value does: roomkit-rs's
+  engine is given one;
 - a reference adds the resource it is written in to the scope when it lands
   in another resource or names another document, or when the scope is empty;
   a subschema starting another resource adds the one applying it, unless it

@@ -327,8 +327,9 @@ class _Reading:
         """Reads the reference *keyword*, written *value* in *contents*, into
         *node*: what it reaches in place, and what roomkit-rs's engine
         compiles of it. That engine is given an empty reference as ``#``,
-        and what a ``$recursiveRef`` other than ``#`` names as a ``$ref``
-        too, which it compiles unless empty (roomkit-rs's ``adapted``)."""
+        and what a ``$recursiveRef`` other than ``#`` or a ``$dynamicRef``
+        naming a document names as a ``$ref`` too, which it compiles unless
+        empty (roomkit-rs's ``adapted``)."""
         named = "#" if keyword == "$recursiveRef" or not value else value
         resolved = self._lookup(resolver, named)
         target = LEAF
@@ -340,12 +341,13 @@ class _Reading:
         step = self._step(keyword, named, contents, resolved, target, resolver)
         if step is not None:
             node.steps.append(step)
-        if keyword == "$recursiveRef" and value not in ("#", ""):
+        if _names_too(keyword, value):
             self._fill_named(node, contents, value, resolver)
 
     def _fill_named(self, node: Node, contents: dict[str, Any], value: str, resolver: Any) -> None:
-        """Adds to *node* what the ``$ref`` the engine is given for a
-        ``$recursiveRef`` written *value* compiles."""
+        """Adds to *node* what the ``$ref`` the engine is given for a dynamic
+        reference written *value* compiles: a property no result has holds
+        it, which no gathering reaches."""
         resolved = self._lookup(resolver, value)
         target = LEAF
         if resolved is not None:
@@ -447,10 +449,20 @@ class _Reading:
         Resolved in an empty dynamic scope: ``referencing`` resolves a
         ``$dynamicAnchor``'s name in the scope of the lookups that led to
         *resolver*, for a ``$ref`` too, and jsonschema-rs resolves a ``$ref``
-        where it is written. The walk resolves dynamic references in its own
-        scopes (:mod:`~roomkit.tools._mcp_schema_walk`)."""
+        where it is written. A reference into another document is resolved
+        in two lookups, the document then the fragment: entering the
+        document puts the resource writing the reference in ``referencing``'s
+        scope, where a ``$dynamicAnchor`` of the same name would be found
+        first. The walk resolves dynamic references in its own scopes
+        (:mod:`~roomkit.tools._mcp_schema_walk`)."""
+        document, _, fragment = reference.partition("#")
         try:
-            return self._evolve(resolver, previous=self._unscoped).lookup(reference)
+            resolver = self._evolve(resolver, previous=self._unscoped)
+            if document and fragment:
+                entered = resolver.lookup(document).resolver
+                resolver = self._evolve(entered, previous=self._unscoped)
+                reference = f"#{fragment}"
+            return resolver.lookup(reference)
         except self._misses:
             return None
 
@@ -475,6 +487,16 @@ class _Reading:
                     if isinstance(written, dict):
                         resource = self._specification.create_resource(written)
                         pending.append((written, at.in_subresource(resource)))
+
+
+def _names_too(keyword: str, value: str) -> bool:
+    """Whether roomkit-rs's engine is given what the reference *keyword*,
+    written *value*, names as a ``$ref`` too: a ``$recursiveRef`` other
+    than ``#``, a ``$dynamicRef`` naming a document (its value not starting
+    with ``#``); none empty."""
+    if keyword == "$recursiveRef":
+        return value not in ("#", "")
+    return keyword == "$dynamicRef" and bool(value) and not value.startswith("#")
 
 
 def _held(shape: _Shape, value: Any) -> Iterator[Any]:
