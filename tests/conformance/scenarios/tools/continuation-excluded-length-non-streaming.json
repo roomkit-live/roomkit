@@ -1,12 +1,13 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "tools/continuation-excluded-length-non-streaming",
-  "title": "Excluded length",
+  "title": "A length stop with partial text ends truncated without consulting the continuation policy (non-streaming)",
   "rules": [
     "§6.4",
     "§9.2"
   ],
   "requirements": [
+    "RK-6.4-098",
     "RK-6.4-124",
     "RK-6.4-397",
     "RK-6.7-111"
@@ -105,7 +106,30 @@
       "report": [
         {
           "response": {
-            "loop_end_reason": "completed"
+            "loop_end_reason": "truncated"
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "ws"
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "type": "text",
+            "body": "I will check the run."
+          },
+          "metadata": {
+            "loop_end_reason": "truncated"
           }
         }
       ]

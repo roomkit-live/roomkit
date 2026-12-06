@@ -1,12 +1,13 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "tools/continuation-excluded-length-streaming",
-  "title": "Excluded length",
+  "title": "A length stop with partial text ends truncated without consulting the continuation policy (streaming)",
   "rules": [
     "§6.4",
     "§9.2"
   ],
   "requirements": [
+    "RK-6.4-098",
     "RK-6.4-124"
   ],
   "notes": "Python: tests/test_continuation_policy.py and tests/test_continuation_policy_boundaries.py. The continuation observer records the exact arguments of the real AIChannel callable.",
@@ -103,7 +104,30 @@
       "report": [
         {
           "response": {
-            "loop_end_reason": "completed"
+            "loop_end_reason": "truncated"
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "ws"
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "type": "text",
+            "body": "I will check the run."
+          },
+          "metadata": {
+            "loop_end_reason": "truncated"
           }
         }
       ]
