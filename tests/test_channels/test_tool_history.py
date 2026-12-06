@@ -15,7 +15,9 @@ from typing import Any
 import pytest
 
 from roomkit import HookResult, ToolCallEvent
+from roomkit.channels._tool_event_result import tool_event_result
 from roomkit.channels._tool_history import ToolRound, tool_rounds, with_tool_rounds
+from roomkit.channels._tool_usage import ToolUsageMemory
 from roomkit.channels.ai import AIChannel
 from roomkit.core.framework import RoomKit
 from roomkit.memory import BudgetAwareMemory, SlidingWindowMemory
@@ -25,6 +27,7 @@ from roomkit.models.enums import ChannelCategory, ChannelType, EventType, HookTr
 from roomkit.models.event import EventSource, RoomEvent, TextContent, ToolCallContent
 from roomkit.providers.ai.base import (
     AIContext,
+    AIImagePart,
     AIMessage,
     AIResponse,
     AITool,
@@ -672,3 +675,16 @@ async def test_an_evicted_result_is_replayed_as_the_turn_read_it(streaming: bool
     [replayed] = [p.result for m in second.messages if m.role == "tool" for p in m.content]  # type: ignore[union-attr]
     assert replayed.startswith("Result too large (")
     assert "read_stored_result" in {t.name for t in second.tools}
+
+
+def test_large_live_capture_is_restored_only_to_its_own_unambiguous_result() -> None:
+    memory = ToolUsageMemory()
+    image = AIImagePart(url="data:image/png;base64," + "A" * 600_000)
+    memory.record("r1", "capture", {}, [image], source=("trigger", "call"))
+    stored = tool_event_result([image])
+    assert stored[0].type == "text"
+    end = _row(EventType.TOOL_CALL_END, 8, "call", name="capture", result=stored)
+    end = end.model_copy(update={"responds_to": "trigger"})
+    assert memory.result_images("r1", [end]) == {8: [image]}
+    other = end.model_copy(update={"index": 11})
+    assert memory.result_images("r1", [end, other]) == {}

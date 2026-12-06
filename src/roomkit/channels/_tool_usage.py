@@ -11,10 +11,9 @@ not give, each bounded on its own axis:
   (``_REVEAL_MAX_TOOLS``): this is the part that costs full tool schemas, so
   it's bounded by the conversation's recent working set of tools, not by call
   count;
-* the **images** the latest results returned (``render_images``) ride the
-  turn's input, after its notes, for a model that sees: a replayed result
-  says what an image showed in the words of its tool, never what it looks
-  like, and a follow-up ("the colours of that picture") needs the picture.
+* the **images** the latest results returned stay with their own tool result
+  in a vision model's history. When a result has left the window, its image
+  rides the input so a follow-up ("the colours of that picture") can use it.
   Bounded by the last images (``_IMAGES_REPLAYED``), each a thousand tokens and
   more on every turn, as the computer-use loop and other agent frameworks
   keep the last few. Only an inline image of a type and a size every vision
@@ -33,14 +32,17 @@ from the persisted ``TOOL_CALL_END`` events (:meth:`ToolUsageMemory.seed`).
 
 from __future__ import annotations
 
-from collections import OrderedDict
+from collections import Counter, OrderedDict
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any
 
 from roomkit._media import VISION_IMAGE_TYPES, data_uri_media_type
 from roomkit._text import identifier, quoted
+from roomkit.channels._tool_event_result import omitted_image_note
 from roomkit.channels._turn_notes import TURN_IMAGES_HEADER
+from roomkit.models.enums import EventType
+from roomkit.models.event import RoomEvent, ToolCallContent
 from roomkit.providers.ai.base import AIImagePart, AITextPart
 
 # Distinct tools re-revealed under Tool Search. Expensive (each re-exposed tool
@@ -57,6 +59,14 @@ _IMAGES_REPLAYED = 2
 _REPLAYED_IMAGE_MAX_CHARS = 2_000_000
 
 
+@dataclass(frozen=True)
+class _KeptImage:
+    head: str
+    image: AIImagePart
+    source: tuple[str, str] | None
+    position: int
+
+
 @dataclass
 class _RoomMemory:
     # Distinct tool names in recency order (value unused) — feeds re-reveal
@@ -65,7 +75,7 @@ class _RoomMemory:
     tools: OrderedDict[str, None] = field(default_factory=OrderedDict)
     # The latest images results returned, newest last, each with the call that
     # returned it (bounded by _IMAGES_REPLAYED).
-    images: list[tuple[str, AIImagePart]] = field(default_factory=list)
+    images: list[_KeptImage] = field(default_factory=list)
     # Whether persisted history was already loaded (or attempted) for this room —
     # hydration is a one-shot per room per process, even when it finds nothing.
     hydrated: bool = False
@@ -99,6 +109,7 @@ class ToolUsageMemory:
         result: Any,
         *,
         keep_images: bool = True,
+        source: tuple[str, str] | None = None,
     ) -> None:
         """Record one completed tool call: its tool stays revealed, the images
         it returned replay. No-op for infra tools / missing room.
@@ -111,7 +122,9 @@ class ToolUsageMemory:
         self._by_room.move_to_end(room_id)
         if keep_images and isinstance(result, list):
             head = _format_head(name, arguments)
-            mem.images += [(head, p) for p in result if _replayable(p)]
+            mem.images.extend(
+                _KeptImage(head, p, source, i) for i, p in enumerate(result) if _replayable(p)
+            )
             del mem.images[:-_IMAGES_REPLAYED]
 
         # Distinct-tool reveal set: mark this tool most-recent, evict the oldest.
@@ -225,6 +238,66 @@ class ToolUsageMemory:
         mem = self._by_room.get(room_id)
         return set(mem.tools) if mem else set()
 
+    def result_images(
+        self, room_id: str, rows: list[RoomEvent]
+    ) -> dict[int, list[AITextPart | AIImagePart]]:
+        """Restore only live pixels at their own end row. Call IDs can repeat;
+        check the triggering event, part position and bytes, newest row first."""
+        memory = self._by_room.get(room_id)
+        pending = list(memory.images) if memory else []
+        if not pending:
+            return {}
+        # A journal note describes size and type, not identity. Only trust one
+        # when this triggering event and call ID identify a single end row.
+        sources = Counter(
+            (row.responds_to, row.content.tool_id)
+            for row in rows
+            if row.type == EventType.TOOL_CALL_END and isinstance(row.content, ToolCallContent)
+        )
+        restored: dict[int, list[AITextPart | AIImagePart]] = {}
+        for row in reversed(rows):
+            if not pending:
+                break
+            call = row.content
+            if (
+                row.type != EventType.TOOL_CALL_END
+                or not isinstance(call, ToolCallContent)
+                or not isinstance(call.result, list)
+            ):
+                continue
+            pixels = {}
+            for kept in reversed(pending.copy()):
+                if kept.source != (row.responds_to, call.tool_id) or kept.position >= len(
+                    call.result
+                ):
+                    continue
+                raw = call.result[kept.position]
+                url = (
+                    raw.get("url")
+                    if isinstance(raw, dict) and raw.get("type") == "image"
+                    else getattr(raw, "url", None)
+                )
+                note = raw.get("text") if isinstance(raw, dict) else getattr(raw, "text", None)
+                omitted = (
+                    note is not None
+                    and sources[(row.responds_to, call.tool_id)] == 1
+                    and note == omitted_image_note(kept.image)
+                )
+                if (url == kept.image.url or omitted) and kept.position not in pixels:
+                    pixels[kept.position] = kept.image
+                    pending.remove(kept)
+            if pixels:
+                restored[row.index] = []
+                for index, part in enumerate(call.result):
+                    text = (
+                        part.get("text") if isinstance(part, dict) else getattr(part, "text", None)
+                    )
+                    restored[row.index].append(
+                        pixels.get(index)
+                        or AITextPart(text=text if isinstance(text, str) else "[non-text part]")
+                    )
+        return restored
+
     def render_images(self, room_id: str | None) -> list[AITextPart | AIImagePart]:
         """The latest images the room's tool results returned, each after the
         call that returned it, under a header framing them as data; empty when
@@ -233,8 +306,8 @@ class ToolUsageMemory:
         if mem is None or not mem.images:
             return []
         parts: list[AITextPart | AIImagePart] = [AITextPart(text=TURN_IMAGES_HEADER)]
-        for head, image in mem.images:
-            parts += [AITextPart(text=f"{head} returned:"), image]
+        for kept in mem.images:
+            parts += [AITextPart(text=f"{kept.head} returned:"), kept.image]
         return parts
 
 

@@ -3,7 +3,7 @@
 The event is persisted, broadcast and handed to the hooks of the event
 pipeline, so a screenshot's base64 must not ride along without bound. The
 model's own copy of the result is not this: it keeps every image, and later
-turns replay only a result's text.
+turns may restore a retained live image at its original result.
 
 A result reaches the event in more than one shape: content parts
 (:class:`AIImagePart`), or JSON, the shape an ACP agent's tool output and a
@@ -52,6 +52,11 @@ def _note(kind: str, mime: str | None, size: int) -> str:
     return f"[{label}, {decoded_kb} KB, not kept in the event]"
 
 
+def omitted_image_note(image: AIImagePart) -> str:
+    """The event placeholder for these live pixels."""
+    return _note("image", image.mime_type, len(image.url))
+
+
 def _binary_block(node: dict[str, Any]) -> tuple[str, str | None, str] | None:
     """``(kind, mime, payload)`` of a JSON block carrying binary data, or ``None``.
 
@@ -81,7 +86,7 @@ def _walk(node: Any, budget: _Budget, depth: int = 0) -> Any:
     if isinstance(node, AIImagePart):
         if budget.keep(len(node.url)):
             return node
-        return AITextPart(text=_note("image", node.mime_type, len(node.url)))
+        return AITextPart(text=omitted_image_note(node))
     if isinstance(node, str):
         header = _DATA_URI.match(node, 0, _DATA_URI_HEADER_MAX)
         if header is None or budget.keep(len(node)):

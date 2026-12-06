@@ -33,7 +33,13 @@ from roomkit.channels._runtime_record import written_by_runtime
 from roomkit.channels._tool_eviction import eviction_placeholder_size, is_eviction_placeholder
 from roomkit.models.enums import EventType, ToolCallOutcome
 from roomkit.models.event import RoomEvent, TextContent, ToolCallContent
-from roomkit.providers.ai.base import AIMessage, AITextPart, AIToolCallPart, AIToolResultPart
+from roomkit.providers.ai.base import (
+    AIImagePart,
+    AIMessage,
+    AITextPart,
+    AIToolCallPart,
+    AIToolResultPart,
+)
 from roomkit.providers.ai.tool_intent import with_intent
 from roomkit.tools._open_calls import OpenCalls
 from roomkit.tools._outcome import OutcomeKind
@@ -54,6 +60,7 @@ class _Call:
     is_error: bool = False
     outcome: ToolCallOutcome | None = None
     ended: bool = False
+    end_index: int | None = None
 
 
 @dataclass(frozen=True)
@@ -66,6 +73,7 @@ class ToolRound:
     turn: str | None
     calls: AIMessage
     results: AIMessage
+    visual_results: AIMessage | None = None
 
 
 def tool_rounds(
@@ -73,6 +81,7 @@ def tool_rounds(
     *,
     resolves: Callable[[str], bool],
     intents: bool = False,
+    images: dict[int, list[AITextPart | AIImagePart]] | None = None,
 ) -> list[ToolRound]:
     """*rows*, a channel's stored tool rows in a room oldest first, as the
     rounds its history replays: each call the turn ended, as it was sent, but
@@ -90,16 +99,34 @@ def tool_rounds(
     def arguments(call: _Call) -> dict[str, Any]:
         return with_intent(call.arguments, call.intent if intents else None)
 
-    return [_round(calls, result, arguments) for calls in rounds if calls]
+    return [_round(calls, result, arguments, images or {}) for calls in rounds if calls]
 
 
 def _round(
     calls: list[_Call],
     result: Callable[[_Call], str],
     arguments: Callable[[_Call], dict[str, Any]],
+    images: dict[int, list[AITextPart | AIImagePart]],
 ) -> ToolRound:
     """*calls*, one round's, as the assistant's calls then their results,
     each under the id the model gave it, as the turn sent it."""
+    results = [
+        AIToolResultPart(
+            tool_call_id=call.tool_id,
+            name=call.name,
+            result=result(call),
+            is_error=call.is_error,
+            outcome=call.outcome,
+        )
+        for call in calls
+    ]
+    visual = list(results)
+    restored = False
+    for index, (call, part) in enumerate(zip(calls, results, strict=True)):
+        pixels = images.get(call.end_index) if call.end_index is not None else None
+        if pixels is not None and part.result == call.result:
+            visual[index] = part.model_copy(update={"result": pixels})
+            restored = True
     return ToolRound(
         index=calls[0].index,
         turn=calls[0].turn,
@@ -109,19 +136,8 @@ def _round(
                 AIToolCallPart(id=c.tool_id, name=c.name, arguments=arguments(c)) for c in calls
             ],
         ),
-        results=AIMessage(
-            role="tool",
-            content=[
-                AIToolResultPart(
-                    tool_call_id=c.tool_id,
-                    name=c.name,
-                    result=result(c),
-                    is_error=c.is_error,
-                    outcome=c.outcome,
-                )
-                for c in calls
-            ],
-        ),
+        results=AIMessage(role="tool", content=list(results)),
+        visual_results=AIMessage(role="tool", content=list(visual)) if restored else None,
     )
 
 
@@ -220,9 +236,12 @@ def with_tool_rounds(
         at = _position(merged, r.index)
         if at and _spoken_with(merged[at - 1], r, said or {}):
             index, text = merged[at - 1]
-            merged[at - 1 : at] = [(index, _with_calls(text, r.calls)), (r.index, r.results)]
+            merged[at - 1 : at] = [
+                (index, _with_calls(text, r.calls)),
+                (r.index, r.visual_results or r.results),
+            ]
             continue
-        merged[at:at] = [(r.index, r.calls), (r.index, r.results)]
+        merged[at:at] = [(r.index, r.calls), (r.index, r.visual_results or r.results)]
     return [message for _, message in merged], [index for index, _ in merged]
 
 
@@ -285,6 +304,7 @@ def _rounds(rows: list[RoomEvent]) -> list[list[_Call]]:
         if call is None or row.type != EventType.TOOL_CALL_END:
             continue
         call.ended = True
+        call.end_index = row.index
         call.result = _result_text(content.result)
         call.evicted = _evicted(content.result)
         call.is_error = content.status == "failed"

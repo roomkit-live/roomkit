@@ -260,6 +260,7 @@ class AIContextMixin(_AIChannelContract):
         tools = self._turn_base_tools(turn, binding, host.tools)
 
         loop_ctx = self._get_loop_ctx()
+        loop_ctx.image_source_event = event.id
         loop_ctx.source_routes = host.routes(tools)
         # The context is built for the provider the turn runs on (RFC §6.4).
         provider = await self._route_turn(loop_ctx, turn_request(event, binding.room_id))
@@ -766,7 +767,14 @@ class AIContextMixin(_AIChannelContract):
                 "Could not read room %s's tool calls for its turn", event.room_id, exc_info=True
             )
             return EarlierTurns()
-        rounds = tool_rounds(rows, resolves=self._eviction.holds, intents=self._tool_call_intents)
+        images = (
+            self._tool_usage.result_images(event.room_id, rows)
+            if self._turn_provider().supports_vision
+            else {}
+        )
+        rounds = tool_rounds(
+            rows, resolves=self._eviction.holds, intents=self._tool_call_intents, images=images
+        )
         return EarlierTurns(rounds, kept_instructions(rows, _replayed_instruction))
 
     async def _tasks_notes(

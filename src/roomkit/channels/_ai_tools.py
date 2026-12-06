@@ -720,7 +720,7 @@ class AIToolsMixin(_AIChannelContract):
         references = [] if outcome.failed else self._reference_shown(self._get_loop_ctx())
         if kept:
             self._retain_called_tool(tc.name)
-            self._remember_call(scope.room_id, tc.name, call_arguments, outcome.answer)
+            self._remember_call(scope.room_id, tc.name, call_arguments, outcome.answer, tc.id)
         return self._model_part(tc, outcome, references=references)
 
     def _retain_called_tool(self, name: str) -> None:
@@ -1349,7 +1349,12 @@ class AIToolsMixin(_AIChannelContract):
         return render_list_payload(catalogue, category, exclude_names=TOOL_SEARCH_INFRA_TOOL_NAMES)
 
     def _remember_call(
-        self, room_id: str | None, name: str, call_arguments: dict[str, Any], result: Any
+        self,
+        room_id: str | None,
+        name: str,
+        call_arguments: dict[str, Any],
+        result: Any,
+        call_id: str | None = None,
     ) -> None:
         """Remember a call (the tool's own answer, success or error, never the
         eviction placeholder an oversized one became for the model) so later
@@ -1362,7 +1367,14 @@ class AIToolsMixin(_AIChannelContract):
         the very value it kept from the model. Infra/discovery tools are
         filtered inside ``record()``.
         """
-        self._tool_usage.record(room_id, name, call_arguments, result)
+        source = self._get_loop_ctx().image_source_event
+        self._tool_usage.record(
+            room_id,
+            name,
+            call_arguments,
+            result,
+            source=(source, call_id) if source and call_id else None,
+        )
 
     async def _apply_tool_call_hook(
         self,

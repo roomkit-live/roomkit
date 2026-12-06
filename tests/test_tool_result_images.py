@@ -196,8 +196,8 @@ def test_only_a_request_that_replays_images_can_have_them_forgotten() -> None:
         asked, [AITextPart(text=TURN_IMAGES_HEADER), AIImagePart(url=_PNG)]
     )
 
-    assert carries_turn_images(with_images)
-    assert not carries_turn_images(asked)
+    assert carries_turn_images(with_images, [AIImagePart(url=_PNG)])
+    assert not carries_turn_images(asked, [AIImagePart(url=_PNG)])
 
 
 class _RefusesReplayedImages(MockAIProvider):

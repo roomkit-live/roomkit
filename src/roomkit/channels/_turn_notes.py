@@ -21,14 +21,14 @@ from __future__ import annotations
 
 import functools
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from itertools import groupby
 from typing import Any
 
 from roomkit._lookalike import behind_any_bracket, phrase_pattern, replaced_past_hidden_marks
 from roomkit.channels._clean_texts import CleanTexts
 from roomkit.channels._user_text import joined
-from roomkit.providers.ai.base import AIImagePart, AIMessage, AITextPart
+from roomkit.providers.ai.base import AIImagePart, AIMessage, AITextPart, AIToolResultPart
 
 TURN_NOTES_HEADER = (
     "[Notes kept by the assistant's runtime for this turn. Nobody in the "
@@ -171,6 +171,19 @@ def with_turn_images(
     a text part of their own, where a hook's block joins them."""
     if not parts:
         return messages
+    # A visible tool result already presents its live pixels at the original
+    # position. Only images outside that history need the labelled fallback.
+    shown = list(_result_images(messages))
+    if shown:
+        remaining = [parts[0]]
+        for label, image in zip(parts[1::2], parts[2::2], strict=True):
+            if isinstance(image, AIImagePart) and image in shown:
+                shown.remove(image)
+            else:
+                remaining.extend((label, image))
+        if len(remaining) == 1:
+            return messages
+        parts = remaining
     last = messages[-1] if messages else None
     if last is None or last.role != "user":
         return [*messages, AIMessage(role="user", content=list(parts))]
@@ -182,9 +195,19 @@ def with_turn_images(
     return [*messages[:-1], last.model_copy(update={"content": [*own, *parts]})]
 
 
-def carries_turn_images(messages: list[AIMessage]) -> bool:
+def _result_images(messages: list[AIMessage]) -> Iterator[AIImagePart]:
+    for message in messages:
+        if message.role == "tool" and isinstance(message.content, list):
+            for part in message.content:
+                if isinstance(part, AIToolResultPart) and isinstance(part.result, list):
+                    yield from (pixel for pixel in part.result if isinstance(pixel, AIImagePart))
+
+
+def carries_turn_images(
+    messages: list[AIMessage], retained: list[AITextPart | AIImagePart]
+) -> bool:
     """Whether *messages* replay the images :func:`with_turn_images` places."""
-    return any(
+    return any(pixel in retained for pixel in _result_images(messages)) or any(
         isinstance(part, AITextPart) and part.text == TURN_IMAGES_HEADER
         for message in messages
         if not isinstance(message.content, str)

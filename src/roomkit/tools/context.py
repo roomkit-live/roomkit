@@ -250,6 +250,7 @@ class _ToolLoopContext:
     # names the turn without authenticating it: what the id is worth is the
     # participant's ``identification``, which is why
     # ``current_tool_actor_id()`` documents the resolution a host owes it.
+    image_source_event: str | None = None
     actor_id: str | None = None
     # The label the conversation gives the turn's author when several people
     # speak or take part (RFC §6.4), ``None`` in a one-to-one conversation:
@@ -426,6 +427,7 @@ class _ToolLoopContext:
         if parent is not None:
             ctx.current_participant_role = parent.current_participant_role
             ctx.actor_id = parent.actor_id
+            ctx.image_source_event = parent.image_source_event
             ctx.requester = parent.requester
             # What the turn's authors' images became: the images its request
             # carries, which a provider error not retried marks refused.

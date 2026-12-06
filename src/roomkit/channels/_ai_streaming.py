@@ -747,7 +747,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         stays in the window (RFC §6.4). The room's replayed tool images are
         replayed no more, its authors' images read as refused; a request that
         carried none changes nothing."""
-        if carries_turn_images(context.messages):
+        if carries_turn_images(context.messages, self._tool_usage.render_images(turn.room_id)):
             self._tool_usage.forget_images(turn.room_id)
         images = turn.loop_ctx.author_images
         if images is not None and images.sent and turn.room_id is not None:
