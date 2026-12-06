@@ -80,6 +80,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **An MCP tool's output schema is refused as it is read where a 2019-09 `$recursiveRef` reaches no schema through its resource's root** (RMK-2597): a `$recursiveRef` other than `#` was read only as what it names, though `jsonschema` applies it as `#`, its resource's root. A reference there naming nothing, or reaching a value that is no schema (`{"$ref": "#/x-data"}` where `x-data` is `5`), was accepted, and a result reaching it failed with `Invalid schema for tool X: TypeError`. Every call now fails with `a reference names no schema ('#/x-data')`, or `a reference names nothing (...)`, as in roomkit-rs.
+
 - Smart Turn v3.2 now normalizes the audio input and reads the model’s completion probability directly. Pauses can hold an unfinished sentence at the default threshold.
 
 - A final AI generation stopped at its output or context limit records

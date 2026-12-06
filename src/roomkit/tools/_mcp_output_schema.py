@@ -295,12 +295,17 @@ def _applied(
     specification: Any, keywords: tuple[str, ...], contents: dict[str, Any]
 ) -> Iterator[Any]:
     """The references *contents* writes, and the subschemas its dialect
-    applies to a result, in the order they are written."""
+    applies to a result, in the order they are written. A 2019-09
+    ``$recursiveRef`` other than ``#`` reaches what it names and its
+    resource's root, which an engine applies in its place, the only value
+    2019-09 defines."""
     alone = specification.name in _REF_ALONE and "$ref" in contents
     for key, value in contents.items():
         if key in keywords:
             if isinstance(value, str):
                 yield _Reference(value)
+                if key == "$recursiveRef" and value not in ("#", ""):
+                    yield _Reference("#")
         elif not alone:
             # Its siblings are not read in these dialects.
             yield from _applied_at(specification, contents, key, value)

@@ -723,6 +723,34 @@ _UNREACHED = {
         {},
         "a reference names nothing ('b#/nope')",
     ),
+    # A 2019-09 $recursiveRef other than # reaches its resource's root too,
+    # which an engine applies in its place.
+    **{
+        f"a-recursive-reference-through-its-resource-s-root-{name}": (
+            {
+                "$schema": "https://json-schema.org/draft/2019-09/schema",
+                "$defs": {
+                    "r": {
+                        "$id": "http://a.invalid/r",
+                        "properties": {"q": {"$ref": reference}},
+                        "x-data": 5,
+                        "$defs": {
+                            "b": {"$id": "b"},
+                            "x": {"type": "object"},
+                            "s": {"$recursiveRef": "#/$defs/x"},
+                        },
+                    }
+                },
+                "properties": {"p": {"$ref": "http://a.invalid/r#/$defs/s"}},
+            },
+            {},
+            why,
+        )
+        for name, reference, why in (
+            ("to-no-schema", "#/x-data", "a reference names no schema ('#/x-data')"),
+            ("to-one-naming-nothing", "b#/nope", "a reference names nothing ('b#/nope')"),
+        )
+    },
 }
 
 
