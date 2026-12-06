@@ -1,0 +1,538 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-dynamic-landing-is-read-as-a-reference-reaches-it",
+  "title": "Where a 2019-09 $recursiveRef or a 2020-12 $dynamicRef lands on a resource of its dynamic scope declaring its anchor, a reference there that names nothing, or reaches what is no schema, fails the call whatever the result; one whose references there resolve is read",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py; roomkit-rs: roomkit-mcp's output_schema (RMK-2601). Each tool's schema reaches, by p's $ref, the subschema m of the resource r, whose $ref reaches the subschema s of the resource r2. In the first four, s writes $recursiveRef: '#/$defs/x': an engine applies it as '#', r2's root, which declares $recursiveAnchor: true, so it lands on r, which declares it too and whose reference led there. In the last four, s writes $dynamicRef: '#n', which r2 and r declare as a $dynamicAnchor, and lands on r likewise. r's root holds properties.q, whose $ref reaches r's x-data, the value 5, which is no schema; names '#/$defs/nope', which is nothing; or names '#/$defs/ok', which resolves. The result {} never reaches q: the schema is invalid as it is read, as for a reference the dynamic reference reaches as written. The fourth of each also holds r3, which declares the anchor and whose q reaches no schema, but which no dynamic scope holds: no dynamic reference lands on it, and the schema is read. Each tool answers with the structured content written, the server validating nothing; a failure is the host's. The error the host logs names the reference as written (a test in each implementation pins those words).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_recursive_landing_reaching_no_schema",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_recursive_landing_naming_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_recursive_landing_resolving",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_recursive_anchor_out_of_every_scope",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_dynamic_landing_reaching_no_schema",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "a_dynamic_landing_naming_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "a_dynamic_landing_resolving",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "a_dynamic_anchor_out_of_every_scope",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_recursive_landing_reaching_no_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$recursiveAnchor": true,
+                      "properties": {
+                        "q": {
+                          "$ref": "#/x-data"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$recursiveAnchor": true,
+                      "$defs": {
+                        "s": {
+                          "$recursiveRef": "#/$defs/x"
+                        },
+                        "x": {}
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_recursive_landing_naming_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$recursiveAnchor": true,
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/nope"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$recursiveAnchor": true,
+                      "$defs": {
+                        "s": {
+                          "$recursiveRef": "#/$defs/x"
+                        },
+                        "x": {}
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_recursive_landing_resolving",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$recursiveAnchor": true,
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/ok"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$recursiveAnchor": true,
+                      "$defs": {
+                        "s": {
+                          "$recursiveRef": "#/$defs/x"
+                        },
+                        "x": {}
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_recursive_anchor_out_of_every_scope",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$recursiveAnchor": true,
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/ok"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$recursiveAnchor": true,
+                      "$defs": {
+                        "s": {
+                          "$recursiveRef": "#/$defs/x"
+                        },
+                        "x": {}
+                      }
+                    },
+                    "r3": {
+                      "$id": "https://schemas.invalid/r3",
+                      "$recursiveAnchor": true,
+                      "properties": {
+                        "q": {
+                          "$ref": "#/x-data"
+                        }
+                      },
+                      "x-data": 5
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_dynamic_landing_reaching_no_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$dynamicAnchor": "n",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/x-data"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$dynamicAnchor": "n",
+                      "$defs": {
+                        "s": {
+                          "$dynamicRef": "#n"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_dynamic_landing_naming_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$dynamicAnchor": "n",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/nope"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$dynamicAnchor": "n",
+                      "$defs": {
+                        "s": {
+                          "$dynamicRef": "#n"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_dynamic_landing_resolving",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$dynamicAnchor": "n",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/ok"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$dynamicAnchor": "n",
+                      "$defs": {
+                        "s": {
+                          "$dynamicRef": "#n"
+                        }
+                      }
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_dynamic_anchor_out_of_every_scope",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2020-12/schema",
+                  "$defs": {
+                    "r": {
+                      "$id": "https://schemas.invalid/r",
+                      "$dynamicAnchor": "n",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/$defs/ok"
+                        }
+                      },
+                      "x-data": 5,
+                      "$defs": {
+                        "ok": {
+                          "type": "integer"
+                        },
+                        "m": {
+                          "$ref": "https://schemas.invalid/r2#/$defs/s"
+                        }
+                      }
+                    },
+                    "r2": {
+                      "$id": "https://schemas.invalid/r2",
+                      "$dynamicAnchor": "n",
+                      "$defs": {
+                        "s": {
+                          "$dynamicRef": "#n"
+                        }
+                      }
+                    },
+                    "r3": {
+                      "$id": "https://schemas.invalid/r3",
+                      "$dynamicAnchor": "n",
+                      "properties": {
+                        "q": {
+                          "$ref": "#/x-data"
+                        }
+                      },
+                      "x-data": 5
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "https://schemas.invalid/r#/$defs/m"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_recursive_landing_reaching_no_schema",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_recursive_landing_naming_nothing",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_recursive_landing_resolving",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_recursive_anchor_out_of_every_scope",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_dynamic_landing_reaching_no_schema",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "a_dynamic_landing_naming_nothing",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "a_dynamic_landing_resolving",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "a_dynamic_anchor_out_of_every_scope",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
