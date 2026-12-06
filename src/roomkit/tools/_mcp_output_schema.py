@@ -5,7 +5,8 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
 - the dialect is the one whose URI ``$schema`` names exactly (an empty
   fragment allowed), Draft 4 to 2020-12; none, or any other URI, reads as
   2020-12, with a warning; Draft 3 is not read: a schema naming it, at its root
-  or in a subschema, or writing a reference to its meta-schema, is invalid;
+  or in a subschema, or writing a reference to its meta-schema, as written or
+  resolved against the resource writing it, is invalid;
 - formats are not checked, neither in the result nor in the schema;
 - references resolve within the schema and the meta-schemas of the dialects
   read, nothing fetched. One with a fragment (a JSON pointer, an anchor) that
@@ -14,10 +15,12 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   subschema to a result: from the root and through what the references reach,
   a document the schema embeds included; not a definition no such reference
   reaches, a ``then`` or ``else`` without ``if``, the siblings of a ``$ref``
-  before 2019-09, ``contentSchema``, an example or an annotation. A reference
-  that is no URI reference invalidates the schema wherever a subschema writes
-  it. One naming a whole document not held fails only where a result reaches
-  it;
+  before 2019-09, ``contentSchema``, an example or an annotation; so does one
+  reaching a value that is no schema there. A reference that is no URI
+  reference, or an identifier or a reference its base cannot resolve (a
+  relative one under a URN), invalidates the schema wherever a subschema
+  writes it. One naming a whole document not held fails only where a result
+  reaches it;
 - an identifier or an anchor declares something only where the dialect
   writes subschemas: an identifier written elsewhere, in a subschema a
   reference's JSON pointer reaches or one that subschema applies,
@@ -41,7 +44,7 @@ import re
 from collections.abc import Iterator
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
@@ -157,8 +160,8 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     from referencing import Registry
 
     keywords = _REFERENCES[specification.name]
-    for subschema in _subschemas(specification, schema):
-        _check_written(subschema, keywords)
+    for base, subschema in _subschemas(specification, schema):
+        _check_written(specification, base, subschema, keywords)
     resource = specification.create_resource(schema)
     try:
         base = resource.id() or ""
@@ -178,12 +181,20 @@ def _check_references(schema: Any, specification: Any) -> tuple[Any, Any]:
     return own, resolver
 
 
-def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None:
-    """Refuse what a subschema writes that no reading accepts: Draft 3 named,
-    a reference that is no URI reference, one to Draft 3's meta-schema."""
+def _check_written(
+    specification: Any, base: str, subschema: dict[str, Any], keywords: tuple[str, ...]
+) -> None:
+    """Refuse what a subschema written in the resource at *base* writes that
+    no reading accepts: Draft 3 named, a reference that is no URI reference,
+    one to Draft 3's meta-schema as written or resolved, an identifier or a
+    reference its base cannot resolve."""
     dialect = subschema.get("$schema")
     if isinstance(dialect, str) and dialect.removesuffix("#") == _DRAFT_3:
         raise _UnreadError(f"JSON Schema Draft 3 is not read ({dialect[:_SHOWN]!r})")
+    identifier = specification.create_resource(subschema).id()
+    if isinstance(identifier, str):
+        _check_resolvable(identifier, base)
+    uri = _joined(specification, base, subschema)
     for keyword in keywords:
         reference = subschema.get(keyword)
         if not isinstance(reference, str):
@@ -191,6 +202,31 @@ def _check_written(subschema: dict[str, Any], keywords: tuple[str, ...]) -> None
         _check_syntax(reference)
         if reference.partition("#")[0].removesuffix("#") == _DRAFT_3:
             raise _UnreadError(f"JSON Schema Draft 3 is not read ({reference[:_SHOWN]!r})")
+        _check_resolvable(reference, uri)
+        document = urldefrag(urljoin(uri, reference)).url
+        if document == _DRAFT_3:
+            raise _UnreadError(f"JSON Schema Draft 3 is not read ({document[:_SHOWN]!r})")
+
+
+def _check_resolvable(reference: str, base: str) -> None:
+    """Refuse a relative URI reference *base* resolves none of: a base with a
+    scheme, no authority and a path that does not start with a slash (a URN,
+    a mailto URI) resolves only an empty reference or a fragment, as
+    roomkit-rs's engine reads RFC 3986."""
+    if not reference or reference.startswith("#") or urlsplit(reference).scheme:
+        return
+    parts = urlsplit(base)
+    if parts.scheme and not parts.netloc and not parts.path.startswith("/"):
+        raise _UnreadError(
+            f"a URI reference cannot be resolved against its base ({reference[:_SHOWN]!r})"
+        )
+
+
+def _joined(specification: Any, base: str, subschema: dict[str, Any]) -> str:
+    """The URI of the resource *subschema*, written in the one at *base*,
+    is in: its own where it writes an identifier."""
+    identifier = specification.create_resource(subschema).id()
+    return urljoin(base, identifier) if isinstance(identifier, str) else base
 
 
 def _resolve_applied(
@@ -212,8 +248,11 @@ def _resolve_applied(
         resolver, dialect, contents, via = pending.pop()
         if isinstance(contents, _Reference):
             reached = _reach(resolver, contents.written)
-            if reached is not None:
-                pending.append((reached.resolver, dialect, reached.contents, contents.written))
+            if reached is None:
+                continue
+            if not isinstance(reached.contents, dict | bool):
+                raise _UnreadError(f"a reference names no schema ({contents.written[:_SHOWN]!r})")
+            pending.append((reached.resolver, dialect, reached.contents, contents.written))
             continue
         if not isinstance(contents, dict) or id(contents) in read:
             continue
@@ -282,17 +321,19 @@ def _applied_at(
             yield subresource
 
 
-def _subschemas(specification: Any, schema: Any) -> Iterator[dict[str, Any]]:
+def _subschemas(specification: Any, schema: Any) -> Iterator[tuple[str, dict[str, Any]]]:
     """Every subschema *schema* writes, definitions and unapplied ones
     included, ``dependencies`` read whatever the kind of its first value,
-    in the order they are written."""
-    pending = [schema]
+    in the order they are written: with the URI of the resource it is
+    written in."""
+    pending: list[tuple[str, Any]] = [("", schema)]
     while pending:
-        contents = pending.pop()
+        base, contents = pending.pop()
         if not isinstance(contents, dict):
             continue
-        yield contents
-        pending.extend(reversed(list(_written(specification, contents))))
+        yield base, contents
+        uri = _joined(specification, base, contents)
+        pending.extend((uri, each) for each in reversed(list(_written(specification, contents))))
 
 
 def _written(specification: Any, contents: dict[str, Any]) -> Iterator[Any]:

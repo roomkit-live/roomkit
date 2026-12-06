@@ -567,9 +567,9 @@ def test_an_output_schema_is_read_as_roomkit_rs_reads_it(
         check_structured_content("count", schema, result)
 
 
-# A reference that reaches no schema, the result checked, and the call's
-# error, in roomkit-rs's words: the reference as written, or the URI of the
-# document it names (RMK-2554).
+# A reference that reaches no schema, the result checked, and why the call
+# fails, in the words roomkit-rs gives too: the reference as written, or the
+# URI of the document it names (RMK-2554, RMK-2569).
 _UNREACHED = {
     "a-pointer-naming-nothing": (
         {"allOf": [{"$ref": "#/$defs/nope"}]},
@@ -605,6 +605,26 @@ _UNREACHED = {
         {"p": 1},
         "a reference names a document not held ('z')",
     ),
+    "draft-3-reached-by-a-relative-reference": (
+        {"$id": "http://json-schema.org/draft-03/x", "$defs": {"u": {"$ref": "schema#/type"}}},
+        {},
+        "JSON Schema Draft 3 is not read ('http://json-schema.org/draft-03/schema')",
+    ),
+    "a-reference-to-a-value-that-is-no-schema": (
+        {"x-data": [1], "properties": {"p": {"$ref": "#/x-data"}}},
+        {},
+        "a reference names no schema ('#/x-data')",
+    ),
+    "a-relative-reference-under-a-urn": (
+        {"$id": "urn:example:root", "$defs": {"u": {"$ref": "other"}}},
+        {},
+        "a URI reference cannot be resolved against its base ('other')",
+    ),
+    "a-relative-identifier-under-a-urn": (
+        {"$id": "urn:example:root", "$defs": {"a": {"$id": "x"}}},
+        {},
+        "a URI reference cannot be resolved against its base ('x')",
+    ),
 }
 
 
@@ -616,6 +636,12 @@ def test_a_reference_reaching_no_schema_is_named_as_written(
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, result)
     assert str(raised.value) == f"Invalid schema for tool count: {why}"
+
+
+def test_a_schema_breaking_its_meta_schema_is_refused_in_the_engine_s_words() -> None:
+    # jsonschema's best match; roomkit-rs gives its own engine's (RMK-2554).
+    reading = read_schema("count", {"type": 5})
+    assert reading.invalid == "5 is not valid under any of the given schemas"
 
 
 # Two faults a schema writes, each named by n1 or n2, and the schema writing
