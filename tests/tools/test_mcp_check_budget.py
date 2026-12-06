@@ -69,8 +69,7 @@ _SCOPE_WALK = {
 }
 
 
-# The same, in 2019-09: each item's $recursiveRef walks the scope while each
-# resource it holds declares $recursiveAnchor.
+# The same, in 2019-09: each item's $recursiveRef walks the scope.
 _RECURSIVE_SCOPE_WALK = {
     "$schema": _D2019,
     "$id": "https://schemas.invalid/a",

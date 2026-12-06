@@ -17,8 +17,9 @@ from collections.abc import Callable
 from typing import Any
 
 from roomkit.tools._mcp_check_budget import search
+from roomkit.tools._mcp_check_copy import copied
 
-_CHECK_RE = types.SimpleNamespace(search=search)
+_SEARCHING = {"re": types.SimpleNamespace(search=search)}
 """``re``, as the copies see it: ``search`` is all ``jsonschema`` calls."""
 
 
@@ -38,25 +39,5 @@ def searching_once(function: Callable[..., Any]) -> Callable[..., Any]:
     }
     if "re" not in names and not helpers:
         return function
-    namespace = {**function.__globals__, "re": _CHECK_RE}
-    namespace.update((name, _copy(helper)) for name, helper in helpers.items())
-    copy = _copy(function, namespace)
-    # Where it calls itself, as the gatherings of what was evaluated do.
-    namespace[function.__name__] = copy
-    return copy
-
-
-def _copy(
-    function: types.FunctionType, namespace: dict[str, Any] | None = None
-) -> types.FunctionType:
-    """*function*'s code, run in *namespace*, or in its own module's with
-    the check's ``re``."""
-    copy = types.FunctionType(
-        function.__code__,
-        {**function.__globals__, "re": _CHECK_RE} if namespace is None else namespace,
-        function.__name__,
-        function.__defaults__,
-        function.__closure__,
-    )
-    copy.__kwdefaults__ = function.__kwdefaults__
-    return copy
+    copies = {name: copied(helper, _SEARCHING) for name, helper in helpers.items()}
+    return copied(function, {**_SEARCHING, **copies})

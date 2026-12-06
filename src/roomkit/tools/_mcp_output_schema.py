@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urldefrag, urljoin, urlsplit
 
+from roomkit.tools._mcp_check_landing import landed
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
 from roomkit.tools._mcp_schema_declarations import crawled, declared_twice, outside_subschemas
@@ -101,8 +102,9 @@ class _Reference:
 
 _LANDING = object()
 """Where a 2019-09 ``$recursiveRef`` lands, which the walk looks up where it
-meets it: a resource of the dynamic scope declaring ``$recursiveAnchor:
-true``, the one ``jsonschema`` applies (``lookup_recursive_ref``)."""
+meets it: the outermost resource of the dynamic scope declaring
+``$recursiveAnchor: true``, as a result's check applies it
+(:func:`~roomkit.tools._mcp_check_landing.landed`)."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -285,9 +287,9 @@ def _resolve_applied(
     while pending:
         resolver, dialect, contents, via = pending.pop()
         if contents is _LANDING:
-            landed = _landed(resolver)
-            if landed is not None:
-                pending.append((landed.resolver, dialect, landed.contents, via))
+            landing = _landed(resolver)
+            if landing is not None:
+                pending.append((landing.resolver, dialect, landing.contents, via))
             continue
         if isinstance(contents, _Reference):
             reached = _reach(resolver, contents.written)
@@ -334,10 +336,9 @@ def _landed(resolver: Any) -> Any:
     ``None`` where its resource's root cannot be looked up, which its
     reference to ``#`` says."""
     from referencing.exceptions import Unresolvable
-    from referencing.jsonschema import lookup_recursive_ref
 
     try:
-        return lookup_recursive_ref(resolver)
+        return landed(resolver)
     except Unresolvable:
         return None
 

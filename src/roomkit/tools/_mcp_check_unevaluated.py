@@ -7,7 +7,9 @@ function the dialect's keyword calls, but testing it in a set, where
 members or items. The gathering walks with a validator that counts each
 subschema it visits, with the work it does there on each member or item
 and the references it looks up there; it searches with the check's
-patterns (:mod:`~roomkit.tools._mcp_check_patterns`).
+patterns (:mod:`~roomkit.tools._mcp_check_patterns`), and a 2019-09
+gathering follows a ``$recursiveRef`` where the specification lands it
+(:mod:`~roomkit.tools._mcp_check_landing`).
 ``jsonschema`` comes with the ``mcp`` extra: imported where it is used.
 """
 
@@ -17,6 +19,7 @@ from collections.abc import Callable, Iterator
 from typing import Any
 
 from roomkit.tools._mcp_check_budget import LOOKUP, MATCHED, SCANNED, SCOPED, WALKED, charge
+from roomkit.tools._mcp_check_landing import landing_as_specified
 from roomkit.tools._mcp_check_patterns import searching_once
 
 type Keyword = Callable[[Any, Any, Any, dict[str, Any]], Any]
@@ -59,7 +62,7 @@ def own_keywords(validator: type) -> dict[str, Keyword]:
         function = getattr(validator, "VALIDATORS", {}).get(keyword)
         gather = getattr(function, "__globals__", {}).get(name)
         if gather is not None:
-            owned[keyword] = _OWN[keyword](searching_once(gather))
+            owned[keyword] = _OWN[keyword](searching_once(landing_as_specified(gather)))
     return owned
 
 

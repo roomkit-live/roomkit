@@ -386,25 +386,30 @@ def _ref_to_a_dynamic_anchor(
     return schema
 
 
-def _landing(reference: str, *, dynamic: bool = False) -> dict[str, Any]:
+def _landing(reference: str, *, dynamic: bool = False, past: bool = False) -> dict[str, Any]:
     """A schema whose ``p`` reaches r2's s through r: s's 2019-09
     ``$recursiveRef``, or 2020-12 ``$dynamicRef`` to ``n``, lands on r, which
-    declares the anchor, as r2 does, where q holds *reference*."""
+    declares the anchor, as r2 does, where q holds *reference*. *past* puts
+    b, which declares no anchor, between r and r2: the reference lands past
+    it."""
     uri = "https://schemas.invalid/"
     anchor: dict[str, Any] = {"$dynamicAnchor": "n"} if dynamic else {"$recursiveAnchor": True}
     landing = {"$dynamicRef": "#n"} if dynamic else {"$recursiveRef": "#/$defs/x"}
+    defs: dict[str, Any] = {
+        "r": {
+            "$id": f"{uri}r",
+            **anchor,
+            "properties": {"q": {"$ref": reference}},
+            "x-data": 5,
+            "$defs": {"m": {"$ref": f"{uri}b#/$defs/n" if past else f"{uri}r2#/$defs/s"}},
+        },
+        "r2": {"$id": f"{uri}r2", **anchor, "$defs": {"s": landing, "x": {}}},
+    }
+    if past:
+        defs["b"] = {"$id": f"{uri}b", "$defs": {"n": {"$ref": f"{uri}r2#/$defs/s"}}}
     return {
         "$schema": f"https://json-schema.org/draft/{'2020-12' if dynamic else '2019-09'}/schema",
-        "$defs": {
-            "r": {
-                "$id": f"{uri}r",
-                **anchor,
-                "properties": {"q": {"$ref": reference}},
-                "x-data": 5,
-                "$defs": {"m": {"$ref": f"{uri}r2#/$defs/s"}},
-            },
-            "r2": {"$id": f"{uri}r2", **anchor, "$defs": {"s": landing, "x": {}}},
-        },
+        "$defs": defs,
         "properties": {"p": {"$ref": f"{uri}r#/$defs/m"}},
     }
 
@@ -862,6 +867,12 @@ _UNREACHED = {
             ),
         )
     },
+    # Past a resource of the scope declaring no $recursiveAnchor (RMK-2606).
+    "a-recursive-landing-past-a-resource-without-the-anchor-to-no-schema": (
+        _landing("#/x-data", past=True),
+        {},
+        "a reference names no schema ('#/x-data')",
+    ),
 }
 
 

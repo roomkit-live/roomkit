@@ -3,7 +3,9 @@ against its check's budget (:mod:`~roomkit.tools._mcp_check_budget`).
 
 Each dialect's validator class, extended with every keyword counted: one step,
 the work it does inside, and the errors it writes, those that search a
-pattern searching with the check's (:mod:`~roomkit.tools._mcp_check_patterns`).
+pattern searching with the check's (:mod:`~roomkit.tools._mcp_check_patterns`),
+a ``$recursiveRef`` landing as the specification lands it
+(:mod:`~roomkit.tools._mcp_check_landing`).
 Its ``evolve``, which applies a subschema, counts that, and keeps a
 subschema that names another dialect on that dialect's counted class.
 ``jsonschema`` comes with the ``mcp`` extra: imported where it is used.
@@ -29,6 +31,7 @@ from roomkit.tools._mcp_check_budget import (
     charge_shown,
     current,
 )
+from roomkit.tools._mcp_check_landing import landing_as_specified
 from roomkit.tools._mcp_check_patterns import searching_once
 from roomkit.tools._mcp_check_unevaluated import Keyword, looked_up, own_keywords, scope
 
@@ -61,7 +64,7 @@ def counted(validator: Any) -> Any:
     if getattr(validator, "_ROOMKIT_COUNTED", False):
         return validator
     keywords = {
-        keyword: _counted_keyword(keyword, searching_once(function))
+        keyword: _counted_keyword(keyword, searching_once(landing_as_specified(function)))
         for keyword, function in validator.VALIDATORS.items()
     }
     keywords.update(
