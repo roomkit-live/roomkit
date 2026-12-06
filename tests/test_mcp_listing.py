@@ -731,6 +731,7 @@ _UNREACHED = {
                 "$schema": "https://json-schema.org/draft/2019-09/schema",
                 "$defs": {
                     "r": {
+                        **named,
                         "$id": "http://a.invalid/r",
                         "properties": {"q": {"$ref": reference}},
                         "x-data": 5,
@@ -746,9 +747,15 @@ _UNREACHED = {
             {},
             why,
         )
-        for name, reference, why in (
-            ("to-no-schema", "#/x-data", "a reference names no schema ('#/x-data')"),
-            ("to-one-naming-nothing", "b#/nope", "a reference names nothing ('b#/nope')"),
+        for name, reference, named, why in (
+            ("to-no-schema", "#/x-data", {}, "a reference names no schema ('#/x-data')"),
+            ("to-one-naming-nothing", "b#/nope", {}, "a reference names nothing ('b#/nope')"),
+            (
+                "to-no-schema-read-in-2020-12",
+                "#/x-data",
+                {"$schema": "https://json-schema.org/draft/2020-12/schema"},
+                "a reference names no schema ('#/x-data')",
+            ),
         )
     },
 }

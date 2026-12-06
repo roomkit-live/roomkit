@@ -855,6 +855,23 @@ _APART = {
         },
         "a reference reaches an identifier outside the subschemas ('#/dependencies/a')",
     ),
+    # A 2019-09 $recursiveRef reaches its resource's root too, which the
+    # engines apply in its place.
+    "an-identifier-reached-through-a-recursive-reference-s-root": (
+        {
+            "$schema": _D2019,
+            "$defs": {
+                "r": {
+                    "$id": _uri("r"),
+                    "properties": {"q": {"$ref": "#/x-k"}},
+                    "x-k": {"$id": _uri("k")},
+                    "$defs": {"x": {"type": "object"}, "s": {"$recursiveRef": "#/$defs/x"}},
+                }
+            },
+            "properties": {"p": {"$ref": _uri("r") + "#/$defs/s"}},
+        },
+        "a reference reaches an identifier outside the subschemas ('#/x-k')",
+    ),
     "an-anchor-twice": (
         {
             "$id": _uri("root"),
