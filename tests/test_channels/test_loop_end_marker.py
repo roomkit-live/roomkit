@@ -92,6 +92,23 @@ async def test_a_truncated_round_is_named_truncated() -> None:
     assert [m.reason for m in marks] == ["truncated"]
 
 
+@pytest.mark.parametrize("calls", ["none", "previous_round", "provider_served"])
+async def test_a_length_stop_preserves_the_partial_answer(calls: str) -> None:
+    partial = "I will check."
+    hosted = AIToolCall(id="p1", name="lookup", served=ServedCall(result="found"))
+    cut = AIResponse(
+        content=partial,
+        finish_reason="length",
+        tool_calls=[hosted] if calls == "provider_served" else [],
+    )
+    rounds = [_tool(), cut] if calls == "previous_round" else [cut]
+
+    deltas = await _run(_channel(rounds), _ctx())
+
+    assert [mark.reason for mark in _markers(deltas)] == ["truncated"]
+    assert "".join(delta for delta in deltas if isinstance(delta, str)) == partial
+
+
 async def test_a_silent_round_is_named_empty_response() -> None:
     ch = _channel(
         [_tool(), AIResponse(content="", finish_reason="stop"), AIResponse(content="")],

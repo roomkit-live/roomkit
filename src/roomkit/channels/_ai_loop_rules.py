@@ -146,8 +146,8 @@ def final_round_reason(
 
     The round produced no tool calls, so the loop ends here either way; what
     differs is whether the model answered. Ordered by the fix the reader
-    would apply: raise the cap, raise the budget, change model. Text — or a
-    turn that ran no tool at all — is a plain completion.
+    would apply: raise the cap, raise the budget, change model. A length stop
+    truncates even a first response whose text has already reached the room.
 
     ``force_stopped`` outranks the text, and is the reason this parameter
     exists: the anti-loop ripcord reaches this round precisely by demanding
@@ -172,10 +172,10 @@ def final_round_reason(
         return limit or "empty_response"
     if unfinished:
         return limit or "unfinished"
-    if final_text.strip() or not had_tool_round:
-        return "completed"
     if is_truncation(finish_reason):
         return "truncated"
+    if final_text.strip() or not had_tool_round:
+        return "completed"
     if limit is not None:
         return limit
     return "empty_response"

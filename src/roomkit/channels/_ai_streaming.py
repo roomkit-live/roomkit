@@ -57,6 +57,7 @@ from roomkit.providers.ai.base import (
     ProviderError,
     StreamToolCall,
 )
+from roomkit.providers.ai.tool_calls import is_truncation
 from roomkit.providers.ai.tool_intent import INTENT_ALIAS, owning_tools, take_intent
 from roomkit.realtime.base import EphemeralEventType
 from roomkit.telemetry.base import Attr, SpanKind, TelemetryProvider, span_error
@@ -927,7 +928,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             # The provider ran its calls itself, or its handler decided them:
             # the provider's own loop goes on, not this one (RFC §9.3).
             turn.saw_tool_call = True
-            return "completed"
+            return "truncated" if is_truncation(state.finish_reason) else "completed"
         if not state.tool_calls:
             warn_refused(rules.log_label, state.finish_reason, state.refusal)
             again = self._try_round_again(
