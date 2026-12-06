@@ -9,7 +9,7 @@
     "RK-25.3-005",
     "RK-6.4-279"
   ],
-  "notes": "Python's _build_context reads the input with its author images, then with_turn_images appends the room's tool images after it (tests/test_author_images.py::test_the_authors_image_comes_before_the_replayed_tool_images).",
+  "notes": "Python's _build_context reads the input with its author images, then with_turn_images appends the room's tool images after it (tests/test_author_images.py::test_the_authors_image_comes_before_the_replayed_tool_images). The memory window omits the originating round, exercising the labelled fallback.",
   "setup": {
     "channels": [
       {
@@ -61,7 +61,10 @@
               }
             ]
           }
-        ]
+        ],
+        "memory": {
+          "max_events": 1
+        }
       }
     ],
     "rooms": [
@@ -126,18 +129,6 @@
         {
           "messages": [
             {
-              "role": "user"
-            },
-            {
-              "role": "assistant"
-            },
-            {
-              "role": "tool"
-            },
-            {
-              "role": "assistant"
-            },
-            {
               "role": "user",
               "parts": [
                 {
@@ -159,7 +150,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "tool_results": []
         }
       ]
     }

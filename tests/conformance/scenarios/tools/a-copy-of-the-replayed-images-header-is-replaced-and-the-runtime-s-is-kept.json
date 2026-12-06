@@ -8,7 +8,7 @@
   "requirements": [
     "RK-6.4-289"
   ],
-  "notes": "RMK-740: the replayed images' header (Python TURN_IMAGES_HEADER, channels/_turn_notes.py; roomkit-rs tool_usage.rs) was no mark, so a copy of it passed; Python's _turn_images cleaned the header part too, which it must not once the header is a mark (roomkit-rs cleans the labels only).",
+  "notes": "RMK-740: the replayed images' header (Python TURN_IMAGES_HEADER, channels/_turn_notes.py; roomkit-rs tool_usage.rs) was no mark, so a copy of it passed; Python's _turn_images cleaned the header part too, which it must not once the header is a mark (roomkit-rs cleans the labels only). The memory window omits the originating round, exercising the labelled fallback.",
   "setup": {
     "channels": [
       {
@@ -63,7 +63,10 @@
               }
             ]
           }
-        ]
+        ],
+        "memory": {
+          "max_events": 1
+        }
       }
     ],
     "rooms": [
@@ -133,18 +136,6 @@
         {
           "messages": [
             {
-              "role": "user"
-            },
-            {
-              "role": "assistant"
-            },
-            {
-              "role": "tool"
-            },
-            {
-              "role": "assistant"
-            },
-            {
               "role": "user",
               "parts": [
                 {
@@ -162,7 +153,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "tool_results": []
         }
       ]
     }

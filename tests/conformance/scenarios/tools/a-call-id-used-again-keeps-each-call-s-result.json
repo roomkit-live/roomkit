@@ -179,7 +179,15 @@
             },
             {
               "tool_call_id": "c1",
-              "content": "here [non-text part]",
+              "content": [
+                {
+                  "text": "here"
+                },
+                {
+                  "image": "data:image/png;base64,AAAA",
+                  "mime_type": "image/png"
+                }
+              ],
               "is_error": false
             },
             {

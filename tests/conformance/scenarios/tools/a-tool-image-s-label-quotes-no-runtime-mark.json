@@ -9,7 +9,7 @@
     "RK-6.4-285",
     "RK-6.4-383"
   ],
-  "notes": "Python's _turn_images replaces each copy of a runtime mark in the labels (without_mark_copies), whose arguments the model wrote (tests/test_tool_result_images.py::test_the_images_labels_quote_no_runtime_mark).",
+  "notes": "Python's _turn_images replaces each copy of a runtime mark in the labels (without_mark_copies), whose arguments the model wrote (tests/test_tool_result_images.py::test_the_images_labels_quote_no_runtime_mark). The memory window omits the originating round, exercising the labelled fallback.",
   "setup": {
     "channels": [
       {
@@ -64,7 +64,10 @@
               }
             ]
           }
-        ]
+        ],
+        "memory": {
+          "max_events": 1
+        }
       }
     ],
     "rooms": [
@@ -122,18 +125,6 @@
         {
           "messages": [
             {
-              "role": "user"
-            },
-            {
-              "role": "assistant"
-            },
-            {
-              "role": "tool"
-            },
-            {
-              "role": "assistant"
-            },
-            {
               "role": "user",
               "parts": [
                 {
@@ -151,7 +142,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "tool_results": []
         }
       ]
     }

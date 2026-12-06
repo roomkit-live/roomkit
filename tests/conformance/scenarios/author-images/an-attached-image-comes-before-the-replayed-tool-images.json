@@ -9,7 +9,7 @@
     "RK-6.4-279",
     "RK-6.4-314"
   ],
-  "notes": "Python's with_attached_media reads the event with its attached media, and with_turn_images appends the room's tool images after the input (tests/test_attached_media.py::test_it_comes_before_the_replayed_tool_images).",
+  "notes": "Python's with_attached_media reads the event with its attached media, and with_turn_images appends the room's tool images after the input (tests/test_attached_media.py::test_it_comes_before_the_replayed_tool_images). The memory window omits the originating round, exercising the labelled fallback.",
   "setup": {
     "kit": {
       "attached_media": {
@@ -66,7 +66,10 @@
               }
             ]
           }
-        ]
+        ],
+        "memory": {
+          "max_events": 1
+        }
       }
     ],
     "rooms": [
@@ -129,18 +132,6 @@
         {
           "messages": [
             {
-              "role": "user"
-            },
-            {
-              "role": "assistant"
-            },
-            {
-              "role": "tool"
-            },
-            {
-              "role": "assistant"
-            },
-            {
               "role": "user",
               "parts": [
                 {
@@ -162,7 +153,8 @@
                 }
               ]
             }
-          ]
+          ],
+          "tool_results": []
         }
       ]
     }
