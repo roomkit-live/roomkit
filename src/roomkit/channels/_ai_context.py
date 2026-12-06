@@ -210,6 +210,7 @@ class AIContextMixin(_AIChannelContract):
     _room_vision_loader: RoomVisionLoader | None
     _media_resolver: MediaResolver | None
     _attached_media: AttachedMedia | None
+    _replay_stored_tool_images: bool
     _max_author_images: int | None
     _refused_images: RefusedImages
     _skill_activation: SkillActivationMemory
@@ -770,7 +771,9 @@ class AIContextMixin(_AIChannelContract):
             )
             return EarlierTurns()
         images = (
-            self._tool_usage.result_images(event.room_id, rows)
+            self._tool_usage.result_images(
+                event.room_id, rows, stored=self._replay_stored_tool_images
+            )
             if self._turn_provider().supports_vision
             else {}
         )

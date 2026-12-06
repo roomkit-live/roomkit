@@ -365,3 +365,52 @@ async def test_application_instruction_keeps_images_on_the_actual_trigger() -> N
         assert isinstance(later.messages[-1].content, str)
     finally:
         await kit.close()
+
+
+async def test_stored_tool_images_remain_at_each_call_after_the_live_buffer_rotates() -> None:
+    responses = []
+    for i in range(4):
+        responses.extend((_draw_round(f"call{i}", f"image {i}"), _DONE))
+    provider = MockAIProvider(ai_responses=[*responses, _DONE], vision=True)
+    kit = RoomKit()
+    try:
+        kit.register_channel(SimpleChannel("sms"))
+        kit.register_channel(
+            AIChannel(
+                "ai1",
+                provider=provider,
+                tools=[_DRAW],
+                tool_handler=_draw,
+                replay_stored_tool_images=True,
+            )
+        )
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "sms")
+        await kit.attach_channel("r1", "ai1", category=ChannelCategory.INTELLIGENCE)
+        for words in [*(f"draw {i}" for i in range(4)), "what colour was it?"]:
+            await kit.process_inbound(
+                InboundMessage(
+                    channel_id="sms", sender_id="client", content=TextContent(body=words)
+                ),
+                room_id="r1",
+            )
+        for i in range(4):
+            live = provider.calls[2 * i + 1].messages
+            next_turn = provider.calls[2 * i + 2].messages
+            assert next_turn[: len(live)] == live
+        assert (
+            len(
+                [
+                    image
+                    for message in provider.calls[-1].messages
+                    if isinstance(message.content, list)
+                    for result in message.content
+                    if isinstance(result, AIToolResultPart) and isinstance(result.result, list)
+                    for image in result.result
+                    if isinstance(image, AIImagePart)
+                ]
+            )
+            == 4
+        )
+    finally:
+        await kit.close()

@@ -217,6 +217,7 @@ class AIChannel(
         text_coalesce_ms: float = 80.0,
         text_coalesce_chars: int = 256,
         *,
+        replay_stored_tool_images: bool = False,
         publish_thinking_text: bool = False,
         publish_tool_call_text: bool = False,
         publish_text_deltas: bool = False,
@@ -240,6 +241,7 @@ class AIChannel(
         self._config_provider = config_provider
         self._temperature = temperature
         self._max_tokens = max_tokens
+        self._replay_stored_tool_images = replay_stored_tool_images
         self._store_transcript_rules(
             max_context_events, memory, describe_empty_event, max_author_images
         )

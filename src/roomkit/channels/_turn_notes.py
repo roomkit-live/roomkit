@@ -203,10 +203,10 @@ def _result_images(messages: list[AIMessage]) -> Iterator[AIImagePart]:
 
 
 def carries_turn_images(
-    messages: list[AIMessage], retained: list[AITextPart | AIImagePart]
+    messages: list[AIMessage], retained: list[AITextPart | AIImagePart], *, stored: bool = False
 ) -> bool:
     """Whether *messages* replay the images :func:`with_turn_images` places."""
-    return any(pixel in retained for pixel in _result_images(messages)) or any(
+    return any(stored or pixel in retained for pixel in _result_images(messages)) or any(
         isinstance(part, AITextPart) and part.text == TURN_IMAGES_HEADER
         for message in messages
         if not isinstance(message.content, str)

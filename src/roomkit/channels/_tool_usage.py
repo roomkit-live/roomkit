@@ -44,6 +44,7 @@ from roomkit.channels._turn_notes import TURN_IMAGES_HEADER
 from roomkit.models.enums import EventType
 from roomkit.models.event import RoomEvent, ToolCallContent
 from roomkit.providers.ai.base import AIImagePart, AITextPart
+from roomkit.tools.result import as_tool_result
 
 # Distinct tools re-revealed under Tool Search. Expensive (each re-exposed tool
 # carries its full schema), so bounded by the conversation's recent working set
@@ -69,6 +70,8 @@ class _KeptImage:
 
 @dataclass
 class _RoomMemory:
+    stored_through: int = -1
+    refused_through: int = -1
     # Distinct tool names in recency order (value unused) — feeds re-reveal
     # (bounded by _REVEAL_MAX_TOOLS): a tool used early then not since must
     # still stay callable.
@@ -192,6 +195,7 @@ class ToolUsageMemory:
         mem = self._by_room.get(room_id) if room_id else None
         if mem is not None:
             mem.images.clear()
+            mem.refused_through = mem.stored_through
 
     def record_revealed(self, room_id: str | None, names: Any) -> None:
         """Mark tools revealed by ``find_tools`` as part of the room's working set.
@@ -242,13 +246,13 @@ class ToolUsageMemory:
         return set(mem.tools) if mem else set()
 
     def result_images(
-        self, room_id: str, rows: list[RoomEvent]
+        self, room_id: str, rows: list[RoomEvent], *, stored: bool = False
     ) -> dict[int, list[AITextPart | AIImagePart]]:
-        """Restore only live pixels at their own end row. Call IDs can repeat;
+        """Restore pixels at their own end row. Call IDs can repeat;
         check the triggering event, part position and bytes, newest row first."""
         memory = self._by_room.get(room_id)
         pending = list(memory.images) if memory else []
-        if not pending:
+        if not pending and not stored:
             return {}
         # A journal note describes size and type, not identity. Only trust one
         # when this triggering event and call ID identify a single end row.
@@ -259,7 +263,7 @@ class ToolUsageMemory:
         )
         restored: dict[int, list[AITextPart | AIImagePart]] = {}
         for row in reversed(rows):
-            if not pending:
+            if not pending and not stored:
                 break
             call = row.content
             if (
@@ -289,6 +293,26 @@ class ToolUsageMemory:
                 if (url == kept.image.url or omitted) and kept.position not in pixels:
                     pixels[kept.position] = kept.image
                     pending.remove(kept)
+            if (
+                stored
+                and (memory is None or row.index > memory.refused_through)
+                and any(
+                    isinstance(part, AIImagePart)
+                    or isinstance(part, dict)
+                    and part.get("type") == "image"
+                    for part in call.result
+                )
+            ):
+                parts = as_tool_result(call.result)
+                if isinstance(parts, list):
+                    for position, part in enumerate(parts):
+                        if isinstance(part, AIImagePart) and _replayable(part):
+                            pixels.setdefault(position, part)
+                            if memory is None:
+                                memory = self._by_room.setdefault(room_id, _RoomMemory())
+                                if len(self._by_room) > _MAX_ROOMS:
+                                    self._by_room.popitem(last=False)
+                            memory.stored_through = max(memory.stored_through, row.index)
             if pixels:
                 restored[row.index] = []
                 for index, part in enumerate(call.result):
