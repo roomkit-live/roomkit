@@ -12,9 +12,11 @@ from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.models.room import Room
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, VoiceSession
 from roomkit.voice.pipeline.config import AudioPipelineConfig
+from roomkit.voice.pipeline.postprocessor import AudioPostProcessor
 from roomkit.voice.tts.base import TTSProvider
 
 AUDIO = b"ID3\x04\x00\x00"  # an even length: with a pipeline, AudioFrame would take it
@@ -78,12 +80,15 @@ class _Room:
         await self.channel.deliver_stream(text(), self.event(""), self.binding, self.context)
 
 
-async def _room(backend: MockVoiceBackend, tts: TTSProvider, *, pipeline: bool) -> _Room:
+async def _room(
+    backend: MockVoiceBackend, tts: TTSProvider, *, pipeline: bool | AudioPipelineConfig
+) -> _Room:
+    config = pipeline if isinstance(pipeline, AudioPipelineConfig) else AudioPipelineConfig()
     channel = VoiceChannel(
         "voice-1",
         tts=tts,
         backend=backend,
-        pipeline=AudioPipelineConfig() if pipeline else None,
+        pipeline=config if pipeline else None,
     )
     kit = RoomKit(voice=backend)
     kit.register_channel(channel)
@@ -139,3 +144,50 @@ async def test_pcm_still_plays(speak: Speak, pipeline: bool, fmt: str) -> None:
 
     assert _played(backend) == AUDIO
     await room.kit.close()
+
+
+class _InPlaceEffect(AudioPostProcessor):
+    def __init__(self, width: int, value: bytes) -> None:
+        self.width, self.value = width, value
+
+    @property
+    def name(self) -> str:
+        return f"effect-{self.width}"
+
+    def process(self, frame: AudioFrame, stream: str) -> AudioFrame:
+        if self.width == 2:
+            frame.metadata["mix"] = {"mute": False}
+        else:
+            frame.metadata["mix"]["mute"] = True
+        frame.data = self.value
+        frame.sample_width = self.width
+        return frame
+
+
+class _ApplyMix(AudioPostProcessor):
+    @property
+    def name(self) -> str:
+        return "mix"
+
+    def process(self, frame: AudioFrame, stream: str) -> AudioFrame:
+        if frame.metadata["mix"]["mute"]:
+            frame.data = bytes(len(frame.data))
+        return frame
+
+
+@ENTRY_POINTS
+@pytest.mark.parametrize("width", [1, 4])
+async def test_postprocessor_width_warning_preserves_the_previous_effect(
+    speak: Speak, width: int, caplog: pytest.LogCaptureFixture
+) -> None:
+    backend = MockVoiceBackend()
+    effects = [_InPlaceEffect(2, b"AB"), _InPlaceEffect(width, bytes(width)), _ApplyMix()]
+    room = await _room(
+        backend, _TTS("pcm_s16le"), pipeline=AudioPipelineConfig(postprocessors=effects)
+    )
+    try:
+        await speak(room)
+        assert _played(backend) == b"AB"
+        assert f"'effect-{width}' returned sample_width={width}" in caplog.text
+    finally:
+        await room.kit.close()

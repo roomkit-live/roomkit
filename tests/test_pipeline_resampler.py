@@ -597,3 +597,29 @@ async def test_the_bridge_s_stream_to_a_session_is_released_when_the_other_party
 
     assert resampler.held == set()
     await kit.close()
+
+
+@pytest.mark.parametrize("width", [1, 4])
+def test_voice_channel_rejects_non_pcm16_transport_output(width: int) -> None:
+    contract = AudioPipelineContract(transport_outbound_format=AudioFormat(sample_width=width))
+    with pytest.raises(ValueError, match=rf"16-bit PCM.*sample_width={width}"):
+        VoiceChannel("voice", pipeline=AudioPipelineConfig(contract=contract))
+
+
+def test_voice_channel_accepts_pcm16_transport_output() -> None:
+    contract = AudioPipelineContract(
+        internal_format=AudioFormat(sample_width=4),
+        transport_outbound_format=AudioFormat(sample_width=2),
+    )
+    VoiceChannel("voice", pipeline=AudioPipelineConfig(contract=contract))
+
+
+@pytest.mark.parametrize("width", [1, 2, 4])
+def test_standalone_pipeline_converts_all_transport_output_widths(width: int) -> None:
+    contract = AudioPipelineContract(transport_outbound_format=AudioFormat(sample_width=width))
+    pipeline = AudioPipeline(AudioPipelineConfig(contract=contract))
+    session = VoiceSession(id="s", room_id="r", participant_id="p", channel_id="voice")
+    out = pipeline.process_outbound(session, _frame(struct.pack("<4h", 32767, 0, 32767, 0)))
+    maximum = (1 << (width * 8 - 1)) - 1
+    assert out.sample_width == width
+    assert out.data == (maximum.to_bytes(width, "little") + bytes(width)) * 2

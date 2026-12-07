@@ -89,16 +89,19 @@ def _decode(
     return lines * 2 if channels == 1 and target_channels == 2 else lines
 
 
-def _encode(samples: Sequence[Sequence[float]], target_width: int) -> bytes:
+def _encode(samples: Sequence[Sequence[float]], width: int, target_width: int) -> bytes:
     """``samples[channel][i]`` as interleaved PCM of *target_width*, rounded and clipped."""
     lo, hi = -(1 << (target_width * 8 - 1)), (1 << (target_width * 8 - 1)) - 1
-    out = [max(lo, min(hi, round(s))) for frame in zip(*samples, strict=True) for s in frame]
+    scale = _width_scale(width, target_width)
+    out = [
+        max(lo, min(hi, round(s * scale))) for frame in zip(*samples, strict=True) for s in frame
+    ]
     return struct.pack(f"<{len(out)}{_FMT_MAP[target_width]}", *out)
 
 
 _Path = tuple[
     Callable[[bytes, int, int, int, int], Any],
-    Callable[[Any, int], bytes],
+    Callable[[Any, int, int], bytes],
     Callable[[SincKernel, int], _Stream],
     type[ResamplerProvider],
 ]
@@ -202,13 +205,15 @@ class SincResamplerProvider(ResamplerProvider):
                     frame, target_rate, target_channels, target_width, stream
                 )
 
+        # Keep the filter history in a fixed scale across output width changes.
+        working_width = 2 if sinc is not None else target_width
         samples = self._decode(
-            frame.data, frame.sample_width, frame.channels, target_channels, target_width
+            frame.data, frame.sample_width, frame.channels, target_channels, working_width
         )
         if sinc is not None:
             samples = sinc.push(samples)
         return AudioFrame(
-            data=self._encode(samples, target_width),
+            data=self._encode(samples, working_width, target_width),
             sample_rate=target_rate,
             channels=target_channels,
             sample_width=target_width,
@@ -232,6 +237,8 @@ class SincResamplerProvider(ResamplerProvider):
         Scoped to the stream for the same reason the history is: flushing by
         format alone would emit whichever speaker's samples matched first.
         """
+        if target_width not in _FMT_MAP:
+            raise ValueError(f"Unsupported PCM output width: {target_width}")
         with self._lock:
             state_key = next(
                 (
@@ -244,7 +251,7 @@ class SincResamplerProvider(ResamplerProvider):
             if state_key is None:
                 return None
             sinc = self._state.pop(state_key)
-        data = self._encode(sinc.drain(), target_width)
+        data = self._encode(sinc.drain(), 2, target_width)
         if not data:
             return None
         return AudioFrame(

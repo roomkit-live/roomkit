@@ -321,7 +321,9 @@ class VoiceTTSMixin:
                 sample_width=2,
                 timestamp_ms=chunk.timestamp_ms,
             )
-            processed = self._pipeline._process_outbound(session, frame, stream)
+            processed = self._pipeline._process_outbound(
+                session, frame, stream, channel_output=True
+            )
             total_in_bytes += len(chunk.data)
             total_out_bytes += len(processed.data)
             if chunk_idx < 3 or chunk_idx % 50 == 0:

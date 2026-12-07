@@ -1,0 +1,132 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-channel-keeps-the-last-pcm16-frame-without-an-output-converter",
+  "title": "A voice channel skips incompatible postprocessor output without a converter and converts it when configured",
+  "rules": [
+    "§12.3.3"
+  ],
+  "requirements": [
+    "RK-12.3.3-011"
+  ],
+  "requires_features": [
+    "voice_pipeline_format"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "direct",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "session-direct"
+      },
+      "tts": {},
+      "postprocessors": [
+        {
+          "name": "first-effect",
+          "output": "NBI="
+        },
+        {
+          "name": "narrow",
+          "output": "fw==",
+          "sample_width": 1
+        },
+        {
+          "name": "wide",
+          "output": "////fw==",
+          "sample_width": 4
+        }
+      ]
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "direct",
+      "participant_id": "alice",
+      "text": "Hello."
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "direct",
+      "expect": {
+        "result": {
+          "chunks": {
+            "alice": [
+              {
+                "data": "NBI=",
+                "sample_rate": 16000,
+                "channels": 1,
+                "format": "pcm_s16le"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "converted",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "session-converted"
+      },
+      "tts": {},
+      "postprocessors": [
+        {
+          "name": "first-effect",
+          "output": "NBI="
+        },
+        {
+          "name": "narrow",
+          "output": "fw==",
+          "sample_width": 1
+        },
+        {
+          "name": "wide",
+          "output": "////fw==",
+          "sample_width": 4
+        }
+      ],
+      "contract": {
+        "transport_outbound_format": {
+          "sample_width": 2
+        }
+      }
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "converted",
+      "participant_id": "alice",
+      "text": "Hello."
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "converted",
+      "expect": {
+        "result": {
+          "chunks": {
+            "alice": [
+              {
+                "data": "/38=",
+                "sample_rate": 16000,
+                "channels": 1,
+                "format": "pcm_s16le"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

@@ -11,8 +11,15 @@ from roomkit import VoiceChannel
 from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult, VoiceSession, VoiceSessionState
-from roomkit.voice.pipeline import AudioPipelineConfig, DTMFRedaction
+from roomkit.voice.pipeline import (
+    AudioFormat,
+    AudioPipeline,
+    AudioPipelineConfig,
+    AudioPipelineContract,
+    DTMFRedaction,
+)
 from roomkit.voice.pipeline.backchannel.mock import MockBackchannelDetector
 from roomkit.voice.pipeline.diarization.base import DiarizationResult
 from roomkit.voice.pipeline.dtmf.base import DTMFEvent
@@ -342,7 +349,33 @@ def voice_payload(payload: Any) -> dict[str, Any] | None:
     return data
 
 
+async def _process_outbound(
+    _kit: RoomKit, _harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    contract = AudioPipelineContract(
+        transport_outbound_format=AudioFormat(**spec["transport_outbound_format"])
+    )
+    pipeline = AudioPipeline(AudioPipelineConfig(contract=contract))
+    session = VoiceSession(
+        id="stream", room_id="room", participant_id="caller", channel_id="voice"
+    )
+    params = dict(spec["frame"])
+    params["data"] = base64.b64decode(params["data"], validate=True)
+    try:
+        frame = pipeline.process_outbound(session, AudioFrame(**params))
+        return {
+            "data": base64.b64encode(frame.data).decode("ascii"),
+            "sample_rate": frame.sample_rate,
+            "sample_width": frame.sample_width,
+            "channels": frame.channels,
+            "timestamp_ms": frame.timestamp_ms,
+        }
+    finally:
+        pipeline.close()
+
+
 VOICE_CALLS = {
+    "voice.process_outbound": _process_outbound,
     "voice.open": _open,
     "voice.feed": _feed,
     "voice.say": _say,
@@ -358,6 +391,7 @@ VOICE_CALLS = {
     **OUTBOUND_CALLS,
 }
 VOICE_ARGUMENTS = {
+    "voice.process_outbound": {"frame", "transport_outbound_format"},
     "voice.open": {
         "channel_id",
         "room_id",

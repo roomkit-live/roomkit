@@ -75,6 +75,17 @@ if TYPE_CHECKING:
 logger = logging.getLogger("roomkit.voice")
 
 
+def _validate_transport_output(pipeline: AudioPipelineConfig | None) -> None:
+    if pipeline is None or pipeline.contract is None:
+        return
+    width = pipeline.contract.transport_outbound_format.sample_width
+    if width != 2:
+        raise ValueError(
+            "VoiceChannel requires 16-bit PCM transport output (sample_width=2), "
+            f"got sample_width={width}"
+        )
+
+
 def _refuse_diarizing_stt(
     stt: STTProvider | None, pipeline: AudioPipelineConfig | None, *, batch_mode: bool
 ) -> None:
@@ -335,6 +346,7 @@ class VoiceChannel(
         pipeline_speakers: bool = False,
     ) -> None:
         super().__init__(channel_id)
+        _validate_transport_output(pipeline)
         _refuse_diarizing_stt(stt, pipeline, batch_mode=batch_mode)
         if pipeline_speakers:
             _refuse_pipeline_speakers(pipeline, batch_mode=batch_mode)
@@ -1054,7 +1066,10 @@ class VoiceChannel(
         if self._pipeline is not None:
             self._pipeline.set_aec_active(target_session.id, True, source="bridge")
             outbound_frame = self._pipeline._process_outbound(
-                target_session, outbound_frame, self._pipeline._bridge_stream(target_session.id)
+                target_session,
+                outbound_frame,
+                self._pipeline._bridge_stream(target_session.id),
+                channel_output=True,
             )
         return AudioChunk(
             data=outbound_frame.data,

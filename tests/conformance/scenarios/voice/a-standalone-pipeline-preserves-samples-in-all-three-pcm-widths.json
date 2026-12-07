@@ -1,0 +1,80 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-standalone-pipeline-preserves-samples-in-all-three-pcm-widths",
+  "title": "A standalone pipeline converts the same four PCM samples to 8, 16 and 32 bits and preserves their timestamp",
+  "rules": [
+    "§12.3.3"
+  ],
+  "requirements": [
+    "RK-12.3.3-004",
+    "RK-12.3.3-005",
+    "RK-12.3.3-010"
+  ],
+  "requires_features": [
+    "voice_pipeline_format"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_outbound",
+      "frame": {
+        "data": "/38AAP9/AAA=",
+        "timestamp_ms": 40
+      },
+      "transport_outbound_format": {
+        "sample_width": 1,
+        "codec": "opus"
+      },
+      "expect": {
+        "result": {
+          "data": "fwB/AA==",
+          "timestamp_ms": 40,
+          "channels": 1,
+          "sample_rate": 16000,
+          "sample_width": 1
+        }
+      }
+    },
+    {
+      "call": "voice.process_outbound",
+      "frame": {
+        "data": "/38AAP9/AAA=",
+        "timestamp_ms": 40
+      },
+      "transport_outbound_format": {
+        "sample_width": 2,
+        "codec": "opus"
+      },
+      "expect": {
+        "result": {
+          "data": "/38AAP9/AAA=",
+          "timestamp_ms": 40,
+          "channels": 1,
+          "sample_rate": 16000,
+          "sample_width": 2
+        }
+      }
+    },
+    {
+      "call": "voice.process_outbound",
+      "frame": {
+        "data": "/38AAP9/AAA=",
+        "timestamp_ms": 40
+      },
+      "transport_outbound_format": {
+        "sample_width": 4,
+        "codec": "opus"
+      },
+      "expect": {
+        "result": {
+          "data": "////fwAAAAD///9/AAAAAA==",
+          "timestamp_ms": 40,
+          "channels": 1,
+          "sample_rate": 16000,
+          "sample_width": 4
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

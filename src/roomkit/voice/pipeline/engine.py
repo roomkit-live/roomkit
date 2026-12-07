@@ -4,12 +4,13 @@ from __future__ import annotations
 
 import asyncio
 import concurrent.futures
+import copy
 import itertools
 import logging
 import threading
 import time
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import close_unstarted, log_task_exception
@@ -719,7 +720,12 @@ class AudioPipeline:
         return self._process_outbound(session, frame, _outbound_stream(session.id, "out"))
 
     def _process_outbound(
-        self, session: VoiceSession, frame: AudioFrame, stream: str
+        self,
+        session: VoiceSession,
+        frame: AudioFrame,
+        stream: str,
+        *,
+        channel_output: bool = False,
     ) -> AudioFrame:
         """:meth:`process_outbound`, the resampler keeping *stream*'s state.
 
@@ -732,7 +738,9 @@ class AudioPipeline:
         if lock is not None:
             lock.acquire()
         try:
-            processed = self._process_outbound_unlocked(session, frame, stream)
+            processed = self._process_outbound_unlocked(
+                session, frame, stream, channel_output=channel_output
+            )
         finally:
             if lock is not None:
                 lock.release()
@@ -781,8 +789,33 @@ class AudioPipeline:
             if lock is not None:
                 lock.release()
 
+    def _postprocess(
+        self, frame: AudioFrame, session_id: str, *, require_pcm16: bool
+    ) -> AudioFrame:
+        for stage in self._config.postprocessors:
+            try:
+                # A processor may edit its input in place. Keep the last valid frame for playback.
+                source = (
+                    replace(frame, metadata=copy.deepcopy(frame.metadata))
+                    if require_pcm16
+                    else frame
+                )
+                candidate = stage.process(source, session_id)
+                if require_pcm16 and candidate.sample_width != 2:
+                    logger.warning(
+                        "PostProcessor '%s' returned sample_width=%s without a transport "
+                        "converter; keeping the previous PCM16 frame",
+                        stage.name,
+                        candidate.sample_width,
+                    )
+                    continue
+                frame = candidate
+            except Exception:
+                logger.exception("PostProcessor '%s' error", stage.name)
+        return frame
+
     def _process_outbound_unlocked(
-        self, session: VoiceSession, frame: AudioFrame, stream: str
+        self, session: VoiceSession, frame: AudioFrame, stream: str, *, channel_output: bool
     ) -> AudioFrame:
         """Internal outbound processing (caller holds per-session lock)."""
         current_frame = frame
@@ -792,11 +825,11 @@ class AudioPipeline:
         self._debug_tap(session.id, "outbound_raw", current_frame)
 
         # Stage 1: PostProcessors
-        for pp in self._config.postprocessors:
-            try:
-                current_frame = pp.process(current_frame, session.id)
-            except Exception:
-                logger.exception("PostProcessor '%s' error", pp.name)
+        current_frame = self._postprocess(
+            current_frame,
+            session.id,
+            require_pcm16=channel_output and self._config.contract is None,
+        )
 
         # Debug tap: outbound_final (after postprocessors)
         self._debug_tap(session.id, "outbound_final", current_frame)
@@ -836,6 +869,10 @@ class AudioPipeline:
             except Exception:
                 logger.exception("Outbound resampler error")
 
+        if channel_output and current_frame.sample_width != 2:
+            raise ValueError(
+                f"VoiceChannel requires PCM16, got sample_width={current_frame.sample_width}"
+            )
         return current_frame
 
     def _feed_generated_reference(self, frame: AudioFrame, stream: str) -> None:

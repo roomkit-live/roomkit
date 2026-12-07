@@ -327,3 +327,21 @@ class TestSincResamplerProvider:
     def test_taps_below_one_are_refused(self):
         with pytest.raises(ValueError, match="taps must be at least 1"):
             SincResamplerProvider(taps=0)
+
+
+@pytest.mark.parametrize("make", [SincResamplerProvider, _pure_python])
+@pytest.mark.parametrize(("first_width", "last_width"), [(2, 4), (4, 2)])
+def test_changing_width_preserves_filter_history_amplitude(make, first_width, last_width):
+    loud = _frame(struct.pack("<h", 8000) * 320)
+    silent = _frame(bytes(640))
+
+    def convert(width):
+        resampler = make()
+        resampler.resample(loud, 8000, 1, width, STREAM)
+        tail = resampler.flush(8000, 1, last_width, STREAM)
+        assert tail is not None
+        resampler.resample(loud, 8000, 1, width, STREAM)
+        next_frame = resampler.resample(silent, 8000, 1, last_width, STREAM)
+        return tail.data, next_frame.data
+
+    assert convert(first_width) == convert(last_width)

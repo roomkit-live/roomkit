@@ -68,14 +68,14 @@ def frame_record(frame: AudioFrame) -> dict[str, Any]:
 
 
 def _output(frame: AudioFrame, spec: Mapping[str, Any]) -> AudioFrame:
-    """The frame a scripted stage returns: its scripted bytes, the format unchanged."""
+    """The frame a scripted stage returns: its scripted bytes and optional PCM width."""
     if "output" not in spec:
         return frame
     return AudioFrame(
         data=base64.b64decode(spec["output"], validate=True),
         sample_rate=frame.sample_rate,
         channels=frame.channels,
-        sample_width=frame.sample_width,
+        sample_width=spec.get("sample_width", frame.sample_width),
         timestamp_ms=frame.timestamp_ms,
         metadata=dict(frame.metadata),
     )

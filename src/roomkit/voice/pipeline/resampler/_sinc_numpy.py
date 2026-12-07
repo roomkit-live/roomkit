@@ -160,9 +160,12 @@ def decode(
     return samples
 
 
-def encode(samples: np.ndarray, target_width: int) -> bytes:
+def encode(samples: np.ndarray, width: int, target_width: int) -> bytes:
     """``samples[channel, i]`` as interleaved PCM of *target_width*, rounded and clipped."""
     info = np.iinfo(_DTYPES[target_width])
     # Rounded in float64: a float32 can round 2**31 - 1 up, past int32.
-    out = np.rint(samples.T.ravel().astype(np.float64))
+    values = samples.T.ravel().astype(np.float64)
+    if width != target_width:
+        values *= width_scale(width, target_width)
+    out = np.rint(values)
     return np.clip(out, info.min, info.max).astype(_DTYPES[target_width]).tobytes()
