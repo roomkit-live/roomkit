@@ -1303,6 +1303,12 @@ class VoiceChannel(
     # Session lifecycle
     # -------------------------------------------------------------------------
 
+    async def on_room_attached(self, room_id: str, binding: ChannelBinding) -> None:
+        """Give transport-thread callbacks the room's loop before the first bind."""
+        self._event_loop = asyncio.get_running_loop()
+        if self._pipeline is not None:
+            self._pipeline._remember_running_loop()
+
     def set_framework(self, framework: RoomKit) -> None:
         """Set the framework reference for inbound routing.
 

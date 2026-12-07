@@ -1055,21 +1055,17 @@ class AudioPipeline:
         self._telemetry.release(stream)
         self._last_speaker_id.pop(stream, None)
 
-    def on_session_active(self, session: VoiceSession) -> None:
-        """Called when a voice session becomes active.
-
-        Cleans up stale state for this session and starts recording if configured.
-        """
-        # A pipeline is commonly assembled during synchronous application
-        # startup and only enters asyncio when its first session becomes
-        # active. Bind at that lifecycle boundary too, so the callbacks of
-        # later DSP threads have a real loop to return to.
+    def _remember_running_loop(self) -> None:
+        """Capture the home loop when an off-loop pipeline first enters asyncio."""
         if self._home_loop is None or self._home_loop.is_closed():
             try:
                 self._home_loop = asyncio.get_running_loop()
             except RuntimeError:
                 self._home_loop = None
 
+    def on_session_active(self, session: VoiceSession) -> None:
+        """Clean up stale session state and start recording if configured."""
+        self._remember_running_loop()
         self._ended_streams.forget(session.id)
         self._cleanup_session_state(session.id)
         self._outbound_locks[session.id] = threading.Lock()

@@ -69,3 +69,39 @@ class TestRecordingStoppedOnLeave:
 
         assert len(stopped) == 1
         await kit.close()
+
+
+async def test_first_transport_thread_bind_reports_start_and_stop() -> None:
+    kit = RoomKit()
+    recorder = MockAudioRecorder()
+    backend = MockVoiceBackend()
+    channel = await asyncio.to_thread(
+        VoiceChannel,
+        "phone",
+        backend=backend,
+        pipeline=AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig()),
+    )
+    kit.register_channel(channel)
+    room = await kit.create_room()
+    binding = await kit.attach_channel(room.id, "phone")
+    session = await backend.connect(room.id, "caller", "phone")
+    events: list[str] = []
+    stopped = asyncio.Event()
+
+    @kit.on("recording_started")
+    async def on_started(event: object) -> None:
+        events.append("started")
+
+    @kit.on("recording_stopped")
+    async def on_stopped(event: object) -> None:
+        events.append("stopped")
+        stopped.set()
+
+    try:
+        await asyncio.to_thread(channel.bind_session, session, room.id, binding)
+        channel.unbind_session(session)
+        await asyncio.wait_for(stopped.wait(), timeout=1)
+        assert events == ["started", "stopped"]
+        assert len(recorder.stopped) == 1
+    finally:
+        await kit.close()
