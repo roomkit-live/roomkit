@@ -49,8 +49,8 @@ _OBJECT = "an object"
 _OBJECT_OR_NULL = "an object or null"
 _OBJECTS = "an array of objects"
 
-# The container each member that takes any value takes, by its content's
-# type: the strict read leaves the member out whole, so its container is
+# The container each member that takes any value takes, by the type of its
+# content: the strict read leaves the member out whole, so its container is
 # checked here, its contents taking anything (RMK-2530).
 _FREE_CONTAINERS: dict[type[BaseModel], tuple[tuple[str, str], ...]] = {
     ToolCallContent: (("arguments", _OBJECT), ("structured_content", _OBJECT_OR_NULL)),
