@@ -101,17 +101,12 @@ class TestToolLoopTimeout:
             tool_loop_timeout_seconds=0.001,
         )
 
-        # Immediately past deadline from the very first time check
+        # Past the deadline once the first round was asked of the model, however
+        # many times the event loop itself reads the clock before.
         original_time = asyncio.get_running_loop().time
-        call_count = 0
 
         def already_expired() -> float:
-            nonlocal call_count
-            call_count += 1
-            # First call sets the deadline; immediately return far future
-            if call_count <= 1:
-                return original_time()
-            return original_time() + 99999
+            return original_time() + (99999 if provider.calls else 0)
 
         context = AIContext(messages=[AIMessage(role="user", content="go")])
         with patch.object(asyncio.get_running_loop(), "time", already_expired):
