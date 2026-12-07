@@ -186,39 +186,51 @@ def check_structured_content(
     (:mod:`~roomkit.tools._mcp_check_budget`). *reading* is the schema as the
     provider read it once; without one it is read here.
     """
-    from jsonschema.exceptions import best_match
-    from referencing.exceptions import Unresolvable
-
     if result.structured_content is None:
         raise RuntimeError(
             f"Tool {name} has an output schema but did not return structured content"
         )
     if reading is None:
         reading = read_schema(name, schema)
+    invalid = f"Invalid schema for tool {name}"
     if reading.invalid is not None:
-        raise RuntimeError(f"Invalid schema for tool {name}: {reading.invalid}")
-    with check_budget(result.structured_content, reading.gathers) as budget:
+        raise RuntimeError(f"{invalid}: {reading.invalid}")
+    error = first_error(result.structured_content, reading, invalid, "result")
+    if error is None:
+        return
+    with _engine_failures_as(invalid):
+        text = shown(error, result.structured_content)
+    raise RuntimeError(f"Invalid structured content returned by tool {name}: {text}")
+
+
+def first_error(value: Any, reading: SchemaReading, invalid: str, checked: str) -> Any:
+    """The ``jsonschema`` error that tells best how *value* breaks the schema
+    of *reading*, or ``None`` when it follows it.
+
+    Raises:
+        RuntimeError: The schema cannot be applied to *value*, within the
+            check's budget among others: *invalid*, then why. *checked* names
+            what *value* is there.
+    """
+    from jsonschema.exceptions import best_match
+    from referencing.exceptions import Unresolvable
+
+    with check_budget(value, reading.gathers) as budget:
         try:
-            with _engine_failures_as_invalid(name):
-                error = best_match(reading.validator.iter_errors(result.structured_content))
+            with _engine_failures_as(invalid):
+                return best_match(reading.validator.iter_errors(value))
         except TooCostlyError as e:
             raise RuntimeError(
-                f"Invalid schema for tool {name}: checking this result is too costly"
+                f"{invalid}: checking this {checked} is too costly"
                 f" (more than {budget} validation steps)"
             ) from e
         except Unresolvable as e:
-            # A whole document the host does not hold, which this result reaches.
+            # A whole document the host does not hold, which this value reaches.
             raise RuntimeError(
-                f"Invalid schema for tool {name}: a reference names a document not held"
-                f" ({_not_held(e)!r})"
+                f"{invalid}: a reference names a document not held ({_not_held(e)!r})"
             ) from e
         except (RecursionError, re.error) as e:
-            raise RuntimeError(f"Invalid schema for tool {name}: {type(e).__name__}") from e
-    if error is None:
-        return
-    with _engine_failures_as_invalid(name):
-        text = shown(error, result.structured_content)
-    raise RuntimeError(f"Invalid structured content returned by tool {name}: {text}")
+            raise RuntimeError(f"{invalid}: {type(e).__name__}") from e
 
 
 def _not_held(error: Exception) -> str:
@@ -236,11 +248,11 @@ def _not_held(error: Exception) -> str:
 
 
 @contextmanager
-def _engine_failures_as_invalid(name: str) -> Generator[None]:
-    """Fail the call as an invalid schema where ``jsonschema`` or
-    ``referencing`` raise applying tool *name*'s schema to a result, past
-    what its reading foresaw, logged with its trace. Raised in roomkit's own
-    code, the same exception is roomkit's bug: raised as it is."""
+def _engine_failures_as(invalid: str) -> Generator[None]:
+    """Fail the call, in the words of *invalid*, where ``jsonschema`` or
+    ``referencing`` raise applying a schema to a value, past what its reading
+    foresaw, logged with its trace. Raised in roomkit's own code, the same
+    exception is roomkit's bug: raised as it is."""
     from jsonschema.exceptions import UnknownType
 
     try:
@@ -248,10 +260,8 @@ def _engine_failures_as_invalid(name: str) -> Generator[None]:
     except (UnknownType, *_ENGINE_FAILURES) as error:
         if _raised_in(error) not in _ENGINE:
             raise
-        logger.warning(
-            "MCP tool %r: its output schema cannot be applied to a result", name, exc_info=error
-        )
-        raise RuntimeError(f"Invalid schema for tool {name}: {type(error).__name__}") from error
+        logger.warning("%s: it cannot be applied", invalid, exc_info=error)
+        raise RuntimeError(f"{invalid}: {type(error).__name__}") from error
 
 
 def _raised_in(error: BaseException) -> str:

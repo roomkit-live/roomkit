@@ -22,6 +22,11 @@ as the kit's telemetry names it to another process, unless the caller wrote
 a trace context of its own, which goes whole instead (RK-21.2-057). roomkit-rs
 does the same (``roomkit-mcp``'s ``trace.rs``).
 
+On a connection whose host answers the server's questions, each request of MCP
+2026-07-28 declares it: the ``elicitation`` capability goes beside those the
+SDK writes in the request's ``_meta``. A client of an earlier revision
+declares its capabilities in the handshake, where nothing is added.
+
 On a connection that bounds its messages (stdio, whose SDK reader bounds no
 line), a message the transport read past the bound never reaches the session:
 an answer becomes an error for the request it answers, which fails at once,
@@ -50,6 +55,14 @@ Shown = Callable[[dict[str, Any]], dict[str, Any]]
 
 _TRACE_KEYS = ("traceparent", "tracestate", "baggage")
 """The ``_meta`` keys a W3C trace context travels under (SEP-414)."""
+
+
+_CAPABILITIES_KEY = "io.modelcontextprotocol/clientCapabilities"
+"""The ``_meta`` key each request of MCP 2026-07-28 declares what its client
+does under."""
+
+_ELICITATION: dict[str, Any] = {"form": {}, "url": {}}
+"""What a client whose host answers the server's questions declares."""
 
 
 def _host_trace() -> dict[str, str]:
@@ -124,7 +137,11 @@ class WireCapture:
     connection."""
 
     def __init__(
-        self, *, propagate_trace_context: bool = False, message_limit: int | None = None
+        self,
+        *,
+        propagate_trace_context: bool = False,
+        message_limit: int | None = None,
+        answers_questions: bool = False,
     ) -> None:
         from mcp.shared.message import SessionMessage
         from mcp.types import (
@@ -144,6 +161,7 @@ class WireCapture:
         self._sent: dict[Any, Ticket] = {}
         self._propagate = propagate_trace_context
         self._limit = message_limit
+        self._answers_questions = answers_questions
         self._too_long = ErrorData(
             code=INTERNAL_ERROR,
             message=f"the server's message exceeded the {message_limit} byte limit",
@@ -184,7 +202,8 @@ class WireCapture:
     def _outgoing(self, item: Any) -> Any:
         """*item* as it goes out: the SDK's trace keys taken out, the
         caller's own put back, or the kit's when the connection propagates
-        the trace context; and a request made under a ticket bound to it.
+        the trace context; what the client answers declared; and a request
+        made under a ticket bound to it.
         Runs in the task that writes *item*: the caller's, for a request."""
         ticket = _TICKET.get()
         message = getattr(item, "message", None)
@@ -199,18 +218,25 @@ class WireCapture:
             self._sent[ticket.request_id] = ticket
         if isinstance(message, self._request):
             own = ticket.own_trace if binds and ticket is not None else {}
-            return self._traced(item, message, own or (_host_trace() if self._propagate else {}))
+            return self._rewritten(
+                item, message, own or (_host_trace() if self._propagate else {})
+            )
         if isinstance(message, self._notification):
-            return self._traced(item, message, {})
+            return self._rewritten(item, message, {})
         return item
 
-    def _traced(self, item: Any, message: Any, trace: dict[str, Any]) -> Any:
+    def _rewritten(self, item: Any, message: Any, trace: dict[str, Any]) -> Any:
         """*item* with *trace* as its message's whole trace context: one W3C
-        context, never the caller's traceparent with the host's tracestate."""
+        context, never the caller's traceparent with the host's tracestate;
+        and, where it declares what its client does, the questions its host
+        answers among it."""
         params = message.params if isinstance(message.params, dict) else {}
         meta = params.get("_meta")
         meta = meta if isinstance(meta, dict) else {}
         kept = {key: value for key, value in meta.items() if key not in _TRACE_KEYS} | trace
+        declared = kept.get(_CAPABILITIES_KEY)
+        if self._answers_questions and isinstance(declared, dict):
+            kept[_CAPABILITIES_KEY] = {"elicitation": _ELICITATION} | declared
         if kept == meta:
             return item
         rest = {key: value for key, value in params.items() if key != "_meta"}

@@ -28,15 +28,27 @@ from roomkit.tools.human_input import HumanInputHandler, HumanInputToolHandler
 from roomkit.tools.policy import RoleOverride, ToolPolicy
 
 if TYPE_CHECKING:
+    from roomkit.tools._mcp_questions import MCPAnswer, MCPQuestion, MCPQuestionHandler
     from roomkit.tools.mcp import MCPToolProvider
 else:
-    __getattr__ = lazy_exports(__name__, {"MCPToolProvider": "roomkit.tools.mcp"})
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "MCPAnswer": "roomkit.tools._mcp_questions",
+            "MCPQuestion": "roomkit.tools._mcp_questions",
+            "MCPQuestionHandler": "roomkit.tools._mcp_questions",
+            "MCPToolProvider": "roomkit.tools.mcp",
+        },
+    )
 
 __all__ = [
     "FENCED_TAGS",
     "ExternalToolHandler",
     "HumanInputHandler",
     "HumanInputToolHandler",
+    "MCPAnswer",
+    "MCPQuestion",
+    "MCPQuestionHandler",
     "MCPToolProvider",
     "PolicyExternalToolHandler",
     "RoleOverride",

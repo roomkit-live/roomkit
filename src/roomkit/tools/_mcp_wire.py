@@ -17,7 +17,15 @@ import re
 from collections.abc import Mapping
 from typing import Any
 
-from pydantic import AnyUrl, BaseModel, ConfigDict, Field, TypeAdapter, model_validator
+from pydantic import (
+    AnyUrl,
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 RAW_RESULT: TypeAdapter[dict[str, Any]] = TypeAdapter(dict[str, Any])
 """A result read whole, as the server sent it."""
@@ -103,6 +111,16 @@ def resource_uri(uri: str) -> str:
         pydantic.ValidationError: *uri* is not an absolute URI.
     """
     return str(_URI.validate_python(uri))
+
+
+def web_page(url: Any) -> str | None:
+    """*url*, normalized as :func:`resource_uri` does, when it is an ``http``
+    or ``https`` one; ``None`` for anything else a server writes there."""
+    try:
+        page = _URI.validate_python(url)
+    except ValidationError:
+        return None
+    return str(page) if page.scheme in ("http", "https") and page.host else None
 
 
 def resource_result(result: dict[str, Any]) -> dict[str, Any]:

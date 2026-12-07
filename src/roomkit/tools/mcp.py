@@ -26,6 +26,14 @@ from roomkit.tools._mcp_capture import WireCapture
 from roomkit.tools._mcp_check_thread import off_loop
 from roomkit.tools._mcp_freshness import ListingFreshness, listing_ttl_ms
 from roomkit.tools._mcp_output_schema import SchemaReading, read_schema
+from roomkit.tools._mcp_questions import (
+    InputRequired,
+    MCPQuestionHandler,
+    Questions,
+    Retry,
+    Subject,
+    input_required,
+)
 from roomkit.tools._mcp_result import (
     check_structured_content,
     error_text,
@@ -319,6 +327,13 @@ def _empty_read(_result: dict[str, Any]) -> dict[str, Any]:
     return {"contents": []} | _ENVELOPE
 
 
+def _called(result: dict[str, Any]) -> dict[str, Any]:
+    """What the SDK reads of a ``tools/call`` result on a 2026-07-28
+    connection: the result, or an empty one in place of what the server asks
+    before it gives it."""
+    return {"content": [], "resultType": "complete"} if input_required(result) else result
+
+
 _MESSAGE_LIMIT = 4 * 1024 * 1024
 """The largest event a Streamable HTTP response's SSE stream may carry, and
 the largest message over stdio, in bytes: a larger one fails the request it
@@ -481,6 +496,7 @@ class MCPToolProvider:
         protocol: str = "auto",
         propagate_trace_context: bool = False,
         client_extensions: dict[str, dict[str, Any]] | None = None,
+        question_handler: MCPQuestionHandler | None = None,
     ) -> None:
         _check_label(label)
         if transport not in ("streamable_http", "sse", "stdio"):
@@ -523,6 +539,7 @@ class MCPToolProvider:
         self._protocol = protocol
         self._propagate_trace_context = propagate_trace_context
         self._client_extensions = checked_client_extensions(client_extensions)
+        self._question_handler = question_handler
         self._session: Any = None
         self._capture: WireCapture | None = None
         # Whether the connection speaks MCP 2026-07-28 (a discovery agreed).
@@ -561,6 +578,7 @@ class MCPToolProvider:
         protocol: str = "auto",
         propagate_trace_context: bool = False,
         client_extensions: dict[str, dict[str, Any]] | None = None,
+        question_handler: MCPQuestionHandler | None = None,
     ) -> MCPToolProvider:
         """Create an MCPToolProvider for the given URL.
 
@@ -616,6 +634,22 @@ class MCPToolProvider:
                 tools with a UI. Declare only what the host handles: the
                 provider sends the declaration and does nothing else for it.
                 ``None`` (the default) declares none.
+            question_handler: Answers what a server of MCP 2026-07-28 asks
+                before it gives a tool call's or a resource read's result
+                (its elicitations): an async function taking an
+                :class:`~roomkit.tools.MCPQuestion`, a form to fill in or a
+                page to open, and returning an
+                :class:`~roomkit.tools.MCPAnswer`. It runs in the call's task:
+                :func:`~roomkit.tools.current_tool_call` says whose call it
+                is, and a call cancelled cancels it. Its time is not counted
+                in the call's ``timeout``, which bounds the server's, but it
+                is in the channel's bounds for a tool (``tool_timeouts``, 30
+                seconds by default) and for a turn's tools
+                (``tool_loop_timeout_seconds``, 300): raise both for a tool
+                that asks a person.
+                An exception it raises fails the call. ``None`` (the default)
+                declares to the server that no one answers; one that asks
+                all the same fails the call.
 
         Returns:
             An MCPToolProvider instance (not yet connected).
@@ -638,6 +672,7 @@ class MCPToolProvider:
             protocol=protocol,
             propagate_trace_context=propagate_trace_context,
             client_extensions=client_extensions,
+            question_handler=question_handler,
         )
 
     @classmethod
@@ -655,6 +690,7 @@ class MCPToolProvider:
         protocol: str = "auto",
         propagate_trace_context: bool = False,
         client_extensions: dict[str, dict[str, Any]] | None = None,
+        question_handler: MCPQuestionHandler | None = None,
     ) -> MCPToolProvider:
         """Create an MCPToolProvider for a server started as a subprocess (stdio).
 
@@ -683,6 +719,8 @@ class MCPToolProvider:
                 current span on each request; see :meth:`from_url`.
             client_extensions: The MCP extensions the client declares; see
                 :meth:`from_url`.
+            question_handler: Answers what the server asks before it gives a
+                result; see :meth:`from_url`.
 
         Returns:
             An MCPToolProvider instance (not yet connected).
@@ -705,6 +743,7 @@ class MCPToolProvider:
             protocol=protocol,
             propagate_trace_context=propagate_trace_context,
             client_extensions=client_extensions,
+            question_handler=question_handler,
         )
 
     @property
@@ -713,6 +752,15 @@ class MCPToolProvider:
         if self._transport == "stdio":
             return self._command or ""
         return self._url or ""
+
+    @property
+    def _named(self) -> str:
+        """The server, as a person the host asks reads it: the host's name for
+        it, or where it is reached. The URL's host alone, as its path and its
+        query may hold secrets too."""
+        if self._label is not None or self._transport == "stdio":
+            return self._label or self._target
+        return urlsplit(self._target).netloc
 
     async def __aenter__(self) -> MCPToolProvider:
         try:
@@ -737,6 +785,7 @@ class MCPToolProvider:
                     propagate_trace_context=self._propagate_trace_context,
                     # The SDK's stdio reader bounds no line (RFC §21.2).
                     message_limit=_MESSAGE_LIMIT if self._transport == "stdio" else None,
+                    answers_questions=self._question_handler is not None,
                 )
                 streams = capture.streams(*await self._open_transport(stack))
                 declared = [
@@ -1155,23 +1204,43 @@ class MCPToolProvider:
         included (RFC §21.2). *uri*, and each content's, is normalized
         (``https://EXAMPLE.com/a b`` reads ``https://example.com/a%20b``).
 
+        A server of MCP 2026-07-28 that asks something first is answered as in
+        :meth:`call_tool_result`.
+
         Raises:
             pydantic.ValidationError: *uri* is not an absolute URI, or the
                 result is not a resource read's.
             MCPError: The server refused the read (an unknown resource).
             TimeoutError: No answer within *timeout* seconds.
+            RuntimeError: The server asks what the host does not answer.
         """
         capture = self._wire()
         sent = resource_uri(uri)
 
-        async def read() -> dict[str, Any]:
+        async def read(retry: Retry) -> dict[str, Any] | InputRequired:
             # The SDK reads an empty read in place of the server's result,
             # which RoomKit checks itself (roomkit-rs gives rmcp the same).
             with capture.ticket(_empty_read) as ticket:
-                await self._session.read_resource(sent)
-            return resource_result(ticket.taken())
+                await self._session.read_resource(
+                    sent, input_responses=retry.answers, request_state=retry.state
+                )
+            result = ticket.taken()
+            return (self._modern and input_required(result)) or resource_result(result)
 
-        return await self._within(read(), timeout)
+        return await self._settled(read, Subject(resource=sent), timeout)
+
+    async def _settled[T](
+        self,
+        send: Callable[[Retry], Coroutine[Any, Any, T | InputRequired]],
+        subject: Subject,
+        timeout: float,
+    ) -> T:
+        """The result of the request *send* makes for *subject*, made again as
+        long as the server asks something first (:class:`Questions`), each
+        time within :meth:`_within`."""
+        return await Questions(self._named, self._question_handler).settled(
+            lambda retry, left: self._within(send(retry), left), subject, timeout
+        )
 
     @property
     def server_extensions(self) -> dict[str, dict[str, Any]]:
@@ -1274,15 +1343,35 @@ class MCPToolProvider:
         against it, and one that breaks it raises ``RuntimeError``, as the MCP
         SDK does. A tool the listing did not name is called as it is: no call
         lists the server's tools (RFC §21.2).
+
+        A server of MCP 2026-07-28 may ask something before it gives the
+        result: the provider's ``question_handler`` answers, and the call is
+        made again with its answers, ten times at most. *timeout* bounds the
+        server's time, from the call or from the last answer, not the
+        handler's. ``RuntimeError`` when the provider has no handler, when the
+        server asks for anything but a form or a page, asks on after the
+        tenth time, or when a form's answer breaks its schema: it is not sent.
         """
         self._ensure_connected()
         from mcp.types import CallToolRequest, CallToolRequestParams, CallToolResult
 
         # Sent as a request: ``ClientSession.call_tool`` lists every tool to
         # check a name its listing lacks, on every call of that name.
-        request = CallToolRequest(params=CallToolRequestParams(name=name, arguments=arguments))
-        sent = self._session.send_request(request, CallToolResult)
-        result = await self._within(sent, timeout)
+        async def call(retry: Retry) -> Any:
+            params = CallToolRequestParams(
+                name=name,
+                arguments=arguments,
+                input_responses=retry.answers,
+                request_state=retry.state,
+            )
+            sent = self._session.send_request(CallToolRequest(params=params), CallToolResult)
+            if not self._modern:
+                return await sent
+            with self._wire().ticket(_called) as ticket:
+                result = await sent
+            return input_required(ticket.taken()) or result
+
+        result = await self._settled(call, Subject(tool=name), timeout)
         if not result.is_error:
             if (schema := self._output_schemas.get(name)) is not None:
                 await self._check_structured_content(name, schema, result)

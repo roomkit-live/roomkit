@@ -721,6 +721,58 @@ sends the declaration and does nothing else for it. An identifier that is not
 that are no JSON object with text keys, raise `ValueError`.
 See `examples/mcp_apps_host.py`.
 
+#### Questions a server asks: `question_handler=`
+
+A server of MCP 2026-07-28 may need something the model cannot give before it
+answers a tool call or a resource read: a choice, a confirmation, a page to
+sign in on. `question_handler=` (on the constructor, `from_url` and
+`from_command`) answers it:
+
+```python
+async def ask(question: MCPQuestion) -> MCPAnswer:
+    if question.url is not None:
+        agreed = await ui.offer_page(question.server, question.message, question.url)
+        return MCPAnswer.accept() if agreed else MCPAnswer.decline()
+    filled = await ui.show_form(question.server, question.message, question.schema)
+    return MCPAnswer.accept(filled) if filled is not None else MCPAnswer.cancel()
+
+async with MCPToolProvider.from_url(ORDERS_URL, label="orders", question_handler=ask) as mcp:
+    agent = AIChannel(
+        "support",
+        provider=provider,
+        tools=[mcp],
+        tool_timeouts={"cancel_order": 600},   # a person answers: 30 s by default
+        tool_loop_timeout_seconds=900,         # the turn's tools: 300 s by default
+    )
+```
+
+- **What is asked.** A form (`schema`, a JSON Schema whose fields are texts,
+  numbers, booleans and choices) or a page to open (`url`, `http` or `https`),
+  with the server's `message`, who asks (`server`: the `label`, or else the
+  URL's host or the command) and for what (`tool` or `resource`). The words are
+  the server's: show them as such. Show a URL whole, have the person agree
+  before opening it, and never fetch it.
+- **The answer.** `MCPAnswer.accept(content)`, `decline()` or `cancel()`. An
+  accepted form is checked against its schema first: one that breaks it is not
+  sent, and the call fails naming the field, never its value. For a page,
+  `accept()` carries no content and the server goes on at once: answer when the
+  person is done there, if the host can know.
+- **Where it runs.** In the call's own task: `current_tool_call()` says in which
+  room and for whom, and a cancelled turn cancels the question. What it raises
+  fails the call.
+- **Time.** A call's `timeout` bounds the server, not the person. The channel's
+  bounds cover both: raise `tool_timeouts` and `tool_loop_timeout_seconds` for a
+  tool that asks.
+- **Without a handler**, the client declares to the server that it answers
+  nothing. A server that asks all the same fails the call (`RuntimeError`), and
+  so does one that asks for anything else (a sampling, the roots) or still asks
+  after ten answers. A server that only asks to be called again with its state
+  (`requestState`) is, up to ten times within `timeout`, with or without a
+  handler.
+
+On a connection of an earlier revision nothing is declared, and no question is
+answered. See `examples/mcp_question_handler.py`.
+
 #### Several servers: `label=`
 
 A model may call an MCP tool under the alias prompts written for Claude Code

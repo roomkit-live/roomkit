@@ -5782,15 +5782,24 @@
     "start": ["async def"],
     "stop": ["async def"]
   },
+  "roomkit.tools.MCPAnswer": {
+    "__init__": ["def", "action", "content=None"],
+    "accept": ["classmethod", "content=None"],
+    "cancel": ["classmethod"],
+    "decline": ["classmethod"]
+  },
+  "roomkit.tools.MCPQuestion": {
+    "__init__": ["def", "server", "message", "tool=None", "resource=None", "schema=None", "url=None"]
+  },
   "roomkit.tools.MCPToolProvider": {
-    "__init__": ["def", "url=None", "*", "transport='streamable_http'", "tool_filter=None", "headers=None", "command=None", "args=()", "env=None", "cwd=None", "discover=True", "label=None", "connect_timeout=None", "protocol='auto'", "propagate_trace_context=False", "client_extensions=None"],
+    "__init__": ["def", "url=None", "*", "transport='streamable_http'", "tool_filter=None", "headers=None", "command=None", "args=()", "env=None", "cwd=None", "discover=True", "label=None", "connect_timeout=None", "protocol='auto'", "propagate_trace_context=False", "client_extensions=None", "question_handler=None"],
     "as_tool_handler": ["def", "*", "gate_discovery=True"],
     "call_tool": ["async def", "name", "arguments", "*", "timeout=30.0"],
     "call_tool_result": ["async def", "name", "arguments", "*", "timeout=30.0"],
     "connected": ["property"],
     "current_tools": ["async def"],
-    "from_command": ["classmethod", "command", "args=()", "*", "env=None", "cwd=None", "tool_filter=None", "discover=True", "label=None", "connect_timeout=60.0", "protocol='auto'", "propagate_trace_context=False", "client_extensions=None"],
-    "from_url": ["classmethod", "url", "*", "transport='streamable_http'", "tool_filter=None", "headers=None", "discover=True", "label=None", "connect_timeout=60.0", "protocol='auto'", "propagate_trace_context=False", "client_extensions=None"],
+    "from_command": ["classmethod", "command", "args=()", "*", "env=None", "cwd=None", "tool_filter=None", "discover=True", "label=None", "connect_timeout=60.0", "protocol='auto'", "propagate_trace_context=False", "client_extensions=None", "question_handler=None"],
+    "from_url": ["classmethod", "url", "*", "transport='streamable_http'", "tool_filter=None", "headers=None", "discover=True", "label=None", "connect_timeout=60.0", "protocol='auto'", "propagate_trace_context=False", "client_extensions=None", "question_handler=None"],
     "get_tools": ["def"],
     "get_tools_as_dicts": ["def"],
     "instructions": ["property"],
