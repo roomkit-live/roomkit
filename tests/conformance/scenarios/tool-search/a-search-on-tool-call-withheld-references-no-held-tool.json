@@ -1,0 +1,182 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tool-search/a-search-on-tool-call-withheld-references-no-held-tool",
+  "title": "A find_tools whose result ON_TOOL_CALL withheld references none of its matches",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-228",
+    "RK-6.4-386",
+    "RK-6.4-389"
+  ],
+  "notes": "Python: channels/_ai_tools.py::_serve_gated_call. RMK-2627.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "streams": true
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look up.",
+            "returns": "ok"
+          },
+          {
+            "name": "create_event",
+            "description": "Create an event.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start"
+                  ]
+                }
+              },
+              "required": [
+                "event"
+              ]
+            },
+            "returns": "ok"
+          },
+          {
+            "name": "refund",
+            "description": "Refund an order.",
+            "returns": "ok"
+          }
+        ],
+        "model": {
+          "deferred_tools": true,
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c0",
+                  "name": "find_tools",
+                  "arguments": {
+                    "query": "create event",
+                    "max_results": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "tool_search": true,
+        "tool_search_pinned": [
+          "lookup"
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "withhold",
+        "trigger": "on_tool_call",
+        "reactions": [
+          {
+            "result": {
+              "action": "block",
+              "reason": "withheld"
+            }
+          }
+        ]
+      },
+      {
+        "name": "report",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "deferred_tools": [
+            "create_event",
+            "refund"
+          ]
+        },
+        {
+          "deferred_tools": [
+            "create_event",
+            "refund"
+          ],
+          "tool_results": [
+            {
+              "name": "find_tools",
+              "references": [],
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "report": [
+        {
+          "response": {
+            "declared_tools": {
+              "create_event": {
+                "$absent": true
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,181 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tool-search/a-held-tool-a-hook-withdraws-is-referenced-no-more",
+  "title": "A held tool AFTER_TOOL_ROUND withdraws leaves the results that referenced it, a search's and its own failed call's",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-386"
+  ],
+  "notes": "Python: channels/_ai_policy.py::declared_for. A vendor refuses a request that references a tool it does not declare. RMK-2627.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "streams": true
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look up.",
+            "returns": "ok"
+          },
+          {
+            "name": "create_event",
+            "description": "Create an event.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start"
+                  ]
+                }
+              },
+              "required": [
+                "event"
+              ]
+            },
+            "raises": {
+              "kind": "RuntimeError",
+              "message": "event.start is required"
+            }
+          },
+          {
+            "name": "refund",
+            "description": "Refund an order.",
+            "returns": "ok"
+          }
+        ],
+        "model": {
+          "deferred_tools": true,
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c0",
+                  "name": "create_event",
+                  "arguments": {
+                    "event": {
+                      "begin": "9:00"
+                    }
+                  }
+                },
+                {
+                  "id": "c1",
+                  "name": "find_tools",
+                  "arguments": {
+                    "query": "refund order",
+                    "max_results": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "tool_search": true,
+        "tool_search_pinned": [
+          "lookup"
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "withdraw",
+        "trigger": "after_tool_round",
+        "reactions": [
+          {
+            "result": {
+              "action": "modify",
+              "event": {
+                "withdrawn": [
+                  "create_event",
+                  "refund"
+                ]
+              }
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "deferred_tools": [
+            "create_event",
+            "refund"
+          ]
+        },
+        {
+          "deferred_tools": [],
+          "tool_results": [
+            {
+              "name": "create_event",
+              "references": [],
+              "is_error": true
+            },
+            {
+              "name": "find_tools",
+              "references": [],
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

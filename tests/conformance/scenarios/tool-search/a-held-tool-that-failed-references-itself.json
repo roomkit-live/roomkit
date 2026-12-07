@@ -1,15 +1,16 @@
 {
   "$schema": "../../scenario.schema.json",
-  "id": "tool-search/a-failed-held-tool-is-not-referenced-or-reported",
-  "title": "A failed hidden call remains held without a reference or a reported declaration",
+  "id": "tool-search/a-held-tool-that-failed-references-itself",
+  "title": "A held tool called by its name that fails references itself, so the next round can correct the call",
   "rules": [
     "§6.4"
   ],
   "requirements": [
     "RK-6.4-386",
+    "RK-6.4-387",
     "RK-6.4-389"
   ],
-  "notes": "Python: channels/_ai_tools.py::_serve_gated_call (no references on failed outcomes). RMK-1306.",
+  "notes": "Python: channels/_ai_tools.py::_serve_gated_call. The arguments pass RoomKit's check, which reads an object's own members and not those nested in them: the tool refuses them itself. RMK-2627.",
   "setup": {
     "channels": [
       {
@@ -28,11 +29,30 @@
             "returns": "ok"
           },
           {
-            "name": "track_shipment",
-            "description": "Track a shipment.",
+            "name": "create_event",
+            "description": "Create an event.",
+            "parameters": {
+              "type": "object",
+              "properties": {
+                "event": {
+                  "type": "object",
+                  "properties": {
+                    "start": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "start"
+                  ]
+                }
+              },
+              "required": [
+                "event"
+              ]
+            },
             "raises": {
               "kind": "RuntimeError",
-              "message": "cannot reach parcel service"
+              "message": "event.start is required"
             }
           },
           {
@@ -48,12 +68,20 @@
               "calls": [
                 {
                   "id": "c0",
-                  "name": "track_shipment"
+                  "name": "create_event",
+                  "arguments": {
+                    "event": {
+                      "begin": "9:00"
+                    }
+                  }
                 }
               ]
             },
             {
               "text": "Done."
+            },
+            {
+              "text": "Again."
             }
           ]
         },
@@ -106,6 +134,27 @@
     },
     {
       "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "again"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
     }
   ],
   "expect": {
@@ -113,21 +162,32 @@
       "agent": [
         {
           "deferred_tools": [
-            "track_shipment",
+            "create_event",
             "refund"
           ]
         },
         {
           "deferred_tools": [
-            "track_shipment",
+            "create_event",
             "refund"
           ],
           "tool_results": [
             {
-              "name": "track_shipment",
-              "references": [],
+              "name": "create_event",
+              "references": [
+                "create_event"
+              ],
               "is_error": true
             }
+          ]
+        },
+        {
+          "deferred_tools": [
+            "create_event",
+            "refund"
+          ],
+          "reopened_tools": [
+            "create_event"
           ]
         }
       ]
@@ -137,8 +197,17 @@
         {
           "response": {
             "declared_tools": {
-              "track_shipment": {
-                "$absent": true
+              "create_event": {
+                "origin": "sticky"
+              }
+            }
+          }
+        },
+        {
+          "response": {
+            "declared_tools": {
+              "create_event": {
+                "origin": "sticky"
               }
             }
           }
