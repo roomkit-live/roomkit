@@ -14,6 +14,7 @@ import pytest
 
 from roomkit.core.exceptions import ToolFailedError, UnservedToolCallError
 from roomkit.tools.mcp import MCPToolProvider, _http_client
+from tests.conformance._mcp_peer import MCPPeer
 
 pytest.importorskip("mcp.server.mcpserver")
 MCPError = pytest.importorskip("mcp.shared.exceptions").MCPError
@@ -284,6 +285,55 @@ async def test_an_http_server_that_never_answers_is_left_at_the_connect_bound() 
             writer.close()
         server.close()
         await server.wait_closed()
+
+
+async def test_an_http_server_s_silence_ends_the_call_not_the_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """RMK-2623: the call's bound is the only one on the server's answer. The
+    SDK's client has one of its own, 300 seconds without a byte, and reaching
+    it ended the connection."""
+    monkeypatch.setattr("mcp.shared._httpx_utils.MCP_DEFAULT_SSE_READ_TIMEOUT", 0.05)
+    call = {"method": "tools/call", "params": {"name": "report", "arguments": {}}, "hold": True}
+    after = {"method": "example/after", "result": {"resultType": "complete", "served": True}}
+    async with MCPPeer({"era": "2026-07-28", "replies": [call, after]}) as peer:
+        peer.tool_call = True
+        async with MCPToolProvider.from_url(peer.url, discover=False) as mcp:
+            with pytest.raises(TimeoutError):
+                await mcp.call_tool("report", {}, timeout=0.3)
+            assert (await mcp.request("example/after"))["served"] is True
+    assert peer.problems == []
+
+
+async def test_an_http_server_silent_about_its_session_s_end_does_not_hold_the_closing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr("roomkit.tools.mcp._SESSION_END_TIMEOUT", 0.05)
+    ended: list[bytes] = []
+
+    class Silent(MCPPeer):
+        async def _exchange(
+            self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter
+        ) -> None:
+            head = await reader.readuntil(b"\r\n\r\n")
+            if head.startswith(b"DELETE"):
+                ended.append(head)
+                await reader.read()
+                return
+            again = asyncio.StreamReader()
+            again.feed_data(head)
+            if b"content-length" in head.lower():
+                length = int(head.lower().split(b"content-length:")[1].split(b"\r\n")[0])
+                again.feed_data(await reader.readexactly(length))
+            await super()._exchange(again, writer)
+
+    async with (
+        Silent({"replies": []}) as peer,
+        asyncio.timeout(5),
+        MCPToolProvider.from_url(peer.url, discover=False),
+    ):
+        pass
+    assert len(ended) == 1
 
 
 _HTTP_SERVER = textwrap.dedent(

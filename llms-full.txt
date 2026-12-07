@@ -3019,7 +3019,8 @@ agent = AIChannel(
 ```
 
 - **Time.** An agent's call of an MCP tool, run as a task or not, has the
-  channel's bound and no other. A host's own call (`call_tool`,
+  channel's bound and no other (the deprecated `sse` transport also ends a
+  connection on which the server has sent nothing for 300 seconds). A host's own call (`call_tool`,
   `call_tool_result`) has its `timeout`, 30 seconds by default, which covers the
   task.
 - **A call that ends first** has the server told to cancel the task

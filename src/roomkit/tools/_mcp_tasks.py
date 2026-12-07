@@ -18,7 +18,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
-import math
+import sys
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
@@ -57,14 +57,16 @@ it has. Returns the server's result."""
 
 @dataclass(frozen=True)
 class TaskGiven:
-    """A server's ``task`` result, as it sent it."""
+    """A server's ``task`` result, as it sent it, with the tasks of the
+    connection that gave it: no other knows this one."""
 
+    tasks: Tasks
     task: dict[str, Any]
 
 
-def task_given(result: dict[str, Any]) -> TaskGiven | None:
-    """The task the server gives in *result*, or ``None`` for its answer."""
-    return TaskGiven(result) if result.get("resultType") == "task" else None
+def gives_a_task(result: Mapping[str, Any]) -> bool:
+    """Whether *result* is a task, in the place of the server's answer."""
+    return result.get("resultType") == "task"
 
 
 class Tasks:
@@ -76,6 +78,10 @@ class Tasks:
         self._running: set[str] = set()
         self._cancels: set[asyncio.Task[None]] = set()
         self._closing = asyncio.Event()
+
+    def given(self, result: dict[str, Any]) -> TaskGiven | None:
+        """The task the server gives in *result*, or ``None`` for its answer."""
+        return TaskGiven(self, result) if gives_a_task(result) else None
 
     async def ended(
         self, given: TaskGiven, questions: Questions, subject: Subject, time: ServerTime
@@ -113,11 +119,13 @@ class Tasks:
         rounds = 0
         # A task given as anything but at work has more to say at once.
         due = task.get("status") != "working"
+        every = _interval(task, _PAUSE)
         while True:
             if not due:
-                await self._pause(max(0, min(_interval(task), time.left)))
+                await self._pause(max(0, min(every, time.left)))
             due = False
             task = await self._ask("tasks/get", named, time.left)
+            every = _interval(task, every)
             status = task.get("status")
             if status == "working":
                 continue
@@ -174,12 +182,14 @@ class Tasks:
             await asyncio.wait(self._cancels, timeout=_CANCEL_TIME)
 
 
-def _interval(task: Mapping[str, Any]) -> float:
-    """The seconds before the server is asked again, as *task* says."""
+def _interval(task: Mapping[str, Any], before: float) -> float:
+    """The seconds before the server is asked again: those *task* gives, or
+    else the ones of *before*."""
     given = task.get("pollIntervalMs")
-    if isinstance(given, bool) or not isinstance(given, int | float) or not math.isfinite(given):
-        return _PAUSE
-    return max(_LEAST_PAUSE, given / 1000)
+    if isinstance(given, bool) or not isinstance(given, int | float) or given != given:
+        return before
+    # JSON's integers have no limit, a float's has.
+    return max(_LEAST_PAUSE, min(given, sys.float_info.max) / 1000)
 
 
 def _requests(task: Mapping[str, Any], subject: Subject) -> dict[str, Any]:

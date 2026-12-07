@@ -143,7 +143,38 @@ async def test_a_server_silent_about_a_cancel_does_not_hold_the_closing(
     async with asyncio.timeout(5):
         async with _running(("tasks/cancel", {"hold": True}), every=60000) as (provider, _peer):
             with pytest.raises(TimeoutError):
-                await provider.call_tool("report", {}, timeout=0.05)
+                await provider.call_tool("report", {}, timeout=0.3)
+
+
+async def test_a_task_is_followed_on_the_connection_that_gave_it() -> None:
+    """The provider is closed and entered again while a person answers: the
+    answer goes out on the new connection, which gives the task."""
+    asked, entered = asyncio.Event(), asyncio.Event()
+
+    async def handler(_question: MCPQuestion) -> MCPAnswer:
+        asked.set()
+        await entered.wait()
+        return MCPAnswer.decline()
+
+    call = {"name": "report", "arguments": {}}
+    declined = {"inputResponses": {"a": {"action": "decline"}}}
+    asks = {"resultType": "input_required", "inputRequests": {"a": _QUESTION}}
+    done = _task("completed", result=_DONE)
+    replies = [
+        {"method": "tools/call", "params": call, "result": asks},
+        {"method": "tools/call", "params": call | declined, "result": _given()},
+        {"method": "tasks/get", "params": {"taskId": "t"}, "result": done},
+    ]
+    async with MCPPeer({"era": "2026-07-28", "replies": replies}) as peer:
+        peer.tool_call = True
+        provider = MCPToolProvider.from_url(peer.url, discover=False, question_handler=handler)
+        async with provider:
+            calling = asyncio.create_task(provider.call_tool("report", {}))
+            await asyncio.wait_for(asked.wait(), 5)
+        async with provider:
+            entered.set()
+            assert await asyncio.wait_for(calling, 5) == "42 pages"
+    assert peer.problems == []
 
 
 async def test_a_task_s_result_is_checked_against_the_tool_s_output_schema() -> None:
@@ -192,6 +223,7 @@ async def test_an_agent_s_call_lasts_as_long_as_its_channel_lets_it(
 ) -> None:
     """The ``timeout`` a host's own call has by default is not an agent's
     (RMK-2623)."""
+    monkeypatch.setitem(MCPToolProvider.call_tool_result.__kwdefaults__, "timeout", 0.05)
     monkeypatch.setattr(mcp, "_DEFAULT_CALL_TIMEOUT", 0.05)
     script = [("tasks/get", {"result": _task("working", 100)})]
     script.append(("tasks/get", {"result": _task("completed", result=_DONE)}))
@@ -213,7 +245,7 @@ async def test_the_channel_s_bound_on_a_tool_cancels_its_task() -> None:
             {},
             tools=[AITool(name="report", description="Write the report.")],
             tool_handler=provider.as_tool_handler(gate_discovery=False),
-            tool_timeouts={"report": 0.05},
+            tool_timeouts={"report": 0.3},
         )
     assert len(calls) == 2
 
@@ -229,10 +261,11 @@ async def test_the_channel_s_bound_on_a_tool_cancels_its_task() -> None:
         ({"pollIntervalMs": "5"}, 1),
         ({"pollIntervalMs": True}, 1),
         ({"pollIntervalMs": float("nan")}, 1),
+        ({"pollIntervalMs": 10**400}, sys.float_info.max / 1000),
     ],
 )
 def test_the_server_s_interval_is_kept_within_reason(given: Any, seconds: float) -> None:
-    assert _interval(given) == seconds
+    assert _interval(given, 1) == seconds
 
 
 async def test_a_host_s_own_request_about_a_task_names_it_in_its_header() -> None:

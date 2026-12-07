@@ -17,6 +17,7 @@ from types import TracebackType
 from typing import Any
 from urllib.parse import urlsplit
 
+import httpx2
 from pydantic import ValidationError
 
 from roomkit._text import bounded_text, is_label
@@ -42,7 +43,7 @@ from roomkit.tools._mcp_result import (
     handler_result,
     text_body,
 )
-from roomkit.tools._mcp_tasks import TaskGiven, Tasks, task_given
+from roomkit.tools._mcp_tasks import TaskGiven, Tasks, gives_a_task
 from roomkit.tools._mcp_wire import (
     RAW_RESULT,
     checked_client_extensions,
@@ -99,6 +100,21 @@ def _http_client(
     return masking_url_refusal(
         lambda: create_mcp_http_client(headers=headers, timeout=timeout, auth=auth)
     )
+
+
+def _streamable_http_client(headers: dict[str, str] | None) -> Any:
+    """The Streamable HTTP transport's client. It waits for an answer as long
+    as its caller does: the SDK's own bound, 300 seconds without a byte, ends
+    the whole connection with the call that reaches it."""
+    client = _http_client(headers, httpx2.Timeout(_HTTP_TIMEOUT, read=None))
+    client.event_hooks["request"].append(_bound_a_session_s_end)
+    return client
+
+
+async def _bound_a_session_s_end(request: httpx2.Request) -> None:
+    """Nobody waits for the answer to the ``DELETE`` sent on closing."""
+    if request.method == "DELETE":
+        request.extensions["timeout"] = httpx2.Timeout(_SESSION_END_TIMEOUT).as_dict()
 
 
 def _leaf(failures: BaseExceptionGroup[Any]) -> BaseException:
@@ -207,8 +223,16 @@ async def _list_tools(
 _DEFAULT_CALL_TIMEOUT = 30.0
 """Seconds a call to the server waits: one default shared by
 :meth:`MCPToolProvider.call_tool`, :meth:`~MCPToolProvider.call_tool_result`,
-:meth:`~MCPToolProvider.read_resource` and the tool handler, so they cannot
-drift apart."""
+:meth:`~MCPToolProvider.read_resource` and :meth:`~MCPToolProvider.request`, so
+they cannot drift apart. The tool handler has none: its channel's is the
+bound."""
+
+_HTTP_TIMEOUT = 30.0
+"""Seconds connecting to an HTTP server, or sending to it, may take."""
+
+_SESSION_END_TIMEOUT = 2.0
+"""Seconds each step of the request that ends an HTTP session may take
+(roomkit-rs's too): closing does not wait longer for a silent server."""
 
 # The seconds connecting to a server may take by default: the handshake and
 # the listing, and for a server RoomKit starts its start, a first start that
@@ -370,7 +394,7 @@ def _called(result: dict[str, Any]) -> dict[str, Any]:
     """What the SDK reads of a ``tools/call`` result on a 2026-07-28
     connection: the result, or an empty one in place of what the server asks
     before it gives it, and of the task it gives for it."""
-    if input_required(result) or task_given(result):
+    if input_required(result) or gives_a_task(result):
         return {"content": [], "resultType": "complete"}
     return result
 
@@ -1085,7 +1109,7 @@ class MCPToolProvider:
         from mcp.client.streamable_http import streamable_http_client
 
         # The SDK leaves a client it is handed open: the stack closes it.
-        http = await stack.enter_async_context(_http_client(headers=self._headers))
+        http = await stack.enter_async_context(_streamable_http_client(self._headers))
         client = streamable_http_client(
             self._url or "", http_client=http, max_sse_event_size=_MESSAGE_LIMIT
         )
@@ -1118,8 +1142,10 @@ class MCPToolProvider:
         """Whether the provider holds a live connection: entered, not yet exited."""
         return self._connected
 
-    def _ensure_connected(self) -> None:
-        if not self._connected:
+    def _ensure_connected(self, session: Any = None) -> None:
+        """Raise unless the provider is connected, by *session* where one is
+        given: a provider closed and entered again has another."""
+        if not self._connected or (session is not None and session is not self._session):
             raise RuntimeError(
                 "MCPToolProvider is not connected. Use 'async with' to connect first."
             )
@@ -1417,6 +1443,7 @@ class MCPToolProvider:
         # check a name its listing lacks, on every call of that name.
         async def call(retry: Retry) -> Any:
             self._ensure_connected()  # It may have closed while the host was asked.
+            tasks = self._tasks
             params = CallToolRequestParams(
                 name=name,
                 arguments=arguments,
@@ -1429,13 +1456,13 @@ class MCPToolProvider:
             with self._wire().ticket(_called) as ticket:
                 result = await sent
             taken = ticket.taken()
-            return input_required(taken) or task_given(taken) or result
+            return input_required(taken) or (tasks and tasks.given(taken)) or result
 
-        subject, tasks = Subject(tool=name), self._tasks
+        subject = Subject(tool=name)
         answered = await self._settled(call, subject, time)
-        if tasks is None or not isinstance(answered, TaskGiven):
+        if not isinstance(answered, TaskGiven):
             return answered
-        return await tasks.ended(answered, self._questions, subject, time)
+        return await answered.tasks.ended(answered, self._questions, subject, time)
 
     async def _ask_of_a_task(
         self, session: Any, capture: WireCapture, method: str, params: dict[str, Any], time: float
@@ -1443,7 +1470,7 @@ class MCPToolProvider:
         """The server's answer to *method*, a request about a task it runs for
         a call of *session*, within *time* seconds."""
         if method != "tasks/cancel":  # Sent while the provider closes, too.
-            self._ensure_connected()
+            self._ensure_connected(session)
         sent = _host_request(method, params)
         return await self._within(_asked(session, capture, sent, None), time)
 
@@ -1492,6 +1519,10 @@ class MCPToolProvider:
         :class:`~roomkit.core.exceptions.UnservedToolCallError`, which hands
         the call to the next handler of a ``compose_tool_handlers`` chain and
         reads as served by nothing on a channel (RFC §21.4).
+
+        The handler has no bound of its own: a channel bounds each call
+        (``tool_timeouts``, 30 seconds by default for an ``AIChannel``). Code
+        that calls it outside a channel bounds it itself.
 
         An MCP alias ``mcp__<server>__<tool>`` runs ``<tool>``. A provider
         given a ``label`` serves only the aliases naming that server: one
