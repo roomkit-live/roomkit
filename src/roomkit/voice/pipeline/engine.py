@@ -834,7 +834,24 @@ class AudioPipeline:
         # Debug tap: outbound_final (after postprocessors)
         self._debug_tap(session.id, "outbound_final", current_frame)
 
-        # Stage 2: Recorder outbound tap
+        if channel_output:
+            # A channel admits only transport-ready frames. Keep the original
+            # samples for both taps even when a converter mutates its input.
+            converted = current_frame
+            if self._outbound_resampler is not None and self._config.contract is not None:
+                candidate = replace(current_frame, metadata=copy.deepcopy(current_frame.metadata))
+                converted = self._convert_outbound(session, candidate, stream)
+            if converted.sample_width != 2:
+                raise ValueError(
+                    f"VoiceChannel requires PCM16, got sample_width={converted.sample_width}"
+                )
+            self._tap_outbound(session, current_frame)
+            return converted
+
+        self._tap_outbound(session, current_frame)
+        return self._convert_outbound(session, current_frame, stream)
+
+    def _tap_outbound(self, session: VoiceSession, frame: AudioFrame) -> None:
         handle = self._recording_handles.get(session.id)
         if handle is not None and self._config.recorder is not None:
             from roomkit.voice.pipeline.recorder.base import RecordingMode
@@ -846,14 +863,15 @@ class AudioPipeline:
             )
             if rec_mode != RecordingMode.INBOUND_ONLY:
                 try:
-                    self._config.recorder.tap_outbound(handle, current_frame)
+                    self._config.recorder.tap_outbound(handle, frame)
                 except Exception:
                     logger.exception("Recorder outbound tap error")
 
-        # Stage 3: Feed AEC reference (so it can model echo)
-        self._feed_generated_reference(current_frame, session.id)
+        self._feed_generated_reference(frame, session.id)
 
-        # Stage 4: Outbound resampler (internal → transport format)
+    def _convert_outbound(
+        self, session: VoiceSession, current_frame: AudioFrame, stream: str
+    ) -> AudioFrame:
         if self._outbound_resampler is not None and self._config.contract is not None:
             out_fmt = self._config.contract.transport_outbound_format
             with self._outbound_streams_lock:
@@ -869,10 +887,6 @@ class AudioPipeline:
             except Exception:
                 logger.exception("Outbound resampler error")
 
-        if channel_output and current_frame.sample_width != 2:
-            raise ValueError(
-                f"VoiceChannel requires PCM16, got sample_width={current_frame.sample_width}"
-            )
         return current_frame
 
     def _feed_generated_reference(self, frame: AudioFrame, stream: str) -> None:
@@ -1223,7 +1237,7 @@ class AudioPipeline:
             self._playback_aec_resampler,
             self._config.vad,
             self._config.denoiser,
-            self._config.aec,
+            self._config.aec if self.runs_aec else None,
             self._agc,
             self._config.dtmf,
             self._config.diarization,
@@ -1448,7 +1462,8 @@ class AudioPipeline:
         _close(self._config.vad)
         _close(self._config.denoiser)
         _close(self._config.diarization)
-        _close(self._config.aec)
+        if self.runs_aec:
+            _close(self._config.aec)
         _close(self._agc)
         _close(self._config.dtmf)
         _close(self._config.recorder)

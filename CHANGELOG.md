@@ -88,6 +88,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Voice channels keep rejected output conversions out of recordings and echo references. A native transport owns the lifecycle of its echo canceller.
+
 - A cascaded voice channel rejects a transport output width other than 16-bit PCM at construction. When an output postprocessor returns a different width without a converter, the channel logs the stage and plays the preceding PCM16 frame. Standalone audio pipelines support 8-, 16-, and 32-bit PCM.
 
 - **A tool call or a resource read that an MCP 2026-07-28 server wants made again is made again** (RFC §21.2, RMK-2621): a server may answer with `resultType: "input_required"` and a `requestState` alone, which asks nothing of the host. The call failed with pydantic's `ValidationError` (`content` missing). The request now goes again with that state, ten times at most within the call's `timeout`. A server that asks a question of a provider without a `question_handler` fails the call by a `RuntimeError` saying so, where it was that `ValidationError` too.

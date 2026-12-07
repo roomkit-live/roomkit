@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Awaitable, Callable
+from dataclasses import replace
 
 import pytest
 
@@ -15,8 +16,12 @@ from roomkit.models.room import Room
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, VoiceSession
-from roomkit.voice.pipeline.config import AudioPipelineConfig
+from roomkit.voice.pipeline.aec.mock import MockAECProvider
+from roomkit.voice.pipeline.config import AudioPipelineConfig, AudioPipelineContract
 from roomkit.voice.pipeline.postprocessor import AudioPostProcessor
+from roomkit.voice.pipeline.recorder import RecordingConfig
+from roomkit.voice.pipeline.recorder.mock import MockAudioRecorder
+from roomkit.voice.pipeline.resampler.mock import MockResamplerProvider
 from roomkit.voice.tts.base import TTSProvider
 
 AUDIO = b"ID3\x04\x00\x00"  # an even length: with a pipeline, AudioFrame would take it
@@ -189,5 +194,43 @@ async def test_postprocessor_width_warning_preserves_the_previous_effect(
         await speak(room)
         assert _played(backend) == b"AB"
         assert f"'effect-{width}' returned sample_width={width}" in caplog.text
+    finally:
+        await room.kit.close()
+
+
+@pytest.mark.parametrize("width", [2, 4])
+async def test_channel_taps_only_accepted_audio_in_its_preconversion_format(width: int) -> None:
+    class Converter(MockResamplerProvider):
+        def resample(
+            self,
+            frame: AudioFrame,
+            target_rate: int,
+            target_channels: int,
+            target_width: int,
+            stream: str,
+        ) -> AudioFrame:
+            frame.metadata["converted"] = True
+            return replace(frame, data=bytes(width), sample_width=width)
+
+    recorder, aec, backend = MockAudioRecorder(), MockAECProvider(), MockVoiceBackend()
+    room = await _room(
+        backend,
+        _TTS("pcm"),
+        pipeline=AudioPipelineConfig(
+            aec=aec,
+            recorder=recorder,
+            recording_config=RecordingConfig(),
+            resampler=Converter(),
+            contract=AudioPipelineContract(),
+        ),
+    )
+    try:
+        await room.say()
+        expected = [AUDIO] if width == 2 else []
+        frames = [frame for _, frame in recorder.outbound_frames]
+        assert [frame.data for frame in frames] == expected
+        assert [frame.data for frame in aec.reference_frames] == expected
+        assert all("converted" not in frame.metadata for frame in frames + aec.reference_frames)
+        assert _played(backend) == (bytes(2) if width == 2 else b"")
     finally:
         await room.kit.close()

@@ -16,6 +16,7 @@ from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import AudioChunk, VoiceCapability, VoiceSession
 from roomkit.voice.pipeline.aec.mock import MockAECProvider
 from roomkit.voice.pipeline.config import AudioPipelineConfig
+from roomkit.voice.pipeline.engine import AudioPipeline
 
 
 def _session(sid: str = "s1") -> VoiceSession:
@@ -310,3 +311,16 @@ class TestPlaybackReferencePausesWithCapture:
         backend.audio_played_callbacks[0](_session(), frame)
         assert aec.reference_frames == []  # paused: no reference fed
         assert (_session().id, False) in aec.active_changes  # ...but still deactivated
+
+
+def test_pipeline_leaves_the_native_canceller_lifecycle_to_the_backend() -> None:
+    canceller = MockAECProvider()
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(aec=canceller), backend_capabilities=VoiceCapability.NATIVE_AEC
+    )
+    session = _session()
+    pipeline.on_session_active(session)
+    pipeline.on_session_ended(session)
+    pipeline.close()
+    assert canceller.reset_count == 0
+    assert not canceller.closed

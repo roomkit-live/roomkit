@@ -48,6 +48,7 @@ PROVIDED_FEATURES = {
     "voice",
     "voice_session_recording",
     "voice_pipeline_format",
+    "voice_pipeline_aec",
     "websocket_channel",
 }
 
