@@ -1,0 +1,262 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-request-a-server-gives-its-state-for-is-made-again-with-it",
+  "title": "A server of 2026-07-28 that answers a tool call or a resource read with a requestState alone gets the same request again with that state, as it came, until it gives its result; the host is asked nothing. The result of a server of an earlier revision is its result",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-064"
+  ],
+  "notes": "A server that asks no question needs no capability of the client, so one that keeps to the protocol may do this to any host. The second state replaces the first. A text that is no identifier (spaces, a letter outside ASCII, a quote) proves the state goes back as it came. The last server speaks an earlier revision, which has no resultType: the member is one more of a result that is complete. Python: tools/_mcp_questions.py; tests/tools/test_mcp_questions.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {
+                "to": "ca"
+              }
+            },
+            "result": {
+              "resultType": "input_required",
+              "requestState": " état \"1\" "
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {
+                "to": "ca"
+              },
+              "requestState": " état \"1\" "
+            },
+            "result": {
+              "resultType": "input_required",
+              "requestState": "2"
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {
+                "to": "ca"
+              },
+              "requestState": "2"
+            },
+            "result": {
+              "resultType": "complete",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "deployed"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy",
+          "arguments": {
+            "to": "ca"
+          }
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "deployed"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": [],
+          "client_elicitation": null
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "resources/read",
+            "params": {
+              "uri": "file:///report.txt"
+            },
+            "result": {
+              "resultType": "input_required",
+              "requestState": "1"
+            }
+          },
+          {
+            "method": "resources/read",
+            "params": {
+              "uri": "file:///report.txt",
+              "requestState": "1"
+            },
+            "result": {
+              "contents": [
+                {
+                  "uri": "file:///report.txt",
+                  "text": "ready"
+                }
+              ],
+              "resultType": "complete",
+              "ttlMs": 0,
+              "cacheScope": "private"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "read_resource",
+          "uri": "file:///report.txt"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": {
+                "contents": [
+                  {
+                    "uri": "file:///report.txt",
+                    "text": "ready"
+                  }
+                ],
+                "resultType": "complete",
+                "ttlMs": 0,
+                "cacheScope": "private"
+              }
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "replies": [
+          {
+            "method": "resources/read",
+            "params": {
+              "uri": "file:///report.txt"
+            },
+            "result": {
+              "contents": [
+                {
+                  "uri": "file:///report.txt",
+                  "text": "ready"
+                }
+              ],
+              "resultType": "input_required",
+              "requestState": "1"
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "requestState": "1",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "deployed"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "read_resource",
+          "uri": "file:///report.txt"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": {
+                "contents": [
+                  {
+                    "uri": "file:///report.txt",
+                    "text": "ready"
+                  }
+                ],
+                "resultType": "input_required",
+                "requestState": "1"
+              }
+            },
+            {
+              "result": "deployed"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

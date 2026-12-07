@@ -1,0 +1,482 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-form-a-server-asks-is-answered-by-the-host",
+  "title": "A server of 2026-07-28 asks its forms before it gives a result: the host is asked each, in the order written, and the request is made again with every answer under its key and the server's state when it gave one",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-064",
+    "RK-21.2-066",
+    "RK-21.2-068"
+  ],
+  "notes": "A question without a mode is a form. An answer accepted without content fills in an empty form. questions_json is exact: who asks, for which tool or resource, the message and the form's schema as the server wrote it. The scripted parameters are exact: no requestState where the server gave none, no content with a refusal. Python: tools/_mcp_questions.py; tests/tools/test_mcp_questions.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "region": "ca",
+            "replicas": 2
+          }
+        },
+        {
+          "action": "accept",
+          "content": {
+            "sure": true
+          }
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {
+                "app": "web"
+              }
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "b": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Where to?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "region": {
+                          "type": "string",
+                          "enum": [
+                            "ca",
+                            "fr"
+                          ]
+                        },
+                        "replicas": {
+                          "type": "integer",
+                          "minimum": 1
+                        }
+                      },
+                      "required": [
+                        "region"
+                      ]
+                    }
+                  }
+                },
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    },
+                    "mode": "form"
+                  }
+                }
+              },
+              "requestState": "s"
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {
+                "app": "web"
+              },
+              "requestState": "s",
+              "inputResponses": {
+                "b": {
+                  "action": "accept",
+                  "content": {
+                    "region": "ca",
+                    "replicas": 2
+                  }
+                },
+                "a": {
+                  "action": "accept",
+                  "content": {
+                    "sure": true
+                  }
+                }
+              }
+            },
+            "result": {
+              "resultType": "complete",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "deployed"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy",
+          "arguments": {
+            "app": "web"
+          }
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "deployed"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions_json": "[{\"message\":\"Where to?\",\"resource\":null,\"schema\":{\"properties\":{\"region\":{\"enum\":[\"ca\",\"fr\"],\"type\":\"string\"},\"replicas\":{\"minimum\":1,\"type\":\"integer\"}},\"required\":[\"region\"],\"type\":\"object\"},\"server\":\"ops\",\"tool\":\"deploy\",\"url\":null},{\"message\":\"Are you sure?\",\"resource\":null,\"schema\":{\"properties\":{\"sure\":{\"type\":\"boolean\"}},\"required\":[\"sure\"],\"type\":\"object\"},\"server\":\"ops\",\"tool\":\"deploy\",\"url\":null}]"
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "decline"
+        },
+        {
+          "action": "cancel"
+        },
+        {
+          "action": "accept"
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {},
+              "inputResponses": {
+                "a": {
+                  "action": "decline"
+                }
+              }
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Really?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {},
+              "inputResponses": {
+                "a": {
+                  "action": "cancel"
+                }
+              }
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Go on?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {}
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {},
+              "inputResponses": {
+                "a": {
+                  "action": "accept",
+                  "content": {}
+                }
+              }
+            },
+            "result": {
+              "resultType": "complete",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "kept"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "kept"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": [
+            {
+              "server": "ops",
+              "message": "Are you sure?",
+              "tool": "deploy",
+              "resource": null,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sure": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "sure"
+                ]
+              },
+              "url": null
+            },
+            {
+              "server": "ops",
+              "message": "Really?",
+              "tool": "deploy",
+              "resource": null,
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "sure": {
+                    "type": "boolean"
+                  }
+                },
+                "required": [
+                  "sure"
+                ]
+              },
+              "url": null
+            },
+            {
+              "server": "ops",
+              "message": "Go on?",
+              "tool": "deploy",
+              "resource": null,
+              "schema": {
+                "type": "object",
+                "properties": {}
+              },
+              "url": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "sure": false
+          }
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "resources/read",
+            "params": {
+              "uri": "file:///report.txt"
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "resources/read",
+            "params": {
+              "uri": "file:///report.txt",
+              "inputResponses": {
+                "a": {
+                  "action": "accept",
+                  "content": {
+                    "sure": false
+                  }
+                }
+              }
+            },
+            "result": {
+              "contents": [
+                {
+                  "uri": "file:///report.txt",
+                  "text": "ready"
+                }
+              ],
+              "resultType": "complete",
+              "ttlMs": 0,
+              "cacheScope": "private"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "read_resource",
+          "uri": "file:///report.txt"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": {
+                "contents": [
+                  {
+                    "uri": "file:///report.txt",
+                    "text": "ready"
+                  }
+                ],
+                "resultType": "complete",
+                "ttlMs": 0,
+                "cacheScope": "private"
+              }
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions_json": "[{\"message\":\"Are you sure?\",\"resource\":\"file:///report.txt\",\"schema\":{\"properties\":{\"sure\":{\"type\":\"boolean\"}},\"required\":[\"sure\"],\"type\":\"object\"},\"server\":\"ops\",\"tool\":null,\"url\":null}]"
+        }
+      }
+    }
+  ]
+}

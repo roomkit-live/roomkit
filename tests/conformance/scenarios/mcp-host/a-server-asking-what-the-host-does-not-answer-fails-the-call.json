@@ -1,0 +1,571 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-server-asking-what-the-host-does-not-answer-fails-the-call",
+  "title": "A tool call fails, and nobody is asked, when its server asks a question of a host that answers none, asks for anything but a form or a web page, or asks in a shape the protocol does not have",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-070"
+  ],
+  "notes": "A server may ask only what its client declares, so one that keeps to the protocol reaches none of these. Every question of a result is read before the first is asked: the form beside a model's sampling is not asked. In order: a provider without a question handler; sampling; a form beside the roots; a result with neither question nor state; a question without a message; a form without a schema; a page whose URL is no web page; a form whose schema is invalid; a state that is no text. Python: tools/_mcp_questions.py; tests/tools/test_mcp_questions.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "sampling/createMessage",
+                  "params": {
+                    "messages": [],
+                    "maxTokens": 10
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                },
+                "b": {
+                  "method": "roots/list"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "mode": "url",
+                    "message": "Open this",
+                    "url": "javascript:alert(1)"
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "objet"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              },
+              "requestState": 1
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    }
+  ]
+}

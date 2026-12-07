@@ -1,0 +1,118 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-client-declares-that-its-host-answers-questions",
+  "title": "A provider given a question handler declares, on each request of a 2026-07-28 connection, that its client answers forms and pages; without one, or on a connection of an earlier revision, it declares nothing",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-067"
+  ],
+  "notes": "client_elicitation is what the peer read in the client's capabilities.elicitation, the server/discover probe included; two requests declaring another are a fixture error. Python: tools/_mcp_capture.py; tests/tools/test_mcp_questions.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "vendor/read",
+            "result": {
+              "resultType": "complete"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "request",
+          "name": "vendor/read"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": {
+                "resultType": "complete"
+              }
+            },
+            {
+              "result": null
+            }
+          ],
+          "client_elicitation_json": "{\"form\":{},\"url\":{}}"
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "peer": {
+        "era": "2026-07-28",
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": null
+            }
+          ],
+          "client_elicitation_json": "null"
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "answers": [],
+      "peer": {
+        "replies": []
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": null
+            }
+          ],
+          "client_elicitation_json": "null"
+        }
+      }
+    }
+  ]
+}

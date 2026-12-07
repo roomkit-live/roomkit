@@ -1,0 +1,205 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/the-host-s-time-to-answer-is-not-the-server-s",
+  "title": "The bound of a tool call is on its server's time: an answer that takes longer does not end the call, and the request made again has the whole bound",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-071"
+  ],
+  "notes": "The first call answers in 600 ms a call bounded to 300. The second server leaves the request made again unanswered: the bound ends the call. Python: tools/_mcp_questions.py; tests/tools/test_mcp_questions.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "sure": true
+          },
+          "after_ms": 600
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {},
+              "inputResponses": {
+                "a": {
+                  "action": "accept",
+                  "content": {
+                    "sure": true
+                  }
+                }
+              }
+            },
+            "result": {
+              "resultType": "complete",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "done"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy",
+          "timeout_ms": 300
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "done"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "sure": true
+          }
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {},
+              "inputResponses": {
+                "a": {
+                  "action": "accept",
+                  "content": {
+                    "sure": true
+                  }
+                }
+              }
+            },
+            "hold": true
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy",
+          "timeout_ms": 300
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "timeout"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

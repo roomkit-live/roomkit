@@ -1,0 +1,130 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-page-a-server-asks-to-open-is-the-host-s-to-open",
+  "title": "A server of 2026-07-28 that asks for a page to be opened has the host asked with the page's URL, normalized; the answer tells what the person did and carries no content",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-064",
+    "RK-21.2-066",
+    "RK-21.2-068"
+  ],
+  "notes": "The URL is whole, its query included: the host shows it and has the person agree before opening it. Accepting says that the person agreed, and the request is made again at once. Python: tools/_mcp_questions.py; tests/tools/test_mcp_questions.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept"
+        },
+        {
+          "action": "decline"
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "auth": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "mode": "url",
+                    "message": "Sign in to go on",
+                    "url": "https://EXAMPLE.com/a b?session=1&next=%2Fx"
+                  }
+                }
+              },
+              "requestState": "s"
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {},
+              "requestState": "s",
+              "inputResponses": {
+                "auth": {
+                  "action": "accept"
+                }
+              }
+            },
+            "result": {
+              "resultType": "input_required",
+              "inputRequests": {
+                "auth": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "mode": "url",
+                    "message": "Sign in to go on",
+                    "url": "http://example.com:8080/"
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "deploy",
+              "arguments": {},
+              "inputResponses": {
+                "auth": {
+                  "action": "decline"
+                }
+              }
+            },
+            "result": {
+              "resultType": "complete",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "done"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "deploy"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "done"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions_json": "[{\"message\":\"Sign in to go on\",\"resource\":null,\"schema\":null,\"server\":\"ops\",\"tool\":\"deploy\",\"url\":\"https://example.com/a%20b?session=1&next=%2Fx\"},{\"message\":\"Sign in to go on\",\"resource\":null,\"schema\":null,\"server\":\"ops\",\"tool\":\"deploy\",\"url\":\"http://example.com:8080/\"}]"
+        }
+      }
+    }
+  ]
+}
