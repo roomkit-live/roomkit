@@ -1,7 +1,7 @@
 """What checking a result may spend (RFC §21.2, RMK-2336).
 
 Python's engine counts its own work and stops at once past its budget,
-50 000 steps plus 100 per value of the result, never past 5 000 000: a
+50 000 steps plus 500 per value of the result, never past 5 000 000: a
 shape that makes the check exponential, or amplifies what one keyword does,
 fails the call quickly, and an ordinary large result passes. roomkit-rs
 counts with its own engine; the two agree far from the budget
@@ -428,21 +428,42 @@ def test_a_long_string_failing_its_type_fails_as_invalid() -> None:
 
 @pytest.mark.parametrize(
     ("result", "budget"),
-    [({"a": [1]}, 50_300), (list(range(49_498)), 4_999_900), (list(range(60_000)), 5_000_000)],
+    [({"a": [1]}, 51_500), (list(range(9_898)), 4_999_500), (list(range(60_000)), 5_000_000)],
     ids=["three-values", "below-the-cap", "past-the-cap"],
 )
-def test_the_budget_is_50_000_steps_plus_100_per_value_up_to_5_000_000(
+def test_the_budget_is_50_000_steps_plus_500_per_value_up_to_5_000_000(
     result: Any, budget: int
 ) -> None:
     with check_budget(result) as limit:
         assert limit == budget
 
 
+def test_a_list_of_a_large_tagged_union_is_checked() -> None:
+    # 103 000 steps for 401 values: each item tries the variants one by one,
+    # those before its own and, under oneOf, those after it (RMK-2618).
+    variants = [
+        {
+            "type": "object",
+            "properties": {"kind": {"const": f"v{i}"}, **{f: {"type": "string"} for f in "abc"}},
+            "required": ["kind"],
+            "additionalProperties": False,
+        }
+        for i in range(40)
+    ]
+    defs = {f"v{i}": variant for i, variant in enumerate(variants)}
+    union = {"oneOf": [{"$ref": f"#/$defs/{name}"} for name in defs]}
+    events = [{"kind": f"v{i % 40}", "a": "x", "b": "y", "c": "z"} for i in range(80)]
+    schema = {"$defs": defs, "properties": {"events": {"type": "array", "items": union}}}
+    check_structured_content(
+        "count", schema, SimpleNamespace(structured_content={"events": events})
+    )
+
+
 def test_a_check_past_its_budget_names_it() -> None:
     schema = {"$defs": _diamonds(14), "$ref": "#/$defs/l0"}
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("count", schema, SimpleNamespace(structured_content={"a": [1]}))
-    assert str(raised.value) == f"{_TOO_COSTLY} (more than 50300 validation steps)"
+    assert str(raised.value) == f"{_TOO_COSTLY} (more than 51500 validation steps)"
 
 
 @pytest.mark.usefixtures("small_check_budget")

@@ -50,7 +50,7 @@ from typing import Any
 BASE = 50_000
 """What any check may spend, in steps."""
 
-PER = 100
+PER = 500
 """What each value of the result adds to what its check may spend."""
 
 CAP = 5_000_000
