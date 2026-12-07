@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
-from roomkit.voice.stt.base import STTProvider
+from roomkit.voice.stt.base import DiarizationSession, STTProvider
 
 if TYPE_CHECKING:
     from roomkit.voice.stt.azure_mai import AzureMAISTTConfig, AzureMAISTTProvider
@@ -78,6 +78,7 @@ __all__ = [
     "AzureMAISTTProvider",
     "DeepgramConfig",
     "DeepgramSTTProvider",
+    "DiarizationSession",
     "GeminiSTTConfig",
     "GeminiSTTProvider",
     "GeminiTranscribeConfig",

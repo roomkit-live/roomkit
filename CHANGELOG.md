@@ -11,6 +11,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Voice and realtime session recorders now wait for registered recording-start hooks before capturing microphone or reply audio.
 
+- **`AIChannel(capability_prompt=...)` says where the system prompt's capability section is** (RFC §6.4): the host's catalogue guidance, the MCP servers' instructions, the skills and the tool guidance, between the operator's instructions and the channel's identity. `AIContext.metadata["capability_prompt"]` holds its place and the prompt's digest, so a provider with its own prompt cache can append a change of catalogue in place of reading the conversation again. An empty string turns it on with no text of the host's.
+
+- **`AIChannel(replay_stored_tool_images=True)` shows a vision model the tool images the store kept**: by default only the two newest images, held in memory, come back on later turns. With it, each image a tool result of the history window holds inline does, after a restart too, at its place in that result.
+
+- **A diarizing STT runs behind a local VAD** (RFC §12.2.3): `VoiceChannel` refused one outside continuous mode. An `STTProvider` whose `supports_segmented_diarization` is true opens a recognizer per session (`open_diarization_session()`, a `DiarizationSession` from `roomkit.voice.stt`), which gets each passage whole and in order, and keeps a speaker's label from one pause to the next. Each speaker's segment is a message of its own.
+
 - **A tool call an MCP server answers with a task is followed to its result** (RFC §21.2, RMK-2624): a server of MCP 2026-07-28 may run a long call as a task (the extension `io.modelcontextprotocol/tasks`), which failed the call with pydantic's `ValidationError`. `MCPToolProvider` now declares the extension on such a connection, asks `tasks/get` at the server's interval and returns the result the task ends with, for an agent's call and for the host's `call_tool` and `call_tool_result`. What the task asks goes to `question_handler`. A call that ends first (its bound, a cancelled turn, the provider closing) sends `tasks/cancel`. `request("tasks/...")` names the task in the `Mcp-Name` header
 
 - **A host answers what an MCP server asks before it gives a result** (RFC §21.2, RMK-2621): a server of MCP 2026-07-28 may answer a tool call or a resource read with a question, a form to fill in or a page to open. `MCPToolProvider(question_handler=...)` (`from_url` and `from_command` too) takes an async function given an `MCPQuestion` (`server`, `message`, `tool` or `resource`, `schema` or `url`) and returning an `MCPAnswer` (`accept(content)`, `decline()`, `cancel()`); the request is then made again with the answers. The client declares that it answers questions only with a handler. An accepted form that breaks its schema is not sent, and the time a person takes is not counted in the call's `timeout`, though it is in the channel's `tool_timeouts` and `tool_loop_timeout_seconds` (`examples/mcp_question_handler.py`).
@@ -26,6 +32,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **Telegram uploads a `data:` URI's media** (RMK-2432): `TelegramBotProvider` refused a picture, a document, an audio or a video held as a `data:` URI with `invalid_media`, since Telegram fetches only an http(s) link. It now uploads its bytes with the message (`multipart/form-data`, through `_api_upload`), as Messenger and Discord do: the file of the method's field (`photo`, `document`, `audio`, `video`), under the media's `filename` or `attachment.<subtype>`, typed as the URI says, else as the media's `mime_type`, a picture's or a document's caption with it; in a composite too. A `data:` URI that does not decode, or whose media type holds a control character, and a reference (RFC §6.4) are still `invalid_media`, final, before any message.
 
 ### Changed
+
+- **An image a tool returned is shown to the model on later turns in that tool's result**: it came back beside the next input, under a heading of its own, away from the call it answers. It still does when the call is out of the history window.
+
+- **`DeepgramSTTProvider` keeps one stream open across turns in continuous mode**: it opened one per turn unless `diarize_model` was set.
 
 - **An agent's call of an MCP tool has its channel's bound, and no other** (RFC §21.2, §21.6, RMK-2623): the provider's tool handler ended each call after 30 seconds, so `tool_timeouts={"report": 600}` left the tool 30. The channel's bound decides alone: 30 seconds by default in text and 10 in speech, as before, and longer where the host says so. Over Streamable HTTP, a server silent for 300 seconds no longer ends the connection with the call, which the SDK's client did: the call's bound ends the call alone. The deprecated SSE transport still ends such a connection. With no bound (`tool_timeout_seconds=None`), a server that never answers holds the call. `call_tool`, `call_tool_result`, `read_resource` and `request` keep their `timeout`
 
@@ -91,6 +101,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Voice channels keep rejected output conversions out of recordings and echo references. A native transport owns the lifecycle of its echo canceller.
 
 - A cascaded voice channel rejects a transport output width other than 16-bit PCM at construction. When an output postprocessor returns a different width without a converter, the channel logs the stage and plays the preceding PCM16 frame. Standalone audio pipelines support 8-, 16-, and 32-bit PCM.
+
+- **Deepgram streaming takes its audio format from the first chunk that holds audio, and logs none of the request's options**: an empty first chunk set the sample rate of the whole stream, and each connection logged at INFO the configured keywords, key terms, searches, replacements, tag and extra metadata.
 
 - **A tool call or a resource read that an MCP 2026-07-28 server wants made again is made again** (RFC §21.2, RMK-2621): a server may answer with `resultType: "input_required"` and a `requestState` alone, which asks nothing of the host. The call failed with pydantic's `ValidationError` (`content` missing). The request now goes again with that state, ten times at most within the call's `timeout`. A server that asks a question of a provider without a `question_handler` fails the call by a `RuntimeError` saying so, where it was that `ValidationError` too.
 

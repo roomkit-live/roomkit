@@ -1862,6 +1862,7 @@
     "AzureMAISTTProvider",
     "DeepgramConfig",
     "DeepgramSTTProvider",
+    "DiarizationSession",
     "GeminiSTTConfig",
     "GeminiSTTProvider",
     "GeminiTranscribeConfig",
