@@ -12,8 +12,10 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Coroutine, Generator
+from collections.abc import Callable, Coroutine, Generator
+from concurrent.futures import Future
 from contextlib import contextmanager
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.channels._room_hooks import RoomHooks
@@ -32,6 +34,26 @@ logger = logging.getLogger("roomkit.voice")
 
 _STOPPED = "recording_stopped:"
 """The name a recording-stopped announcement's task starts with."""
+
+
+@dataclass
+class _StartReport:
+    """Completion shared with an early stop, including capture from a foreign thread."""
+
+    done: Future[None] = field(default_factory=Future)
+    task: asyncio.Task[Any] | None = None
+    suppressed: bool = False
+
+    def finish(self) -> None:
+        if not self.done.done():
+            self.done.set_result(None)
+
+    async def before_stop(self, closing: bool) -> None:
+        if closing and (self.task is None or self.task in spared_by_close()):
+            # A start hook that called close cannot return before this report.
+            self.suppressed = True
+            return
+        await asyncio.shield(asyncio.wrap_future(self.done))
 
 
 @runtime_checkable
@@ -87,6 +109,7 @@ class VoiceRecordingHooksMixin:
 
     def _wire_recording_hooks(self, pipeline: AudioPipeline) -> None:
         """Subscribe to *pipeline*'s recording start and stop."""
+        self._starting_recordings: dict[tuple[str, str], _StartReport] = {}
         pipeline.on_recording_started(self._on_pipeline_recording_started)
         pipeline.on_recording_stopped(self._on_pipeline_recording_stopped)
 
@@ -96,35 +119,53 @@ class VoiceRecordingHooksMixin:
         room_id = self._recording_room(session)
         if room_id is None or not self._framework:
             return None
+        key = session.id, handle.id
+        start = _StartReport()
+        self._starting_recordings[key] = start
+
+        async def report() -> None:
+            start.task = asyncio.current_task()
+            try:
+                await self._fire_recording_started_hook(session, handle, room_id, start)
+            finally:
+                start.finish()
+                if self._starting_recordings.get(key) is start:
+                    del self._starting_recordings[key]
+
         if self._framework.hook_engine.has_hooks_for(
             room_id, HookTrigger.ON_RECORDING_STARTED, None
         ):
             # The pipeline holds the handle until this coroutine finishes. Start the
             # tracked channel work on its home loop, even when capture opened off-loop.
-            return self._await_recording_start(session, handle, room_id)
-        self._schedule_recording_hook(
-            self._fire_recording_started_hook(session, handle, room_id),
-            name=f"recording_started:{session.id}",
-        )
+            return self._await_recording_start(session, report, start)
+        task = self._schedule_recording_hook(report(), name=f"recording_started:{session.id}")
+        if task is not None:
+            start.task = task
+            task.add_done_callback(lambda _: start.finish())
         return None
 
     async def _await_recording_start(
-        self, session: VoiceSession, handle: Any, room_id: str
+        self,
+        session: VoiceSession,
+        report: Callable[[], Coroutine[Any, Any, None]],
+        start: _StartReport,
     ) -> None:
-        task = self._schedule_recording_hook(
-            self._fire_recording_started_hook(session, handle, room_id),
-            name=f"recording_started:{session.id}",
-        )
-        if task is None:
-            raise RuntimeError("Recording start hook could not be scheduled")
-        await task
+        try:
+            task = self._schedule_recording_hook(report(), name=f"recording_started:{session.id}")
+            if task is None:
+                raise RuntimeError("Recording start hook could not be scheduled")
+            start.task = task
+            await task
+        finally:
+            start.finish()
 
     def _on_pipeline_recording_stopped(self, session: VoiceSession, result: Any) -> None:
         room_id = self._recording_room(session)
         if room_id is None or not self._framework:
             return
+        start = self._starting_recordings.pop((session.id, result.id), None)
         report = self._schedule_recording_hook(
-            self._fire_recording_stopped_hook(session, result, room_id),
+            self._fire_recording_stopped_hook(session, result, room_id, start),
             name=f"{_STOPPED}{session.id}",
         )
         if report is not None and self._framework._closed:
@@ -168,7 +209,7 @@ class VoiceRecordingHooksMixin:
                 reset_span(token)
 
     async def _fire_recording_started_hook(
-        self, session: VoiceSession, handle: Any, room_id: str
+        self, session: VoiceSession, handle: Any, room_id: str, start: _StartReport
     ) -> None:
         if not self._framework:
             return
@@ -182,7 +223,8 @@ class VoiceRecordingHooksMixin:
                 # channel, its recording stopped: recording_started is work
                 # resumed into the sealed kit, refused (RFC §12.10.4).
                 self._framework._refuse_once_sealed()
-                await self._emit_recording_started(session, handle.id, room_id)
+                if not start.suppressed:
+                    await self._emit_recording_started(session, handle.id, room_id)
         except KitClosedError:
             logger.info(
                 "Voice recording %s: the kit closed during its start announcement; "
@@ -195,7 +237,7 @@ class VoiceRecordingHooksMixin:
             raise
 
     async def _fire_recording_stopped_hook(
-        self, session: VoiceSession, result: Any, room_id: str
+        self, session: VoiceSession, result: Any, room_id: str, start: _StartReport | None
     ) -> None:
         if not self._framework:
             return
@@ -210,6 +252,8 @@ class VoiceRecordingHooksMixin:
                 )
 
                 async def reported() -> None:
+                    if start is not None:
+                        await start.before_stop(bool(self._framework and self._framework._closed))
                     await self._emit_recording_stopped(
                         session, result.id, room_id, duration_seconds=result.duration_seconds
                     )
