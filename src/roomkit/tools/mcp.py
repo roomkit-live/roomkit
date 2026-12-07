@@ -93,8 +93,8 @@ def _http_client(
 ) -> Any:
     """The SDK's HTTP client (``create_mcp_http_client``), built through
     :func:`masking_url_refusal`: a proxy variable it cannot read is refused
-    without the piece of it the refusal repeats. Both HTTP transports build
-    their client here, the SSE one as its ``httpx_client_factory``."""
+    without the piece of it the refusal repeats. It is the SSE transport's
+    ``httpx_client_factory``."""
     from mcp.client.streamable_http import create_mcp_http_client
 
     return masking_url_refusal(
@@ -102,13 +102,19 @@ def _http_client(
     )
 
 
-def _streamable_http_client(headers: dict[str, str] | None) -> Any:
-    """The Streamable HTTP transport's client. It waits for an answer as long
-    as its caller does: the SDK's own bound, 300 seconds without a byte, ends
-    the whole connection with the call that reaches it."""
-    client = _http_client(headers, httpx2.Timeout(_HTTP_TIMEOUT, read=None))
-    client.event_hooks["request"].append(_bound_a_session_s_end)
-    return client
+def _streamable_http_client(headers: dict[str, str] | None) -> httpx2.AsyncClient:
+    """The Streamable HTTP transport's client. A call waits for its answer as
+    long as its caller does, and never for a free connection (as roomkit-rs's):
+    reaching the bound the SDK's client puts on either ends the whole session,
+    and a call nobody waits for any more may keep its connection."""
+    return masking_url_refusal(
+        lambda: httpx2.AsyncClient(
+            headers=headers,
+            timeout=httpx2.Timeout(_HTTP_TIMEOUT, read=None),
+            limits=httpx2.Limits(max_connections=None, max_keepalive_connections=20),
+            event_hooks={"request": [_bound_a_session_s_end]},
+        )
+    )
 
 
 async def _bound_a_session_s_end(request: httpx2.Request) -> None:

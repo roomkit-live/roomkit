@@ -188,8 +188,8 @@ def _interval(task: Mapping[str, Any], before: float) -> float:
     given = task.get("pollIntervalMs")
     if isinstance(given, bool) or not isinstance(given, int | float) or given != given:
         return before
-    # JSON's integers have no limit, a float's has.
-    return max(_LEAST_PAUSE, min(given, sys.float_info.max) / 1000)
+    # JSON's integers have no limit, a float has one.
+    return max(_LEAST_PAUSE, min(max(given, 0), sys.float_info.max) / 1000)
 
 
 def _requests(task: Mapping[str, Any], subject: Subject) -> dict[str, Any]:

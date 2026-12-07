@@ -146,9 +146,9 @@ async def test_a_server_silent_about_a_cancel_does_not_hold_the_closing(
                 await provider.call_tool("report", {}, timeout=0.3)
 
 
-async def test_a_task_is_followed_on_the_connection_that_gave_it() -> None:
-    """The provider is closed and entered again while a person answers: the
-    answer goes out on the new connection, which gives the task."""
+async def _reopened_while_a_person_answers(*replies: dict[str, Any]) -> str:
+    """What a call of ``report`` returns when its provider is closed and
+    entered again before the person asked a question declines it."""
     asked, entered = asyncio.Event(), asyncio.Event()
 
     async def handler(_question: MCPQuestion) -> MCPAnswer:
@@ -156,16 +156,7 @@ async def test_a_task_is_followed_on_the_connection_that_gave_it() -> None:
         await entered.wait()
         return MCPAnswer.decline()
 
-    call = {"name": "report", "arguments": {}}
-    declined = {"inputResponses": {"a": {"action": "decline"}}}
-    asks = {"resultType": "input_required", "inputRequests": {"a": _QUESTION}}
-    done = _task("completed", result=_DONE)
-    replies = [
-        {"method": "tools/call", "params": call, "result": asks},
-        {"method": "tools/call", "params": call | declined, "result": _given()},
-        {"method": "tasks/get", "params": {"taskId": "t"}, "result": done},
-    ]
-    async with MCPPeer({"era": "2026-07-28", "replies": replies}) as peer:
+    async with MCPPeer({"era": "2026-07-28", "replies": list(replies)}) as peer:
         peer.tool_call = True
         provider = MCPToolProvider.from_url(peer.url, discover=False, question_handler=handler)
         async with provider:
@@ -173,8 +164,38 @@ async def test_a_task_is_followed_on_the_connection_that_gave_it() -> None:
             await asyncio.wait_for(asked.wait(), 5)
         async with provider:
             entered.set()
-            assert await asyncio.wait_for(calling, 5) == "42 pages"
+            await asyncio.wait([calling], timeout=5)
     assert peer.problems == []
+    return calling.result()
+
+
+async def test_a_task_is_followed_on_the_connection_that_gave_it() -> None:
+    """The answer goes out on the new connection, which gives the task."""
+    call = {"name": "report", "arguments": {}}
+    declined = {"inputResponses": {"a": {"action": "decline"}}}
+    asks = {"resultType": "input_required", "inputRequests": {"a": _QUESTION}}
+    done = _task("completed", result=_DONE)
+    answer = await _reopened_while_a_person_answers(
+        {"method": "tools/call", "params": call, "result": asks},
+        {"method": "tools/call", "params": call | declined, "result": _given()},
+        {"method": "tasks/get", "params": {"taskId": "t"}, "result": done},
+    )
+    assert answer == "42 pages"
+
+
+async def test_a_task_is_not_followed_on_another_connection() -> None:
+    """The closing had the server told to cancel it."""
+    asks = _task("input_required", inputRequests={"a": _QUESTION})
+    with pytest.raises(RuntimeError, match="is not connected"):
+        await _reopened_while_a_person_answers(
+            {
+                "method": "tools/call",
+                "params": {"name": "report", "arguments": {}},
+                "result": _given(),
+            },
+            {"method": "tasks/get", "params": {"taskId": "t"}, "result": asks},
+            {"method": "tasks/cancel", "params": {"taskId": "t"}} | _ACKNOWLEDGED,
+        )
 
 
 async def test_a_task_s_result_is_checked_against_the_tool_s_output_schema() -> None:
@@ -262,6 +283,7 @@ async def test_the_channel_s_bound_on_a_tool_cancels_its_task() -> None:
         ({"pollIntervalMs": True}, 1),
         ({"pollIntervalMs": float("nan")}, 1),
         ({"pollIntervalMs": 10**400}, sys.float_info.max / 1000),
+        ({"pollIntervalMs": -(10**400)}, 0.05),
     ],
 )
 def test_the_server_s_interval_is_kept_within_reason(given: Any, seconds: float) -> None:

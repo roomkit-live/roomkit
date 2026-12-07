@@ -305,6 +305,26 @@ async def test_an_http_server_s_silence_ends_the_call_not_the_connection(
     assert peer.problems == []
 
 
+async def test_calls_an_http_server_never_answers_do_not_hold_the_next() -> None:
+    """RMK-2623: before MCP 2026-07-28 a call nobody waits for any more keeps
+    its HTTP request until the server ends it. An HTTP client has 100
+    connections by default, and waits for a free one."""
+    call = {"method": "tools/call", "params": {"name": "report", "arguments": {}}, "hold": True}
+    after = {"method": "example/after", "result": {"served": True}}
+    async with MCPPeer({"replies": [call] * 101 + [after]}) as peer:
+        peer.tool_call = True
+        async with MCPToolProvider.from_url(peer.url, discover=False) as mcp:
+            calls = [asyncio.create_task(mcp.call_tool("report", {})) for _ in range(101)]
+            async with asyncio.timeout(20):
+                while sum(each["method"] == "tools/call" for each in peer.requests) < 101:
+                    await asyncio.sleep(0.01)
+            for each in calls:
+                each.cancel()
+            await asyncio.wait(calls)
+            assert (await mcp.request("example/after"))["served"] is True
+    assert peer.problems == []
+
+
 async def test_an_http_server_silent_about_its_session_s_end_does_not_hold_the_closing(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
