@@ -13,6 +13,7 @@ from pydantic import ValidationError
 from roomkit.tools import MCPToolProvider
 from tests.conformance._agent import ConstructionRefusedError
 from tests.conformance._calls import UnreadableError
+from tests.conformance._mcp_answers import ScriptedAnswers
 from tests.conformance._mcp_construction import (
     construct,
     peer_for,
@@ -25,6 +26,16 @@ if TYPE_CHECKING:
     from roomkit import RoomKit
     from tests.conformance._calls import Call
     from tests.conformance._harness import Harness
+
+
+_ERRORS = {
+    "MCPToolProvider is already connected; exit it before re-entering": "already_connected",
+    "MCPToolProvider is not connected. Use 'async with' to connect first.": "not_connected",
+    "The MCP server asks ": "input_required",
+    "The MCP server gives no result ": "input_required",
+    "The answer to the MCP server's question ": "answer_refused",
+}
+"""The refusals raised as ``RuntimeError``, by how their message starts."""
 
 
 async def _operation(provider: MCPToolProvider, operation: Mapping[str, Any]) -> Any:
@@ -65,11 +76,10 @@ async def _observed(provider: MCPToolProvider, operation: Mapping[str, Any]) -> 
     except ValidationError:
         return {"error": "validation_error"}
     except RuntimeError as error:
-        if str(error) == "MCPToolProvider is already connected; exit it before re-entering":
-            return {"error": "already_connected"}
-        if str(error) != "MCPToolProvider is not connected. Use 'async with' to connect first.":
-            raise UnreadableError(f"Unexpected MCP host error: {error}") from error
-        return {"error": "not_connected"}
+        for start, name in _ERRORS.items():
+            if str(error).startswith(start):
+                return {"error": name}
+        raise UnreadableError(f"Unexpected MCP host error: {error}") from error
     except Exception as error:
         raise UnreadableError(f"Unexpected MCP host error: {error}") from error
     if "mutate" in operation:
@@ -91,9 +101,10 @@ async def session(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> di
     """Run the named public operations; fixture mistakes never become success."""
     if problems := mcp_problems(spec, "mcp_session"):
         raise UnreadableError("; ".join(problems))
+    answers = ScriptedAnswers(spec["answers"]) if "answers" in spec else None
     async with peer_for(spec) as peer:
         try:
-            provider = construct(spec, peer)
+            provider = construct(spec, peer, answers)
         except ValueError as error:
             # Public construction refused its arguments: the call's
             # invalid_argument, and no operation runs (README, "MCP host
@@ -111,12 +122,14 @@ async def session(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> di
             if provider.connected:
                 await provider.__aexit__(None, None, None)
             await settle_closed_stream(peer, provider)
-    if peer.problems:
-        raise UnreadableError("; ".join(peer.problems))
+    if problems := peer.problems + (answers.problems if answers else []):
+        raise UnreadableError("; ".join(problems))
     observed = {
         "results": results,
         "requests": peer.requests,
         "client_extensions": peer.client_extensions or {},
+        "client_elicitation": peer.client_elicitation,
+        "questions": answers.questions if answers else [],
     } | wire_observation(peer, spec)
     # The general matcher checks partial objects. These exact observations
     # additionally prove field absence and distinguish missing from null.

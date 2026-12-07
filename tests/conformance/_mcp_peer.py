@@ -62,6 +62,8 @@ class MCPPeer:
         self._mirrored: dict[Any, dict[str, str]] = {}
         # The extensions the client declares in its capabilities.
         self.client_extensions: dict[str, Any] | None = None
+        # The elicitation it declares there, None for none.
+        self.client_elicitation: Any = None
 
     async def __aenter__(self) -> MCPPeer:
         self._closing = False
@@ -307,13 +309,19 @@ class MCPPeer:
 
     def _declared(self, method: str, capabilities: Any) -> None:
         """Keep the extensions the client declares in *capabilities* (none:
-        ``{}``); a 2026-07-28 client declares the same on each request."""
-        extensions = capabilities.get("extensions") if isinstance(capabilities, dict) else None
-        declared = copy.deepcopy(extensions) if isinstance(extensions, dict) else {}
+        ``{}``) and its elicitation (none: ``None``); a 2026-07-28 client
+        declares the same on each request."""
+        declared = copy.deepcopy(capabilities) if isinstance(capabilities, dict) else {}
+        extensions = declared.get("extensions")
+        extensions = extensions if isinstance(extensions, dict) else {}
+        elicitation = declared.get("elicitation")
         if self.client_extensions is None:
-            self.client_extensions = declared
-        elif declared != self.client_extensions:
+            self.client_extensions, self.client_elicitation = extensions, elicitation
+            return
+        if extensions != self.client_extensions:
             self.problems.append(f"MCP request {method} declares other client extensions")
+        if elicitation != self.client_elicitation:
+            self.problems.append(f"MCP request {method} declares another elicitation")
 
     def _initialization(self, message: dict[str, Any]) -> dict[str, Any]:
         spec = self.spec

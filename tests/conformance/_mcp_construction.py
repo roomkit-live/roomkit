@@ -8,6 +8,7 @@ from collections.abc import Mapping
 from typing import Any
 
 from roomkit.tools import MCPToolProvider
+from tests.conformance._mcp_answers import ScriptedAnswers
 from tests.conformance._mcp_peer import MCPPeer
 from tests.mcp_legacy_peer import LegacySSEPeer
 
@@ -18,7 +19,9 @@ def peer_for(spec: Mapping[str, Any]) -> MCPPeer:
     return peer(dict(spec["peer"]))
 
 
-def construct(spec: Mapping[str, Any], peer: MCPPeer) -> MCPToolProvider:
+def construct(
+    spec: Mapping[str, Any], peer: MCPPeer, answers: ScriptedAnswers | None
+) -> MCPToolProvider:
     selected = spec.get("tool_filter")
     headers = dict(spec["headers"]) if "headers" in spec else None
     options: dict[str, Any] = {
@@ -32,6 +35,8 @@ def construct(spec: Mapping[str, Any], peer: MCPPeer) -> MCPToolProvider:
         options["connect_timeout"] = spec["connect_timeout_ms"] / 1000
     if "client_extensions" in spec:
         options["client_extensions"] = copy.deepcopy(spec["client_extensions"])
+    if answers is not None:
+        options["question_handler"] = answers
     make = MCPToolProvider if spec.get("constructor") == "direct" else MCPToolProvider.from_url
     # A URL of the scenario's own, in place of the peer's (README, "MCP host
     # sessions"): the peer still runs, and is never reached from another.

@@ -19,6 +19,7 @@ MCP_HOST_ARGUMENTS = {
         "url",
         "connect_timeout_ms",
         "client_extensions",
+        "answers",
     }
 }
 OPERATIONS = {
@@ -109,6 +110,24 @@ def _replies(values: Any, path: str, found: list[str]) -> None:
                 found.append(f"{at}.error: expected integer code and string message")
 
 
+def _answers(values: Any, path: str, found: list[str]) -> None:
+    if not isinstance(values, list):
+        found.append(f"{path}: expected a list")
+        return
+    for index, value in enumerate(values):
+        at = f"{path}[{index}]"
+        if not _object(value, {"action", "content", "after_ms"}, at, found):
+            continue
+        if value.get("action") not in ("accept", "decline", "cancel"):
+            found.append(f"{at}.action: expected accept, decline or cancel")
+        if "content" in value and (
+            value.get("action") != "accept" or not isinstance(value["content"], Mapping)
+        ):
+            found.append(f"{at}.content: expected an object, accepted")
+        if "after_ms" in value and (type(value["after_ms"]) is not int or value["after_ms"] < 0):
+            found.append(f"{at}.after_ms: expected a non-negative integer")
+
+
 def _peer(peer: Any, path: str, found: list[str]) -> None:
     if not _object(
         peer,
@@ -160,6 +179,7 @@ def mcp_problems(spec: Mapping[str, Any], path: str) -> list[str]:
     _peer(spec.get("peer"), path + ".peer", found)
     _operations(spec.get("operations"), path + ".operations", found)
     _construction(spec, path, found)
+    _answers(spec.get("answers", []), path + ".answers", found)
     if "discover" in spec and type(spec["discover"]) is not bool:
         found.append(f"{path}.discover: expected a boolean")
     if "tool_filter" in spec and (

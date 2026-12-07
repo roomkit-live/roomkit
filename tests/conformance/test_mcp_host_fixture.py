@@ -99,6 +99,11 @@ async def test_peer_closes_connections_accepted_at_shutdown_without_starting_the
         {"peer": {"replies": [], "endpoint_on_connections": []}, "transport": "sse"},
         {"peer": {"replies": [], "endpoint_on_connections": [1]}, "transport": "sse"},
         {"peer": {"replies": [], "endpoint_on_connections": [True]}},
+        {"answers": None},
+        {"answers": [{}]},
+        {"answers": [{"action": "accept", "content": []}]},
+        {"answers": [{"action": "decline", "content": {}}]},
+        {"answers": [{"action": "cancel", "after_ms": -1}]},
         {"operations": [{"method": "call_tool"}]},
         {"operations": [{"method": "call_tool", "name": "echo", "arguments": []}]},
     ],
@@ -172,6 +177,39 @@ def test_only_discovery_ignores_the_sdks_generated_progress_token() -> None:
             }
         )
         assert bool(peer.problems) is not discovery
+
+
+@pytest.mark.parametrize("answers", [[], [{"action": "decline"}, {"action": "decline"}]])
+async def test_answers_that_do_not_match_the_questions_are_a_fixture_failure(
+    answers: list[dict[str, Any]],
+) -> None:
+    question = {"method": "elicitation/create", "params": {"message": "Sure?"}}
+    question["params"]["requestedSchema"] = {"type": "object", "properties": {}}
+    asked = {"resultType": "input_required", "inputRequests": {"sure": question}}
+    given = "decline" if answers else "cancel"
+    called = {"name": "deploy", "arguments": {}}
+    retried = called | {"inputResponses": {"sure": {"action": given}}}
+    done = {"resultType": "complete", "content": [{"type": "text", "text": "done"}]}
+    scenario = {
+        "steps": [
+            {
+                "call": "mcp_session",
+                "discover": False,
+                "answers": answers,
+                "peer": {
+                    "era": "2026-07-28",
+                    "replies": [
+                        {"method": "tools/call", "params": called, "result": asked},
+                        {"method": "tools/call", "params": retried, "result": done},
+                    ],
+                },
+                "operations": [{"method": "connect"}, {"method": "call_tool", "name": "deploy"}],
+                "expect": {"result": {"results": [None, {"result": "done"}]}},
+            }
+        ]
+    }
+    problems = await Harness(scenario).run()
+    assert any("scripted answers" in problem for problem in problems)
 
 
 @pytest.mark.parametrize("mutation", ["extra", "missing-null"])
