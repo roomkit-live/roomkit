@@ -271,6 +271,7 @@ CHANNEL = {
     "skills",
     "skills_requires_match",
     "skills_in_prompt",
+    "capability_prompt",
     "script_executor",
     "sandbox",
     "thinking_budget",

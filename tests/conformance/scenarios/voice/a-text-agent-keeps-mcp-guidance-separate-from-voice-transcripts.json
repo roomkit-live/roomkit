@@ -1,0 +1,181 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-text-agent-keeps-mcp-guidance-separate-from-voice-transcripts",
+  "title": "A text agent receives the next spoken turn after the stored dialogue and keeps MCP guidance in its capability prompt",
+  "rules": [
+    "§6.4",
+    "§12.2.2",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-6.4-300",
+    "RK-21.2-038"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "agent",
+        "type": "ai",
+        "system_prompt": "Règles fixes.",
+        "capability_prompt": "",
+        "server_instructions": {
+          "files": "Read the index."
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Noted."
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "First request.",
+        "Second request."
+      ]
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "system_prompt": {
+            "$contains": [
+              "Règles fixes.",
+              "<server_instructions>\nRead the index.\n</server_instructions>"
+            ]
+          },
+          "capability_prompt": {
+            "channel": "agent",
+            "start": 14,
+            "end": {
+              "$present": true
+            },
+            "sha256": {
+              "$present": true
+            }
+          },
+          "messages": [
+            {
+              "role": "user",
+              "text": "First request."
+            }
+          ]
+        },
+        {
+          "system_prompt": {
+            "$contains": [
+              "Règles fixes.",
+              "<server_instructions>\nRead the index.\n</server_instructions>"
+            ]
+          },
+          "capability_prompt": {
+            "channel": "agent",
+            "start": 14,
+            "end": {
+              "$present": true
+            },
+            "sha256": {
+              "$present": true
+            }
+          },
+          "messages": [
+            {
+              "role": "user",
+              "text": "First request."
+            },
+            {
+              "role": "assistant",
+              "text": "Noted."
+            },
+            {
+              "role": "user",
+              "text": "Second request."
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

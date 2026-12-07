@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import logging
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
@@ -196,6 +197,7 @@ class AIContextMixin(_AIChannelContract):
     _turn_budget_tokens: int | None
     _turn_budget_usd: float | None
     _skills: SkillRegistry | None
+    _capability_prompt: str | None
     _skills_in_prompt: bool
     _script_executor: ScriptExecutor | None
     _sandbox: SandboxExecutor | None
@@ -281,9 +283,16 @@ class AIContextMixin(_AIChannelContract):
         standalone = is_standalone(event)
         loop_ctx.standalone = standalone
 
+        base_prompt = system_prompt or ""
+        if self._capability_prompt:
+            system_prompt = f"{system_prompt or ''}\n\n{self._capability_prompt}"
+
         system_prompt = await self._add_channel_features(
-            tools, system_prompt, event, binding, context, loop_ctx, standalone=standalone
+            tools, system_prompt, event, binding, loop_ctx, standalone=standalone
         )
+
+        feature_prompt = system_prompt or ""
+        system_prompt = feature_prompt + (self._prompt_identity(context) or "") or None
 
         # Store unfiltered tool list for re-application after skill activation
         self._stamp_toolset(loop_ctx, list(tools))
@@ -319,8 +328,19 @@ class AIContextMixin(_AIChannelContract):
 
         target_media, target_caps = self._target_capabilities(context)
 
+        metadata = {}
+        if self._capability_prompt is not None and not standalone:
+            encoded = (system_prompt or "").encode()
+            metadata["capability_prompt"] = {
+                "channel": self.channel_id,
+                "start": len(base_prompt.encode()),
+                "end": len(feature_prompt.encode()),
+                "sha256": hashlib.sha256(encoded).hexdigest(),
+            }
+
         return AIContext(
             messages=messages,
+            metadata=metadata,
             system_prompt=system_prompt,
             tools=tools,
             room=context,
@@ -499,20 +519,13 @@ class AIContextMixin(_AIChannelContract):
         system_prompt: str | None,
         event: RoomEvent,
         binding: ChannelBinding,
-        context: RoomContext,
         loop_ctx: _ToolLoopContext,
         *,
         standalone: bool,
     ) -> str | None:
-        """The turn's system prompt with what the channel's own features add to
-        it: the MCP servers' instructions, skills, sandbox, planner, Tool Search,
-        the large-result re-read and the channel's identity, in that order. Their
-        tools join *tools* in place. The servers' instructions are the same on
-        every turn: ahead of the skills, whose active bodies change, they stay in
-        the prefix a provider caches (RFC §21.2).
-
-        What changes from turn to turn is not here but in ``_turn_notes``: the
-        system prompt stays the same between turns (RFC §6.4).
+        """Append MCP, skill, sandbox and Tool Search instructions and update the
+        declared tools. Identity is appended by the caller after this section.
+        Per-turn conversation notes travel with the input (RFC §6.4).
         """
         # Skill activation is keyed on the tool loop's room — the very id
         # ``activate_skill`` will write under (``handle_event`` stamps it on this
@@ -546,7 +559,7 @@ class AIContextMixin(_AIChannelContract):
         # first one either way (``_prepare_round_context``, RFC §6.4).
         if self._eviction.has_evicted:
             tools.append(ToolEviction.tool_definition())
-        return (system_prompt or "") + (self._prompt_identity(context) or "") or None
+        return system_prompt
 
     def _people(
         self,

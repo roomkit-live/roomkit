@@ -390,6 +390,7 @@ class ScriptedModel(AIProvider):
                     if getattr(part, "type", None) == "tool_result"
                     for name in part.references
                 ],
+                "capability_prompt": context.metadata.get("capability_prompt"),
                 "system_prompt": context.system_prompt,
                 "temperature": context.temperature,
                 "max_tokens": context.max_tokens,
@@ -911,6 +912,8 @@ def scripted_agent(
         record = script_executors.setdefault(spec["id"], {"calls": [], "closes": 0})
         kwargs["script_executor"] = ScriptedScriptExecutor(spec["script_executor"], record)
     kwargs.update(sandbox_options(spec, sandbox_executors))
+    if "capability_prompt" in spec:
+        kwargs["capability_prompt"] = spec["capability_prompt"]
     if "skills_in_prompt" in spec:
         kwargs["skills_in_prompt"] = spec["skills_in_prompt"]
     if "turn_budget_usd" in spec:

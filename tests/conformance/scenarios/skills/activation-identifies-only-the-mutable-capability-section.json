@@ -1,0 +1,150 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "skills/activation-identifies-only-the-mutable-capability-section",
+  "title": "An opted-in channel identifies the exact UTF-8 catalogue span before and after a skill activation",
+  "rules": [
+    "§24.3",
+    "§24.4",
+    "Appendix A.9"
+  ],
+  "requirements": [
+    "RK-24.4-002",
+    "RK-24.4-003",
+    "RK-24.4-004",
+    "RK-24.4-005",
+    "RK-6.4-300"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "skills": [],
+        "skills_in_prompt": false,
+        "config_provider": {
+          "room-1": {
+            "skills": [
+              {
+                "name": "ada-procedure",
+                "description": "The ada-procedure procedure",
+                "instructions": "Rules for ada-procedure."
+              }
+            ]
+          }
+        },
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-ada-procedure",
+                  "name": "activate_skill",
+                  "arguments": {
+                    "name": "ada-procedure"
+                  }
+                }
+              ]
+            },
+            {
+              "text": "done"
+            },
+            {
+              "text": "again"
+            }
+          ]
+        },
+        "system_prompt": "Règles fixes.",
+        "capability_prompt": "Outils locaux."
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "system_prompt": "Règles fixes.\n\nOutils locaux.",
+          "tools": {
+            "activate_skill": {
+              "$present": true
+            }
+          },
+          "capability_prompt": {
+            "channel": "agent",
+            "start": 14,
+            "end": 30,
+            "sha256": "382b7520e87557bc5bea2d3d45d465d5c3116fb3e6d36c9678df81a721e1a701"
+          }
+        },
+        {
+          "system_prompt": "Règles fixes.\n\nOutils locaux.",
+          "capability_prompt": {
+            "channel": "agent",
+            "start": 14,
+            "end": 30,
+            "sha256": "382b7520e87557bc5bea2d3d45d465d5c3116fb3e6d36c9678df81a721e1a701"
+          }
+        },
+        {
+          "system_prompt": "Règles fixes.\n\nOutils locaux.\n\n# Active skill instructions (binding rules)\n\n## Skill: ada-procedure\nRules for ada-procedure.",
+          "capability_prompt": {
+            "channel": "agent",
+            "start": 14,
+            "end": 125,
+            "sha256": "b57b647809df5b3cac8d2f4fe2c6e34219b0ccfc39941b754d3615ee32787a94"
+          }
+        }
+      ]
+    }
+  }
+}

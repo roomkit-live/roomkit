@@ -184,6 +184,7 @@ class AIChannel(
         router: AIRouter | None = None,
         skills: SkillRegistry | None = None,
         skills_in_prompt: bool = True,
+        capability_prompt: str | None = None,
         script_executor: ScriptExecutor | None = None,
         sandbox: SandboxExecutor | None = None,
         external_tool_handler: ExternalToolHandler | None = None,
@@ -234,6 +235,7 @@ class AIChannel(
         self._store_thinker(thinker, think_wait, speak_policy)
         self._store_provider(provider, router)
         self._store_turn_budget(turn_budget_tokens, turn_budget_usd, provider)
+        self._capability_prompt = capability_prompt
         self._store_prompt_sources(system_prompt, skills, skills_in_prompt, server_instructions)
         # Per-turn config resolution — see channels/_turn_config.py. When
         # set, system prompt / tools / sampling are resolved fresh at the
