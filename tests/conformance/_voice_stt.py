@@ -36,7 +36,12 @@ class ScriptedStreamError(RuntimeError):
 
 def _result(spec: Mapping[str, Any]) -> TranscriptionResult:
     segments = [
-        SpeakerSegment(speaker=item["speaker"], text=item["text"])
+        SpeakerSegment(
+            speaker=item["speaker"],
+            text=item["text"],
+            start_ms=item.get("start_ms"),
+            end_ms=item.get("end_ms"),
+        )
         for item in spec.get("segments", [])
     ]
     return TranscriptionResult(
