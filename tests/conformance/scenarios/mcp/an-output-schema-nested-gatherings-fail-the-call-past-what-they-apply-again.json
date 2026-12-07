@@ -1,0 +1,4140 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-nested-gatherings-fail-the-call-past-what-they-apply-again",
+  "title": "An output schema one of whose gatherings applies again, at one value, more than 1 000 subschemas plus 10 per subschema read fails the call, whatever the result",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-063"
+  ],
+  "notes": "Python: applied_again in tools/_mcp_schema_cost.py; roomkit-rs: output_schema/cost/again.rs, and output_schema/reach.rs for the recursive references (RMK-2599). A gathering (unevaluatedProperties, unevaluatedItems) looks into the subschemas it reaches in place. Before it looks into one of allOf, anyOf, oneOf or if, it applies it to the value again, whole, with the gatherings written in it. So levels that each gather through an allOf cost a check about 2.6 times more per level, in both engines; one that neither gathers nor reaches in place one that does is left out. Two counts for each subschema, after those of the subschemas it directly reaches in place: what applying it applies, A = 1 + the A of each of them + (where it gathers, once, whichever of the two keywords it writes: a value is an object or an array) what its gathering looks into, path by path, itself included, and R; and what a gathering looking into it applies again, R = the A of each subschema of its allOf, anyOf, oneOf and if that gathers, or reaches in place one that does, + the R of each subschema it directly reaches in place. A boolean, or a document other than the schema, has A = 1 and R = 0; a dynamic reference reaches its target and every subschema declaring its anchor, and takes the costliest of them for each count. The R of each subschema that gathers is held to the bound on its own, not added up: two gatherings at two values cost a check apart. `six_levels_*` pass and `seven_levels_*` fail, each level gathering through the keyword named, above an object of two properties; `twelve_levels_*` go through what is not applied again. `applied_again_at_its_bound`: g, which writes unevaluatedProperties alone, has A = 1 + 1 = 2. inner gathers, with both keywords, 10 g of its allOf, anyOf and oneOf: A = 1 + 20 + 11 + 20 = 52, R = 20. The gatherer, under a property no result holds, writes in its allOf 17 references to inner, each 1 + 52 applied and 20 looked into, and an allOf of one g and 32 `true`, 1 + 2 + 32 applied and 2 looked into; an if, g, 2; and looks into inner by its $ref, a dependent schema, a then and an else, 20 each: 17 x 73 + 37 + 2 + 80 = 1 360, the bound of the 36 subschemas it reads; `applied_again_past_its_bound` writes one `true` more. The `landing_*` pair adds to the gatherer's allOf a $dynamicRef to o#n, o declaring n, and t, another document, declaring n with an anyOf of 3 g: 1 + 7 applied and 6 looked into, 6 more read, so 46 more `true`. `twelve_levels_of_recursive_references_to_the_root` (2019-09): each level gathers through a $ref to the next and a $recursiveRef to the root, which is applied to a member and to the levels under it, never back to a level: no cycle. `closed_union_of_40_closed_variants` is an ordinary union, each variant extending one base; `closed_union_of_30_variants_of_a_composed_base` closes the union alone, its base composed of 12 objects: no gathering applies another. `a_result_breaking_six_levels` fails on its own extra member. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "six_levels_through_all_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "seven_levels_through_all_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "six_levels_through_any_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "seven_levels_through_any_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "six_levels_through_one_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "seven_levels_through_one_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "six_levels_through_if",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "seven_levels_through_if",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "six_levels_of_unevaluated_items",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "seven_levels_of_unevaluated_items",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "twelve_levels_through_then",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "twelve_levels_through_else",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "twelve_levels_through_dependent_schemas",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "twelve_levels_through_ref",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "applied_again_at_its_bound",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-16",
+                  "name": "applied_again_past_its_bound",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-17",
+                  "name": "landing_applied_again_at_its_bound",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-18",
+                  "name": "landing_applied_again_past_its_bound",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-19",
+                  "name": "twelve_levels_of_recursive_references_to_the_root",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-20",
+                  "name": "closed_union_of_40_closed_variants",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-21",
+                  "name": "closed_union_of_30_variants_of_a_composed_base",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-22",
+                  "name": "a_result_breaking_six_levels",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "six_levels_through_all_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l6"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "seven_levels_through_all_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l6"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l7"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "six_levels_through_any_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l6"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "seven_levels_through_any_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/l6"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l7"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "six_levels_through_one_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l6"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "seven_levels_through_one_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "oneOf": [
+                        {
+                          "$ref": "#/$defs/l6"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l7"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "six_levels_through_if",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "if": {
+                        "$ref": "#/$defs/l0"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "if": {
+                        "$ref": "#/$defs/l1"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "if": {
+                        "$ref": "#/$defs/l2"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "if": {
+                        "$ref": "#/$defs/l3"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "if": {
+                        "$ref": "#/$defs/l4"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "if": {
+                        "$ref": "#/$defs/l5"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l6"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "seven_levels_through_if",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "if": {
+                        "$ref": "#/$defs/l0"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "if": {
+                        "$ref": "#/$defs/l1"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "if": {
+                        "$ref": "#/$defs/l2"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "if": {
+                        "$ref": "#/$defs/l3"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "if": {
+                        "$ref": "#/$defs/l4"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "if": {
+                        "$ref": "#/$defs/l5"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "if": {
+                        "$ref": "#/$defs/l6"
+                      },
+                      "then": {
+                        "required": [
+                          "id"
+                        ]
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l7"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "six_levels_of_unevaluated_items",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "l1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    }
+                  },
+                  "properties": {
+                    "pair": {
+                      "$ref": "#/$defs/l6"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "pair": [
+                    1,
+                    "a"
+                  ]
+                }
+              },
+              {
+                "name": "seven_levels_of_unevaluated_items",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "type": "integer"
+                        },
+                        {
+                          "type": "string"
+                        }
+                      ]
+                    },
+                    "l1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "l7": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l6"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    }
+                  },
+                  "properties": {
+                    "pair": {
+                      "$ref": "#/$defs/l7"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "pair": [
+                    1,
+                    "a"
+                  ]
+                }
+              },
+              {
+                "name": "twelve_levels_through_then",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l0"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l1"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l2"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l3"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l4"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l5"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l6"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l8": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l7"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l9": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l8"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l10": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l9"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l11": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l10"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l12": {
+                      "if": {
+                        "type": "object"
+                      },
+                      "then": {
+                        "$ref": "#/$defs/l11"
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l12"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "twelve_levels_through_else",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l0"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l1"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l2"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l3"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l4"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l5"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l6"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l8": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l7"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l9": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l8"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l10": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l9"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l11": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l10"
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l12": {
+                      "if": {
+                        "type": "string"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/l11"
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l12"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "twelve_levels_through_dependent_schemas",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l0"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l1"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l2"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l3"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l4"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l5"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l6"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l8": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l7"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l9": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l8"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l10": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l9"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l11": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l10"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    },
+                    "l12": {
+                      "dependentSchemas": {
+                        "id": {
+                          "$ref": "#/$defs/l11"
+                        }
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l12"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "twelve_levels_through_ref",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "$ref": "#/$defs/l0",
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "$ref": "#/$defs/l1",
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "$ref": "#/$defs/l2",
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "$ref": "#/$defs/l3",
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "$ref": "#/$defs/l4",
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "$ref": "#/$defs/l5",
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "$ref": "#/$defs/l6",
+                      "unevaluatedProperties": false
+                    },
+                    "l8": {
+                      "$ref": "#/$defs/l7",
+                      "unevaluatedProperties": false
+                    },
+                    "l9": {
+                      "$ref": "#/$defs/l8",
+                      "unevaluatedProperties": false
+                    },
+                    "l10": {
+                      "$ref": "#/$defs/l9",
+                      "unevaluatedProperties": false
+                    },
+                    "l11": {
+                      "$ref": "#/$defs/l10",
+                      "unevaluatedProperties": false
+                    },
+                    "l12": {
+                      "$ref": "#/$defs/l11",
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l12"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "name": "n"
+                }
+              },
+              {
+                "name": "applied_again_at_its_bound",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "inner": {
+                      "allOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "anyOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "oneOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "unevaluatedProperties": false,
+                      "unevaluatedItems": false
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "allOf": [
+                            {
+                              "unevaluatedProperties": false
+                            },
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true
+                          ]
+                        }
+                      ],
+                      "$ref": "#/$defs/inner",
+                      "dependentSchemas": {
+                        "d": {
+                          "$ref": "#/$defs/inner"
+                        }
+                      },
+                      "if": {
+                        "unevaluatedProperties": false
+                      },
+                      "then": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "applied_again_past_its_bound",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "inner": {
+                      "allOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "anyOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "oneOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "unevaluatedProperties": false,
+                      "unevaluatedItems": false
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "allOf": [
+                            {
+                              "unevaluatedProperties": false
+                            },
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true
+                          ]
+                        }
+                      ],
+                      "$ref": "#/$defs/inner",
+                      "dependentSchemas": {
+                        "d": {
+                          "$ref": "#/$defs/inner"
+                        }
+                      },
+                      "if": {
+                        "unevaluatedProperties": false
+                      },
+                      "then": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "landing_applied_again_at_its_bound",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "inner": {
+                      "allOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "anyOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "oneOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "unevaluatedProperties": false,
+                      "unevaluatedItems": false
+                    },
+                    "o": {
+                      "$id": "https://schemas.invalid/o",
+                      "$dynamicAnchor": "n"
+                    },
+                    "t": {
+                      "$id": "https://schemas.invalid/t",
+                      "$dynamicAnchor": "n",
+                      "anyOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "allOf": [
+                            {
+                              "unevaluatedProperties": false
+                            },
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true
+                          ]
+                        },
+                        {
+                          "$dynamicRef": "https://schemas.invalid/o#n"
+                        }
+                      ],
+                      "$ref": "#/$defs/inner",
+                      "dependentSchemas": {
+                        "d": {
+                          "$ref": "#/$defs/inner"
+                        }
+                      },
+                      "if": {
+                        "unevaluatedProperties": false
+                      },
+                      "then": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "landing_applied_again_past_its_bound",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "inner": {
+                      "allOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "anyOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "oneOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ],
+                      "unevaluatedProperties": false,
+                      "unevaluatedItems": false
+                    },
+                    "o": {
+                      "$id": "https://schemas.invalid/o",
+                      "$dynamicAnchor": "n"
+                    },
+                    "t": {
+                      "$id": "https://schemas.invalid/t",
+                      "$dynamicAnchor": "n",
+                      "anyOf": [
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        },
+                        {
+                          "unevaluatedProperties": false
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "$ref": "#/$defs/inner"
+                        },
+                        {
+                          "allOf": [
+                            {
+                              "unevaluatedProperties": false
+                            },
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true,
+                            true
+                          ]
+                        },
+                        {
+                          "$dynamicRef": "https://schemas.invalid/o#n"
+                        }
+                      ],
+                      "$ref": "#/$defs/inner",
+                      "dependentSchemas": {
+                        "d": {
+                          "$ref": "#/$defs/inner"
+                        }
+                      },
+                      "if": {
+                        "unevaluatedProperties": false
+                      },
+                      "then": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "else": {
+                        "$ref": "#/$defs/inner"
+                      },
+                      "unevaluatedProperties": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "twelve_levels_of_recursive_references_to_the_root",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "l12": {
+                      "type": "object"
+                    },
+                    "l0": {
+                      "$ref": "#/$defs/l1",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l1": {
+                      "$ref": "#/$defs/l2",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "$ref": "#/$defs/l3",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "$ref": "#/$defs/l4",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "$ref": "#/$defs/l5",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "$ref": "#/$defs/l6",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "$ref": "#/$defs/l7",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l7": {
+                      "$ref": "#/$defs/l8",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l8": {
+                      "$ref": "#/$defs/l9",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l9": {
+                      "$ref": "#/$defs/l10",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l10": {
+                      "$ref": "#/$defs/l11",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    },
+                    "l11": {
+                      "$ref": "#/$defs/l12",
+                      "$recursiveRef": "#",
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "properties": {
+                    "p": {
+                      "$ref": "#/$defs/l0"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": {}
+                }
+              },
+              {
+                "name": "closed_union_of_40_closed_variants",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    },
+                    "v0": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k0"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k1"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k2"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k3"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k4"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k5"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k6"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v7": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k7"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v8": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k8"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v9": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k9"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v10": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k10"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v11": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k11"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v12": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k12"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v13": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k13"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v14": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k14"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v15": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k15"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v16": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k16"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v17": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k17"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v18": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k18"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v19": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k19"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v20": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k20"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v21": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k21"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v22": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k22"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v23": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k23"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v24": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k24"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v25": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k25"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v26": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k26"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v27": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k27"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v28": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k28"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v29": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k29"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v30": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k30"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v31": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k31"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v32": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k32"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v33": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k33"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v34": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k34"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v35": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k35"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v36": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k36"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v37": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k37"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v38": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k38"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v39": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k39"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/v0"
+                    },
+                    {
+                      "$ref": "#/$defs/v1"
+                    },
+                    {
+                      "$ref": "#/$defs/v2"
+                    },
+                    {
+                      "$ref": "#/$defs/v3"
+                    },
+                    {
+                      "$ref": "#/$defs/v4"
+                    },
+                    {
+                      "$ref": "#/$defs/v5"
+                    },
+                    {
+                      "$ref": "#/$defs/v6"
+                    },
+                    {
+                      "$ref": "#/$defs/v7"
+                    },
+                    {
+                      "$ref": "#/$defs/v8"
+                    },
+                    {
+                      "$ref": "#/$defs/v9"
+                    },
+                    {
+                      "$ref": "#/$defs/v10"
+                    },
+                    {
+                      "$ref": "#/$defs/v11"
+                    },
+                    {
+                      "$ref": "#/$defs/v12"
+                    },
+                    {
+                      "$ref": "#/$defs/v13"
+                    },
+                    {
+                      "$ref": "#/$defs/v14"
+                    },
+                    {
+                      "$ref": "#/$defs/v15"
+                    },
+                    {
+                      "$ref": "#/$defs/v16"
+                    },
+                    {
+                      "$ref": "#/$defs/v17"
+                    },
+                    {
+                      "$ref": "#/$defs/v18"
+                    },
+                    {
+                      "$ref": "#/$defs/v19"
+                    },
+                    {
+                      "$ref": "#/$defs/v20"
+                    },
+                    {
+                      "$ref": "#/$defs/v21"
+                    },
+                    {
+                      "$ref": "#/$defs/v22"
+                    },
+                    {
+                      "$ref": "#/$defs/v23"
+                    },
+                    {
+                      "$ref": "#/$defs/v24"
+                    },
+                    {
+                      "$ref": "#/$defs/v25"
+                    },
+                    {
+                      "$ref": "#/$defs/v26"
+                    },
+                    {
+                      "$ref": "#/$defs/v27"
+                    },
+                    {
+                      "$ref": "#/$defs/v28"
+                    },
+                    {
+                      "$ref": "#/$defs/v29"
+                    },
+                    {
+                      "$ref": "#/$defs/v30"
+                    },
+                    {
+                      "$ref": "#/$defs/v31"
+                    },
+                    {
+                      "$ref": "#/$defs/v32"
+                    },
+                    {
+                      "$ref": "#/$defs/v33"
+                    },
+                    {
+                      "$ref": "#/$defs/v34"
+                    },
+                    {
+                      "$ref": "#/$defs/v35"
+                    },
+                    {
+                      "$ref": "#/$defs/v36"
+                    },
+                    {
+                      "$ref": "#/$defs/v37"
+                    },
+                    {
+                      "$ref": "#/$defs/v38"
+                    },
+                    {
+                      "$ref": "#/$defs/v39"
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "kind": "k39"
+                }
+              },
+              {
+                "name": "closed_union_of_30_variants_of_a_composed_base",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "m0a": {
+                      "type": "object",
+                      "properties": {
+                        "m0a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m0b": {
+                      "type": "object",
+                      "properties": {
+                        "m0b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m0": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m0a"
+                        },
+                        {
+                          "$ref": "#/$defs/m0b"
+                        }
+                      ]
+                    },
+                    "m1a": {
+                      "type": "object",
+                      "properties": {
+                        "m1a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m1b": {
+                      "type": "object",
+                      "properties": {
+                        "m1b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m1a"
+                        },
+                        {
+                          "$ref": "#/$defs/m1b"
+                        }
+                      ]
+                    },
+                    "m2a": {
+                      "type": "object",
+                      "properties": {
+                        "m2a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m2b": {
+                      "type": "object",
+                      "properties": {
+                        "m2b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m2a"
+                        },
+                        {
+                          "$ref": "#/$defs/m2b"
+                        }
+                      ]
+                    },
+                    "m3a": {
+                      "type": "object",
+                      "properties": {
+                        "m3a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m3b": {
+                      "type": "object",
+                      "properties": {
+                        "m3b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m3a"
+                        },
+                        {
+                          "$ref": "#/$defs/m3b"
+                        }
+                      ]
+                    },
+                    "m4a": {
+                      "type": "object",
+                      "properties": {
+                        "m4a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m4b": {
+                      "type": "object",
+                      "properties": {
+                        "m4b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m4a"
+                        },
+                        {
+                          "$ref": "#/$defs/m4b"
+                        }
+                      ]
+                    },
+                    "m5a": {
+                      "type": "object",
+                      "properties": {
+                        "m5a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m5b": {
+                      "type": "object",
+                      "properties": {
+                        "m5b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m5a"
+                        },
+                        {
+                          "$ref": "#/$defs/m5b"
+                        }
+                      ]
+                    },
+                    "base": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m0"
+                        },
+                        {
+                          "$ref": "#/$defs/m1"
+                        },
+                        {
+                          "$ref": "#/$defs/m2"
+                        },
+                        {
+                          "$ref": "#/$defs/m3"
+                        },
+                        {
+                          "$ref": "#/$defs/m4"
+                        },
+                        {
+                          "$ref": "#/$defs/m5"
+                        }
+                      ]
+                    },
+                    "v0": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k0"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k1"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k2"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k3"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k4"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k5"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k6"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v7": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k7"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v8": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k8"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v9": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k9"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v10": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k10"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v11": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k11"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v12": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k12"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v13": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k13"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v14": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k14"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v15": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k15"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v16": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k16"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v17": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k17"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v18": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k18"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v19": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k19"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v20": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k20"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v21": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k21"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v22": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k22"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v23": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k23"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v24": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k24"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v25": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k25"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v26": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k26"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v27": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k27"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v28": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k28"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    },
+                    "v29": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k29"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ]
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/v0"
+                    },
+                    {
+                      "$ref": "#/$defs/v1"
+                    },
+                    {
+                      "$ref": "#/$defs/v2"
+                    },
+                    {
+                      "$ref": "#/$defs/v3"
+                    },
+                    {
+                      "$ref": "#/$defs/v4"
+                    },
+                    {
+                      "$ref": "#/$defs/v5"
+                    },
+                    {
+                      "$ref": "#/$defs/v6"
+                    },
+                    {
+                      "$ref": "#/$defs/v7"
+                    },
+                    {
+                      "$ref": "#/$defs/v8"
+                    },
+                    {
+                      "$ref": "#/$defs/v9"
+                    },
+                    {
+                      "$ref": "#/$defs/v10"
+                    },
+                    {
+                      "$ref": "#/$defs/v11"
+                    },
+                    {
+                      "$ref": "#/$defs/v12"
+                    },
+                    {
+                      "$ref": "#/$defs/v13"
+                    },
+                    {
+                      "$ref": "#/$defs/v14"
+                    },
+                    {
+                      "$ref": "#/$defs/v15"
+                    },
+                    {
+                      "$ref": "#/$defs/v16"
+                    },
+                    {
+                      "$ref": "#/$defs/v17"
+                    },
+                    {
+                      "$ref": "#/$defs/v18"
+                    },
+                    {
+                      "$ref": "#/$defs/v19"
+                    },
+                    {
+                      "$ref": "#/$defs/v20"
+                    },
+                    {
+                      "$ref": "#/$defs/v21"
+                    },
+                    {
+                      "$ref": "#/$defs/v22"
+                    },
+                    {
+                      "$ref": "#/$defs/v23"
+                    },
+                    {
+                      "$ref": "#/$defs/v24"
+                    },
+                    {
+                      "$ref": "#/$defs/v25"
+                    },
+                    {
+                      "$ref": "#/$defs/v26"
+                    },
+                    {
+                      "$ref": "#/$defs/v27"
+                    },
+                    {
+                      "$ref": "#/$defs/v28"
+                    },
+                    {
+                      "$ref": "#/$defs/v29"
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m0a": "a",
+                  "kind": "k29"
+                }
+              },
+              {
+                "name": "a_result_breaking_six_levels",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "l0": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "name": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "l1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l0"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l1"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l2"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l3"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l4"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "l6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/l5"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "$ref": "#/$defs/l6"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "extra": 2
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "six_levels_through_all_of",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "seven_levels_through_all_of",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "six_levels_through_any_of",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "seven_levels_through_any_of",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "six_levels_through_one_of",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "seven_levels_through_one_of",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "six_levels_through_if",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "seven_levels_through_if",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "six_levels_of_unevaluated_items",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "seven_levels_of_unevaluated_items",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "twelve_levels_through_then",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "twelve_levels_through_else",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "twelve_levels_through_dependent_schemas",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "twelve_levels_through_ref",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "applied_again_at_its_bound",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-16",
+              "name": "applied_again_past_its_bound",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-17",
+              "name": "landing_applied_again_at_its_bound",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-18",
+              "name": "landing_applied_again_past_its_bound",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-19",
+              "name": "twelve_levels_of_recursive_references_to_the_root",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-20",
+              "name": "closed_union_of_40_closed_variants",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-21",
+              "name": "closed_union_of_30_variants_of_a_composed_base",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-22",
+              "name": "a_result_breaking_six_levels",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
