@@ -10,7 +10,7 @@
   "requirements": [
     "RK-6.4-391"
   ],
-  "notes": "The room's first turn reveals track_shipment. The second turn holds it, and reopens it with an exchange before its input whose find_tools result references it. That turn calls lookup, and the agent's memory then compacts the history before the input, the exchange included, into a summary: the reference is summarized away, so the turn's next request no longer holds track_shipment but declares it. Not observed: whether a later turn keeps it declared (the room's declaration, which the text leaves to the room's first turn). Python: channels/_ai_policy.py _show_summarized_references, called from channels/_ai_resilience.py after a compaction.",
+  "notes": "The room's first turn reveals track_shipment. The second turn holds it, its history carrying the find_tools result that references it. That turn calls lookup, and the agent's memory then compacts the history before the input into a summary: the reference is summarized away, so the turn's next request no longer holds track_shipment but declares it. Python: channels/_ai_policy.py _show_lost_references, called from channels/_ai_resilience.py after a compaction.",
   "setup": {
     "channels": [
       {
@@ -172,8 +172,19 @@
             "track_shipment",
             "refund"
           ],
-          "reopened_tools": [
-            "track_shipment"
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
+            }
           ]
         },
         {
@@ -226,19 +237,6 @@
               {
                 "role": "assistant",
                 "text": "Done."
-              },
-              {
-                "role": "assistant",
-                "round": [
-                  {
-                    "call": "$any",
-                    "arguments": "$any",
-                    "metadata": {}
-                  }
-                ]
-              },
-              {
-                "role": "tool"
               }
             ]
           }

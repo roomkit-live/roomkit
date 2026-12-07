@@ -1,0 +1,264 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "skill-gating/a-later-turn-replays-the-activation-with-the-tools-it-opened",
+  "title": "A later turn replays the activation that opened a skill's held tools with its references: the tools stay held and callable, and no call is added",
+  "rules": [
+    "§6.4",
+    "§24.2"
+  ],
+  "requirements": [
+    "RK-6.4-392",
+    "RK-6.4-394"
+  ],
+  "notes": "The first turn activates research, which opens its two held tools. The second turn's request extends the first turn's last one: the same declaration, and the activate_skill result with its references, then the person's words. Its call to an opened tool runs at once. Python: tests/test_tools_kept_open.py. RMK-2630.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tool_search": false,
+        "audit": "tool_auditor",
+        "tools": [
+          {
+            "name": "search_web",
+            "description": "search web",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "search_web ran"
+          },
+          {
+            "name": "fetch_v1",
+            "description": "fetch v1",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "fetch_v1 ran"
+          },
+          {
+            "name": "safe_read",
+            "description": "safe read",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "safe_read ran"
+          }
+        ],
+        "skills": [
+          {
+            "name": "research",
+            "description": "research procedure",
+            "instructions": "Rules for research.",
+            "allowed_tools": [
+              "search_*",
+              "fetch_v?"
+            ]
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "activate_skill",
+                  "arguments": {
+                    "name": "research"
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Ready."
+            },
+            {
+              "calls": [
+                {
+                  "id": "c2",
+                  "name": "search_web",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Found."
+            }
+          ],
+          "deferred_tools": true,
+          "streaming": true
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Go."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Search."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "deferred_tools": [
+            "search_web",
+            "fetch_v1"
+          ]
+        },
+        {
+          "deferred_tools": [
+            "search_web",
+            "fetch_v1"
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "name": "activate_skill",
+              "content": {
+                "$contains": "Rules for research."
+              },
+              "is_error": false,
+              "references": [
+                "search_web",
+                "fetch_v1"
+              ]
+            }
+          ]
+        },
+        {
+          "deferred_tools": [
+            "search_web",
+            "fetch_v1"
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "name": "activate_skill",
+              "content": {
+                "$contains": "Rules for research."
+              },
+              "is_error": false,
+              "references": [
+                "search_web",
+                "fetch_v1"
+              ]
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "text": "Go."
+            },
+            {
+              "role": "assistant"
+            },
+            {
+              "role": "tool"
+            },
+            {
+              "role": "assistant",
+              "text": "Ready."
+            },
+            {
+              "role": "user",
+              "text": "Search."
+            }
+          ]
+        },
+        {
+          "deferred_tools": [
+            "search_web",
+            "fetch_v1"
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "name": "activate_skill",
+              "content": {
+                "$contains": "Rules for research."
+              },
+              "is_error": false,
+              "references": [
+                "search_web",
+                "fetch_v1"
+              ]
+            },
+            {
+              "tool_call_id": "c2",
+              "name": "search_web",
+              "content": "search_web ran",
+              "is_error": false,
+              "references": []
+            }
+          ]
+        }
+      ]
+    },
+    "tool_audit": {
+      "$unordered": [
+        {
+          "tool_name": "search_web",
+          "status": "ok",
+          "result": "search_web ran"
+        }
+      ]
+    }
+  }
+}

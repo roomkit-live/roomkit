@@ -1,15 +1,15 @@
 {
   "$schema": "../../scenario.schema.json",
-  "id": "tool-search/a-reopening-exchange-is-no-event-of-the-room",
-  "title": "The exchange that reopens a room's held tools is the turn's context: not stored, not delivered, not counted as a tool call",
+  "id": "tool-search/a-later-turn-replays-a-result-with-the-tools-it-opened",
+  "title": "A later turn replays the result that opened a held tool with its reference: the tool stays held, and no call is added to those the model made",
   "rules": [
-    "§6.4",
-    "§21.1"
+    "§6.4"
   ],
   "requirements": [
+    "RK-6.4-392",
     "RK-6.4-394"
   ],
-  "notes": "The room's first turn reveals track_shipment; the second turn reopens it with an exchange placed before its input. That exchange is no event of the room: the timeline holds no row of it, the streaming channel is delivered none, the room's subscribers read no tool event of it, and the turn's response counts no tool call. Python: channels/_tool_reopen.py.",
+  "notes": "The first turn's find_tools opens track_shipment. Its end row keeps the tools it referenced, and the second turn's request extends the first turn's last one: the same declaration, the same calls and results, the reference on the result that carried it, then the person's words. The answer reports track_shipment sticky, and counts no tool call. Python: tests/test_tools_kept_open.py. RMK-2630.",
   "setup": {
     "channels": [
       {
@@ -144,12 +144,87 @@
   "expect": {
     "models": {
       "agent": [
-        {},
-        {},
-        {},
         {
-          "reopened_tools": [
-            "track_shipment"
+          "deferred_tools": [
+            "track_shipment",
+            "refund"
+          ]
+        },
+        {
+          "deferred_tools": [
+            "track_shipment",
+            "refund"
+          ]
+        },
+        {
+          "deferred_tools": [
+            "track_shipment",
+            "refund"
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
+            }
+          ]
+        },
+        {
+          "deferred_tools": [
+            "track_shipment",
+            "refund"
+          ],
+          "tools": {
+            "lookup": {
+              "$present": true
+            }
+          },
+          "messages": [
+            {
+              "role": "user",
+              "text": "go"
+            },
+            {
+              "role": "assistant"
+            },
+            {
+              "role": "tool"
+            },
+            {
+              "role": "assistant"
+            },
+            {
+              "role": "tool"
+            },
+            {
+              "role": "assistant",
+              "text": "Done."
+            },
+            {
+              "role": "user",
+              "text": "again"
+            }
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
+            }
           ]
         }
       ]
@@ -163,162 +238,51 @@
         },
         {
           "response": {
-            "tool_calls_count": 0
-          }
-        }
-      ]
-    },
-    "tool_events": {
-      "room-1": [
-        {
-          "type": "tool_call_start",
-          "tool_calls": [
-            {
-              "name": "find_tools"
-            }
-          ],
-          "round": 0
-        },
-        {
-          "type": "tool_call_end",
-          "tool_calls": [
-            {
-              "name": "find_tools",
-              "status": "completed"
-            }
-          ],
-          "round": 0
-        },
-        {
-          "type": "tool_call_start",
-          "tool_calls": [
-            {
-              "name": "track_shipment"
-            }
-          ],
-          "round": 1
-        },
-        {
-          "type": "tool_call_end",
-          "tool_calls": [
-            {
-              "name": "track_shipment",
-              "status": "completed"
-            }
-          ],
-          "round": 1
-        }
-      ]
-    },
-    "streamed": {
-      "room-1": {
-        "ws": [
-          {
-            "row": {
-              "type": "tool_call_start"
-            }
-          },
-          {
-            "row": {
-              "type": "tool_call_end"
-            }
-          },
-          {
-            "row": {
-              "type": "tool_call_start"
-            }
-          },
-          {
-            "row": {
-              "type": "tool_call_end"
-            }
-          },
-          {
-            "text": "Done."
-          },
-          {
-            "row": {
-              "type": "message",
-              "content": {
-                "body": "Done."
-              }
-            }
-          },
-          {
-            "text": "Again."
-          },
-          {
-            "row": {
-              "type": "message",
-              "content": {
-                "body": "Again."
+            "tool_calls_count": 0,
+            "declared_tools": {
+              "track_shipment": {
+                "origin": "sticky"
               }
             }
           }
-        ]
-      }
+        }
+      ]
     },
     "timeline": {
       "room-1": [
         {
-          "type": "message",
-          "source": {
-            "channel_id": "ws"
-          },
-          "content": {
-            "body": "go"
-          }
+          "type": "message"
         },
         {
-          "type": "tool_call_start",
-          "source": {
-            "channel_id": "agent"
-          }
+          "type": "tool_call_start"
         },
         {
           "type": "tool_call_end",
-          "source": {
-            "channel_id": "agent"
+          "content": {
+            "references": [
+              "track_shipment"
+            ]
           }
         },
         {
-          "type": "tool_call_start",
-          "source": {
-            "channel_id": "agent"
-          }
+          "type": "tool_call_start"
         },
         {
           "type": "tool_call_end",
-          "source": {
-            "channel_id": "agent"
+          "content": {
+            "references": {
+              "$absent": true
+            }
           }
         },
         {
-          "type": "message",
-          "source": {
-            "channel_id": "agent"
-          },
-          "content": {
-            "body": "Done."
-          }
+          "type": "message"
         },
         {
-          "type": "message",
-          "source": {
-            "channel_id": "ws"
-          },
-          "content": {
-            "body": "again"
-          }
+          "type": "message"
         },
         {
-          "type": "message",
-          "source": {
-            "channel_id": "agent"
-          },
-          "content": {
-            "body": "Again."
-          }
+          "type": "message"
         }
       ]
     }

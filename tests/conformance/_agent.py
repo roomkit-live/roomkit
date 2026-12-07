@@ -382,14 +382,6 @@ class ScriptedModel(AIProvider):
                 "messages": messages(context),
                 "tool_results": tool_results(context),
                 "deferred_tools": [tool.name for tool in context.tools if tool.defer_loading],
-                "reopened_tools": [
-                    name
-                    for message in context.messages
-                    if message.metadata.get("reopening") and isinstance(message.content, list)
-                    for part in message.content
-                    if getattr(part, "type", None) == "tool_result"
-                    for name in part.references
-                ],
                 "capability_prompt": context.metadata.get("capability_prompt"),
                 "system_prompt": context.system_prompt,
                 "temperature": context.temperature,

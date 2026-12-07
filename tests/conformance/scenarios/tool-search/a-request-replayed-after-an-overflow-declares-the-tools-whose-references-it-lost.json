@@ -1,0 +1,285 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tool-search/a-request-replayed-after-an-overflow-declares-the-tools-whose-references-it-lost",
+  "title": "A request compacted and replayed after a context overflow declares plainly the tools whose referencing results it summarized away, and those alone",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-391"
+  ],
+  "notes": "The first turn's find_tools opens track_shipment, the third's opens refund. The provider refuses the fourth turn's request as too long for the model; its compacted replay summarizes the first turn, find_tools' result included, and keeps the third. The replay itself declares track_shipment plainly, not only the rounds after it: the model calls it there. refund stays held, its reference kept. Python: channels/_ai_policy.py _show_lost_references. RMK-2630.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "streams": true
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look up.",
+            "returns": "ok"
+          },
+          {
+            "name": "track_shipment",
+            "description": "Track a shipment.",
+            "returns": "ok"
+          },
+          {
+            "name": "refund",
+            "description": "Refund an order.",
+            "returns": "ok"
+          }
+        ],
+        "model": {
+          "deferred_tools": true,
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c0",
+                  "name": "find_tools",
+                  "arguments": {
+                    "query": "track shipment",
+                    "max_results": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            },
+            {
+              "text": "Two."
+            },
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "find_tools",
+                  "arguments": {
+                    "query": "refund order",
+                    "max_results": 1
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Three."
+            },
+            {
+              "refuses": {
+                "message": "context too large",
+                "context_overflow": true,
+                "status": 400
+              }
+            },
+            {
+              "calls": [
+                {
+                  "id": "c2",
+                  "name": "track_shipment"
+                }
+              ]
+            },
+            {
+              "text": "Four."
+            }
+          ]
+        },
+        "tool_search": true,
+        "tool_search_pinned": [
+          "lookup"
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "again"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "and again"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "track it"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          "deferred_tools": [
+            "track_shipment",
+            "refund"
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "find_tools",
+              "references": [
+                "refund"
+              ]
+            }
+          ]
+        },
+        {
+          "deferred_tools": [
+            "refund"
+          ],
+          "tools": {
+            "lookup": {
+              "$present": true
+            },
+            "track_shipment": {
+              "$present": true
+            }
+          },
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "name": "find_tools",
+              "references": [
+                "refund"
+              ]
+            }
+          ]
+        },
+        {
+          "deferred_tools": [
+            "refund"
+          ],
+          "tools": {
+            "lookup": {
+              "$present": true
+            },
+            "track_shipment": {
+              "$present": true
+            }
+          },
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "name": "find_tools",
+              "references": [
+                "refund"
+              ]
+            },
+            {
+              "tool_call_id": "c2",
+              "name": "track_shipment",
+              "references": []
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

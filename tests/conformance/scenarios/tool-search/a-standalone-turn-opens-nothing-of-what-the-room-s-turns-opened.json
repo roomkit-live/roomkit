@@ -1,15 +1,16 @@
 {
   "$schema": "../../scenario.schema.json",
-  "id": "tool-search/a-tool-the-turn-no-longer-shows-leaves-the-room-s-declaration",
-  "title": "A tool a turn no longer shows leaves the room's declaration, and a later turn that shows it again reopens it",
+  "id": "tool-search/a-standalone-turn-opens-nothing-of-what-the-room-s-turns-opened",
+  "title": "A standalone turn replays no result of the room, so it opens none of the tools they opened, and the room's next turn opens them as before",
   "rules": [
     "§6.4",
+    "§10.1.1",
     "§21.1"
   ],
   "requirements": [
-    "RK-6.4-396"
+    "RK-6.4-395"
   ],
-  "notes": "The observer's role denies the pinned tool lookup. The member's first turn fixes the room's declaration, lookup shown. The observer's turn no longer shows lookup: it leaves the declaration, neither shown, held nor reopened. The member's next turn shows it again, beyond the room's declaration now, and reopens it. The pinned tool is held like any other tool the room's declaration does not show (RK-6.4-392: every other tool the turn declares is held), as both implementations hold it. Not observed: a skill that closes. Python: channels/_tool_reopen.py room_declaration.",
+  "notes": "The first turn's find_tools opens track_shipment. A standalone instruction's turn reads nothing of the room: its request holds track_shipment with no result that references it, as a first turn would. The member's next turn replays the room's results, the reference among them. Python: channels/_ai_policy.py _open_turn_declaration.",
   "setup": {
     "channels": [
       {
@@ -42,29 +43,40 @@
           "deferred_tools": true,
           "rounds": [
             {
-              "text": "Seen 0."
+              "calls": [
+                {
+                  "id": "c0",
+                  "name": "find_tools",
+                  "arguments": {
+                    "query": "track shipment",
+                    "max_results": 1
+                  }
+                }
+              ]
             },
             {
-              "text": "Seen 1."
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "track_shipment"
+                }
+              ]
             },
             {
-              "text": "Seen 2."
+              "text": "Done."
+            },
+            {
+              "text": "A summary."
+            },
+            {
+              "text": "Again."
             }
           ]
         },
         "tool_search": true,
         "tool_search_pinned": [
           "lookup"
-        ],
-        "tool_policy": {
-          "role_overrides": {
-            "observer": {
-              "deny": [
-                "lookup"
-              ]
-            }
-          }
-        }
+        ]
       }
     ],
     "rooms": [
@@ -77,18 +89,6 @@
           {
             "channel_id": "agent",
             "category": "intelligence"
-          }
-        ],
-        "participants": [
-          {
-            "id": "dev",
-            "channel_id": "ws",
-            "role": "member"
-          },
-          {
-            "id": "obs",
-            "channel_id": "ws",
-            "role": "observer"
           }
         ]
       }
@@ -121,11 +121,16 @@
       "room_id": "room-1",
       "message": {
         "channel_id": "ws",
-        "sender_id": "obs",
+        "sender_id": "app",
         "content": {
           "type": "text",
-          "body": "status?"
-        }
+          "body": "Summarize the room."
+        },
+        "event_type": "instruction",
+        "addressed_to": [
+          "agent"
+        ],
+        "standalone": true
       },
       "expect": {
         "result": {
@@ -162,6 +167,9 @@
   "expect": {
     "models": {
       "agent": [
+        {},
+        {},
+        {},
         {
           "tools": {
             "lookup": {
@@ -172,28 +180,32 @@
             "track_shipment",
             "refund"
           ],
-          "reopened_tools": []
+          "tool_results": [],
+          "messages": [
+            {
+              "role": "user",
+              "text": "[Instruction from the application: nobody in this conversation said it. Act on it now, in your own words, without quoting it.]\nSummarize the room."
+            }
+          ]
         },
         {
-          "tools": {
-            "lookup": {
-              "$absent": true
-            }
-          },
           "deferred_tools": [
             "track_shipment",
             "refund"
           ],
-          "reopened_tools": []
-        },
-        {
-          "tools": {
-            "lookup": {
-              "$present": true
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
             }
-          },
-          "reopened_tools": [
-            "lookup"
           ]
         }
       ]

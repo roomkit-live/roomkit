@@ -1,7 +1,7 @@
 {
   "$schema": "../../scenario.schema.json",
-  "id": "tool-search/a-provider-that-holds-no-tool-receives-the-reopened-tools-declared-plainly",
-  "title": "A provider a router hands a generation to that cannot hold a tool receives the tools the turn reopened declared plainly, without the exchange",
+  "id": "tool-search/a-provider-that-holds-no-tool-receives-the-tools-the-history-opened-declared-plainly",
+  "title": "A provider a router hands a generation to that cannot hold a tool receives the tools the history opened declared plainly, and their results without a reference",
   "rules": [
     "§6.4",
     "§21.1"
@@ -9,7 +9,7 @@
   "requirements": [
     "RK-6.4-394"
   ],
-  "notes": "The room's first turn, on the agent's model, which holds tools unseen, reveals track_shipment. The second turn starts on that model too and reopens track_shipment with an exchange before its input; the model refuses the generation, worth another try, and with no retry left the router hands it to a model that cannot hold a tool. That model receives track_shipment declared plainly, the held tools not at all, and no reopening exchange before the input. Python: channels/_ai_policy.py declared_for.",
+  "notes": "The room's first turn, on the agent's model, which holds tools unseen, reveals track_shipment. The second turn starts on that model too, its history carrying the reference; the model refuses the generation, worth another try, and with no retry left the router hands it to a model that cannot hold a tool. That model receives track_shipment declared plainly, the held tools not at all, and the same history without the reference. Python: channels/_ai_policy.py declared_for.",
   "setup": {
     "channels": [
       {
@@ -166,19 +166,29 @@
         {},
         {},
         {
-          "reopened_tools": [
-            "track_shipment"
-          ],
           "deferred_tools": [
             "track_shipment",
             "refund"
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
+            }
           ]
         }
       ],
       "agent/plain": [
         {
           "deferred_tools": [],
-          "reopened_tools": [],
           "tools": {
             "lookup": {
               "$present": true
@@ -214,6 +224,18 @@
             {
               "role": "user",
               "text": "again"
+            }
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": []
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
             }
           ]
         }

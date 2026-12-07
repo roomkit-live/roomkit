@@ -8,7 +8,8 @@
   "requirements": [
     "RK-6.4-386",
     "RK-6.4-387",
-    "RK-6.4-389"
+    "RK-6.4-389",
+    "RK-6.4-392"
   ],
   "notes": "Python: channels/_ai_tools.py::_serve_gated_call. The arguments pass RoomKit's check, which reads an object's own members and not those nested in them: the tool refuses them itself. RMK-2627.",
   "setup": {
@@ -186,8 +187,14 @@
             "create_event",
             "refund"
           ],
-          "reopened_tools": [
-            "create_event"
+          "tool_results": [
+            {
+              "name": "create_event",
+              "references": [
+                "create_event"
+              ],
+              "is_error": true
+            }
           ]
         }
       ]

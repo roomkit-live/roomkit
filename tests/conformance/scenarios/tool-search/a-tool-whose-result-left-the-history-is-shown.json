@@ -1,0 +1,242 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tool-search/a-tool-whose-result-left-the-history-is-shown",
+  "title": "A tool the room used whose opening result is no longer in the history is declared plainly, and stays so",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-393"
+  ],
+  "notes": "The first turn's find_tools opens track_shipment, and the turn calls it. The agent's window holds three events: the second turn still replays the results, the third no longer does. track_shipment, which the room used, is then shown, and the fourth turn shows it too. Python: channels/_ai_policy.py _open_turn_declaration. RMK-2630.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport",
+        "streams": true
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look up.",
+            "returns": "ok"
+          },
+          {
+            "name": "track_shipment",
+            "description": "Track a shipment.",
+            "returns": "ok"
+          },
+          {
+            "name": "refund",
+            "description": "Refund an order.",
+            "returns": "ok"
+          }
+        ],
+        "model": {
+          "deferred_tools": true,
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c0",
+                  "name": "find_tools",
+                  "arguments": {
+                    "query": "track shipment",
+                    "max_results": 1
+                  }
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "track_shipment"
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            },
+            {
+              "text": "Two."
+            },
+            {
+              "text": "Three."
+            },
+            {
+              "text": "Four."
+            }
+          ]
+        },
+        "tool_search": true,
+        "tool_search_pinned": [
+          "lookup"
+        ],
+        "max_context_events": 3
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "again"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "and again"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "once more"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {},
+        {},
+        {
+          "deferred_tools": [
+            "track_shipment",
+            "refund"
+          ],
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
+            }
+          ]
+        },
+        {
+          "deferred_tools": [
+            "refund"
+          ],
+          "tools": {
+            "lookup": {
+              "$present": true
+            },
+            "track_shipment": {
+              "$present": true
+            }
+          },
+          "tool_results": []
+        },
+        {
+          "deferred_tools": [
+            "refund"
+          ],
+          "tools": {
+            "lookup": {
+              "$present": true
+            },
+            "track_shipment": {
+              "$present": true
+            }
+          },
+          "tool_results": []
+        }
+      ]
+    }
+  }
+}

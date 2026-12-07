@@ -1,15 +1,14 @@
 {
   "$schema": "../../scenario.schema.json",
-  "id": "tool-search/a-later-turn-reopens-the-room-s-held-tools",
-  "title": "A later turn keeps the room declaration and reopens its previously revealed tools before its input",
+  "id": "tool-search/an-agent-attached-again-keeps-held-the-tools-the-history-opened",
+  "title": "An agent attached again to a room, which remembers nothing of it, holds and references the tools its stored results opened",
   "rules": [
     "§6.4"
   ],
   "requirements": [
-    "RK-6.4-392",
-    "RK-6.4-393"
+    "RK-6.4-392"
   ],
-  "notes": "Python: tests/test_tool_reopen.py, _tool_reopen.py. RMK-1306.",
+  "notes": "The first turn's find_tools opens track_shipment. Detached, the agent forgets the room's working state; attached again, as after a restart, its turn reads the room's stored rows, and its request is the one it would have sent: track_shipment held, its reference on the replayed result. Python: channels/_ai_policy.py _replayed_tools. RMK-2630.",
   "setup": {
     "channels": [
       {
@@ -113,6 +112,17 @@
       "idle": true
     },
     {
+      "call": "detach_channel",
+      "room_id": "room-1",
+      "channel_id": "agent"
+    },
+    {
+      "call": "attach_channel",
+      "room_id": "room-1",
+      "channel_id": "agent",
+      "category": "intelligence"
+    },
+    {
       "call": "process_inbound",
       "room_id": "room-1",
       "message": {
@@ -145,8 +155,24 @@
             "track_shipment",
             "refund"
           ],
-          "reopened_tools": [
-            "track_shipment"
+          "tools": {
+            "lookup": {
+              "$present": true
+            }
+          },
+          "tool_results": [
+            {
+              "tool_call_id": "c0",
+              "name": "find_tools",
+              "references": [
+                "track_shipment"
+              ]
+            },
+            {
+              "tool_call_id": "c1",
+              "name": "track_shipment",
+              "references": []
+            }
           ]
         }
       ]

@@ -1,16 +1,14 @@
 {
   "$schema": "../../scenario.schema.json",
-  "id": "tool-search/a-standalone-turn-neither-reads-nor-keeps-the-room-s-declaration",
-  "title": "A standalone turn on a provider that holds tools unseen neither reads nor keeps the room's declaration, and reopens nothing",
+  "id": "tool-search/an-agent-attached-again-shows-a-tool-found-whose-result-left-the-history",
+  "title": "An agent attached again to a room, which remembers nothing of it, shows a tool a search found and no turn called once the search left the history",
   "rules": [
-    "§6.4",
-    "§10.1.1",
-    "§21.1"
+    "§6.4"
   ],
   "requirements": [
-    "RK-6.4-395"
+    "RK-6.4-393"
   ],
-  "notes": "The observer's role denies the pinned tool lookup. The room's first turn is the observer's: the room's declaration, fixed then, holds no lookup. A standalone instruction's turn, whose sender's role admits lookup, takes its own declaration: lookup shown, the rest held, nothing reopened, as if the room had none. The member's next turn reads the room's declaration, which the standalone turn left as it was: lookup is beyond it, so the turn reopens it. The pinned tool is held like any other tool the room's declaration does not show (RK-6.4-392: every other tool the turn declares is held), as both implementations hold it. Python: channels/_ai_policy.py _open_turn_declaration (standalone).",
+  "notes": "The first turn's find_tools finds track_shipment, which no turn calls. The agent's window holds three events: the third turn no longer replays the search. Detached, the agent forgets the room's working state; attached again, as after a restart, it reads the tools the room found off the references of its stored rows, as it reads the ones the room called, and shows track_shipment. Python: channels/_tool_usage.py seed. RMK-2630.",
   "setup": {
     "channels": [
       {
@@ -43,13 +41,25 @@
           "deferred_tools": true,
           "rounds": [
             {
-              "text": "Seen."
+              "calls": [
+                {
+                  "id": "c0",
+                  "name": "find_tools",
+                  "arguments": {
+                    "query": "track shipment",
+                    "max_results": 1
+                  }
+                }
+              ]
             },
             {
-              "text": "A summary."
+              "text": "Done."
             },
             {
-              "text": "Again."
+              "text": "Two."
+            },
+            {
+              "text": "Three."
             }
           ]
         },
@@ -57,15 +67,7 @@
         "tool_search_pinned": [
           "lookup"
         ],
-        "tool_policy": {
-          "role_overrides": {
-            "observer": {
-              "deny": [
-                "lookup"
-              ]
-            }
-          }
-        }
+        "max_context_events": 3
       }
     ],
     "rooms": [
@@ -79,18 +81,6 @@
             "channel_id": "agent",
             "category": "intelligence"
           }
-        ],
-        "participants": [
-          {
-            "id": "dev",
-            "channel_id": "ws",
-            "role": "member"
-          },
-          {
-            "id": "obs",
-            "channel_id": "ws",
-            "role": "observer"
-          }
         ]
       }
     ]
@@ -101,37 +91,11 @@
       "room_id": "room-1",
       "message": {
         "channel_id": "ws",
-        "sender_id": "obs",
+        "sender_id": "dev",
         "content": {
           "type": "text",
-          "body": "status?"
+          "body": "go"
         }
-      },
-      "expect": {
-        "result": {
-          "blocked": false,
-          "error": null
-        }
-      }
-    },
-    {
-      "idle": true
-    },
-    {
-      "call": "process_inbound",
-      "room_id": "room-1",
-      "message": {
-        "channel_id": "ws",
-        "sender_id": "app",
-        "content": {
-          "type": "text",
-          "body": "Summarize the room."
-        },
-        "event_type": "instruction",
-        "addressed_to": [
-          "agent"
-        ],
-        "standalone": true
       },
       "expect": {
         "result": {
@@ -163,41 +127,59 @@
     },
     {
       "idle": true
+    },
+    {
+      "call": "detach_channel",
+      "room_id": "room-1",
+      "channel_id": "agent"
+    },
+    {
+      "call": "attach_channel",
+      "room_id": "room-1",
+      "channel_id": "agent",
+      "category": "intelligence"
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "dev",
+        "content": {
+          "type": "text",
+          "body": "and again"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
     }
   ],
   "expect": {
     "models": {
       "agent": [
+        {},
+        {},
+        {},
         {
-          "tools": {
-            "lookup": {
-              "$absent": true
-            }
-          },
-          "reopened_tools": []
-        },
-        {
+          "deferred_tools": [
+            "refund"
+          ],
           "tools": {
             "lookup": {
               "$present": true
+            },
+            "track_shipment": {
+              "$present": true
             }
           },
-          "deferred_tools": [
-            "track_shipment",
-            "refund"
-          ],
-          "reopened_tools": [],
-          "messages": [
-            {
-              "role": "user",
-              "text": "[Instruction from the application: nobody in this conversation said it. Act on it now, in your own words, without quoting it.]\nSummarize the room."
-            }
-          ]
-        },
-        {
-          "reopened_tools": [
-            "lookup"
-          ]
+          "tool_results": []
         }
       ]
     }
