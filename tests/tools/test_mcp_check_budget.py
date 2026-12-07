@@ -88,6 +88,13 @@ _RECURSIVE_SCOPE_WALK = {
 }
 
 
+def _nested_child(depth: int, innermost: dict[str, Any]) -> dict[str, Any]:
+    """*innermost*, under ``child``, *depth* deep."""
+    for _ in range(depth):
+        innermost = {"child": innermost}
+    return innermost
+
+
 def _nested_list(depth: int) -> Any:
     """A list holding a list, *depth* deep."""
     value: Any = 0
@@ -108,7 +115,7 @@ def _recursive_gathering(levels: int) -> dict[str, Any]:
     dynamic scope there."""
     chain: dict[str, Any] = {"u0": {"$recursiveRef": "#"}}
     for level in range(1, levels + 1):
-        chain[f"u{level}"] = {"$ref": f"#/$defs/u{level - 1}", "unevaluatedProperties": False}
+        chain[f"u{level}"] = {"$ref": f"#/$defs/u{level - 1}", "unevaluatedProperties": True}
     properties = {
         **_RECURSIVE_SCOPE_WALK["properties"],
         "items": {"items": {"$ref": f"#/$defs/u{levels}"}},
@@ -117,9 +124,9 @@ def _recursive_gathering(levels: int) -> dict[str, Any]:
     return {**_RECURSIVE_SCOPE_WALK, "properties": properties, "$defs": defs}
 
 
-def _scope_result(depth: int, items: int) -> dict[str, Any]:
-    """*items* items, *depth* resources deep."""
-    result: dict[str, Any] = {"items": [{} for _ in range(items)]}
+def _scope_result(depth: int, items: int, item: dict[str, Any] | None = None) -> dict[str, Any]:
+    """*items* items, each *item*, *depth* resources deep."""
+    result: dict[str, Any] = {"items": [{**(item or {})} for _ in range(items)]}
     for _ in range(depth):
         result = {"x": result}
     return result
@@ -195,8 +202,8 @@ _PAST_ITS_BUDGET = {
     ),
     "a-gathering-walking-every-member-at-each-subschema": (
         {
-            "allOf": [{"additionalProperties": True} for _ in range(100)],
-            "unevaluatedProperties": False,
+            "allOf": [{"properties": {"z": True}} for _ in range(100)],
+            "unevaluatedProperties": True,
         },
         {f"k{i}": 0 for i in range(1000)},
     ),
@@ -229,6 +236,20 @@ _PAST_ITS_BUDGET = {
         {"$schema": _D7, "allOf": [{"if": False}] * 100},
         list(range(2000)),
     ),
+    # A number shown costs nothing: each false writes an error still. 3 606
+    # steps, 366 without the writing, of 2 410.
+    "a-false-refusing-a-number-at-each-branch": (
+        {"$schema": _D7, "items": {"anyOf": [False] * 20}},
+        [0] * 40,
+    ),
+    # Each error completed again at each level above it.
+    "errors-passed-up-a-deep-result": (
+        {
+            "$schema": _D7,
+            "properties": {"child": {"$ref": "#"}, "items": {"items": {"type": "string"}}},
+        },
+        _nested_child(60, {"items": [0] * 100}),
+    ),
     "property-dependencies-walked-at-each-item": (
         {
             "$schema": _D7,
@@ -249,22 +270,28 @@ _PAST_ITS_BUDGET = {
     ),
     "a-dynamic-scope-walked-at-each-item": (_SCOPE_WALK, _scope_result(20, 100)),
     "a-recursive-scope-walked-at-each-item": (_RECURSIVE_SCOPE_WALK, _scope_result(20, 100)),
-    # A gathering looks up again each reference the check followed.
+    # A gathering looks up again each reference the check followed, for a
+    # member nothing there evaluates.
     "a-gathering-following-a-pointer-at-each-item": (
         {
             "$defs": {"a": _nested_defs(50)},
-            "items": {"$ref": "#/$defs/a" + "/b" * 50, "unevaluatedProperties": False},
+            "items": {"$ref": "#/$defs/a" + "/b" * 50, "unevaluatedProperties": True},
         },
-        [{} for _ in range(10)],
+        [{"k": 0} for _ in range(10)],
     ),
     "a-gathering-walking-the-dynamic-scope-at-each-item": (
-        _scope_walk({"$dynamicRef": "#n", "unevaluatedProperties": False}),
-        _scope_result(20, 10),
+        _scope_walk({"$dynamicRef": "#n", "unevaluatedProperties": True}),
+        _scope_result(20, 10, {"k": 0}),
     ),
-    # 4 522 steps, 1 795 without the walks the gatherings take, of 2 550.
+    # 3 139 steps, 2 095 without the walks the gatherings take, of 2 580.
     "a-gathering-following-a-recursive-ref-at-each-item": (
         _recursive_gathering(3),
-        _scope_result(50, 3),
+        _scope_result(50, 3, {"k": 0}),
+    ),
+    # Each verdict kept for a gathering names the dynamic scope it holds in.
+    "verdicts-kept-in-a-deep-dynamic-scope": (
+        _scope_walk({"allOf": [{"title": "x"}] * 20, "unevaluatedProperties": True}),
+        _scope_result(60, 4, {"k": 0}),
     ),
     # Subschemas with nothing to check, each applied: a validator built.
     "empty-subschemas-applied-at-each-item": (
@@ -336,31 +363,29 @@ def test_a_check_past_its_budget_fails_the_call(schema: dict[str, Any], result: 
             {"n": "one"},
             "Failed validating 'type' in schema['properties']['n']",
         ),
-        # Checked against a copy where the $ref names the anchor's subschema
-        # by its JSON pointer: shown as the server wrote it, in the subschema
-        # and in a message naming it (RMK-2598).
         (
             {
-                "$defs": {"na": {"$dynamicAnchor": "n", "type": "string"}},
-                "properties": {"n": {"$ref": "#n", "minLength": 3}},
+                "$defs": {"n": {"items": {"type": "string"}}},
+                "properties": {"n": {"$ref": "#/$defs/n"}},
             },
-            {"n": "x"},
-            "{'$ref': '#n', 'minLength': 3}",
+            {"n": ["x", 1]},
+            "On instance['n'][1]",
+        ),
+        (
+            {"if": {"required": ["a"]}, "then": {"properties": {"b": {"maximum": 1}}}},
+            {"a": 1, "b": 2},
+            "in schema['then']['properties']['b']",
         ),
         (
             {
-                "$defs": {"na": {"$dynamicAnchor": "n", "type": "string"}},
                 "properties": {"n": {"not": {"$ref": "#n"}}},
+                "$defs": {"n": {"$dynamicAnchor": "n"}},
             },
             {"n": "x"},
             "'x' should not be valid under {'$ref': '#n'}",
         ),
     ],
-    ids=[
-        "a-subschema",
-        "a-subschema-checked-through-a-copy",
-        "a-message-naming-a-subschema-checked-through-a-copy",
-    ],
+    ids=["a-member", "an-item-through-a-reference", "a-condition", "a-subschema-named"],
 )
 def test_an_invalid_result_shows_its_error_as_jsonschema_writes_it(
     schema: dict[str, Any], result: Any, shown: str

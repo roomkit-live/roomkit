@@ -978,6 +978,11 @@ def test_a_schema_both_engines_resolve_alike_is_read(schema: dict[str, Any]) -> 
             {"$defs": {"a": {"$schema": _D4, "id": 5}}},
             "a reference cannot be read (AttributeError)",
         ),
+        # Beside a $ref, which draft 7 reads alone: only its cost is read.
+        (
+            {"$schema": _D7, "$ref": "#/x", "x": {"$ref": "#/y", "not": {"$id": 5}}, "y": {}},
+            "a reference cannot be read (AttributeError)",
+        ),
         # A name no reference can name declares nothing; the root's
         # meta-schema does not read a subschema of another dialect.
         (
@@ -990,7 +995,7 @@ def test_a_schema_both_engines_resolve_alike_is_read(schema: dict[str, Any]) -> 
             None,
         ),
     ],
-    ids=["an-identifier", "an-anchor"],
+    ids=["an-identifier", "an-identifier-beside-a-ref", "an-anchor"],
 )
 def test_an_identifier_or_an_anchor_that_is_no_string_is_read(
     schema: dict[str, Any], invalid: str | None
@@ -1296,8 +1301,8 @@ _THROUGH: dict[str, Callable[[Any], dict[str, Any]]] = {
 def test_nested_gatherings_fail_every_call_past_what_they_apply_again(
     through: Callable[[Any], dict[str, Any]],
 ) -> None:
-    # Each level multiplies a check by about 2.6, in both engines: 6 levels
-    # are checked, and 7 are refused as they are read.
+    # Each level multiplies a check by about 2.6 in roomkit-rs: 6 levels are
+    # checked, and 7 are refused as they are read, in both.
     checked = SimpleNamespace(structured_content={"id": 1})
     check_structured_content("count", _levels(6, through), checked)
     with pytest.raises(RuntimeError, match=r"^Invalid schema for tool count: it is too costly"):
@@ -1505,7 +1510,7 @@ def test_a_document_a_schema_dependency_embeds_is_found_beside_an_array() -> Non
 def _too_costly(schema: dict[str, Any]) -> str | None:
     """Why reading *schema* finds it too costly to check, if it does."""
     _, specification = _dialect("count", schema)
-    reading, _ = _check_references(schema, specification)
+    reading = _check_references(schema, specification).resolver
     return too_costly_to_read(specification, reading, schema)
 
 
@@ -1516,5 +1521,5 @@ def _counted(schema: dict[str, Any]) -> int | None:
 
 def _graph(schema: dict[str, Any]) -> Graph:
     _, specification = _dialect("count", schema)
-    reading, _ = _check_references(schema, specification)
+    reading = _check_references(schema, specification).resolver
     return read_graph(specification, reading, schema)

@@ -37,10 +37,13 @@ _RESULT_TEXT_LIMIT = 100_000
 _MODEL_IMAGES_MAX = 4
 _MODEL_IMAGE_BYTES_MAX = 5 * 1024 * 1024
 
-_ENGINE_FAILURES = (KeyError, AttributeError, TypeError)
+_ENGINE_FAILURES = (KeyError, AttributeError, TypeError, ValueError, ArithmeticError)
 """What ``jsonschema`` or ``referencing`` raise applying a schema they cannot
-apply to a result, past what its reading foresaw."""
-_ENGINE = frozenset({"jsonschema", "referencing"})
+apply to a result, past what its reading foresaw, with ``jsonschema``'s own
+``UnknownType``."""
+_ENGINE = frozenset({"jsonschema", "referencing", "urllib", "re", "fractions"})
+"""What raises them: ``urllib`` joins the identifiers ``referencing`` reads,
+``re`` compiles the patterns, ``fractions`` divides by a ``multipleOf``."""
 
 
 def _text_of(content: Any) -> str:
@@ -194,7 +197,7 @@ def check_structured_content(
         reading = read_schema(name, schema)
     if reading.invalid is not None:
         raise RuntimeError(f"Invalid schema for tool {name}: {reading.invalid}")
-    with check_budget(result.structured_content) as budget:
+    with check_budget(result.structured_content, reading.gathers) as budget:
         try:
             with _engine_failures_as_invalid(name):
                 error = best_match(reading.validator.iter_errors(result.structured_content))
@@ -238,9 +241,11 @@ def _engine_failures_as_invalid(name: str) -> Generator[None]:
     ``referencing`` raise applying tool *name*'s schema to a result, past
     what its reading foresaw, logged with its trace. Raised in roomkit's own
     code, the same exception is roomkit's bug: raised as it is."""
+    from jsonschema.exceptions import UnknownType
+
     try:
         yield
-    except _ENGINE_FAILURES as error:
+    except (UnknownType, *_ENGINE_FAILURES) as error:
         if _raised_in(error) not in _ENGINE:
             raise
         logger.warning(

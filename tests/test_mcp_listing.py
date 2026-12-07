@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import re
 import socket
 import subprocess
 import sys
@@ -653,6 +654,22 @@ _READINGS = {
         {"p": {"q": "x"}},
         None,
     ),
+    # A root without an identifier is in no dynamic scope, for a $dynamicRef
+    # it writes itself too: it lands on the anchor named, in page.
+    "a-dynamic-ref-written-in-a-root-without-an-identifier": (
+        {
+            "properties": {"p": {"$dynamicRef": "page#item"}},
+            "$defs": {
+                "item": {"$dynamicAnchor": "item", "type": "integer"},
+                "page": {
+                    "$id": "page",
+                    "$defs": {"item": {"$dynamicAnchor": "item", "type": "string"}},
+                },
+            },
+        },
+        {"p": "x"},
+        None,
+    ),
     "a-cycle-an-if-keeps-the-result-out-of": (
         {
             "$defs": {"a": {"if": {"type": "string"}, "then": {"$ref": "#/$defs/a"}}},
@@ -1003,6 +1020,39 @@ def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema(
     result = SimpleNamespace(structured_content={})
     with pytest.raises(RuntimeError, match="Invalid schema for tool deep: it nests too deep"):
         check_structured_content("deep", {"type": "object"}, result)
+
+
+@pytest.mark.parametrize(
+    ("malformed", "value", "failure"),
+    [
+        ({"not": []}, 1, "AttributeError"),
+        ({"$ref": 5}, 1, "AttributeError"),
+        ({"type": "unknown"}, 1, "UnknownType"),
+        ({"multipleOf": 0}, 1, "ZeroDivisionError"),
+        ({"pattern": 5}, "a", re.error.__name__),
+        # What follows its meta-schema admits, and the engine fails on.
+        ({"pattern": "a{99999999999999999999}"}, "a", "OverflowError"),
+        ({"multipleOf": 0.01}, float("nan"), "ValueError"),
+    ],
+    ids=[
+        "a-subschema",
+        "a-reference",
+        "a-type",
+        "a-divisor",
+        "a-pattern",
+        "a-repetition",
+        "not-a-number",
+    ],
+)
+def test_a_malformed_part_a_reference_reaches_fails_as_an_invalid_schema(
+    malformed: dict[str, Any], value: Any, failure: str
+) -> None:
+    # Outside the subschemas the dialect writes, its meta-schema checks
+    # nothing: the engine fails on it as it applies it.
+    schema = {"properties": {"n": {"$ref": "#/x-n"}}, "x-n": malformed}
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("part", schema, SimpleNamespace(structured_content={"n": value}))
+    assert str(raised.value) == f"Invalid schema for tool part: {failure}"
 
 
 def test_an_engine_failing_to_write_an_error_fails_as_an_invalid_schema(

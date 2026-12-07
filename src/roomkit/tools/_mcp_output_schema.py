@@ -9,8 +9,8 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   resolved against the resource writing it, is invalid;
 - formats are not checked, neither in the result nor in the schema;
 - references resolve within the schema and the meta-schemas of the dialects
-  read, nothing fetched; a ``$ref`` naming a ``$dynamicAnchor`` resolves to it
-  where it is written (:mod:`~roomkit.tools._mcp_schema_static`). One with a
+  read, nothing fetched, and land where the specification says
+  (:mod:`~roomkit.tools._mcp_check_landing`). One with a
   fragment (a JSON pointer, an anchor) that names nothing, in the schema or in
   a document not held, invalidates the schema whether a result reaches it or
   not, wherever the dialect applies a subschema to a result: from the root and
@@ -40,14 +40,16 @@ then checks each result against that reading. ``jsonschema`` and
 
 from __future__ import annotations
 
+import contextlib
 import logging
 import re
-from collections.abc import Iterator
+from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from typing import Any
 from urllib.parse import urldefrag, urljoin, urlsplit
 
-from roomkit.tools._mcp_check_landing import landed
+from roomkit.tools._mcp_check_landing import Landing, entered, lands
+from roomkit.tools._mcp_check_verdicts import gathers
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
 from roomkit.tools._mcp_schema_declarations import (
@@ -56,7 +58,6 @@ from roomkit.tools._mcp_schema_declarations import (
     declared_twice,
     outside_subschemas,
 )
-from roomkit.tools._mcp_schema_static import names_an_anchor, static_copy
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
@@ -100,25 +101,22 @@ class _UnreadError(Exception):
 
 @dataclass(frozen=True, slots=True)
 class _Reference:
-    """A reference the walk looks up where it meets it."""
+    """A reference the walk follows where it meets it, as *keyword* lands it
+    (:func:`~roomkit.tools._mcp_check_landing.lands`)."""
 
+    keyword: str
     written: str
-
-
-_LANDING = object()
-"""Where a 2019-09 ``$recursiveRef`` lands, which the walk looks up where it
-meets it: the outermost resource of the dynamic scope declaring
-``$recursiveAnchor: true``, as a result's check applies it
-(:func:`~roomkit.tools._mcp_check_landing.landed`)."""
 
 
 @dataclass(frozen=True, slots=True)
 class SchemaReading:
-    """An output schema as read: the validator a result is checked with, or
-    why the schema is invalid (``Invalid schema for tool …``)."""
+    """An output schema as read: the validator a result is checked with, and
+    whether it gathers what was evaluated; or why the schema is invalid
+    (``Invalid schema for tool …``)."""
 
     validator: Any = None
     invalid: str | None = None
+    gathers: bool = False
 
 
 def read_schema(name: str, schema: Any) -> SchemaReading:
@@ -128,17 +126,16 @@ def read_schema(name: str, schema: Any) -> SchemaReading:
     try:
         validator, specification = _dialect(name, schema)
         validator.check_schema(schema, format_checker=None)
-        resolver, checked = _check_references(schema, specification)
-        too_costly = too_costly_to_read(specification, resolver, schema)
+        with _failures_as_unread():
+            held = _check_references(schema, specification)
+            too_costly = too_costly_to_read(specification, held.resolver, schema)
         if too_costly is not None:
             return SchemaReading(invalid=too_costly)
         # The resolver of the root in the registry crawled once: built from
         # the registry, jsonschema would crawl the root again at each anchor
         # a dynamic reference misses.
-        checking = counted(validator)(
-            checked.schema, registry=checked.registry, _resolver=checked.resolver
-        )
-        return SchemaReading(validator=checking)
+        checking = counted(validator)(schema, registry=held.registry, _resolver=held.resolver)
+        return SchemaReading(validator=checking, gathers=gathers(schema))
     except SchemaError as error:
         return SchemaReading(invalid=error.message[:_SHOWN])
     except _UnreadError as error:
@@ -171,39 +168,37 @@ def _dialect(name: str, schema: Any) -> tuple[Any, Any]:
 
 @dataclass(frozen=True, slots=True)
 class _Registered:
-    """A schema, the registry it is crawled into once, that registry with
-    the meta-schemas held beside it, and the resolver of its root there."""
+    """The registry a schema is crawled into once, and the resolver of its
+    root there, with the meta-schemas held beside it."""
 
-    schema: Any
     registry: Any
-    held: Any
     resolver: Any
 
 
-def _check_references(schema: Any, specification: Any) -> tuple[Any, _Registered]:
+def _check_references(schema: Any, specification: Any) -> _Registered:
     """Check what every subschema writes, then resolve the references where
-    *schema* is applied to a result: the resolver of its root, which its
-    reading counts in, and what a result is checked against, the schema or
-    its copy where a ``$ref`` names a ``$dynamicAnchor``
-    (:mod:`~roomkit.tools._mcp_schema_static`)."""
+    *schema* is applied to a result: where it is registered, for its cost to
+    be read and a result checked."""
     keywords = _REFERENCES[specification.name]
+    for written_in, subschema in _subschemas(specification, schema):
+        _check_written(specification, written_in, subschema, keywords)
+    twice = declared_twice(specification, schema)
+    if twice is not None:
+        raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
+    held = _registered(specification, schema)
+    outside = outside_subschemas(specification, schema)
+    _resolve_applied(specification, keywords, held.resolver, schema, outside)
+    return held
+
+
+@contextlib.contextmanager
+def _failures_as_unread() -> Generator[None]:
+    """What reading raises on a part no dialect checked, an identifier that
+    is no string in a subschema of another dialect, as a schema invalid."""
     try:
-        anchored: list[tuple[str, dict[str, Any]]] = []
-        for written_in, subschema in _subschemas(specification, schema):
-            _check_written(specification, written_in, subschema, keywords)
-            if names_an_anchor(subschema):
-                anchored.append((_joined(specification, written_in, subschema), subschema))
-        twice = declared_twice(specification, schema)
-        if twice is not None:
-            raise _UnreadError(f"an anchor is declared twice in one resource ({twice[:_SHOWN]!r})")
-        read = _registered(specification, schema)
-        copied = static_copy(read.held, schema, anchored)
-        checked = read if copied is None else _registered(specification, copied)
-        outside = outside_subschemas(specification, checked.schema)
-        _resolve_applied(specification, keywords, checked.resolver, checked.schema, outside)
+        yield
     except (ValueError, TypeError, KeyError, AttributeError) as error:
         raise _UnreadError(f"a reference cannot be read ({type(error).__name__})") from error
-    return read.resolver, checked
 
 
 def _registered(specification: Any, schema: Any) -> _Registered:
@@ -217,8 +212,7 @@ def _registered(specification: Any, schema: Any) -> _Registered:
         own = Registry().with_resource(start, specification.create_resource(schema)).crawl()
     except (AttributeError, TypeError):
         own = crawled(specification, base, schema)
-    held = REGISTRY.combine(own)
-    return _Registered(schema, own, held, held.resolver(base_uri=base))
+    return _Registered(own, REGISTRY.combine(own).resolver(base_uri=base))
 
 
 def _check_written(
@@ -291,13 +285,8 @@ def _resolve_applied(
     read: set[int] = set()
     while pending:
         resolver, dialect, contents, via = pending.pop()
-        if contents is _LANDING:
-            landing = _landed(resolver)
-            if landing is not None:
-                pending.append((landing.resolver, dialect, landing.contents, via))
-            continue
         if isinstance(contents, _Reference):
-            reached = _reach(resolver, contents.written)
+            reached = _reach(resolver, contents)
             if reached is None:
                 continue
             if not isinstance(reached.contents, dict | bool):
@@ -314,37 +303,26 @@ def _resolve_applied(
             )
         met = [
             (resolver, dialect, each, via)
-            if isinstance(each, _Reference) or each is _LANDING
-            else (resolver.in_subresource(each), dialect, each.contents, via)
+            if isinstance(each, _Reference)
+            else (entered(resolver, each), dialect, each.contents, via)
             for each in _applied(specification, keywords, contents)
         ]
         # The first written is met first.
         pending.extend(reversed(met))
 
 
-def _reach(resolver: Any, reference: str) -> Any:
-    """What *reference* reaches, or ``None`` for a whole document not held,
+def _reach(resolver: Any, reference: _Reference) -> Landing | None:
+    """Where *reference* lands, or ``None`` for a whole document not held,
     which only a result that reaches it fails."""
     from referencing.exceptions import Unresolvable
 
+    written = reference.written
     try:
-        return resolver.lookup(reference)
+        return lands(resolver, reference.keyword, written)
     except Unresolvable as error:
-        if reference.partition("#")[2]:
-            raise _UnreadError(f"a reference names nothing ({reference[:_SHOWN]!r})") from error
+        if written.partition("#")[2]:
+            raise _UnreadError(f"a reference names nothing ({written[:_SHOWN]!r})") from error
         # A whole document the host does not hold.
-        return None
-
-
-def _landed(resolver: Any) -> Any:
-    """Where a 2019-09 ``$recursiveRef`` met with *resolver* lands, or
-    ``None`` where its resource's root cannot be looked up, which its
-    reference to ``#`` says."""
-    from referencing.exceptions import Unresolvable
-
-    try:
-        return landed(resolver)
-    except Unresolvable:
         return None
 
 
@@ -352,22 +330,32 @@ def _applied(
     specification: Any, keywords: tuple[str, ...], contents: dict[str, Any]
 ) -> Iterator[Any]:
     """The references *contents* writes, and the subschemas its dialect
-    applies to a result, in the order they are written. A 2019-09
-    ``$recursiveRef`` other than ``#`` reaches what it names and its
-    resource's root, which an engine applies in its place, the only value
-    2019-09 defines; any reaches where it lands (:data:`_LANDING`)."""
+    applies to a result, in the order they are written."""
     alone = specification.name in _REF_ALONE and "$ref" in contents
     for key, value in contents.items():
         if key in keywords:
             if isinstance(value, str):
-                yield _Reference(value)
-                if key == "$recursiveRef" and value not in ("#", ""):
-                    yield _Reference("#")
-                if key == "$recursiveRef":
-                    yield _LANDING
+                yield from _references(key, value)
         elif not alone:
             # Its siblings are not read in these dialects.
             yield from _applied_at(specification, contents, key, value)
+
+
+def _references(keyword: str, written: str) -> Iterator[_Reference]:
+    """What the reference *written* at *keyword* reaches. A dynamic one
+    reaches where it lands, and what it names only where an engine compiles
+    that too: a ``$dynamicRef`` naming a document, a 2019-09
+    ``$recursiveRef`` other than ``#``, with its resource's root, read in its
+    place."""
+    if keyword == "$recursiveRef":
+        if written not in ("", "#"):
+            yield _Reference("$ref", written)
+            yield _Reference("$ref", "#")
+        yield _Reference(keyword, "#")
+        return
+    if keyword == "$dynamicRef" and written and not written.startswith("#"):
+        yield _Reference("$ref", written)
+    yield _Reference(keyword, written)
 
 
 def _applied_at(

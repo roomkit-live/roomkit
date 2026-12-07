@@ -1,20 +1,27 @@
 """The ``jsonschema`` validator a result is checked with, every step counted
 against its check's budget (:mod:`~roomkit.tools._mcp_check_budget`).
 
-Each dialect's validator class, extended with every keyword counted: one step,
-the work it does inside, and the errors it writes, those that search a
-pattern searching with the check's (:mod:`~roomkit.tools._mcp_check_patterns`),
-a ``$recursiveRef`` landing as the specification lands it
-(:mod:`~roomkit.tools._mcp_check_landing`).
-Its ``evolve``, which applies a subschema, counts that, and keeps a
-subschema that names another dialect on that dialect's counted class.
+Each dialect's validator class, extended with every keyword counted, one step
+and the work it does inside, those that search a pattern searching with the
+check's (:mod:`~roomkit.tools._mcp_check_patterns`). The references
+(:mod:`~roomkit.tools._mcp_check_landing`), ``unevaluatedProperties`` and
+``unevaluatedItems`` (:mod:`~roomkit.tools._mcp_check_unevaluated`) are
+roomkit's own.
+
+Its ``evolve``, which applies a subschema, counts that, and keeps a subschema
+that names another dialect on that dialect's counted class. Its
+``iter_errors`` and ``descend``, which apply a schema's keywords to a value,
+are one loop, roomkit's own (:func:`_errors`): it counts the errors written,
+keeps the verdicts the gatherings read
+(:mod:`~roomkit.tools._mcp_check_verdicts`) and runs these last, with no
+frame beside ``jsonschema``'s, which bounds how deep a result may nest.
 ``jsonschema`` comes with the ``mcp`` extra: imported where it is used.
 """
 
 from __future__ import annotations
 
 import functools
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 from roomkit.tools._mcp_check_budget import (
@@ -28,29 +35,16 @@ from roomkit.tools._mcp_check_budget import (
     WRITTEN,
     Budget,
     charge,
-    charge_shown,
+    charge_refused,
     current,
 )
-from roomkit.tools._mcp_check_landing import landing_as_specified
+from roomkit.tools._mcp_check_landing import Keyword, applied_resolver, reference_keywords
 from roomkit.tools._mcp_check_patterns import searching_once
-from roomkit.tools._mcp_check_unevaluated import Keyword, looked_up, own_keywords, scope
+from roomkit.tools._mcp_check_unevaluated import gathering_keywords, looked_up, scope
+from roomkit.tools._mcp_check_verdicts import GATHERINGS, kept, verdict_key
 
-_PASSED_UP = frozenset(
-    {
-        "$ref",
-        "$dynamicRef",
-        "$recursiveRef",
-        "allOf",
-        "dependentSchemas",
-        "if",
-        "patternProperties",
-        "prefixItems",
-        "properties",
-        "propertyNames",
-    }
-)
-"""The keywords that only pass up what the subschemas they apply write,
-never an error of their own."""
+_NOT_IN_A_PATH = frozenset({"if", "$ref"})
+"""The keywords ``jsonschema`` leaves out of an error's path in the schema."""
 
 type _Cost = Callable[[Any, Any, Any, dict[str, Any], Budget], int]
 
@@ -64,14 +58,13 @@ def counted(validator: Any) -> Any:
     if getattr(validator, "_ROOMKIT_COUNTED", False):
         return validator
     keywords = {
-        keyword: _counted_keyword(keyword, searching_once(landing_as_specified(function)))
-        for keyword, function in validator.VALIDATORS.items()
+        keyword: searching_once(function) for keyword, function in validator.VALIDATORS.items()
     }
-    keywords.update(
-        (keyword, _counted_keyword(keyword, function))
-        for keyword, function in own_keywords(validator).items()
+    keywords |= reference_keywords(validator) | gathering_keywords(validator)
+    extended: Any = validators.extend(
+        validator,
+        {keyword: _counted_keyword(keyword, function) for keyword, function in keywords.items()},
     )
-    extended: Any = validators.extend(validator, keywords)
     extended._ROOMKIT_COUNTED = True
     extended.evolve = _counted_evolve(extended.evolve)
     extended.descend = _counted_descend(extended.descend)
@@ -84,11 +77,15 @@ def _counted_evolve(evolve: Callable[..., Any]) -> Callable[..., Any]:
     costliest step, counted :data:`APPLIED`, with each member of the
     subschema, which ``jsonschema`` walks there, then again to apply it.
     ``jsonschema`` switches to the dialect a subschema's ``$schema`` names,
-    on that dialect's own class; the check goes on with its counted one."""
+    on that dialect's own class; the check goes on with its counted one. A
+    subschema that starts a resource resolves its references there, which
+    ``contains``, ``if``, ``not`` and ``oneOf`` leave out."""
 
     def counted_evolve(self: Any, **changes: Any) -> Any:
         schema = changes.get("schema", self.schema)
         charge(APPLIED + (len(schema) // SCANNED if isinstance(schema, dict) else 0))
+        if "schema" in changes and "_resolver" not in changes:
+            changes["_resolver"] = applied_resolver(self, schema)
         evolved = evolve(self, **changes)
         if type(evolved) is type(self) or getattr(evolved, "_ROOMKIT_COUNTED", False):
             return evolved
@@ -108,55 +105,117 @@ def _recounted(evolved: Any) -> Any:
 
 
 def _counted_descend(descend: Callable[..., Any]) -> Callable[..., Any]:
-    """A ``false`` subschema writes an error showing its value."""
+    """``jsonschema``'s *descend* keeps what is no object: a boolean, a
+    ``false`` writing an error that shows its value, or no schema, on which
+    it fails."""
 
-    def counted_descend(self: Any, instance: Any, schema: Any, *args: Any, **kwargs: Any) -> Any:
+    def counted_descend(
+        self: Any,
+        instance: Any,
+        schema: Any,
+        path: Any = None,
+        schema_path: Any = None,
+        resolver: Any = None,
+    ) -> Any:
+        if isinstance(schema, dict):
+            changes = {} if resolver is None else {"_resolver": resolver}
+            return _errors(self.evolve(schema=schema, **changes), instance, path, schema_path)
         if schema is False:
-            charge_shown(instance)
-        return descend(self, instance, schema, *args, **kwargs)
+            charge_refused(instance)
+        return descend(self, instance, schema, path, schema_path, resolver)
 
     return counted_descend
 
 
 def _counted_iter_errors(iter_errors: Callable[..., Any]) -> Callable[..., Any]:
-    """A ``false`` subschema writes an error showing its value."""
+    """As ``descend``: what tells whether a value satisfies a subschema, as
+    ``if`` and ``oneOf`` ask, goes through here."""
 
-    def counted_iter_errors(self: Any, instance: Any, *args: Any, **kwargs: Any) -> Any:
+    def counted_iter_errors(self: Any, instance: Any) -> Any:
+        if isinstance(self.schema, dict):
+            return _errors(self, instance)
         if self.schema is False:
-            charge_shown(instance)
-        return iter_errors(self, instance, *args, **kwargs)
+            charge_refused(instance)
+        return iter_errors(self, instance)
 
     return counted_iter_errors
 
 
+def _errors(
+    validator: Any, instance: Any, path: Any = None, schema_path: Any = None
+) -> Iterator[Any]:
+    """The errors of *validator*'s schema, an object, applied to *instance*,
+    each completed as ``jsonschema`` completes it on its way up, the verdict
+    kept once it is known."""
+    schema = validator.schema
+    verdicts = kept(instance)
+    key = None
+    if verdicts is not None:
+        key = verdict_key(type(validator), instance, schema, validator._resolver)
+    valid = True
+    for keyword, value, function in _keywords(validator, schema):
+        for error in function(validator, value, instance, schema) or ():
+            if valid and verdicts is not None:
+                verdicts[key] = False
+            valid = False
+            _charge_written(error)
+            error._set(
+                validator=keyword,
+                validator_value=value,
+                instance=instance,
+                schema=schema,
+                type_checker=validator.TYPE_CHECKER,
+            )
+            if keyword not in _NOT_IN_A_PATH:
+                error.schema_path.appendleft(keyword)
+            if path is not None:
+                error.path.appendleft(path)
+            if schema_path is not None:
+                error.schema_path.appendleft(schema_path)
+            yield error
+    if valid and verdicts is not None:
+        verdicts[key] = True
+
+
+def _keywords(validator: Any, schema: dict[str, Any]) -> list[tuple[str, Any, Keyword]]:
+    """The keywords of *schema* its dialect, *validator*'s, reads, in the
+    order written, the gatherings after the others: by then the check
+    applied to the value every subschema a gathering tests, or nearly."""
+    applicable: Iterable[tuple[str, Any]] = type(validator)._APPLICABLE_VALIDATORS(schema)
+    functions = validator.VALIDATORS
+    keywords = [
+        (keyword, value, functions[keyword])
+        for keyword, value in applicable
+        if keyword in functions
+    ]
+    if not GATHERINGS.isdisjoint(schema):
+        keywords.sort(key=lambda each: each[0] in GATHERINGS)
+    return keywords
+
+
+def _charge_written(error: Any) -> None:
+    """*error*, where the keyword that gives it wrote it: its writing and its
+    message, by its length. One passed up from a subschema comes completed,
+    with the keyword it failed, and takes one step at each level it passes; a
+    ``false`` subschema's is counted where it is applied."""
+    if isinstance(error.validator, str) or error.validator is None:
+        charge(1)
+    else:
+        charge(WRITTEN + len(error.message) // MESSAGE)
+
+
 def _counted_keyword(keyword: str, function: Keyword) -> Keyword:
-    """*function*, the keyword, counting one step, the work it does inside,
-    and the errors it writes."""
+    """*function*, the keyword, counting one step and the work it does inside."""
     cost = _COSTS.get(keyword)
-    writes = keyword not in _PASSED_UP
 
     def counted_keyword(validator: Any, value: Any, instance: Any, schema: dict[str, Any]) -> Any:
         budget = current()
-        if budget is None:
-            return function(validator, value, instance, schema)
-        budget.charge(1 if cost is None else 1 + cost(validator, value, instance, schema, budget))
-        errors = function(validator, value, instance, schema)
-        if errors is None or not writes:
-            return errors
-        return _written(errors, budget)
+        if budget is not None:
+            inside = 0 if cost is None else cost(validator, value, instance, schema, budget)
+            budget.charge(1 + inside)
+        return function(validator, value, instance, schema)
 
     return counted_keyword
-
-
-def _written(errors: Iterator[Any], budget: Budget) -> Iterator[Any]:
-    """*errors*, each the keyword writes itself counting its writing and its
-    message, by its length. Those it passes up from a subschema come set,
-    with the keyword they failed; a ``false`` subschema's are counted where
-    it is applied."""
-    for error in errors:
-        if not isinstance(error.validator, str) and error.validator is not None:
-            budget.charge(WRITTEN + len(error.message) // MESSAGE)
-        yield error
 
 
 def _entries(

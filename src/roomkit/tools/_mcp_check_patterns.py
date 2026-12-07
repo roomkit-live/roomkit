@@ -1,5 +1,5 @@
-"""The keywords and gatherings that search a schema's patterns, as a counted
-check runs them (:mod:`~roomkit.tools._mcp_counted_validator`).
+"""The keywords that search a schema's patterns, as a counted check runs them
+(:mod:`~roomkit.tools._mcp_counted_validator`).
 
 ``jsonschema`` searches each pattern with ``re.search``, and ``re`` keeps the
 last 512 patterns it compiled: a schema with more, searched in turn, has each
@@ -17,7 +17,6 @@ from collections.abc import Callable
 from typing import Any
 
 from roomkit.tools._mcp_check_budget import search
-from roomkit.tools._mcp_check_copy import copied
 
 _SEARCHING = {"re": types.SimpleNamespace(search=search)}
 """``re``, as the copies see it: ``search`` is all ``jsonschema`` calls."""
@@ -39,5 +38,18 @@ def searching_once(function: Callable[..., Any]) -> Callable[..., Any]:
     }
     if "re" not in names and not helpers:
         return function
-    copies = {name: copied(helper, _SEARCHING) for name, helper in helpers.items()}
-    return copied(function, {**_SEARCHING, **copies})
+    copies = {name: _copied(helper, _SEARCHING) for name, helper in helpers.items()}
+    return _copied(function, {**_SEARCHING, **copies})
+
+
+def _copied(function: types.FunctionType, names: dict[str, Any]) -> types.FunctionType:
+    """A copy of *function* whose module's *names* are those given."""
+    copy = types.FunctionType(
+        function.__code__,
+        {**function.__globals__, **names},
+        function.__name__,
+        function.__defaults__,
+        function.__closure__,
+    )
+    copy.__kwdefaults__ = function.__kwdefaults__
+    return copy

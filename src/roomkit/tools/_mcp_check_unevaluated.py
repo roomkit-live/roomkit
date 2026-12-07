@@ -1,93 +1,271 @@
 """``unevaluatedProperties`` and ``unevaluatedItems`` as a counted check runs
 them (:mod:`~roomkit.tools._mcp_counted_validator`).
 
-jsonschema 4.26's own keywords, gathering what was evaluated with the
-function the dialect's keyword calls, but testing it in a set, where
-``jsonschema`` tests a list, which made each quadratic in the value's
-members or items. The gathering walks with a validator that counts each
-subschema it visits, with the work it does there on each member or item
-and the references it looks up there; it searches with the check's
-patterns (:mod:`~roomkit.tools._mcp_check_patterns`), and a 2019-09
-gathering follows a ``$recursiveRef`` where the specification lands it
-(:mod:`~roomkit.tools._mcp_check_landing`).
+Each gathers what the keywords beside it evaluated, and what the subschemas
+applied in place did, from those the value satisfies: then it applies its own
+subschema to the members or items left. ``jsonschema``'s own gatherings are
+not used:
+
+- they apply again each subschema they test, with everything the value
+  holds, where these read the verdict the check kept
+  (:mod:`~roomkit.tools._mcp_check_verdicts`);
+- those of 2019-09 read ``additionalProperties`` and
+  ``unevaluatedProperties`` as if they were ``properties``, take what
+  ``contains`` matches for evaluated, which only 2020-12 does, and fail on a
+  boolean ``items``.
+
+A gathering stops as soon as everything is evaluated. It counts each
+subschema it visits, with the work it does there on the value's members or
+items and the references it looks up there. It searches with the check's
+patterns
+(:func:`~roomkit.tools._mcp_check_budget.search`), and follows a reference
+where the specification lands it (:mod:`~roomkit.tools._mcp_check_landing`).
 ``jsonschema`` comes with the ``mcp`` extra: imported where it is used.
 """
 
 from __future__ import annotations
 
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from typing import Any
 
-from roomkit.tools._mcp_check_budget import LOOKUP, MATCHED, SCANNED, SCOPED, WALKED, charge
-from roomkit.tools._mcp_check_landing import landing_as_specified
-from roomkit.tools._mcp_check_patterns import searching_once
-
-type Keyword = Callable[[Any, Any, Any, dict[str, Any]], Any]
-
-_GATHERS = {
-    "unevaluatedItems": "find_evaluated_item_indexes_by_schema",
-    "unevaluatedProperties": "find_evaluated_property_keys_by_schema",
-}
-"""The gathering of what was evaluated each keyword calls, by its name where
-the dialect's own keyword finds it."""
-
-_VISIT_WALKED = frozenset(
-    {"additionalItems", "contains", "items", "properties", "unevaluatedItems"}
+from roomkit.tools._mcp_check_budget import (
+    LOOKUP,
+    MATCHED,
+    SCANNED,
+    SCOPED,
+    WALKED,
+    charge,
+    search,
 )
-"""What a gathering walks once per member or item of the value, at a
-subschema writing it (``contains`` and ``unevaluatedItems`` apply their
-subschema to each item too, counted on its own)."""
+from roomkit.tools._mcp_check_landing import Keyword, Landing, lands
+from roomkit.tools._mcp_check_verdicts import satisfied
 
-_VISIT_APPLIED = frozenset({"additionalProperties", "unevaluatedProperties"})
-"""What a gathering applies to each member of the value, a boolean included,
-at a subschema writing it."""
+_TESTED = ("allOf", "anyOf", "oneOf")
+"""What applies subschemas in place, each evaluating only what satisfies it."""
 
-_VISIT_ENTRIES = frozenset(
-    {"allOf", "anyOf", "oneOf", "dependentSchemas", "prefixItems", "properties"}
+_VISIT_WALKED = (
+    "additionalItems",
+    "additionalProperties",
+    "contains",
+    "items",
+    "prefixItems",
+    "properties",
+    "unevaluatedItems",
+    "unevaluatedProperties",
 )
+"""What a gathering walks the value's members or items for, at a subschema
+writing it (``contains`` applies its subschema to each item too, counted on
+its own)."""
+
+_VISIT_ENTRIES = ("allOf", "anyOf", "oneOf", "dependentSchemas", "properties")
 """What a gathering walks entry by entry, at a subschema writing it."""
 
 _VISIT_LOOKED_UP = ("$ref", "$dynamicRef")
 """The references a gathering looks up by their value, at a subschema
-writing them; a ``$recursiveRef``, which the 2019-09 gatherings follow, walks
-the dynamic scope whatever its value."""
+writing them; a ``$recursiveRef`` walks the dynamic scope whatever its
+value."""
+_VISIT_REFERENCES = (*_VISIT_LOOKED_UP, "$recursiveRef")
+"""The references a gathering follows, at a subschema writing them."""
 
 
-def own_keywords(validator: type) -> dict[str, Keyword]:
-    """``unevaluatedProperties`` and ``unevaluatedItems``, with the gathering
-    *validator*'s own keyword calls; none where it calls another, which
-    stays as it is."""
-    owned: dict[str, Keyword] = {}
-    for keyword, name in _GATHERS.items():
-        function = getattr(validator, "VALIDATORS", {}).get(keyword)
-        gather = getattr(function, "__globals__", {}).get(name)
-        if gather is not None:
-            owned[keyword] = _OWN[keyword](searching_once(landing_as_specified(gather)))
-    return owned
+def gathering_keywords(validator: Any) -> dict[str, Keyword]:
+    """``unevaluatedProperties`` and ``unevaluatedItems``, where *validator*,
+    a ``jsonschema`` validator class, reads them."""
+    return {keyword: own for keyword, own in _OWN.items() if keyword in validator.VALIDATORS}
 
 
-class _Gathering:
-    """The validator ``jsonschema``'s gathering of what was evaluated walks
-    with: it tests each subschema it visits for a boolean first, and each
-    is counted there, with the work done at it on each member or item of
-    the value. Everything else is the validator's."""
+def _unevaluated_properties(
+    validator: Any, unevaluated: Any, instance: Any, schema: dict[str, Any]
+) -> Iterator[Any]:
+    from jsonschema.exceptions import ValidationError
 
-    __slots__ = ("_validator", "_width")
+    if not isinstance(instance, dict):
+        return
+    evaluated = _evaluated_names(validator, instance, schema)
+    left = [name for name in instance if name not in evaluated]
+    if unevaluated is False:
+        if left:
+            error = "Unevaluated properties are not allowed (%s %s unexpected)"
+            yield ValidationError(error % _extras(sorted(left, key=str)))
+        return
+    # A name for each error its value gives, as jsonschema writes them.
+    invalid = [
+        name
+        for name in left
+        for _ in validator.descend(instance[name], unevaluated, path=name, schema_path=name)
+    ]
+    if invalid:
+        error = (
+            "Unevaluated properties are not valid under "
+            "the given schema (%s %s unevaluated and invalid)"
+        )
+        yield ValidationError(error % _extras(invalid))
 
-    def __init__(self, validator: Any, width: int) -> None:
-        self._validator = validator
-        self._width = width
 
-    def is_type(self, instance: Any, type: str) -> bool:
-        if type == "boolean" and isinstance(instance, dict):
-            charge(_visited(self._validator, instance, self._width))
-        return self._validator.is_type(instance, type)
+def _unevaluated_items(
+    validator: Any, unevaluated: Any, instance: Any, schema: dict[str, Any]
+) -> Iterator[Any]:
+    from jsonschema.exceptions import ValidationError
 
-    def evolve(self, **changes: Any) -> _Gathering:
-        return _Gathering(self._validator.evolve(**changes), self._width)
+    if not isinstance(instance, list):
+        return
+    evaluated = _evaluated_indexes(validator, instance, schema)
+    invalid = [
+        item
+        for index, item in enumerate(instance)
+        if index not in evaluated and not satisfied(validator, item, unevaluated)
+    ]
+    if invalid:
+        error = "Unevaluated items are not allowed (%s %s unexpected)"
+        yield ValidationError(error % _extras(invalid))
 
-    def __getattr__(self, name: str) -> Any:
-        return getattr(self._validator, name)
+
+_OWN: dict[str, Keyword] = {
+    "unevaluatedItems": _unevaluated_items,
+    "unevaluatedProperties": _unevaluated_properties,
+}
+
+
+def _extras(extras: list[Any]) -> tuple[str, str]:
+    return ", ".join(repr(extra) for extra in extras), "was" if len(extras) == 1 else "were"
+
+
+def _evaluated_names(validator: Any, instance: dict[str, Any], schema: dict[str, Any]) -> set[str]:
+    """The members of *instance* evaluated where *validator* applies
+    *schema*, its own ``unevaluatedProperties`` aside."""
+    evaluated: set[str] = set()
+    for at, each in _in_place(validator, instance, schema):
+        if _evaluates_the_rest(at, each, schema, "additionalProperties", "unevaluatedProperties"):
+            evaluated.update(instance)
+        evaluated.update((_read(at, each, "properties") or {}).keys() & instance.keys())
+        patterns = _read(at, each, "patternProperties")
+        if patterns:
+            evaluated.update(
+                name for name in instance if any(search(pattern, name) for pattern in patterns)
+            )
+        if len(evaluated) == len(instance):
+            break
+    return evaluated
+
+
+def _evaluated_indexes(validator: Any, instance: list[Any], schema: dict[str, Any]) -> set[int]:
+    """The indexes of *instance* evaluated where *validator* applies
+    *schema*, its own ``unevaluatedItems`` aside."""
+    evaluated: set[int] = set()
+    for at, each in _in_place(validator, instance, schema):
+        if _evaluates_the_rest(at, each, schema, "unevaluatedItems"):
+            evaluated.update(range(len(instance)))
+        if "prefixItems" in at.VALIDATORS:
+            evaluated.update(_indexes_of_2020_12(at, instance, each))
+        else:
+            evaluated.update(_indexes_before_2020_12(instance, each))
+        if len(evaluated) == len(instance):
+            break
+    return evaluated
+
+
+def _indexes_of_2020_12(
+    validator: Any, instance: list[Any], schema: dict[str, Any]
+) -> Iterator[int]:
+    """``prefixItems`` evaluates the items it has a subschema for, ``items``
+    the others, ``contains`` those it matches."""
+    if "items" in schema:
+        yield from range(len(instance))
+    yield from range(min(len(schema.get("prefixItems", ())), len(instance)))
+    if "contains" in schema:
+        for index, item in enumerate(instance):
+            if satisfied(validator, item, schema["contains"]):
+                yield index
+
+
+def _indexes_before_2020_12(instance: list[Any], schema: dict[str, Any]) -> range:
+    """``items`` evaluates every item, or, an array, those it has a subschema
+    for, and ``additionalItems`` beside it the others."""
+    if "items" not in schema:
+        return range(0)
+    items = schema["items"]
+    if isinstance(items, list) and "additionalItems" not in schema:
+        return range(min(len(items), len(instance)))
+    return range(len(instance))
+
+
+def _evaluates_the_rest(
+    validator: Any, schema: dict[str, Any], gathering: dict[str, Any], *keywords: str
+) -> bool:
+    """Whether *schema* writes one of *keywords*, which evaluate every member
+    or item the others leave: in *gathering*, the schema whose gathering
+    asks, only a keyword that is no gathering does."""
+    return any(
+        _read(validator, schema, keyword) is not None
+        and (schema is not gathering or keyword not in _OWN)
+        for keyword in keywords
+    )
+
+
+def _read(validator: Any, schema: dict[str, Any], keyword: str) -> Any:
+    """What *schema* writes at *keyword*, or ``None`` where it does not, or
+    its dialect, *validator*'s, has no such keyword."""
+    return schema.get(keyword) if keyword in validator.VALIDATORS else None
+
+
+def _in_place(
+    validator: Any, instance: dict[str, Any] | list[Any], schema: dict[str, Any]
+) -> Iterator[tuple[Any, dict[str, Any]]]:
+    """What evaluates *instance* where *validator* applies *schema* to it:
+    *schema*, and every subschema applied in place from there, each with the
+    validator it is read with, and none tested before it is asked for."""
+    pending = [iter([(validator, schema)])]
+    while pending:
+        found = next(pending[-1], None)
+        if found is None:
+            pending.pop()
+            continue
+        at, each = found
+        if not isinstance(each, dict):
+            continue
+        charge(_visited(at, each, len(instance)))
+        yield at, each
+        pending.append(_applied(at, instance, each))
+
+
+def _applied(
+    validator: Any, instance: dict[str, Any] | list[Any], schema: dict[str, Any]
+) -> Iterator[tuple[Any, Any]]:
+    """The subschemas *schema* applies in place to *instance*, those it tests
+    only where *instance* satisfies them."""
+    for contents, resolver in _referenced(validator, schema):
+        yield validator.evolve(schema=contents, _resolver=resolver), contents
+    for each in _written(validator, instance, schema):
+        yield validator.evolve(schema=each), each
+
+
+def _referenced(validator: Any, schema: dict[str, Any]) -> Iterator[Landing]:
+    """Where the references *schema* writes land."""
+    for keyword in _VISIT_REFERENCES:
+        reference = _read(validator, schema, keyword)
+        if reference is not None:
+            yield lands(validator._resolver, keyword, reference)
+
+
+def _written(
+    validator: Any, instance: dict[str, Any] | list[Any], schema: dict[str, Any]
+) -> Iterator[Any]:
+    """The subschemas *schema* writes and applies in place to *instance*."""
+    if isinstance(instance, dict):
+        dependents = _read(validator, schema, "dependentSchemas") or {}
+        yield from (each for name, each in dependents.items() if name in instance)
+    for keyword in _TESTED:
+        for each in _read(validator, schema, keyword) or ():
+            if satisfied(validator, instance, each):
+                yield each
+    condition = _read(validator, schema, "if")
+    if condition is None:
+        return
+    if satisfied(validator, instance, condition):
+        yield condition
+        yield schema.get("then", True)
+    else:
+        yield schema.get("else", True)
 
 
 def _visited(validator: Any, schema: dict[str, Any], width: int) -> int:
@@ -95,7 +273,6 @@ def _visited(validator: Any, schema: dict[str, Any], width: int) -> int:
     not every member (applying a subschema counts those, in ``evolve``)."""
     steps = 1
     steps += sum(keyword in schema for keyword in _VISIT_WALKED) * (width // WALKED)
-    steps += sum(keyword in schema for keyword in _VISIT_APPLIED) * width
     for keyword in _VISIT_ENTRIES:
         value = schema.get(keyword)
         if isinstance(value, dict | list):
@@ -126,61 +303,3 @@ def scope(validator: Any) -> int:
     """The entries of the dynamic scope *validator* resolves in, each looked
     up by a dynamic reference."""
     return sum(1 for _ in validator._resolver.dynamic_scope())
-
-
-def _extras(extras: list[Any]) -> tuple[str, str]:
-    return ", ".join(repr(extra) for extra in extras), "was" if len(extras) == 1 else "were"
-
-
-def _own_unevaluated_items(gather: Callable[..., list[int]]) -> Keyword:
-    from jsonschema.exceptions import ValidationError
-
-    def unevaluated_items(
-        validator: Any, unevaluated: Any, instance: Any, schema: dict[str, Any]
-    ) -> Iterator[Any]:
-        if not validator.is_type(instance, "array"):
-            return
-        evaluated = set(gather(_Gathering(validator, len(instance)), instance, schema))
-        unevaluated_items = [item for index, item in enumerate(instance) if index not in evaluated]
-        if unevaluated_items:
-            error = "Unevaluated items are not allowed (%s %s unexpected)"
-            yield ValidationError(error % _extras(unevaluated_items))
-
-    return unevaluated_items
-
-
-def _own_unevaluated_properties(gather: Callable[..., list[str]]) -> Keyword:
-    from jsonschema.exceptions import ValidationError
-
-    def unevaluated_properties(
-        validator: Any, unevaluated: Any, instance: Any, schema: dict[str, Any]
-    ) -> Iterator[Any]:
-        if not validator.is_type(instance, "object"):
-            return
-        evaluated = set(gather(_Gathering(validator, len(instance)), instance, schema))
-        unevaluated_keys = []
-        for property in instance:
-            if property not in evaluated:
-                for _ in validator.descend(
-                    instance[property], unevaluated, path=property, schema_path=property
-                ):
-                    unevaluated_keys.append(property)  # noqa: PERF401 -- as jsonschema's
-        if not unevaluated_keys:
-            return
-        if unevaluated is False:
-            error = "Unevaluated properties are not allowed (%s %s unexpected)"
-            yield ValidationError(error % _extras(sorted(unevaluated_keys, key=str)))
-        else:
-            error = (
-                "Unevaluated properties are not valid under "
-                "the given schema (%s %s unevaluated and invalid)"
-            )
-            yield ValidationError(error % _extras(unevaluated_keys))
-
-    return unevaluated_properties
-
-
-_OWN: dict[str, Callable[[Callable[..., Any]], Keyword]] = {
-    "unevaluatedItems": _own_unevaluated_items,
-    "unevaluatedProperties": _own_unevaluated_properties,
-}

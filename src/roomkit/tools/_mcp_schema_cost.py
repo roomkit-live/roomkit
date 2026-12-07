@@ -40,15 +40,17 @@ keyword reaches a cycle in place.
 
 It is too when one gathering applies too many others again. Before it looks
 into a subschema of ``allOf``, ``anyOf``, ``oneOf`` or ``if``, a gathering
-applies it to the value, whole, the gatherings written in it included:
-nested gatherings that each go through one multiply a check by about 2.6 at
-each level, in both engines, while the count above only adds. So each
+may apply it to the value, whole, the gatherings written in it included, as
+jsonschema-rs does: nested gatherings that each go through one then multiply
+a check by about 2.6 at each level, while the count above only adds. So each
 subschema writing either keyword counts what its gathering applies again at
 one value, in place, where that gathers in its turn, and may not pass
 :data:`AGAIN` plus :data:`PER` for each subschema read
 (:func:`applied_again`). A subschema that neither gathers nor reaches in
 place one that does is left out: variants sharing a composed base, under one
-gathering, add to a check and do not multiply it.
+gathering, add to a check and do not multiply it. A check here reads the
+verdicts it kept instead (:mod:`~roomkit.tools._mcp_check_verdicts`): the
+count is there for one schema to read the same in both.
 
 Each subschema is counted once, the landings of one anchor once for every
 reference to it, and the walk stops past the bound: the count's own work is
@@ -68,9 +70,8 @@ BASE = 10_000
 
 AGAIN = 1_000
 """What one gathering may apply again, at one value: six nested ones above an
-object stay under it. Seven pass it, and checking a result of some ten
-members against them spends a check's budget
-(:data:`~roomkit.tools._mcp_check_budget.BASE`)."""
+object stay under it, seven pass it. From ten, checking any result against
+them spends a check's budget in roomkit-rs."""
 
 PER = 10
 """What each subschema read adds to either bound."""

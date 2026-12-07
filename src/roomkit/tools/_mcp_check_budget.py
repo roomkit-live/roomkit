@@ -23,7 +23,8 @@ work:
   by the length of the string it scans;
 - in ``unevaluatedProperties`` and ``unevaluatedItems``, each subschema
   their gathering of what was evaluated visits, with the work it does there
-  on the value's members or items.
+  on the value's members or items, and each verdict it reads or the check
+  keeps for it (:mod:`~roomkit.tools._mcp_check_verdicts`).
 
 The text of the error an invalid result shows is written under a budget of
 its own, the same (:mod:`~roomkit.tools._mcp_check_text`).
@@ -33,8 +34,7 @@ A value's size is one, plus its members' and items' sizes, plus one for every
 
 The count rides on ``jsonschema``'s own extension points
 (:mod:`~roomkit.tools._mcp_counted_validator`), and
-``unevaluatedProperties`` and ``unevaluatedItems`` are jsonschema 4.26's
-own, testing what was evaluated in a set rather than a list
+``unevaluatedProperties`` and ``unevaluatedItems`` are roomkit's own
 (:mod:`~roomkit.tools._mcp_check_unevaluated`). roomkit-rs counts with its
 own engine: the two agree far from the budget, not near it (RK-21.2-062).
 """
@@ -71,7 +71,8 @@ MATCHED = 2
 SHOWN = 8
 """Of the size of what an error shows, written in one step."""
 WRITTEN = 4
-"""The steps an error takes to be written, then passed up to the check."""
+"""The steps an error takes to be written, beside one for each level it is
+passed up."""
 MESSAGE = 256
 """Characters of an error's message written in one step: past the 4 MiB a
 message may hold, a single error's stays under :data:`BASE`, so a result
@@ -95,16 +96,17 @@ class TooCostlyError(Exception):
 
 class Budget:
     """The steps a check may spend and has spent, the sizes of the values it
-    measured, the result's, alive as long as the check, and the patterns it
-    compiled."""
+    measured, the result's, alive as long as the check, the patterns it
+    compiled, and, where its schema gathers, the verdicts it keeps."""
 
-    __slots__ = ("limit", "patterns", "sizes", "spent")
+    __slots__ = ("limit", "patterns", "sizes", "spent", "verdicts")
 
-    def __init__(self, limit: int) -> None:
+    def __init__(self, limit: int, gathers: bool = False) -> None:
         self.limit = limit
         self.spent = 0
         self.sizes: dict[int, int] = {}
         self.patterns: dict[str, re.Pattern[str]] = {}
+        self.verdicts: dict[Any, bool] | None = {} if gathers else None
 
     def charge(self, steps: int) -> None:
         self.spent += steps
@@ -146,6 +148,9 @@ class Budget:
         """*pattern*, compiled at its first search in the check, then kept:
         ``re`` keeps 512, and more searched in turn would each be compiled
         again at each search."""
+        if not isinstance(pattern, str):
+            # In a part no meta-schema checks: read as a pattern that is none.
+            raise re.error("a pattern is a string")
         compiled = self.patterns.get(pattern)
         if compiled is None:
             self.charge(COMPILED + len(pattern))
@@ -159,10 +164,11 @@ _BUDGET: contextvars.ContextVar[Budget | None] = contextvars.ContextVar(
 
 
 @contextlib.contextmanager
-def check_budget(result: Any) -> Generator[int]:
+def check_budget(result: Any, gathers: bool = False) -> Generator[int]:
     """Count the steps of a check of *result* run within: past its budget, a
-    counted validator raises :class:`TooCostlyError`. Gives the budget."""
-    budget = Budget(min(BASE + PER * values(result), CAP))
+    counted validator raises :class:`TooCostlyError`. *gathers* where the
+    schema does, for the check to keep its verdicts. Gives the budget."""
+    budget = Budget(min(BASE + PER * values(result), CAP), gathers)
     token = _BUDGET.set(budget)
     try:
         yield budget.limit
@@ -190,11 +196,11 @@ def search(pattern: str, string: str) -> re.Match[str] | None:
     return budget.compiled(pattern).search(string)
 
 
-def charge_shown(value: Any) -> None:
+def charge_refused(value: Any) -> None:
     """The error a ``false`` subschema writes, showing *value*."""
     budget = _BUDGET.get()
     if budget is not None:
-        budget.charge(budget.size(value) // SHOWN)
+        budget.charge(WRITTEN + budget.size(value) // SHOWN)
 
 
 def values(value: Any) -> int:
