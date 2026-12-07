@@ -88,6 +88,7 @@ def _remembered(end: ToolCallContent, arguments: dict[str, Any]) -> dict[str, An
         "arguments": arguments,
         "result": end.result or "",
         "outcome": end.outcome,
+        "references": end.references,
     }
     # What ran, a rewrite's included: the rules an activation put before the
     # model are this call's, whatever it asked. No other call's are kept: a

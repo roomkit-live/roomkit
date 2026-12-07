@@ -1190,7 +1190,7 @@ class AIContextMixin(_AIChannelContract):
             logger.exception("Tool-call hydration failed for room %s", usage_room_id)
             past_calls = []
         if usage_needs:
-            self._tool_usage.seed(usage_room_id, past_calls)
+            self._tool_usage.seed(usage_room_id, past_calls, pinned=self._tool_search_pinned)
         if skills_needs:
             skip = skills.is_served if skills is not None else None
             self._skill_activation.seed(activation_room_id, past_calls, skip=skip)

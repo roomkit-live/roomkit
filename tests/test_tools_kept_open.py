@@ -20,7 +20,7 @@ from roomkit.models.delivery import STANDALONE, InboundMessage
 from roomkit.models.enums import ChannelCategory, ChannelType, EventType
 from roomkit.models.event import TextContent, ToolCallContent
 from roomkit.models.room import Room
-from roomkit.providers.ai.base import AIContext, AITool
+from roomkit.providers.ai.base import AIContext, AIResponse, AITool, ProviderError
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.anthropic import AnthropicConfig
 from roomkit.providers.anthropic.request import build_kwargs
@@ -153,6 +153,42 @@ async def test_a_tool_whose_result_left_the_history_is_shown(streaming: bool) ->
     assert _results(third) == []
     assert ("track_shipment", False) in _declaration(third)
     assert _declaration(fourth) == _declaration(third)
+
+
+class _Overflowing(HoldingProvider):
+    """Refuses its fifth request as too long for the model."""
+
+    async def generate(self, context: AIContext) -> AIResponse:
+        if len(self.calls) == 4:
+            self.calls.append(context.model_copy(update={"messages": [*context.messages]}))
+            raise ProviderError("too long", provider="holding", context_overflow=True)
+        return await super().generate(context)
+
+
+@pytest.mark.parametrize(
+    ("opening", "opened", "search"),
+    [
+        (_REVEAL, "track_shipment", {"tool_search": True, "tool_search_pinned": {"lookup"}}),
+        (_ACTIVATE, "inventory", {}),
+    ],
+    ids=["found", "a-skill-opened"],
+)
+async def test_a_request_replayed_after_an_overflow_shows_the_open_tools(
+    streaming: bool, opening: AIResponse, opened: str, search: dict[str, Any]
+) -> None:
+    """The compaction summarized away the result that referenced them: the
+    model calls them in the replay itself."""
+    script = [opening, _DONE, _DONE, _DONE, _round("c1", opened), _DONE]
+    provider = _Overflowing(ai_responses=script, streaming=streaming)
+    channel = _skilled(provider, tools=[*_CATALOGUE, _tool("inventory")], **search)
+
+    await _say(channel, "go", "and", "then", "again")
+
+    refused, replayed, after = provider.calls[4:]
+    assert (opened, True) in _declaration(refused)
+    assert (opened, False) in _declaration(replayed)
+    assert (opened, False) in _declaration(after)
+    assert [(part.tool_call_id, part.is_error) for part in _results(after)] == [("c1", False)]
 
 
 async def test_a_tool_withdrawn_since_is_referenced_no_more(streaming: bool) -> None:

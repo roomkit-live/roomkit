@@ -24,7 +24,6 @@ if TYPE_CHECKING:
 
     from roomkit.channels._skill_activation import SkillActivationMemory
     from roomkit.channels._tool_registry import ChannelRegistry
-    from roomkit.channels._tool_usage import ToolUsageMemory
     from roomkit.models.context import RoomContext
     from roomkit.models.event import RoomEvent
     from roomkit.skills.registry import SkillRegistry
@@ -84,7 +83,6 @@ class AIToolPolicyMixin(_AIChannelContract):
     _skill_activation: SkillActivationMemory
     _tool_search_pinned: set[str]
     _registry: ChannelRegistry  # the tools the channel serves, with their traits
-    _tool_usage: ToolUsageMemory  # the room's tool memory, its kept declaration included
 
     def _resolve_participant_role(self, event: RoomEvent, context: RoomContext) -> str | None:
         """The role of the participant *event*'s sender is on its channel."""
@@ -406,13 +404,22 @@ class AIToolPolicyMixin(_AIChannelContract):
         self._mark_referenced(loop_ctx, shown)
         return [t.name for t in shown]
 
-    def _show_summarized_references(self, summarized: list[AIMessage]) -> None:
-        """Show the held tools whose references a compaction summarized away:
-        the references were what made them callable (RFC §6.4)."""
+    def _show_lost_references(self, context: AIContext, compacted: list[AIMessage]) -> None:
+        """Show the held tools that *context*'s messages reference and
+        *compacted*, what a compaction makes of them, no longer does: the
+        references were what made them callable (RFC §6.4). In *context* as in
+        the rounds that follow: the request a compaction replays is this one."""
         loop_ctx = self._get_loop_ctx()
-        lost = _references_in(summarized)
-        if lost and loop_ctx.first_shown is not None:
-            loop_ctx.first_shown = loop_ctx.first_shown | lost
+        if loop_ctx.first_shown is None:
+            return
+        lost = _references_in(context.messages) - _references_in(compacted)
+        if not lost:
+            return
+        loop_ctx.first_shown = loop_ctx.first_shown | lost
+        context.tools = [
+            t.model_copy(update={"defer_loading": False}) if t.name in lost else t
+            for t in context.tools
+        ]
 
 
 def declared_for(provider: Any, context: AIContext) -> AIContext:

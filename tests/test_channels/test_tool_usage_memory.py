@@ -140,6 +140,20 @@ class TestToolUsageMemory:
         mem2.record_revealed("r2", {"tool_b"})
         assert mem2.needs_hydration("r2") is False
 
+    def test_seeding_keeps_what_a_result_opened_but_the_pinned_tools(self) -> None:
+        """As the live search does: a pinned tool is never hidden, and would
+        take the place of one that is."""
+        mem = ToolUsageMemory(reveal_max_tools=2)
+        mem.seed(
+            "r1",
+            [
+                {"name": "used", "result": "ok"},
+                {"name": "lookup", "result": "ok", "references": ["found", "pin_a", "pin_b"]},
+            ],
+            pinned={"lookup", "pin_a", "pin_b"},
+        )
+        assert mem.tool_names("r1") == {"lookup", "found"}
+
 
 # ---------------------------------------------------------------------------
 # Wiring into _build_context
@@ -330,6 +344,7 @@ class TestToolUsageInContext:
                 "arguments": {"action": "skip", "account": "<ACCOUNT_1>"},
                 "result": "Skipped.",
                 "outcome": None,
+                "references": [],
             }
         ]
         # And the channel-side seam consumes it: the memory rebuilds.

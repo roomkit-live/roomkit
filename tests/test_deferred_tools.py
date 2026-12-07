@@ -36,7 +36,6 @@ from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.anthropic import AnthropicAIProvider, AnthropicConfig
 from roomkit.providers.anthropic.request import build_kwargs
 from roomkit.skills import SkillRegistry
-from roomkit.tools.context import _current_loop_ctx, _ToolLoopContext
 from roomkit.tools.policy import ToolPolicy
 from tests.conftest import make_event
 from tests.tool_loop_modes import LoopRun, respond
@@ -544,22 +543,6 @@ async def test_a_turn_handed_to_a_provider_that_holds_keeps_its_plain_declaratio
     assert len(holding.calls) == 2
     for request in holding.calls:
         assert all(not held for _, held in _declaration(request))
-
-
-def test_a_compaction_shows_the_tools_whose_references_it_summarized() -> None:
-    ch = _searching(HoldingProvider())
-    loop_ctx = _ToolLoopContext(room_id="r1")
-    loop_ctx.first_shown = frozenset({"lookup", "find_tools"})
-    found = AIToolResultPart(
-        tool_call_id="c0", name="find_tools", result="{}", references=["track_shipment"]
-    )
-    token = _current_loop_ctx.set(loop_ctx)
-    try:
-        ch._show_summarized_references([AIMessage(role="tool", content=[found])])
-    finally:
-        _current_loop_ctx.reset(token)
-
-    assert "track_shipment" in loop_ctx.first_shown
 
 
 def test_anthropic_behind_a_base_url_holds_no_tool() -> None:

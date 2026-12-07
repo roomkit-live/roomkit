@@ -366,8 +366,8 @@ class AIResilienceMixin(_AIChannelContract):
                 "Context too large but nothing left to compact before the turn's input",
                 retryable=False,
             )
-        self._show_summarized_references(messages[:summarized])
         compacted = with_leading_text(summary, kept)
+        self._show_lost_references(context, compacted)
         if kept and kept[0] is loop_ctx.turn_input:
             loop_ctx.turn_input = compacted[0]
         if kept and kept[0] is loop_ctx.answered_input:
@@ -414,8 +414,6 @@ class AIResilienceMixin(_AIChannelContract):
     ) -> None:
         """Adopt a memory's history while retaining the protected turn boundary."""
         loop_ctx = self._get_loop_ctx()
-        history = context.messages[:at]
-        self._show_summarized_references([m for m in history if m not in compacted])
         messages = with_compacted_history(
             context.messages,
             at,
@@ -431,6 +429,7 @@ class AIResilienceMixin(_AIChannelContract):
                 loop_ctx.turn_input = moved
             if loop_ctx.answered_input is kept:
                 loop_ctx.answered_input = moved
+        self._show_lost_references(context, messages)
         context.messages[:] = messages
 
     async def _compacted_history(

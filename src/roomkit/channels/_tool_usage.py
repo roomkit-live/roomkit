@@ -29,7 +29,7 @@ from the persisted ``TOOL_CALL_END`` events (:meth:`ToolUsageMemory.seed`).
 from __future__ import annotations
 
 from collections import Counter, OrderedDict
-from collections.abc import Callable
+from collections.abc import Callable, Container
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -153,7 +153,9 @@ class ToolUsageMemory:
         mem = self._by_room.get(room_id)
         return mem is None or (not mem.hydrated and not mem.tools)
 
-    def seed(self, room_id: str | None, calls: Any) -> None:
+    def seed(
+        self, room_id: str | None, calls: Any, *, pinned: Container[str] = frozenset()
+    ) -> None:
         """Seed the room from persisted history (oldest → newest).
 
         Marks the room hydrated even when ``calls`` is empty, so a room with
@@ -161,6 +163,8 @@ class ToolUsageMemory:
         :meth:`record`, so infra filtering and bounds apply exactly as they do
         for live calls. Their images are not replayed: a
         store may hand back a result's parts as they were, its images too.
+        The tools a result opened stay revealed, called since or not, but the
+        *pinned* ones, which Tool Search never hides, as when they were found.
         """
         if not room_id:
             return
@@ -177,6 +181,8 @@ class ToolUsageMemory:
                 call.get("result", ""),
                 keep_images=False,
             )
+            opened = call.get("references") or ()
+            self.record_revealed(room_id, [name for name in opened if name not in pinned])
         # A room with no rows records nothing, and counts toward the bound too.
         while len(self._by_room) > _MAX_ROOMS:
             self._by_room.popitem(last=False)
