@@ -1113,7 +1113,9 @@ class AudioPipeline:
         rather than a notification of capture already under way.
         """
         self._recording_sessions[session.id] = session
+        self._pending_recording_handles[session.id] = handle
         pending: list[Any] = []
+        heard = True
         for cb in self._recording_started_callbacks:
             try:
                 result = cb(session, handle)
@@ -1121,54 +1123,50 @@ class AudioPipeline:
                     pending.append(result)
             except Exception:
                 logger.exception("Recording started callback error")
+                heard = False
 
         if not pending:
-            # Every subscriber has been heard already.
-            self._recording_handles[session.id] = handle
+            self._finish_announcement(session, handle, heard=heard)
             return
         if self._home_loop is None or self._home_loop.is_closed():
-            # Consent cannot be obtained without somewhere to execute an async
-            # subscriber. Fail closed: discard the unopened recording instead
-            # of capturing before the announcement has been heard.
-            logger.warning(
-                "Recording for %s disabled: no event loop can run its consent callback",
-                session.id,
-            )
+            logger.warning("Recording for %s disabled: no event loop for consent", session.id)
             for coro in pending:
                 coro.close()
-            if self._config.recorder is not None:
-                try:
-                    self._config.recorder.stop(handle)
-                except Exception:
-                    logger.exception("Failed to discard unannounced recording for %s", session.id)
+            self._finish_announcement(session, handle, heard=False)
             return
 
-        self._pending_recording_handles[session.id] = handle
         publishing = _maybe_schedule(
-            self._publish_after_announcement(session, handle, pending), self._home_loop
+            self._publish_after_announcement(session, handle, pending, heard=heard),
+            self._home_loop,
         )
         _close_unheard(publishing, pending)
 
     async def _publish_after_announcement(
-        self, session: VoiceSession, handle: RecordingHandle, pending: list[Any]
+        self, session: VoiceSession, handle: RecordingHandle, pending: list[Any], *, heard: bool
     ) -> None:
-        """Let audio reach the recorder once the announcement has been heard.
-
-        A handler that refuses — by stopping the recording from inside the
-        announcement — finds the session already gone from the pending slot,
-        so nothing is published and nothing was ever captured.
-        """
+        """Wait for each subscriber before admitting the session to the recorder."""
         for coro in pending:
             try:
                 await coro
             except Exception:
                 logger.exception("Recording started callback error")
+                heard = False
+        self._finish_announcement(session, handle, heard=heard)
 
+    def _finish_announcement(
+        self, session: VoiceSession, handle: RecordingHandle, *, heard: bool
+    ) -> None:
         if self._pending_recording_handles.get(session.id) is not handle:
-            # Refused, or the session ended while the announcement was heard.
+            # The recording ended or its session id was reused while the hook ran.
             return
         del self._pending_recording_handles[session.id]
-        self._recording_handles[session.id] = handle
+        if heard:
+            self._recording_handles[session.id] = handle
+        elif self._config.recorder is not None:
+            try:
+                self._config.recorder.stop(handle)
+            except Exception:
+                logger.exception("Failed to discard unannounced recording for %s", session.id)
 
     def _release_stage_streams(self, session_id: str) -> None:
         """Drop one stream's state in every stage.

@@ -96,7 +96,9 @@ class VoiceRecordingHooksMixin:
         room_id = self._recording_room(session)
         if room_id is None or not self._framework:
             return None
-        if self._framework.hook_engine.has_hooks(HookTrigger.ON_RECORDING_STARTED):
+        if self._framework.hook_engine.has_hooks_for(
+            room_id, HookTrigger.ON_RECORDING_STARTED, None
+        ):
             # The pipeline holds the handle until this coroutine finishes. Start the
             # tracked channel work on its home loop, even when capture opened off-loop.
             return self._await_recording_start(session, handle, room_id)
@@ -113,8 +115,9 @@ class VoiceRecordingHooksMixin:
             self._fire_recording_started_hook(session, handle, room_id),
             name=f"recording_started:{session.id}",
         )
-        if task is not None:
-            await task
+        if task is None:
+            raise RuntimeError("Recording start hook could not be scheduled")
+        await task
 
     def _on_pipeline_recording_stopped(self, session: VoiceSession, result: Any) -> None:
         room_id = self._recording_room(session)
@@ -186,8 +189,10 @@ class VoiceRecordingHooksMixin:
                 "recording_started is not told",
                 handle.id,
             )
+            raise
         except Exception:
             logger.exception("Error firing ON_RECORDING_STARTED hook")
+            raise
 
     async def _fire_recording_stopped_hook(
         self, session: VoiceSession, result: Any, room_id: str

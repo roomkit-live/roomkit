@@ -10,9 +10,13 @@ was still in flight, and the room-level recorder announced nothing at all.
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import patch
 
-from roomkit import HookExecution, HookTrigger, RoomKit
+import pytest
+
+from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.pipeline import (
     AudioPipeline,
@@ -182,6 +186,54 @@ class TestVoicePipelineWaitsForItsAnnouncement:
 
         pipeline.process_inbound(session, _frame())
         assert len(recorder.inbound_frames) == 1
+
+
+@pytest.mark.parametrize("hook_in_same_room", [False, True])
+async def test_capture_admission_depends_on_the_session_rooms_hook(
+    hook_in_same_room: bool,
+) -> None:
+    class Recorder(MockAudioRecorder):
+        def stop(self, handle):  # noqa: ANN001, ANN202
+            result = super().stop(handle)
+            discarded.set()
+            return result
+
+    discarded = asyncio.Event()
+    recorder = Recorder()
+    kit = RoomKit()
+    backend = MockVoiceBackend()
+    channel = VoiceChannel(
+        "phone",
+        backend=backend,
+        pipeline=AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig()),
+    )
+    kit.register_channel(channel)
+    room = await kit.create_room(room_id="r1")
+    other = await kit.create_room(room_id="other")
+    binding = await kit.attach_channel(room.id, "phone")
+    session = await backend.connect(room.id, "me", "phone")
+    calls = []
+
+    async def consent(event, ctx):  # noqa: ANN001, ANN202
+        calls.append(event.id)
+
+    await kit.add_room_hook(
+        room.id if hook_in_same_room else other.id,
+        HookTrigger.ON_RECORDING_STARTED,
+        HookExecution.ASYNC,
+        consent,
+    )
+    try:
+        with patch.object(kit, "_build_context", side_effect=OSError("store unavailable")):
+            channel.bind_session(session, room.id, binding)
+            if hook_in_same_room:
+                await asyncio.wait_for(discarded.wait(), timeout=1)
+            assert channel._pipeline is not None
+            channel._pipeline.process_inbound(session, _frame())
+        assert len(recorder.inbound_frames) == (0 if hook_in_same_room else 1)
+        assert calls == []
+    finally:
+        await kit.close()
 
 
 class TestRoomLevelRecordingAnnounces:
