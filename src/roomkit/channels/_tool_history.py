@@ -12,7 +12,8 @@ A round replays what the model was given, as it was given, so that a later
 turn's request extends the one before it and a provider's prompt cache keeps
 it (RMK-1370): the arguments it wrote (the start row's, never a BEFORE_TOOL_USE
 rewrite, which may hold the very value a hook kept from it), its intent back
-among them while the agent asks for one, and the result it read, whole. Every
+among them while the agent asks for one, and the result it read, whole, with
+the held tools it made callable (``ToolCallContent.references``). Every
 call the turn ended is replayed, whatever its tool or its outcome, but for a
 call cancelled before it answered, whose result no model read, and for a
 refused call under a name vendors do not take, which only a model's invented
@@ -61,6 +62,7 @@ class _Call:
     outcome: ToolCallOutcome | None = None
     ended: bool = False
     end_index: int | None = None
+    references: list[str] = field(default_factory=list)
 
 
 @dataclass(frozen=True)
@@ -117,6 +119,7 @@ def _round(
             result=result(call),
             is_error=call.is_error,
             outcome=call.outcome,
+            references=call.references,
         )
         for call in calls
     ]
@@ -309,6 +312,7 @@ def _rounds(rows: list[RoomEvent]) -> list[list[_Call]]:
         call.evicted = _evicted(content.result)
         call.is_error = content.status == "failed"
         call.outcome = content.outcome
+        call.references = content.references
     return rounds
 
 

@@ -102,6 +102,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - A cascaded voice channel rejects a transport output width other than 16-bit PCM at construction. When an output postprocessor returns a different width without a converter, the channel logs the stage and plays the preceding PCM16 frame. Standalone audio pipelines support 8-, 16-, and 32-bit PCM.
 
+- **On Anthropic, under Tool Search, the agent no longer talks about a tool search the person never saw** (RFC §6.4, RMK-2630): from a room's second turn, RoomKit wrote a `find_tools` call of its own (or `activate_skill`) right before the person's message, to open again the tools an earlier turn had found. The model read it as part of what the person said: Claude Haiku 5.5, reasoning off, commented on it in 60 answers of 144, and did not always call the tool asked for. A later turn now replays the call the model really made, with the tools its result opened, and adds none (0 answers of 144).
+  - The end row of a call keeps these tools in `ToolCallContent.references`, new, written only when there are any.
+  - The tool list a turn sends is the same after a restart or on another worker, where each process kept its own.
+  - The cache holds better: on `claude-sonnet-5-5`, the first requests of four later turns cost 8,300 input tokens' worth where they cost 29,200.
+  - In a room written by an earlier version, the tools already used are declared plainly from the first turn on: its cache is written again once.
+
 - **Deepgram streaming takes its audio format from the first chunk that holds audio, and logs none of the request's options**: an empty first chunk set the sample rate of the whole stream, and each connection logged at INFO the configured keywords, key terms, searches, replacements, tag and extra metadata.
 
 - **A tool call or a resource read that an MCP 2026-07-28 server wants made again is made again** (RFC §21.2, RMK-2621): a server may answer with `resultType: "input_required"` and a `requestState` alone, which asks nothing of the host. The call failed with pydantic's `ValidationError` (`content` missing). The request now goes again with that state, ten times at most within the call's `timeout`. A server that asks a question of a provider without a `question_handler` fails the call by a `RuntimeError` saying so, where it was that `ValidationError` too.

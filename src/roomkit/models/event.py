@@ -266,14 +266,20 @@ class ToolCallContent(BaseModel):
     # arguments. Written only when set: a call without one has no ``intent``
     # key, on a row as on the wire.
     intent: str | None = None
+    # The tools an end row's result made callable, on a provider that holds
+    # them unseen: a later turn replays the result with them (RFC §6.4).
+    # Written only when there are any, as ``intent`` is.
+    references: list[str] = Field(default_factory=list)
 
     # No return annotation: one would replace the model's own fields in its
     # serialization JSON Schema (an integrator's OpenAPI reads them).
     @model_serializer(mode="wrap")
-    def _intent_only_when_set(self, handler: SerializerFunctionWrapHandler):
+    def _optional_fields_only_when_set(self, handler: SerializerFunctionWrapHandler):
         fields: dict[str, Any] = handler(self)
         if self.intent is None:
             fields.pop("intent", None)
+        if not self.references:
+            fields.pop("references", None)
         return fields
 
 

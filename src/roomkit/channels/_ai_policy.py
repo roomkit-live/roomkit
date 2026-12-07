@@ -1,5 +1,5 @@
 """AIChannel mixin for tool policy enforcement, skill gating, and the declaration
-a provider holds unseen, kept from one turn to the next (RFC §6.4)."""
+a provider holds unseen, the same from one turn to the next (RFC §6.4)."""
 
 from __future__ import annotations
 
@@ -7,12 +7,6 @@ import logging
 from collections.abc import Callable, Container
 from typing import TYPE_CHECKING, Any
 
-from roomkit.channels._tool_reopen import (
-    REOPENING,
-    insert_before,
-    reopening_exchanges,
-    room_declaration,
-)
 from roomkit.core._authors import People
 from roomkit.models.tool_call import DeclaredTool, ToolDeclarationOrigin
 from roomkit.providers.ai.base import AIContext, AIMessage, AITool, AIToolResultPart
@@ -177,11 +171,11 @@ class AIToolPolicyMixin(_AIChannelContract):
         return self._tool_search_pinned | self._never_held(loop_ctx)
 
     def _never_held(self, loop_ctx: _ToolLoopContext) -> set[str]:
-        """The tools a room's kept declaration always shows (RFC §6.4): what
-        Tool Search never hides (the channel's own, what orchestration
-        injected) and what a hook added. A tool the host pins is not among
-        them: a skill's gating can hold it, and once a turn opened it, it is
-        reopened like any other."""
+        """The tools a turn always shows (RFC §6.4): what Tool Search never
+        hides (the channel's own, what orchestration injected) and what a hook
+        added. A tool the host pins is not among them: a skill's gating can
+        hold it, and once a turn opened it, the history keeps it open like any
+        other."""
         return self._never_hidden(loop_ctx.room_id) | loop_ctx.hook_pinned
 
     def _holds_tools(self, loop_ctx: _ToolLoopContext) -> bool:
@@ -334,10 +328,7 @@ class AIToolPolicyMixin(_AIChannelContract):
         """
         if not self._holds_tools(loop_ctx):
             return shown
-        if loop_ctx.first_shown is None:
-            # A standalone turn: its own declaration, the room's untouched.
-            loop_ctx.first_shown = frozenset(t.name for t in shown)
-        first, held = loop_ctx.first_shown, self._held_names(loop_ctx)
+        first, held = loop_ctx.first_shown or frozenset(), self._held_names(loop_ctx)
         return [
             *(t for t in shown if t.name in first),
             *(
@@ -350,52 +341,35 @@ class AIToolPolicyMixin(_AIChannelContract):
     def _open_turn_declaration(
         self, context: AIContext, loop_ctx: _ToolLoopContext, shown: list[AITool]
     ) -> None:
-        """Fix the turn's declaration from the room's, and reopen before the
-        turn's input what it would show beyond it (RFC §6.4).
+        """Fix what the turn shows from its first round on: *shown*, but the
+        tools its history's results reference, held as the turn that opened
+        them held them (RFC §6.4).
 
-        A provider that cannot hold a tool unseen keeps the turn's own
-        declaration, and so does a standalone turn, which reads none of the
-        room's working state (RFC §10.1.1).
+        The declaration, the head of the prefix a provider caches, is then the
+        same from one turn to the next, whichever process serves the room: it
+        reads off the history. A tool whose result left the history is shown.
         """
-        if not self._holds_tools(loop_ctx) or loop_ctx.standalone:
+        if not self._holds_tools(loop_ctx):
             return
-        room_id = loop_ctx.room_id
-        kept = self._tool_usage.declaration(room_id)
-        first = room_declaration(kept, {t.name for t in shown}, self._never_held(loop_ctx))
-        opened = [t for t in shown if t.name not in first]
-        left = self._reopen(context, loop_ctx, opened, first) if opened else []
-        # What nothing could reopen is shown, as a turn would show it.
-        first = first | {t.name for t in left}
-        loop_ctx.first_shown = first
-        self._tool_usage.keep_declaration(room_id, first)
-        reopened = [t for t in opened if t not in left]
-        if reopened:
-            # The round's own declaration first, then what the exchange opened.
-            self._record_declared_tools(loop_ctx, [t for t in shown if t.name in first])
-            self._mark_referenced(loop_ctx, reopened)
-            logger.debug("Turn reopens %s in room %s", [t.name for t in reopened], room_id)
+        opened = self._replayed_tools(context, loop_ctx)
+        loop_ctx.first_shown = frozenset(t.name for t in shown if t.name not in opened)
+        if opened:
+            loop_ctx.sticky_tools |= opened
+            # The round's own declaration first, then what the history opened.
+            self._record_declared_tools(loop_ctx, [t for t in shown if t.name not in opened])
+            self._mark_referenced(
+                loop_ctx, [t for t in loop_ctx.all_context_tools or () if t.name in opened]
+            )
 
-    def _reopen(
-        self,
-        context: AIContext,
-        loop_ctx: _ToolLoopContext,
-        opened: list[AITool],
-        first: frozenset[str],
-    ) -> list[AITool]:
-        """Place before the turn's input the exchanges that reopen *opened*;
-        the tools they do not reach."""
-        exchanges, left = reopening_exchanges(
-            opened,
-            first,
-            self._skill_activation.active_names(loop_ctx.room_id),
-            self._turn_skills(),
-            f"reopen_{loop_ctx.loop_id[:12]}",
-        )
-        if not exchanges or not insert_before(context.messages, loop_ctx.turn_input, exchanges):
-            return opened
-        if loop_ctx.protected_prefix is not None:
-            loop_ctx.protected_prefix += len(exchanges)
-        return left
+    def _replayed_tools(self, context: AIContext, loop_ctx: _ToolLoopContext) -> set[str]:
+        """The tools the turn holds that its history's results reference. The
+        references to what the turn cannot call (the policy denies it, its
+        skill closed) leave the history: they would show it to the model."""
+        referenced = _references_in(context.messages)
+        callable_now = {t.name for t in self._reachable_tools(loop_ctx.all_context_tools or ())}
+        if not referenced <= callable_now:
+            context.messages[:] = [_with_references(m, callable_now) for m in context.messages]
+        return (referenced & callable_now) - self._never_held(loop_ctx)
 
     def _mark_referenced(self, loop_ctx: _ToolLoopContext, tools: list[AITool]) -> None:
         """Record *tools*, held unseen, as referenced once, and as declared."""
@@ -447,8 +421,7 @@ def declared_for(provider: Any, context: AIContext) -> AIContext:
     (a provider a retry is handed to receives what the turn made visible,
     RFC §6.4), and each result goes as its text, without the references only a
     holding provider reads (a provider behind a gateway that does not take
-    them). The exchange that reopened tools at the turn's start is left out: it
-    only stood for their references, and the tools are declared instead."""
+    them)."""
     referenced = _references_in(context.messages)
     if provider.supports_deferred_tools:
         return _without_dangling_references(context, referenced)
@@ -459,9 +432,7 @@ def declared_for(provider: Any, context: AIContext) -> AIContext:
         for t in context.tools
         if not t.defer_loading or t.name in referenced
     ]
-    messages = [
-        _with_references(m, set()) for m in context.messages if not m.metadata.get(REOPENING)
-    ]
+    messages = [_with_references(m, set()) for m in context.messages]
     return context.model_copy(update={"tools": tools, "messages": messages})
 
 

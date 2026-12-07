@@ -732,6 +732,7 @@ class SegmentWriter:
                 outcome=marker.outcome,
                 refused_but_ran=marker.refused_but_ran,
                 intent=marker.intent,
+                references=marker.references,
             ),
         )
 

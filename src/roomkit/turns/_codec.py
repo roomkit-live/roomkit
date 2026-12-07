@@ -199,6 +199,8 @@ def encode_end(end: ToolCallEndMarker) -> dict[str, Any]:
         "outcome": end.outcome,
         "refused_but_ran": end.refused_but_ran,
     }
+    if end.references:
+        fields["references"] = end.references
     return with_intent_field(fields, end.intent)
 
 
@@ -216,6 +218,7 @@ def decode_end(data: dict[str, Any]) -> ToolCallEndMarker:
         outcome=data["outcome"],
         refused_but_ran=data["refused_but_ran"],
         intent=data.get("intent"),
+        references=data.get("references", []),
     )
 
 

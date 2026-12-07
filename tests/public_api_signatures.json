@@ -2439,7 +2439,7 @@
     "handler": ["async def", "name", "arguments"]
   },
   "roomkit.ToolCallContent": {
-    "__init__": ["def", "*", "type='tool_call'", "tool_name", "tool_id", "arguments=<factory>", "result=None", "status='pending'", "duration_ms=None", "error=None", "structured_content=None", "outcome=None", "refused_but_ran=False", "intent=None"]
+    "__init__": ["def", "*", "type='tool_call'", "tool_name", "tool_id", "arguments=<factory>", "result=None", "status='pending'", "duration_ms=None", "error=None", "structured_content=None", "outcome=None", "refused_but_ran=False", "intent=None", "references=<factory>"]
   },
   "roomkit.ToolCallEvent": {
     "__init__": ["def", "channel_id", "channel_type", "tool_call_id", "name", "arguments", "result=None", "room_id=None", "session=None", "timestamp=<factory>", "is_error=False", "cancelled=False", "structured_content=None", "error_detail=None", "refused=False", "refused_but_ran=False", "intent=None"]

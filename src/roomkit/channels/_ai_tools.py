@@ -1584,4 +1584,5 @@ def call_end_marker(
         structured_content=part.structured_content,
         outcome=part.outcome,
         intent=getattr(tc, "intent", None),
+        references=part.references,
     )

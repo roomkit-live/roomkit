@@ -83,6 +83,8 @@ class ToolCallEndMarker:
     refused_but_ran: bool = False
     # What the call does, for the person (see ToolCallContent.intent).
     intent: str | None = None
+    # The held tools its result made callable (see ToolCallContent.references).
+    references: list[str] = field(default_factory=list)
 
 
 @dataclass(slots=True)

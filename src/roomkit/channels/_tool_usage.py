@@ -19,11 +19,7 @@ not give, each bounded on its own axis:
   keep the last few. Only an inline image of a type and a size every vision
   provider takes is kept (``_replayable``), a live result's, never a seeded
   one's, and none once a turn fails on the provider's refusal: one refused
-  would fail every turn that replays it;
-* the room's kept **declaration** (``declaration``), where the provider holds
-  tools unseen: the tools the room's turns show, so the tool block, the head
-  of the cached prefix, stays the same from one turn to the next (RFC §6.4).
-  Not rebuilt from history: a room that lost it takes its next turn's.
+  would fail every turn that replays it.
 
 Scoped per room on a channel object shared by every room it serves — same shape
 and lifetime as :class:`ToolEviction`. Kept in memory and rebuilt once per room
@@ -82,9 +78,6 @@ class _RoomMemory:
     # Whether persisted history was already loaded (or attempted) for this room —
     # hydration is a one-shot per room per process, even when it finds nothing.
     hydrated: bool = False
-    # The tools the room's turns show, where the provider holds the others
-    # unseen (RFC §6.4); ``None`` until a turn declared them.
-    declared: frozenset[str] | None = None
 
 
 class ToolUsageMemory:
@@ -219,22 +212,6 @@ class ToolUsageMemory:
             mem.tools[name] = None
         while len(mem.tools) > self._reveal_max_tools:
             mem.tools.popitem(last=False)
-        while len(self._by_room) > _MAX_ROOMS:
-            self._by_room.popitem(last=False)
-
-    def declaration(self, room_id: str | None) -> frozenset[str] | None:
-        """The tools the room's turns show, kept from one turn to the next
-        (RFC §6.4); ``None`` when no turn of this process declared them."""
-        mem = self._by_room.get(room_id) if room_id else None
-        return mem.declared if mem is not None else None
-
-    def keep_declaration(self, room_id: str | None, names: frozenset[str]) -> None:
-        """Keep *names* as the tools the room's next turns show."""
-        if not room_id:
-            return
-        mem = self._by_room.setdefault(room_id, _RoomMemory())
-        self._by_room.move_to_end(room_id)
-        mem.declared = names
         while len(self._by_room) > _MAX_ROOMS:
             self._by_room.popitem(last=False)
 
