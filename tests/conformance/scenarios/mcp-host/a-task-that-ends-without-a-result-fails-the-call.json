@@ -1,0 +1,689 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-task-that-ends-without-a-result-fails-the-call",
+  "title": "A task that ends failed fails its call with the server's error, one the server cancelled or gives in a shape the protocol does not have fails it too, and a server that answers a request about the task with an error fails it with that error",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-075",
+    "RK-21.2-078"
+  ],
+  "notes": "A task that is over is not cancelled; one that may still run is: after the server's error, and after a status no task has. In order: failed; cancelled; an error from tasks/get, as for a task the server has forgotten; an error from tasks/update; completed without a result; completed with a result that is none of a tool, without content; failed without an error; a status no task has; a task without an id, which cannot be cancelled. Python: tools/_mcp_tasks.py; tests/tools/test_mcp_tasks.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "failed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "error": {
+                "code": -32603,
+                "message": "disk full"
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "mcp_error",
+              "message": "disk full"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "cancelled",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "statusMessage": "stopped by an operator"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "task_cancelled"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "error": {
+              "code": -32602,
+              "message": "Task not found"
+            }
+          },
+          {
+            "method": "tasks/cancel",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "error": {
+              "code": -32602,
+              "message": "Task not found"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "mcp_error",
+              "message": "Task not found"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "sure": true
+          }
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tasks/update",
+            "params": {
+              "taskId": "tâche 7",
+              "inputResponses": {
+                "a": {
+                  "action": "accept",
+                  "content": {
+                    "sure": true
+                  }
+                }
+              }
+            },
+            "error": {
+              "code": -32603,
+              "message": "disk full"
+            }
+          },
+          {
+            "method": "tasks/cancel",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "mcp_error",
+              "message": "disk full"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "task_invalid"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "result": {
+                "structuredContent": {
+                  "pages": 42
+                }
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "task_invalid"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "failed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "error": "disk full"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "task_invalid"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "paused",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/cancel",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "task_invalid"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "status": "working"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "task_invalid"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

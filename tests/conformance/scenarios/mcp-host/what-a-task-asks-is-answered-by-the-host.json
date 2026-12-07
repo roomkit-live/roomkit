@@ -1,0 +1,708 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/what-a-task-asks-is-answered-by-the-host",
+  "title": "A task that asks for input has the host asked as a call is, and the answers go to the server with tasks/update; a question the server repeats is not asked again, and one nobody answers fails the call and cancels the task",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-076",
+    "RK-21.2-078"
+  ],
+  "notes": "The tool is never called again. The second server repeats its first question beside another: the host is asked the other alone, and the server gets its answer alone. The third asks a host that answers nothing; the fourth gets an answer that breaks its form, which is not sent; the fifth asks in a shape the protocol does not have. Python: tools/_mcp_tasks.py; tests/tools/test_mcp_tasks.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "sure": true
+          }
+        },
+        {
+          "action": "decline"
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                },
+                "b": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Really?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tasks/update",
+            "params": {
+              "taskId": "tâche 7",
+              "inputResponses": {
+                "a": {
+                  "action": "accept",
+                  "content": {
+                    "sure": true
+                  }
+                },
+                "b": {
+                  "action": "decline"
+                }
+              }
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "result": {
+                "resultType": "complete",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "done"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "done"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions_json": "[{\"message\":\"Are you sure?\",\"resource\":null,\"schema\":{\"properties\":{\"sure\":{\"type\":\"boolean\"}},\"required\":[\"sure\"],\"type\":\"object\"},\"server\":\"ops\",\"tool\":\"report\",\"url\":null},{\"message\":\"Really?\",\"resource\":null,\"schema\":{\"properties\":{\"sure\":{\"type\":\"boolean\"}},\"required\":[\"sure\"],\"type\":\"object\"},\"server\":\"ops\",\"tool\":\"report\",\"url\":null}]"
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "sure": true
+          }
+        },
+        {
+          "action": "cancel"
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 20
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 20,
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tasks/update",
+            "params": {
+              "taskId": "tâche 7",
+              "inputResponses": {
+                "a": {
+                  "action": "accept",
+                  "content": {
+                    "sure": true
+                  }
+                }
+              }
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 20,
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 20,
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                },
+                "b": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Really?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tasks/update",
+            "params": {
+              "taskId": "tâche 7",
+              "inputResponses": {
+                "b": {
+                  "action": "cancel"
+                }
+              }
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "result": {
+                "resultType": "complete",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "done"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "done"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions_json": "[{\"message\":\"Are you sure?\",\"resource\":null,\"schema\":{\"properties\":{\"sure\":{\"type\":\"boolean\"}},\"required\":[\"sure\"],\"type\":\"object\"},\"server\":\"ops\",\"tool\":\"report\",\"url\":null},{\"message\":\"Really?\",\"resource\":null,\"schema\":{\"properties\":{\"sure\":{\"type\":\"boolean\"}},\"required\":[\"sure\"],\"type\":\"object\"},\"server\":\"ops\",\"tool\":\"report\",\"url\":null}]"
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tasks/cancel",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [
+        {
+          "action": "accept",
+          "content": {
+            "sure": "yes"
+          }
+        }
+      ],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "inputRequests": {
+                "a": {
+                  "method": "elicitation/create",
+                  "params": {
+                    "message": "Are you sure?",
+                    "requestedSchema": {
+                      "type": "object",
+                      "properties": {
+                        "sure": {
+                          "type": "boolean"
+                        }
+                      },
+                      "required": [
+                        "sure"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          {
+            "method": "tasks/cancel",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "answer_refused"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "answers": [],
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "input_required",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/cancel",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete"
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "error": "input_required"
+            },
+            {
+              "result": null
+            }
+          ],
+          "questions": []
+        }
+      }
+    }
+  ]
+}

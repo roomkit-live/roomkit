@@ -1,14 +1,15 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "mcp-host/a-host-declares-the-client-extensions-it-handles",
-  "title": "A provider given client_extensions declares them, as given, in the client's capabilities: in the initialize handshake and on each request of a 2026-07-28 connection; without it the client declares none",
+  "title": "A provider given client_extensions declares them, as given, in the client's capabilities: in the initialize handshake and on each request of a 2026-07-28 connection, where it declares io.modelcontextprotocol/tasks too; without them the client declares that one alone, and none in the handshake",
   "rules": [
     "§21.2"
   ],
   "requirements": [
-    "RK-21.2-059"
+    "RK-21.2-059",
+    "RK-21.2-073"
   ],
-  "notes": "client_extensions is what the peer read in the client's capabilities.extensions: the initialize request's for a server of an earlier revision, the client capabilities each 2026-07-28 request carries in _meta, the server/discover probe included (the same on each) for one of that revision. A host that renders MCP Apps declares io.modelcontextprotocol/ui with its mimeTypes, which a server checks before it offers its tools with a view. Python: tools/mcp.py (the SDK client's extensions, advertise); tests/test_mcp_host_access.py. roomkit-rs: roomkit-mcp.",
+  "notes": "client_extensions is what the peer read in the client's capabilities.extensions: the initialize request's for a server of an earlier revision, the client capabilities each 2026-07-28 request carries in _meta, the server/discover probe included (the same on each) for one of that revision. A provider follows a tool call's task on a 2026-07-28 connection, and declares it there whatever its host gives; settings the host gives for that extension are kept. A host that renders MCP Apps declares io.modelcontextprotocol/ui with its mimeTypes, which a server checks before it offers its tools with a view. Python: tools/mcp.py (the SDK client's extensions, advertise); tests/test_mcp_host_access.py. roomkit-rs: roomkit-mcp.",
   "steps": [
     {
       "call": "mcp_session",
@@ -40,13 +41,7 @@
       ],
       "expect": {
         "result": {
-          "client_extensions": {
-            "io.modelcontextprotocol/ui": {
-              "mimeTypes": [
-                "text/html;profile=mcp-app"
-              ]
-            }
-          }
+          "client_extensions_json": "{\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}"
         }
       },
       "client_extensions": {
@@ -88,13 +83,7 @@
       ],
       "expect": {
         "result": {
-          "client_extensions": {
-            "io.modelcontextprotocol/ui": {
-              "mimeTypes": [
-                "text/html;profile=mcp-app"
-              ]
-            }
-          }
+          "client_extensions_json": "{\"io.modelcontextprotocol/tasks\":{},\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}"
         }
       },
       "client_extensions": {
@@ -135,22 +124,7 @@
       ],
       "expect": {
         "result": {
-          "client_extensions": {
-            "io.modelcontextprotocol/ui": {
-              "mimeTypes": [
-                "text/html;profile=mcp-app"
-              ]
-            },
-            "com.example/audit": {
-              "level": 2,
-              "keys": [
-                "a",
-                null,
-                true
-              ]
-            },
-            "example/x": {}
-          }
+          "client_extensions_json": "{\"com.example/audit\":{\"keys\":[\"a\",null,true],\"level\":2},\"example/x\":{},\"io.modelcontextprotocol/ui\":{\"mimeTypes\":[\"text/html;profile=mcp-app\"]}}"
         }
       },
       "client_extensions": {
@@ -201,7 +175,81 @@
       ],
       "expect": {
         "result": {
-          "client_extensions": {}
+          "client_extensions_json": "{\"io.modelcontextprotocol/tasks\":{}}"
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "peer": {
+        "replies": [
+          {
+            "method": "tools/list",
+            "result": {
+              "tools": [
+                {
+                  "name": "show_board",
+                  "description": "show_board",
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "client_extensions_json": "{}"
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "peer": {
+        "replies": [
+          {
+            "method": "tools/list",
+            "result": {
+              "tools": [
+                {
+                  "name": "show_board",
+                  "description": "show_board",
+                  "inputSchema": {
+                    "type": "object"
+                  }
+                }
+              ]
+            }
+          }
+        ],
+        "era": "2026-07-28"
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "client_extensions_json": "{\"io.modelcontextprotocol/tasks\":{\"x\":1}}"
+        }
+      },
+      "client_extensions": {
+        "io.modelcontextprotocol/tasks": {
+          "x": 1
         }
       }
     }

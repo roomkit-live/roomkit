@@ -1,0 +1,593 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp-host/a-task-a-server-gives-for-a-call-is-followed-to-its-result",
+  "title": "A server of 2026-07-28 that answers a tool call with a task is asked where the task stands until it ends, and the call returns the result it ends with, as one the server gives at once. The result of a server of an earlier revision is its result",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-073",
+    "RK-21.2-074"
+  ],
+  "notes": "The scripted requests are exact: the provider asks with tasks/get and the task's id, never calls the tool again, and cancels nothing once the task is over; the peer checks that Mcp-Name carries the id, whose text HTTP cannot carry as it is. In order: a task at work twice; one given over already, asked for at once though its interval is a minute; a result that says isError; a state first, then the task; a task that answers over SSE, without an interval; one whose interval is given once, kept for the states that give none, a second being past the bound; and a server of an earlier revision, where resultType is one more member of a complete result. Python: tools/_mcp_tasks.py; tests/tools/test_mcp_tasks.py. roomkit-rs: roomkit-mcp.",
+  "steps": [
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {
+                "of": "may"
+              }
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "statusMessage": "half way"
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "result": {
+                "resultType": "complete",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "42 pages"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report",
+          "arguments": {
+            "of": "may"
+          }
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "42 pages"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 60000
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "result": {
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "42 pages"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report",
+          "timeout_ms": 5000
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "42 pages"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "result": {
+                "resultType": "complete",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "no such month"
+                  }
+                ],
+                "isError": true
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "{\"error\": \"no such month\"}"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "input_required",
+              "requestState": "1"
+            }
+          },
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {},
+              "requestState": "1"
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 50,
+              "result": {
+                "resultType": "complete",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "42 pages"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "42 pages"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "framing": "sse",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "result": {
+                "resultType": "complete",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "42 pages"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "42 pages"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "era": "2026-07-28",
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "pollIntervalMs": 1
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "working",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000
+            }
+          },
+          {
+            "method": "tasks/get",
+            "params": {
+              "taskId": "tâche 7"
+            },
+            "result": {
+              "resultType": "complete",
+              "taskId": "tâche 7",
+              "status": "completed",
+              "createdAt": "2026-12-07T10:00:00Z",
+              "lastUpdatedAt": "2026-12-07T10:00:00Z",
+              "ttlMs": 60000,
+              "result": {
+                "resultType": "complete",
+                "content": [
+                  {
+                    "type": "text",
+                    "text": "42 pages"
+                  }
+                ]
+              }
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report",
+          "timeout_ms": 900
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "42 pages"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "mcp_session",
+      "discover": false,
+      "label": "ops",
+      "peer": {
+        "replies": [
+          {
+            "method": "tools/call",
+            "params": {
+              "name": "report",
+              "arguments": {}
+            },
+            "result": {
+              "resultType": "task",
+              "taskId": "tâche 7",
+              "status": "working",
+              "content": [
+                {
+                  "type": "text",
+                  "text": "42 pages"
+                }
+              ]
+            }
+          }
+        ]
+      },
+      "operations": [
+        {
+          "method": "connect"
+        },
+        {
+          "method": "call_tool",
+          "name": "report"
+        },
+        {
+          "method": "close"
+        }
+      ],
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "result": null
+            },
+            {
+              "result": "42 pages"
+            },
+            {
+              "result": null
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
