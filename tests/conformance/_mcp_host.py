@@ -34,6 +34,8 @@ _ERRORS = {
     "The MCP server asks ": "input_required",
     "The MCP server gives no result ": "input_required",
     "The answer to the MCP server's question ": "answer_refused",
+    "The MCP server gives a wrong task ": "task_invalid",
+    "The MCP server cancelled the task ": "task_cancelled",
 }
 """The refusals raised as ``RuntimeError``, by how their message starts."""
 

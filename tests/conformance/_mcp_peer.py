@@ -20,7 +20,14 @@ _PROTOCOL_KEYS = (
 )
 """The ``_meta`` entries every request of a 2026-07-28 connection carries."""
 
-_NAME_BEARING = {"tools/call": "name", "resources/read": "uri", "prompts/get": "name"}
+_NAME_BEARING = {
+    "tools/call": "name",
+    "resources/read": "uri",
+    "prompts/get": "name",
+    "tasks/get": "taskId",
+    "tasks/update": "taskId",
+    "tasks/cancel": "taskId",
+}
 """The requests whose ``Mcp-Name`` header names what they act on, by method:
 the parameter it repeats."""
 

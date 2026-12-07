@@ -7,6 +7,7 @@ import copy
 import functools
 import json
 import logging
+import math
 import os
 import re
 import warnings
@@ -31,6 +32,7 @@ from roomkit.tools._mcp_questions import (
     MCPQuestionHandler,
     Questions,
     Retry,
+    ServerTime,
     Subject,
     input_required,
 )
@@ -40,6 +42,7 @@ from roomkit.tools._mcp_result import (
     handler_result,
     text_body,
 )
+from roomkit.tools._mcp_tasks import TaskGiven, Tasks, task_given
 from roomkit.tools._mcp_wire import (
     RAW_RESULT,
     checked_client_extensions,
@@ -322,6 +325,42 @@ def _wrongly_headed(schema: Any) -> str | None:
     return find_invalid_x_mcp_header(schema) if isinstance(schema, dict) else None
 
 
+@functools.cache
+def _request_types() -> tuple[Any, Any]:
+    """The SDK's type for a request it does not model, and the same for one
+    about a task. Its session reads the type for the headers a method needs: a
+    task's names the task (``Mcp-Name``), any other needs none."""
+    from mcp.types import Request
+
+    class OfATask(Request[dict[str, Any], str]):
+        name_param = "taskId"
+
+    return Request[dict[str, Any], str], OfATask
+
+
+def _host_request(method: str, params: Any) -> Any:
+    """A request of *method*, which the SDK does not model."""
+    plain, of_a_task = _request_types()
+    names_a_task = method.startswith("tasks/") and isinstance((params or {}).get("taskId"), str)
+    return (of_a_task if names_a_task else plain)(method=method, params=params)
+
+
+async def _asked(session: Any, capture: WireCapture, request: Any, meta: Any) -> dict[str, Any]:
+    """The server's own result of *request*, whose ``_meta`` its caller wrote
+    as *meta*."""
+    # Read off the wire: the SDK's ``Result`` keeps only the fields it models,
+    # and checks a method it knows against its schema. It reads an empty result
+    # instead, which a method it knows refuses once the server's own result is
+    # already read.
+    with capture.ticket(_acknowledged, meta) as ticket:
+        try:
+            await session.send_request(request, RAW_RESULT)
+        except ValidationError:
+            if ticket.result is None:
+                raise
+    return host_result(ticket.taken())
+
+
 def _empty_read(_result: dict[str, Any]) -> dict[str, Any]:
     """What the SDK reads in place of a ``resources/read`` result."""
     return {"contents": []} | _ENVELOPE
@@ -330,8 +369,10 @@ def _empty_read(_result: dict[str, Any]) -> dict[str, Any]:
 def _called(result: dict[str, Any]) -> dict[str, Any]:
     """What the SDK reads of a ``tools/call`` result on a 2026-07-28
     connection: the result, or an empty one in place of what the server asks
-    before it gives it."""
-    return {"content": [], "resultType": "complete"} if input_required(result) else result
+    before it gives it, and of the task it gives for it."""
+    if input_required(result) or task_given(result):
+        return {"content": [], "resultType": "complete"}
+    return result
 
 
 _MESSAGE_LIMIT = 4 * 1024 * 1024
@@ -561,6 +602,8 @@ class MCPToolProvider:
         self._server_info: dict[str, Any] = {}
         # When the listing held is stale, for current_tools (RFC §21.2).
         self._freshness = ListingFreshness(modern=False, announces=False, target="")
+        # The tasks the server runs for this connection's calls.
+        self._tasks: Tasks | None = None
         self._relisting = asyncio.Lock()
         self._connected = False
 
@@ -633,7 +676,10 @@ class MCPToolProvider:
                 ["text/html;profile=mcp-app"]}}``, so a server offers its
                 tools with a UI. Declare only what the host handles: the
                 provider sends the declaration and does nothing else for it.
-                ``None`` (the default) declares none.
+                ``None`` (the default) declares none of the host's. The
+                provider declares ``io.modelcontextprotocol/tasks`` itself on
+                a connection of MCP 2026-07-28: it follows the task a server
+                gives for a tool call (:meth:`call_tool_result`).
             question_handler: Answers what a server of MCP 2026-07-28 asks
                 before it gives a tool call's or a resource read's result
                 (its elicitations): an async function taking an
@@ -815,6 +861,7 @@ class MCPToolProvider:
         self._stack = stack
         self._session = session
         self._capture = capture
+        self._tasks = Tasks(functools.partial(self._ask_of_a_task, session, capture))
         self._keep_handshake(init)
         self._connected = True
         logger.info(
@@ -1053,6 +1100,9 @@ class MCPToolProvider:
     ) -> None:
         self._connected = False
         try:
+            # First: the server is told on the connection that closes.
+            if self._tasks is not None:
+                await self._tasks.close()
             await self._freshness.close()
         finally:
             # Closed whatever the stream's end raises: a cancelled caller's
@@ -1228,20 +1278,25 @@ class MCPToolProvider:
             result = ticket.taken()
             return (self._modern and input_required(result)) or resource_result(result)
 
-        return await self._settled(read, Subject(resource=sent), timeout)
+        return await self._settled(read, Subject(resource=sent), ServerTime(timeout))
 
     async def _settled[T](
         self,
         send: Callable[[Retry], Coroutine[Any, Any, T | InputRequired]],
         subject: Subject,
-        timeout: float | None,
+        time: ServerTime,
     ) -> T:
         """The result of the request *send* makes for *subject*, made again as
         long as the server asks something first (:class:`Questions`), each
         time within :meth:`_within`."""
-        return await Questions(self._named, self._question_handler).settled(
-            lambda retry, left: self._within(send(retry), left), subject, timeout
+        return await self._questions.settled(
+            lambda retry, left: self._within(send(retry), left), subject, time
         )
+
+    @property
+    def _questions(self) -> Questions:
+        """Who asks, and who answers."""
+        return Questions(self._named, self._question_handler)
 
     @property
     def server_extensions(self) -> dict[str, dict[str, Any]]:
@@ -1298,26 +1353,9 @@ class MCPToolProvider:
             TimeoutError: No answer within *timeout* seconds.
         """
         capture = self._wire()
-        from mcp.types import Request
-
-        # The SDK's own request type: its session reads the class for the
-        # headers a method needs, and a method it does not model needs none.
-        request = Request[dict[str, Any], str](method=method, params=host_params(params))
-
-        async def send() -> dict[str, Any]:
-            # Read off the wire: the SDK's ``Result`` keeps only the fields it
-            # models, and checks a method it knows against its schema. It
-            # reads an empty result instead, which a method it knows refuses
-            # once the server's own result is already read.
-            with capture.ticket(_acknowledged, (params or {}).get("_meta")) as ticket:
-                try:
-                    await self._session.send_request(request, RAW_RESULT)
-                except ValidationError:
-                    if ticket.result is None:
-                        raise
-            return host_result(ticket.taken())
-
-        return await self._within(send(), timeout)
+        sent = _host_request(method, host_params(params))
+        meta = (params or {}).get("_meta")
+        return await self._within(_asked(self._session, capture, sent, meta), timeout)
 
     async def call_tool_result(
         self,
@@ -1352,7 +1390,26 @@ class MCPToolProvider:
         handler's. ``RuntimeError`` when the provider has no handler, when the
         server asks for anything but a form or a page, asks on after the
         tenth time, or when a form's answer breaks its schema: it is not sent.
+
+        Such a server may also give a task for the call: the call goes on until
+        the task ends, the server asked where it stands at the interval it
+        gives, and returns the result the task ends with. *timeout* covers it:
+        give more to a tool that takes long. A question of the task goes to
+        ``question_handler`` too. ``MCPError`` when the task failed,
+        ``RuntimeError`` when the server cancelled it. A call that ends before
+        its task (*timeout*, a cancelled caller, a question not answered) has
+        the server told to cancel it.
         """
+        result = await self._called_tool(name, arguments, ServerTime(timeout))
+        if not result.is_error:
+            if (schema := self._output_schemas.get(name)) is not None:
+                await self._check_structured_content(name, schema, result)
+            _publish_structured_content(result)
+        return result
+
+    async def _called_tool(self, name: str, arguments: dict[str, Any], time: ServerTime) -> Any:
+        """What the server answers at last to a call of *name*: what it asks
+        first answered, the task it gives followed to its end."""
         self._ensure_connected()
         from mcp.types import CallToolRequest, CallToolRequestParams, CallToolResult
 
@@ -1371,14 +1428,24 @@ class MCPToolProvider:
                 return await sent
             with self._wire().ticket(_called) as ticket:
                 result = await sent
-            return input_required(ticket.taken()) or result
+            taken = ticket.taken()
+            return input_required(taken) or task_given(taken) or result
 
-        result = await self._settled(call, Subject(tool=name), timeout)
-        if not result.is_error:
-            if (schema := self._output_schemas.get(name)) is not None:
-                await self._check_structured_content(name, schema, result)
-            _publish_structured_content(result)
-        return result
+        subject, tasks = Subject(tool=name), self._tasks
+        answered = await self._settled(call, subject, time)
+        if tasks is None or not isinstance(answered, TaskGiven):
+            return answered
+        return await tasks.ended(answered, self._questions, subject, time)
+
+    async def _ask_of_a_task(
+        self, session: Any, capture: WireCapture, method: str, params: dict[str, Any], time: float
+    ) -> dict[str, Any]:
+        """The server's answer to *method*, a request about a task it runs for
+        a call of *session*, within *time* seconds."""
+        if method != "tasks/cancel":  # Sent while the provider closes, too.
+            self._ensure_connected()
+        sent = _host_request(method, params)
+        return await self._within(_asked(session, capture, sent, None), time)
 
     async def call_tool(
         self,
@@ -1491,7 +1558,9 @@ class MCPToolProvider:
                 raise UnservedToolCallError(f"tool {name!r} is not served here")
             if server is None and self._label is not None and not self._admitted_here(lookup):
                 raise UnservedToolCallError(f"tool {name!r} is refused on this server")
-            result = await self.call_tool_result(lookup, arguments, timeout=_DEFAULT_CALL_TIMEOUT)
+            # No bound of its own: the channel's for this tool is the one the
+            # host sets, shorter or longer (RFC §21.6).
+            result = await self.call_tool_result(lookup, arguments, timeout=math.inf)
             if result.is_error:
                 # The tool ran and failed (MCP ``isError``); say so instead of
                 # returning a body the loop would have to recognise, and keep

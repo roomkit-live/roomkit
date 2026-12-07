@@ -22,10 +22,12 @@ as the kit's telemetry names it to another process, unless the caller wrote
 a trace context of its own, which goes whole instead (RK-21.2-057). roomkit-rs
 does the same (``roomkit-mcp``'s ``trace.rs``).
 
-On a connection whose host answers the server's questions, each request of MCP
-2026-07-28 declares it: the ``elicitation`` capability goes beside those the
-SDK writes in the request's ``_meta``. A client of an earlier revision
-declares its capabilities in the handshake, where nothing is added.
+Each request of MCP 2026-07-28 declares what RoomKit does beside what the SDK
+writes in the request's ``_meta``: that it follows a tool call's task (the
+extension ``io.modelcontextprotocol/tasks``) and, on a connection whose host
+answers the server's questions, that it does (the ``elicitation`` capability).
+A client of an earlier revision declares its capabilities in the handshake,
+where nothing is added.
 
 On a connection that bounds its messages (stdio, whose SDK reader bounds no
 line), a message the transport read past the bound never reaches the session:
@@ -46,6 +48,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 from roomkit.telemetry.context import current_telemetry, get_current_span
+from roomkit.tools._mcp_tasks import TASKS_EXTENSION
 
 logger = logging.getLogger("roomkit.tools.mcp")
 
@@ -202,7 +205,7 @@ class WireCapture:
     def _outgoing(self, item: Any) -> Any:
         """*item* as it goes out: the SDK's trace keys taken out, the
         caller's own put back, or the kit's when the connection propagates
-        the trace context; what the client answers declared; and a request
+        the trace context; what the client does declared; and a request
         made under a ticket bound to it.
         Runs in the task that writes *item*: the caller's, for a request."""
         ticket = _TICKET.get()
@@ -228,15 +231,14 @@ class WireCapture:
     def _rewritten(self, item: Any, message: Any, trace: dict[str, Any]) -> Any:
         """*item* with *trace* as its message's whole trace context: one W3C
         context, never the caller's traceparent with the host's tracestate;
-        and, where it declares what its client does, the questions its host
-        answers among it."""
+        and, where it declares what its client does, the whole of it."""
         params = message.params if isinstance(message.params, dict) else {}
         meta = params.get("_meta")
         meta = meta if isinstance(meta, dict) else {}
         kept = {key: value for key, value in meta.items() if key not in _TRACE_KEYS} | trace
         declared = kept.get(_CAPABILITIES_KEY)
-        if self._answers_questions and isinstance(declared, dict):
-            kept[_CAPABILITIES_KEY] = {"elicitation": _ELICITATION} | declared
+        if isinstance(declared, dict):
+            kept[_CAPABILITIES_KEY] = self._declaring(declared)
         if kept == meta:
             return item
         rest = {key: value for key, value in params.items() if key != "_meta"}
@@ -245,6 +247,13 @@ class WireCapture:
         # No params at all rather than an empty or null one (RK-21.2-046).
         rewritten = type(message)(**fields, **({"params": params} if params else {}))
         return self._message(message=rewritten, metadata=item.metadata)
+
+    def _declaring(self, capabilities: dict[str, Any]) -> dict[str, Any]:
+        """*capabilities* with what RoomKit does for every host, an extension
+        the host declares itself kept as it gives it."""
+        own = {"elicitation": _ELICITATION} if self._answers_questions else {}
+        extensions = {TASKS_EXTENSION: {}} | (capabilities.get("extensions") or {})
+        return own | capabilities | {"extensions": extensions}
 
     def _incoming(self, item: Any) -> Any:
         """*item* as the session reads it, or ``None`` for a message it never

@@ -14,18 +14,11 @@ from typing import Any
 
 import pytest
 from tests.conformance._mcp_peer import MCPPeer
+from tests.tools.mcp_agent_turn import agent_turn
 
-from roomkit import (
-    AIChannel,
-    ChannelCategory,
-    InboundMessage,
-    RoomKit,
-    TextContent,
-    WebSocketChannel,
-)
-from roomkit.providers.ai import AIResponse, AITool, AIToolCall, MockAIProvider
+from roomkit.providers.ai import AITool
 from roomkit.tools import MCPAnswer, MCPQuestion, MCPToolProvider, current_tool_call
-from roomkit.tools._mcp_questions import InputRequired, Questions, Retry, Subject
+from roomkit.tools._mcp_questions import InputRequired, Questions, Retry, ServerTime, Subject
 
 _ORDERS_SERVER = Path(__file__).parents[2] / "examples" / "mcp_servers" / "orders_server.py"
 _FORM = {"type": "object", "properties": {"pin": {"type": "integer"}}, "required": ["pin"]}
@@ -277,7 +270,7 @@ async def test_the_request_made_after_an_answer_has_the_whole_bound() -> None:
         return InputRequired({"0": _question()}, None)
 
     questions = Questions("bank", _answering(MCPAnswer.decline()))
-    assert await questions.settled(send, Subject(tool="pay"), 10) == "paid"
+    assert await questions.settled(send, Subject(tool="pay"), ServerTime(10)) == "paid"
     assert lefts == pytest.approx([10, 10], abs=0.04)
 
 
@@ -297,29 +290,6 @@ async def test_requests_made_again_for_a_state_share_one_bound() -> None:
             await mcp.call_tool("pay", {}, timeout=0.25)
 
 
-async def _agent_turn(tool: str, arguments: dict[str, Any], **channel: Any) -> list[Any]:
-    """The requests of a model that calls *tool* once, in the room ``room``."""
-    tool_call = AIToolCall(id="1", name=tool, arguments=arguments)
-    model = MockAIProvider(
-        ai_responses=[
-            AIResponse(content="", finish_reason="tool_calls", tool_calls=[tool_call]),
-            AIResponse(content="Done.", finish_reason="stop"),
-        ]
-    )
-    kit = RoomKit()
-    kit.register_channel(AIChannel("support", provider=model, **channel))
-    kit.register_channel(WebSocketChannel("customer"))
-    await kit.create_room(room_id="room")
-    await kit.attach_channel("room", "customer")
-    await kit.attach_channel("room", "support", category=ChannelCategory.INTELLIGENCE)
-    content = TextContent(body="Please")
-    await kit.process_inbound(
-        InboundMessage(channel_id="customer", sender_id="ana", content=content)
-    )
-    await kit.close()
-    return model.calls
-
-
 async def test_an_agent_s_tool_call_asks_the_person_of_its_room() -> None:
     """The whole way, with a server of the MCP SDK: the model calls, the server
     asks, the host answers in the call's context, the model reads the result."""
@@ -333,7 +303,7 @@ async def test_an_agent_s_tool_call_asks_the_person_of_its_room() -> None:
     async with MCPToolProvider.from_command(
         sys.executable, [str(_ORDERS_SERVER)], question_handler=handler
     ) as mcp:
-        calls = await _agent_turn("cancel_order", {"order": "A-1"}, tools=[mcp])
+        calls = await agent_turn("cancel_order", {"order": "A-1"}, tools=[mcp])
     [(room, question)] = asked
     assert (room, question.server, question.tool) == ("room", sys.executable, "cancel_order")
     assert question.message == "Why do you cancel order A-1?"
@@ -352,7 +322,7 @@ async def test_the_channel_s_bound_on_a_tool_covers_the_person_s_time() -> None:
         raise AssertionError("never answered")
 
     async with _asking(_asks(_question()), handler) as mcp:
-        turn = _agent_turn(
+        turn = agent_turn(
             "pay",
             {},
             tools=[AITool(name="pay", description="Pay.")],

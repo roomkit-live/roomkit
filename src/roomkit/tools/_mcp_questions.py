@@ -136,6 +136,23 @@ def input_required(result: Mapping[str, Any]) -> InputRequired | None:
     return InputRequired(result.get("inputRequests"), result.get("requestState"))
 
 
+class ServerTime:
+    """The seconds a server has for what is asked of it (``None``: no bound),
+    the whole of them again each time the host answered a question of its."""
+
+    def __init__(self, seconds: float | None) -> None:
+        self._seconds = math.inf if seconds is None else seconds
+        self._now = asyncio.get_running_loop().time
+        self._end = self._now() + self._seconds
+
+    @property
+    def left(self) -> float:
+        return self._end - self._now()
+
+    def restart(self) -> None:
+        self._end = self._now() + self._seconds
+
+
 class Questions:
     """Makes a request again as long as its server asks, the host answering."""
 
@@ -147,43 +164,41 @@ class Questions:
         self,
         send: Callable[[Retry, float], Awaitable[T | InputRequired]],
         subject: Subject,
-        timeout: float | None,
+        time: ServerTime,
     ) -> T:
         """What the server answers at last to the request *send* makes.
 
         *send* takes what the request carries besides, and the seconds it has:
-        *timeout* (``None``: no bound) for all the requests the server asks
-        nothing between. The time the host takes to answer is not counted, and
-        the next request has the whole *timeout* again.
+        those of *time* for all the requests the server asks nothing between.
+        The time the host takes to answer is not counted, and the next request
+        has the whole of them again.
 
         Raises:
             RuntimeError: The server asks what the host does not answer,
                 without end, or wrongly; or the answer breaks its form.
         """
-        now = asyncio.get_running_loop().time
-        bound = math.inf if timeout is None else timeout
-        deadline = now() + bound
-        answered = await send(Retry(), bound)
+        answered = await send(Retry(), time.left)
         pause = _PAUSE
         for _ in range(MAX_RETRIES):
             if not isinstance(answered, InputRequired):
                 return answered
             requests, state = _read(answered, subject)
             if requests:
-                retry = Retry(await self._answers(requests, subject), state)
-                deadline, pause = now() + bound, _PAUSE
+                retry = Retry(await self.answers(requests, subject), state)
+                time.restart()
+                pause = _PAUSE
             else:
                 retry = Retry(state=state)
-                await asyncio.sleep(max(0, min(pause, deadline - now())))
+                await asyncio.sleep(max(0, min(pause, time.left)))
                 pause = min(pause * 2, _PAUSE_LIMIT)
-            answered = await send(retry, deadline - now())
+            answered = await send(retry, time.left)
         if isinstance(answered, InputRequired):
             raise RuntimeError(
                 f"The MCP server gives no result for {subject} after {MAX_RETRIES} retries"
             )
         return answered
 
-    async def _answers(self, requests: dict[str, Any], subject: Subject) -> dict[str, Any]:
+    async def answers(self, requests: dict[str, Any], subject: Subject) -> dict[str, Any]:
         """The host's answers to *requests*, asked one at a time. Each is read
         before the first is asked: nobody answers for a call that fails."""
         if self._handler is None:
@@ -203,7 +218,7 @@ class Questions:
         """*request* as the host is asked it, with its form's schema as read."""
         method = request.get("method") if isinstance(request, dict) else None
         if not isinstance(method, str):
-            raise _asked_wrongly(subject, "a request has no method")
+            raise asked_wrongly(subject, "a request has no method")
         if method != "elicitation/create":
             raise RuntimeError(
                 f"The MCP server asks for {method[:_SHOWN]} to answer {subject}, "
@@ -212,20 +227,20 @@ class Questions:
         params = request.get("params")
         message = params.get("message") if isinstance(params, dict) else None
         if not isinstance(message, str):
-            raise _asked_wrongly(subject, "a question has no message")
+            raise asked_wrongly(subject, "a question has no message")
         question = MCPQuestion(self._server, message, subject.tool, subject.resource)
         mode = params.get("mode", "form")
         if mode == "url":
             url = web_page(params.get("url"))
             if url is None:
-                raise _asked_wrongly(subject, "a page to open has no http or https URL")
+                raise asked_wrongly(subject, "a page to open has no http or https URL")
             return replace(question, url=url), None
         schema = params.get("requestedSchema")
         if mode != "form" or not isinstance(schema, dict):
-            raise _asked_wrongly(subject, "a question is neither a form nor a page")
+            raise asked_wrongly(subject, "a question is neither a form nor a page")
         form = await off_loop(read_schema, subject.name, schema)
         if form.invalid is not None:
-            raise _asked_wrongly(subject, f"a form's schema is invalid: {form.invalid}")
+            raise asked_wrongly(subject, f"a form's schema is invalid: {form.invalid}")
         # A copy: the host's changes do not reach what the answer is checked with.
         return replace(question, schema=copy.deepcopy(schema)), form
 
@@ -235,11 +250,11 @@ def _read(asked: InputRequired, subject: Subject) -> tuple[dict[str, Any], str |
     came: one of the two at least."""
     requests = {} if asked.requests is None else asked.requests
     if not isinstance(requests, dict):
-        raise _asked_wrongly(subject, "inputRequests is no object")
+        raise asked_wrongly(subject, "inputRequests is no object")
     if asked.state is not None and not isinstance(asked.state, str):
-        raise _asked_wrongly(subject, "requestState is no string")
+        raise asked_wrongly(subject, "requestState is no string")
     if not requests and asked.state is None:
-        raise _asked_wrongly(subject, "it holds neither inputRequests nor requestState")
+        raise asked_wrongly(subject, "it holds neither inputRequests nor requestState")
     return requests, asked.state
 
 
@@ -274,7 +289,7 @@ async def _check_form(content: dict[str, Any], form: SchemaReading, subject: Sub
                 subject,
                 f"field {field} is neither a text, a number, a boolean nor a list of texts",
             )
-    words = str(_asked_wrongly(subject, "a form's schema is invalid"))
+    words = str(asked_wrongly(subject, "a form's schema is invalid"))
     error = await off_loop(first_error, content, form, words, "answer", private=True)
     if error is not None:
         raise _not_sent(
@@ -303,7 +318,8 @@ def _fills_in(value: Any) -> bool:
     return value is None or isinstance(value, str | int)
 
 
-def _asked_wrongly(subject: Subject, why: str) -> RuntimeError:
+def asked_wrongly(subject: Subject, why: str) -> RuntimeError:
+    """What a call fails with when its server asks in a shape MCP has not."""
     return RuntimeError(f"The MCP server asks wrongly for input to answer {subject}: {why}")
 
 
