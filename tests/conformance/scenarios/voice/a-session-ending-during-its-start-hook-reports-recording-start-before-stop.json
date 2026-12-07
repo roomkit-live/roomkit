@@ -1,0 +1,187 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-session-ending-during-its-start-hook-reports-recording-start-before-stop",
+  "title": "A session ending inside its recording-start announcement finalizes immediately and publishes start before stop",
+  "rules": [
+    "§8.2",
+    "§12.3.7",
+    "§17.6"
+  ],
+  "requirements": [
+    "RK-8.2-047",
+    "RK-8.2-048",
+    "RK-12.3.7-023",
+    "RK-12.3.7-026"
+  ],
+  "notes": "The stop hook witnesses finalization while consent is held. The two framework event handlers write the notification order into the room timeline. No audio is submitted.",
+  "requires_features": [
+    "voice_session_recording"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "witness"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "consent",
+        "trigger": "on_recording_started",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "consent"
+          }
+        ]
+      },
+      {
+        "name": "stop",
+        "trigger": "on_recording_stopped",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "finalized"
+          }
+        ]
+      }
+    ],
+    "channels": [
+      {
+        "id": "witness",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "recording_started",
+        "reactions": [
+          {
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "witness",
+                "content": {
+                  "type": "text",
+                  "body": "started"
+                },
+                "as": "started"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "event": "recording_stopped",
+        "reactions": [
+          {
+            "do": [
+              {
+                "call": "send_event",
+                "room_id": "$room",
+                "channel_id": "witness",
+                "content": {
+                  "type": "text",
+                  "body": "stopped"
+                },
+                "as": "stopped"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "s-alice"
+      },
+      "recorder": {}
+    },
+    {
+      "wait_for": "consent"
+    },
+    {
+      "call": "voice.leave",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "background": true,
+      "as": "leaving"
+    },
+    {
+      "wait_for": "finalized"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "recorder"
+      ],
+      "calls": [
+        "stop",
+        "tap_inbound",
+        "tap_outbound"
+      ],
+      "expect": {
+        "result": {
+          "stages": [
+            {
+              "stage": "recorder",
+              "call": "stop",
+              "stream": "s-alice"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "open": "finalized"
+    },
+    {
+      "open": "consent"
+    },
+    {
+      "await": "leaving"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "source": {
+            "channel_id": "witness"
+          },
+          "content": {
+            "type": "text",
+            "body": "started"
+          }
+        },
+        {
+          "source": {
+            "channel_id": "witness"
+          },
+          "content": {
+            "type": "text",
+            "body": "stopped"
+          }
+        }
+      ]
+    }
+  }
+}
