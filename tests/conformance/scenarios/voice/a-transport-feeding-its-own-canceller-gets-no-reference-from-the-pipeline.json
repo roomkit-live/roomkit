@@ -14,7 +14,7 @@
     "RK-A.10-016"
   ],
   "requires_features": [
-    "voice"
+    "voice_pipeline_aec"
   ],
   "setup": {
     "rooms": [
