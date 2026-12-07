@@ -1,0 +1,2087 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-of-a-recursive-closed-model-checks-a-nested-result",
+  "title": "A result of a recursive closed model is checked at every level it nests, its cost not multiplied by each",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-063"
+  ],
+  "notes": "Python: tools/_mcp_check_verdicts.py and tools/_mcp_check_unevaluated.py; roomkit-rs: its engine (RMK-2614). node extends base with an allOf and closes it with unevaluatedProperties: false; base holds nodes. At each node the closing gathers what base evaluated. An engine that applies base again there, with every node the value holds, doubles a check with each level the result nests: 400 785 steps for `a_closed_tree` (127 nodes: seven levels, two children each) where a check may spend 208 500. `a_closed_chain` nests 21 nodes one in the other, `a_closed_chain_closed_first` writes unevaluatedProperties before the allOf, `closed_directories` nests through additionalProperties. `a_closed_chain_breaking_its_deepest_node` adds a member to the last node, which the closing refuses. `a_closed_union_of_closed_variants` multiplies in breadth instead: 30 closed variants over a base composed of 12 objects, the union closed too. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_closed_tree",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_closed_chain",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_closed_chain_of_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_closed_chain_closed_first",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_closed_chain_breaking_its_deepest_node",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "closed_directories",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "a_closed_union_of_closed_variants",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_closed_tree",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "children": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/node"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "children": [
+                    {
+                      "id": 1,
+                      "children": [
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    },
+                    {
+                      "id": 1,
+                      "children": [
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        },
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            },
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                },
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    },
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1
+                                        },
+                                        {
+                                          "id": 1
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a_closed_chain",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "children": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/node"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "children": [
+                    {
+                      "id": 1,
+                      "children": [
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1,
+                                          "children": [
+                                            {
+                                              "id": 1,
+                                              "children": [
+                                                {
+                                                  "id": 1,
+                                                  "children": [
+                                                    {
+                                                      "id": 1,
+                                                      "children": [
+                                                        {
+                                                          "id": 1,
+                                                          "children": [
+                                                            {
+                                                              "id": 1,
+                                                              "children": [
+                                                                {
+                                                                  "id": 1,
+                                                                  "children": [
+                                                                    {
+                                                                      "id": 1,
+                                                                      "children": [
+                                                                        {
+                                                                          "id": 1,
+                                                                          "children": [
+                                                                            {
+                                                                              "id": 1,
+                                                                              "children": [
+                                                                                {
+                                                                                  "id": 1,
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "id": 1,
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "id": 1,
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "id": 1,
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "id": 1
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a_closed_chain_of_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$defs": {
+                    "node": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "children": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/node"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "children": [
+                    {
+                      "id": 1,
+                      "children": [
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1,
+                                          "children": [
+                                            {
+                                              "id": 1,
+                                              "children": [
+                                                {
+                                                  "id": 1,
+                                                  "children": [
+                                                    {
+                                                      "id": 1,
+                                                      "children": [
+                                                        {
+                                                          "id": 1,
+                                                          "children": [
+                                                            {
+                                                              "id": 1,
+                                                              "children": [
+                                                                {
+                                                                  "id": 1,
+                                                                  "children": [
+                                                                    {
+                                                                      "id": 1,
+                                                                      "children": [
+                                                                        {
+                                                                          "id": 1,
+                                                                          "children": [
+                                                                            {
+                                                                              "id": 1,
+                                                                              "children": [
+                                                                                {
+                                                                                  "id": 1,
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "id": 1,
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "id": 1,
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "id": 1,
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "id": 1
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a_closed_chain_closed_first",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "unevaluatedProperties": false,
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ]
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "children": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/node"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "children": [
+                    {
+                      "id": 1,
+                      "children": [
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1,
+                                          "children": [
+                                            {
+                                              "id": 1,
+                                              "children": [
+                                                {
+                                                  "id": 1,
+                                                  "children": [
+                                                    {
+                                                      "id": 1,
+                                                      "children": [
+                                                        {
+                                                          "id": 1,
+                                                          "children": [
+                                                            {
+                                                              "id": 1,
+                                                              "children": [
+                                                                {
+                                                                  "id": 1,
+                                                                  "children": [
+                                                                    {
+                                                                      "id": 1,
+                                                                      "children": [
+                                                                        {
+                                                                          "id": 1,
+                                                                          "children": [
+                                                                            {
+                                                                              "id": 1,
+                                                                              "children": [
+                                                                                {
+                                                                                  "id": 1,
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "id": 1,
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "id": 1,
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "id": 1,
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "id": 1
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a_closed_chain_breaking_its_deepest_node",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "id": {
+                          "type": "integer"
+                        },
+                        "children": {
+                          "type": "array",
+                          "items": {
+                            "$ref": "#/$defs/node"
+                          }
+                        }
+                      },
+                      "required": [
+                        "id"
+                      ]
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "children": [
+                    {
+                      "id": 1,
+                      "children": [
+                        {
+                          "id": 1,
+                          "children": [
+                            {
+                              "id": 1,
+                              "children": [
+                                {
+                                  "id": 1,
+                                  "children": [
+                                    {
+                                      "id": 1,
+                                      "children": [
+                                        {
+                                          "id": 1,
+                                          "children": [
+                                            {
+                                              "id": 1,
+                                              "children": [
+                                                {
+                                                  "id": 1,
+                                                  "children": [
+                                                    {
+                                                      "id": 1,
+                                                      "children": [
+                                                        {
+                                                          "id": 1,
+                                                          "children": [
+                                                            {
+                                                              "id": 1,
+                                                              "children": [
+                                                                {
+                                                                  "id": 1,
+                                                                  "children": [
+                                                                    {
+                                                                      "id": 1,
+                                                                      "children": [
+                                                                        {
+                                                                          "id": 1,
+                                                                          "children": [
+                                                                            {
+                                                                              "id": 1,
+                                                                              "children": [
+                                                                                {
+                                                                                  "id": 1,
+                                                                                  "children": [
+                                                                                    {
+                                                                                      "id": 1,
+                                                                                      "children": [
+                                                                                        {
+                                                                                          "id": 1,
+                                                                                          "children": [
+                                                                                            {
+                                                                                              "id": 1,
+                                                                                              "children": [
+                                                                                                {
+                                                                                                  "id": 1,
+                                                                                                  "extra": 1
+                                                                                                }
+                                                                                              ]
+                                                                                            }
+                                                                                          ]
+                                                                                        }
+                                                                                      ]
+                                                                                    }
+                                                                                  ]
+                                                                                }
+                                                                              ]
+                                                                            }
+                                                                          ]
+                                                                        }
+                                                                      ]
+                                                                    }
+                                                                  ]
+                                                                }
+                                                              ]
+                                                            }
+                                                          ]
+                                                        }
+                                                      ]
+                                                    }
+                                                  ]
+                                                }
+                                              ]
+                                            }
+                                          ]
+                                        }
+                                      ]
+                                    }
+                                  ]
+                                }
+                              ]
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "closed_directories",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "dir": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/entries"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "entries": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/$defs/dir"
+                      }
+                    }
+                  },
+                  "$ref": "#/$defs/dir"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": {
+                    "a": {
+                      "a": {
+                        "a": {
+                          "a": {
+                            "a": {
+                              "a": {
+                                "a": {
+                                  "a": {
+                                    "a": {
+                                      "a": {
+                                        "a": {
+                                          "a": {
+                                            "a": {
+                                              "a": {
+                                                "a": {
+                                                  "a": {
+                                                    "a": {
+                                                      "a": {
+                                                        "a": {}
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "a_closed_union_of_closed_variants",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "m0a": {
+                      "type": "object",
+                      "properties": {
+                        "m0a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m0b": {
+                      "type": "object",
+                      "properties": {
+                        "m0b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m0": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m0a"
+                        },
+                        {
+                          "$ref": "#/$defs/m0b"
+                        }
+                      ]
+                    },
+                    "m1a": {
+                      "type": "object",
+                      "properties": {
+                        "m1a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m1b": {
+                      "type": "object",
+                      "properties": {
+                        "m1b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m1a"
+                        },
+                        {
+                          "$ref": "#/$defs/m1b"
+                        }
+                      ]
+                    },
+                    "m2a": {
+                      "type": "object",
+                      "properties": {
+                        "m2a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m2b": {
+                      "type": "object",
+                      "properties": {
+                        "m2b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m2a"
+                        },
+                        {
+                          "$ref": "#/$defs/m2b"
+                        }
+                      ]
+                    },
+                    "m3a": {
+                      "type": "object",
+                      "properties": {
+                        "m3a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m3b": {
+                      "type": "object",
+                      "properties": {
+                        "m3b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m3a"
+                        },
+                        {
+                          "$ref": "#/$defs/m3b"
+                        }
+                      ]
+                    },
+                    "m4a": {
+                      "type": "object",
+                      "properties": {
+                        "m4a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m4b": {
+                      "type": "object",
+                      "properties": {
+                        "m4b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m4a"
+                        },
+                        {
+                          "$ref": "#/$defs/m4b"
+                        }
+                      ]
+                    },
+                    "m5a": {
+                      "type": "object",
+                      "properties": {
+                        "m5a": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m5b": {
+                      "type": "object",
+                      "properties": {
+                        "m5b": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "m5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m5a"
+                        },
+                        {
+                          "$ref": "#/$defs/m5b"
+                        }
+                      ]
+                    },
+                    "base": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/m0"
+                        },
+                        {
+                          "$ref": "#/$defs/m1"
+                        },
+                        {
+                          "$ref": "#/$defs/m2"
+                        },
+                        {
+                          "$ref": "#/$defs/m3"
+                        },
+                        {
+                          "$ref": "#/$defs/m4"
+                        },
+                        {
+                          "$ref": "#/$defs/m5"
+                        }
+                      ]
+                    },
+                    "v0": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k0"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v1": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k1"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v2": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k2"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v3": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k3"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v4": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k4"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v5": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k5"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v6": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k6"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v7": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k7"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v8": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k8"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v9": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k9"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v10": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k10"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v11": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k11"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v12": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k12"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v13": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k13"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v14": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k14"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v15": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k15"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v16": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k16"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v17": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k17"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v18": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k18"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v19": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k19"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v20": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k20"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v21": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k21"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v22": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k22"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v23": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k23"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v24": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k24"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v25": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k25"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v26": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k26"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v27": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k27"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v28": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k28"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "v29": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "properties": {
+                        "kind": {
+                          "const": "k29"
+                        }
+                      },
+                      "required": [
+                        "kind"
+                      ],
+                      "unevaluatedProperties": false
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "$ref": "#/$defs/v0"
+                    },
+                    {
+                      "$ref": "#/$defs/v1"
+                    },
+                    {
+                      "$ref": "#/$defs/v2"
+                    },
+                    {
+                      "$ref": "#/$defs/v3"
+                    },
+                    {
+                      "$ref": "#/$defs/v4"
+                    },
+                    {
+                      "$ref": "#/$defs/v5"
+                    },
+                    {
+                      "$ref": "#/$defs/v6"
+                    },
+                    {
+                      "$ref": "#/$defs/v7"
+                    },
+                    {
+                      "$ref": "#/$defs/v8"
+                    },
+                    {
+                      "$ref": "#/$defs/v9"
+                    },
+                    {
+                      "$ref": "#/$defs/v10"
+                    },
+                    {
+                      "$ref": "#/$defs/v11"
+                    },
+                    {
+                      "$ref": "#/$defs/v12"
+                    },
+                    {
+                      "$ref": "#/$defs/v13"
+                    },
+                    {
+                      "$ref": "#/$defs/v14"
+                    },
+                    {
+                      "$ref": "#/$defs/v15"
+                    },
+                    {
+                      "$ref": "#/$defs/v16"
+                    },
+                    {
+                      "$ref": "#/$defs/v17"
+                    },
+                    {
+                      "$ref": "#/$defs/v18"
+                    },
+                    {
+                      "$ref": "#/$defs/v19"
+                    },
+                    {
+                      "$ref": "#/$defs/v20"
+                    },
+                    {
+                      "$ref": "#/$defs/v21"
+                    },
+                    {
+                      "$ref": "#/$defs/v22"
+                    },
+                    {
+                      "$ref": "#/$defs/v23"
+                    },
+                    {
+                      "$ref": "#/$defs/v24"
+                    },
+                    {
+                      "$ref": "#/$defs/v25"
+                    },
+                    {
+                      "$ref": "#/$defs/v26"
+                    },
+                    {
+                      "$ref": "#/$defs/v27"
+                    },
+                    {
+                      "$ref": "#/$defs/v28"
+                    },
+                    {
+                      "$ref": "#/$defs/v29"
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "m0a": "a",
+                  "kind": "k29"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_closed_tree",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_closed_chain",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_closed_chain_of_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_closed_chain_closed_first",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_closed_chain_breaking_its_deepest_node",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "closed_directories",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "a_closed_union_of_closed_variants",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

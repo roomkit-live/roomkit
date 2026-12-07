@@ -1,0 +1,1210 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-dynamic-reference-lands-through-the-resources-around-it",
+  "title": "A dynamic reference lands in the outermost resource applied around it, one its own is embedded in included, and what it lands on resolves its references there",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_check_landing.py and tools/_mcp_output_schema.py, where referencing left the references of what a $dynamicRef lands on in the resource writing it, and jsonschema left out of the dynamic scope the resource around a subschema with its own $id; roomkit-rs: its engine (RMK-2608, RMK-2617). In `a_page_of_users*`, the generic form 2020-12 was written for, page types its items with $dynamicRef '#item'; users reaches page by $ref and declares item too, with a $ref to its own user: each item is a user. In `a_landing_*`, the root's n and the resource inner, which writes the $dynamicRef, each have a '#/$defs/k': n reads the root's, in a check and in what unevaluatedProperties: false gathers. In `an_embedded_resource_*`, the subschema own, with its own $id, declares an n that takes anything and applies $dynamicRef '#n' where the keyword named applies it: it lands on the root's n, which requires p. `a_recursive_reference_*` do the same in 2019-09. In `a_resource_reached_by_a_pointer*`, the root reaches middle, which reaches own, embedded in it, by '#/$defs/own': middle's n, which requires p, is the outermost. `a_closing_applied_twice` applies one closed subschema in place and by a $ref: own lands on the root's n both times, y stays unevaluated. In `an_anchor_named_in_another_resource*`, the root's $dynamicRef names other's n, and lands on its own. In `a_landing_reaching_nothing`, own, which the result does not reach, lands on the root's n, whose $ref names nothing: the schema is invalid as it is read. In `an_anchor_named_reaching_nothing`, the $dynamicRef names other's n and lands on the root's: other's n, whose $ref names nothing, makes the schema invalid all the same. In `*_placeholder_reaching_nothing`, the reference is '#n' alone ('#' in 2019-09) and names own's n (own's root), whose $ref names nothing: it lands on the root's, and what it names is never applied. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_page_of_users",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_page_of_users_breaking_one",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_landing_reading_its_own_resource",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_landing_breaking_its_own_resource",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_landing_gathered",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "a_landing_gathered_breaking_it",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "an_embedded_resource_under_all_of",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "an_embedded_resource_under_all_of_not_met",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "an_embedded_resource_under_if_not_met",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "an_embedded_resource_under_not_not_met",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "an_embedded_resource_under_one_of_not_met",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "an_embedded_resource_under_contains_not_met",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "a_recursive_reference_under_not",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "a_recursive_reference_under_not_met",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "a_recursive_reference_under_contains",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-16",
+                  "name": "a_recursive_reference_under_contains_not_met",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-17",
+                  "name": "a_resource_reached_by_a_pointer",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-18",
+                  "name": "a_resource_reached_by_a_pointer_breaking_it",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-19",
+                  "name": "a_closing_applied_twice",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-20",
+                  "name": "an_anchor_named_in_another_resource",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-21",
+                  "name": "an_anchor_named_in_another_resource_breaking_it",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-22",
+                  "name": "a_landing_reaching_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-23",
+                  "name": "an_anchor_named_reaching_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-24",
+                  "name": "a_placeholder_reaching_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-25",
+                  "name": "a_recursive_placeholder_reaching_nothing",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_page_of_users",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/users",
+                  "$ref": "page",
+                  "$defs": {
+                    "page": {
+                      "$id": "https://schemas.invalid/page",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$dynamicRef": "#item"
+                          }
+                        }
+                      },
+                      "$defs": {
+                        "item": {
+                          "$dynamicAnchor": "item"
+                        }
+                      }
+                    },
+                    "item": {
+                      "$dynamicAnchor": "item",
+                      "$ref": "#/$defs/user"
+                    },
+                    "user": {
+                      "type": "object",
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "items": [
+                    {
+                      "name": "Ada"
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a_page_of_users_breaking_one",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/users",
+                  "$ref": "page",
+                  "$defs": {
+                    "page": {
+                      "$id": "https://schemas.invalid/page",
+                      "properties": {
+                        "items": {
+                          "type": "array",
+                          "items": {
+                            "$dynamicRef": "#item"
+                          }
+                        }
+                      },
+                      "$defs": {
+                        "item": {
+                          "$dynamicAnchor": "item"
+                        }
+                      }
+                    },
+                    "item": {
+                      "$dynamicAnchor": "item",
+                      "$ref": "#/$defs/user"
+                    },
+                    "user": {
+                      "type": "object",
+                      "required": [
+                        "name"
+                      ]
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "items": [
+                    {
+                      "name": "Ada"
+                    },
+                    {}
+                  ]
+                }
+              },
+              {
+                "name": "a_landing_reading_its_own_resource",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "allOf": [
+                    {
+                      "$ref": "inner"
+                    }
+                  ],
+                  "$defs": {
+                    "inner": {
+                      "$id": "https://schemas.invalid/inner",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        },
+                        "k": {
+                          "required": [
+                            "x"
+                          ]
+                        }
+                      }
+                    },
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "$ref": "#/$defs/k"
+                    },
+                    "k": {
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_landing_breaking_its_own_resource",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "allOf": [
+                    {
+                      "$ref": "inner"
+                    }
+                  ],
+                  "$defs": {
+                    "inner": {
+                      "$id": "https://schemas.invalid/inner",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        },
+                        "k": {
+                          "required": [
+                            "x"
+                          ]
+                        }
+                      }
+                    },
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "$ref": "#/$defs/k"
+                    },
+                    "k": {
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "a_landing_gathered",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "allOf": [
+                    {
+                      "$ref": "inner"
+                    }
+                  ],
+                  "unevaluatedProperties": false,
+                  "$defs": {
+                    "inner": {
+                      "$id": "https://schemas.invalid/inner",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        },
+                        "k": {
+                          "properties": {
+                            "x": true
+                          }
+                        }
+                      }
+                    },
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "$ref": "#/$defs/k"
+                    },
+                    "k": {
+                      "properties": {
+                        "p": true
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_landing_gathered_breaking_it",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "allOf": [
+                    {
+                      "$ref": "inner"
+                    }
+                  ],
+                  "unevaluatedProperties": false,
+                  "$defs": {
+                    "inner": {
+                      "$id": "https://schemas.invalid/inner",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        },
+                        "k": {
+                          "properties": {
+                            "x": true
+                          }
+                        }
+                      }
+                    },
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "$ref": "#/$defs/k"
+                    },
+                    "k": {
+                      "properties": {
+                        "p": true
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "an_embedded_resource_under_all_of",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$id": "https://schemas.invalid/own",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "an_embedded_resource_under_all_of_not_met",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "$id": "https://schemas.invalid/own",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "an_embedded_resource_under_if_not_met",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "if": {
+                    "$id": "https://schemas.invalid/own",
+                    "$dynamicRef": "#n",
+                    "$defs": {
+                      "n": {
+                        "$dynamicAnchor": "n"
+                      }
+                    }
+                  },
+                  "then": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "an_embedded_resource_under_not_not_met",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "not": {
+                    "$id": "https://schemas.invalid/own",
+                    "$dynamicRef": "#n",
+                    "$defs": {
+                      "n": {
+                        "$dynamicAnchor": "n"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "an_embedded_resource_under_one_of_not_met",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "oneOf": [
+                    {
+                      "type": "object"
+                    },
+                    {
+                      "$id": "https://schemas.invalid/own",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        }
+                      }
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "an_embedded_resource_under_contains_not_met",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "l": {
+                      "contains": {
+                        "$id": "https://schemas.invalid/own",
+                        "$dynamicRef": "#n",
+                        "$defs": {
+                          "n": {
+                            "$dynamicAnchor": "n"
+                          }
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "l": [
+                    {
+                      "x": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a_recursive_reference_under_not",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$recursiveAnchor": true,
+                  "required": [
+                    "p"
+                  ],
+                  "properties": {
+                    "l": {
+                      "not": {
+                        "$id": "https://schemas.invalid/own",
+                        "$recursiveAnchor": true,
+                        "$recursiveRef": "#"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1,
+                  "l": {}
+                }
+              },
+              {
+                "name": "a_recursive_reference_under_not_met",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$recursiveAnchor": true,
+                  "required": [
+                    "p"
+                  ],
+                  "properties": {
+                    "l": {
+                      "not": {
+                        "$id": "https://schemas.invalid/own",
+                        "$recursiveAnchor": true,
+                        "$recursiveRef": "#"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1,
+                  "l": {
+                    "p": 1
+                  }
+                }
+              },
+              {
+                "name": "a_recursive_reference_under_contains",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$recursiveAnchor": true,
+                  "required": [
+                    "p"
+                  ],
+                  "properties": {
+                    "l": {
+                      "contains": {
+                        "$id": "https://schemas.invalid/own",
+                        "$recursiveAnchor": true,
+                        "$recursiveRef": "#"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1,
+                  "l": [
+                    {},
+                    {
+                      "p": 1
+                    }
+                  ]
+                }
+              },
+              {
+                "name": "a_recursive_reference_under_contains_not_met",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$recursiveAnchor": true,
+                  "required": [
+                    "p"
+                  ],
+                  "properties": {
+                    "l": {
+                      "contains": {
+                        "$id": "https://schemas.invalid/own",
+                        "$recursiveAnchor": true,
+                        "$recursiveRef": "#"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1,
+                  "l": [
+                    {}
+                  ]
+                }
+              },
+              {
+                "name": "a_resource_reached_by_a_pointer",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$ref": "middle",
+                  "$defs": {
+                    "middle": {
+                      "$id": "https://schemas.invalid/middle",
+                      "$ref": "#/$defs/own",
+                      "$defs": {
+                        "own": {
+                          "$id": "https://schemas.invalid/own",
+                          "$dynamicRef": "#n",
+                          "$defs": {
+                            "n": {
+                              "$dynamicAnchor": "n"
+                            }
+                          }
+                        },
+                        "n": {
+                          "$dynamicAnchor": "n",
+                          "required": [
+                            "p"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_resource_reached_by_a_pointer_breaking_it",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$ref": "middle",
+                  "$defs": {
+                    "middle": {
+                      "$id": "https://schemas.invalid/middle",
+                      "$ref": "#/$defs/own",
+                      "$defs": {
+                        "own": {
+                          "$id": "https://schemas.invalid/own",
+                          "$dynamicRef": "#n",
+                          "$defs": {
+                            "n": {
+                              "$dynamicAnchor": "n"
+                            }
+                          }
+                        },
+                        "n": {
+                          "$dynamicAnchor": "n",
+                          "required": [
+                            "p"
+                          ]
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "a_closing_applied_twice",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "allOf": [
+                    {
+                      "anyOf": [
+                        {
+                          "properties": {
+                            "x": true
+                          }
+                        },
+                        {
+                          "allOf": [
+                            {
+                              "$id": "https://schemas.invalid/own",
+                              "$dynamicRef": "#n",
+                              "$defs": {
+                                "n": {
+                                  "$dynamicAnchor": "n"
+                                }
+                              }
+                            }
+                          ],
+                          "properties": {
+                            "y": true
+                          }
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    {
+                      "$ref": "#/allOf/0"
+                    }
+                  ]
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1,
+                  "y": 1
+                }
+              },
+              {
+                "name": "an_anchor_named_in_another_resource",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    },
+                    "other": {
+                      "$id": "https://schemas.invalid/other",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n",
+                          "required": [
+                            "x"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "$dynamicRef": "other#n"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "an_anchor_named_in_another_resource_breaking_it",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    },
+                    "other": {
+                      "$id": "https://schemas.invalid/other",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n",
+                          "required": [
+                            "x"
+                          ]
+                        }
+                      }
+                    }
+                  },
+                  "$dynamicRef": "other#n"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "x": 1
+                }
+              },
+              {
+                "name": "a_landing_reaching_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "properties": {
+                    "l": {
+                      "$id": "https://schemas.invalid/own",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n"
+                        }
+                      }
+                    }
+                  },
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "$ref": "#/$defs/missing"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_anchor_named_reaching_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    },
+                    "other": {
+                      "$id": "https://schemas.invalid/other",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n",
+                          "$ref": "#/$defs/missing"
+                        }
+                      }
+                    }
+                  },
+                  "$dynamicRef": "other#n"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_placeholder_reaching_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "https://schemas.invalid/root",
+                  "$defs": {
+                    "n": {
+                      "$dynamicAnchor": "n",
+                      "required": [
+                        "p"
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "l": {
+                      "$id": "https://schemas.invalid/own",
+                      "$dynamicRef": "#n",
+                      "$defs": {
+                        "n": {
+                          "$dynamicAnchor": "n",
+                          "$ref": "#/$defs/missing"
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "l": {
+                    "p": 1
+                  }
+                }
+              },
+              {
+                "name": "a_recursive_placeholder_reaching_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "$id": "https://schemas.invalid/root",
+                  "$recursiveAnchor": true,
+                  "required": [
+                    "p"
+                  ],
+                  "properties": {
+                    "l": {
+                      "$ref": "own#/$defs/w"
+                    }
+                  },
+                  "$defs": {
+                    "own": {
+                      "$id": "https://schemas.invalid/own",
+                      "$recursiveAnchor": true,
+                      "$ref": "#/$defs/missing",
+                      "$defs": {
+                        "w": {
+                          "$recursiveRef": "#"
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": 1,
+                  "l": {
+                    "p": 1
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_page_of_users",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_page_of_users_breaking_one",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_landing_reading_its_own_resource",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_landing_breaking_its_own_resource",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_landing_gathered",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "a_landing_gathered_breaking_it",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "an_embedded_resource_under_all_of",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "an_embedded_resource_under_all_of_not_met",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "an_embedded_resource_under_if_not_met",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "an_embedded_resource_under_not_not_met",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "an_embedded_resource_under_one_of_not_met",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "an_embedded_resource_under_contains_not_met",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "a_recursive_reference_under_not",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "a_recursive_reference_under_not_met",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "a_recursive_reference_under_contains",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-16",
+              "name": "a_recursive_reference_under_contains_not_met",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-17",
+              "name": "a_resource_reached_by_a_pointer",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-18",
+              "name": "a_resource_reached_by_a_pointer_breaking_it",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-19",
+              "name": "a_closing_applied_twice",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-20",
+              "name": "an_anchor_named_in_another_resource",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-21",
+              "name": "an_anchor_named_in_another_resource_breaking_it",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-22",
+              "name": "a_landing_reaching_nothing",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-23",
+              "name": "an_anchor_named_reaching_nothing",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-24",
+              "name": "a_placeholder_reaching_nothing",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-25",
+              "name": "a_recursive_placeholder_reaching_nothing",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

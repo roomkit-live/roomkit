@@ -1,0 +1,1027 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-closing-counts-what-the-dialect-says-was-evaluated",
+  "title": "unevaluatedProperties and unevaluatedItems refuse what no keyword of the dialect evaluated, and nothing else",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_check_unevaluated.py, where jsonschema's 2019-09 gatherings read additionalProperties and unevaluatedProperties as if they were properties, failed on a boolean items, and counted what contains matched; roomkit-rs: its engine (RMK-2613, RMK-2610). Each tool is written in 2019-09 and in 2020-12, which agree but for `contains_*`: only 2020-12 takes what contains matched for evaluated. `additional_items_*`, which only 2019-09 reads, evaluates the items past those an array of items has a subschema for, and nothing without it. `additional_properties_*` and `unevaluated_properties_*` nest the keyword named, typing integers, in an allOf beside unevaluatedProperties: false: every member it was applied to is evaluated; `*_named_as_a_keyword_*` hold a member named `type`, which the subschema's own `type` does not evaluate. `own_*` apply the closing's own subschema to what is left. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "additional_properties_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "additional_properties_broken_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "additional_properties_named_as_a_keyword_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "unevaluated_properties_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "unevaluated_properties_broken_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "unevaluated_properties_named_as_a_keyword_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "own_unevaluated_properties_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "own_unevaluated_properties_broken_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "own_unevaluated_items_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "own_unevaluated_items_broken_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "nested_unevaluated_items_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "items_true_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "contains_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "contains_and_another_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "additional_items_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-16",
+                  "name": "additional_items_alone_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-17",
+                  "name": "additional_properties_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-18",
+                  "name": "additional_properties_broken_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-19",
+                  "name": "additional_properties_named_as_a_keyword_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-20",
+                  "name": "unevaluated_properties_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-21",
+                  "name": "unevaluated_properties_broken_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-22",
+                  "name": "unevaluated_properties_named_as_a_keyword_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-23",
+                  "name": "own_unevaluated_properties_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-24",
+                  "name": "own_unevaluated_properties_broken_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-25",
+                  "name": "own_unevaluated_items_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-26",
+                  "name": "own_unevaluated_items_broken_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-27",
+                  "name": "nested_unevaluated_items_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-28",
+                  "name": "items_true_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-29",
+                  "name": "contains_2020_12",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-30",
+                  "name": "contains_and_another_2020_12",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "additional_properties_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "allOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": 1
+                }
+              },
+              {
+                "name": "additional_properties_broken_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "allOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": "x"
+                }
+              },
+              {
+                "name": "additional_properties_named_as_a_keyword_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    },
+                    {
+                      "required": [
+                        "type"
+                      ]
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "type": "x"
+                }
+              },
+              {
+                "name": "unevaluated_properties_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "allOf": [
+                    {
+                      "unevaluatedProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": 1
+                }
+              },
+              {
+                "name": "unevaluated_properties_broken_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "allOf": [
+                    {
+                      "unevaluatedProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": "x"
+                }
+              },
+              {
+                "name": "unevaluated_properties_named_as_a_keyword_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "anyOf": [
+                    {
+                      "unevaluatedProperties": {
+                        "type": "integer"
+                      }
+                    },
+                    {
+                      "required": [
+                        "type"
+                      ]
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "type": "x"
+                }
+              },
+              {
+                "name": "own_unevaluated_properties_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "unevaluatedProperties": {
+                    "type": "integer"
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "a": 2
+                }
+              },
+              {
+                "name": "own_unevaluated_properties_broken_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "unevaluatedProperties": {
+                    "type": "integer"
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "type": "x"
+                }
+              },
+              {
+                "name": "own_unevaluated_items_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "unevaluatedItems": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              {
+                "name": "own_unevaluated_items_broken_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "unevaluatedItems": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    "x"
+                  ]
+                }
+              },
+              {
+                "name": "nested_unevaluated_items_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "allOf": [
+                        {
+                          "unevaluatedItems": {
+                            "type": "integer"
+                          }
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              {
+                "name": "items_true_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "items": true,
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              {
+                "name": "contains_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "type": "array",
+                      "contains": {
+                        "type": "string"
+                      },
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    "a"
+                  ]
+                }
+              },
+              {
+                "name": "contains_and_another_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "type": "array",
+                      "contains": {
+                        "type": "string"
+                      },
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    "a",
+                    1
+                  ]
+                }
+              },
+              {
+                "name": "additional_items_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "items": [
+                        {
+                          "type": "integer"
+                        }
+                      ],
+                      "additionalItems": {
+                        "type": "string"
+                      },
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    "a",
+                    "b"
+                  ]
+                }
+              },
+              {
+                "name": "additional_items_alone_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "p": {
+                      "additionalItems": true,
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1
+                  ]
+                }
+              },
+              {
+                "name": "additional_properties_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "allOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": 1
+                }
+              },
+              {
+                "name": "additional_properties_broken_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "allOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": "x"
+                }
+              },
+              {
+                "name": "additional_properties_named_as_a_keyword_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "anyOf": [
+                    {
+                      "additionalProperties": {
+                        "type": "integer"
+                      }
+                    },
+                    {
+                      "required": [
+                        "type"
+                      ]
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "type": "x"
+                }
+              },
+              {
+                "name": "unevaluated_properties_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "allOf": [
+                    {
+                      "unevaluatedProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": 1
+                }
+              },
+              {
+                "name": "unevaluated_properties_broken_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "allOf": [
+                    {
+                      "unevaluatedProperties": {
+                        "type": "integer"
+                      }
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "a": "x"
+                }
+              },
+              {
+                "name": "unevaluated_properties_named_as_a_keyword_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "anyOf": [
+                    {
+                      "unevaluatedProperties": {
+                        "type": "integer"
+                      }
+                    },
+                    {
+                      "required": [
+                        "type"
+                      ]
+                    }
+                  ],
+                  "unevaluatedProperties": false
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "type": "x"
+                }
+              },
+              {
+                "name": "own_unevaluated_properties_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "unevaluatedProperties": {
+                    "type": "integer"
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "a": 2
+                }
+              },
+              {
+                "name": "own_unevaluated_properties_broken_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "id": {
+                      "type": "integer"
+                    }
+                  },
+                  "unevaluatedProperties": {
+                    "type": "integer"
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "id": 1,
+                  "type": "x"
+                }
+              },
+              {
+                "name": "own_unevaluated_items_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "unevaluatedItems": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              {
+                "name": "own_unevaluated_items_broken_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "unevaluatedItems": {
+                        "type": "integer"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    "x"
+                  ]
+                }
+              },
+              {
+                "name": "nested_unevaluated_items_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "allOf": [
+                        {
+                          "unevaluatedItems": {
+                            "type": "integer"
+                          }
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              {
+                "name": "items_true_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "items": true,
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    1,
+                    2
+                  ]
+                }
+              },
+              {
+                "name": "contains_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "type": "array",
+                      "contains": {
+                        "type": "string"
+                      },
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    "a"
+                  ]
+                }
+              },
+              {
+                "name": "contains_and_another_2020_12",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "type": "array",
+                      "contains": {
+                        "type": "string"
+                      },
+                      "unevaluatedItems": false
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "p": [
+                    "a",
+                    1
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "additional_properties_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "additional_properties_broken_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "additional_properties_named_as_a_keyword_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "unevaluated_properties_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "unevaluated_properties_broken_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "unevaluated_properties_named_as_a_keyword_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "own_unevaluated_properties_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "own_unevaluated_properties_broken_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "own_unevaluated_items_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "own_unevaluated_items_broken_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "nested_unevaluated_items_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "items_true_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "contains_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "contains_and_another_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "additional_items_2019_09",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-16",
+              "name": "additional_items_alone_2019_09",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-17",
+              "name": "additional_properties_2020_12",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-18",
+              "name": "additional_properties_broken_2020_12",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-19",
+              "name": "additional_properties_named_as_a_keyword_2020_12",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-20",
+              "name": "unevaluated_properties_2020_12",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-21",
+              "name": "unevaluated_properties_broken_2020_12",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-22",
+              "name": "unevaluated_properties_named_as_a_keyword_2020_12",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-23",
+              "name": "own_unevaluated_properties_2020_12",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-24",
+              "name": "own_unevaluated_properties_broken_2020_12",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-25",
+              "name": "own_unevaluated_items_2020_12",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-26",
+              "name": "own_unevaluated_items_broken_2020_12",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-27",
+              "name": "nested_unevaluated_items_2020_12",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-28",
+              "name": "items_true_2020_12",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-29",
+              "name": "contains_2020_12",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-30",
+              "name": "contains_and_another_2020_12",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
