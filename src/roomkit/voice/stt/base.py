@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 
@@ -35,6 +35,16 @@ def keeps_stream(stt: object) -> bool:
     return diarizes(stt) or getattr(stt, "keeps_stream_across_turns", False) is True
 
 
+class DiarizationSession(Protocol):
+    """Recognition state owned by one binding and released with it."""
+
+    async def transcribe(
+        self, audio: AudioFrame, *, language: str | None = None
+    ) -> TranscriptionResult:
+        """Recognize a complete passage using this binding's speaker labels."""
+        ...
+
+
 class STTProvider(ABC):
     """Speech-to-text provider."""
 
@@ -63,11 +73,18 @@ class STTProvider(ABC):
     def supports_diarization(self) -> bool:
         """Whether final results say who spoke, in ``TranscriptionResult.segments``.
 
-        Labels are stable within one stream only (RFC §12.2.3), so a channel
-        that opens a stream per utterance cannot use them across turns and
-        refuses such a provider.
+        Labels are scoped to a stream or an explicitly opened diarization session.
         """
         return False
+
+    @property
+    def supports_segmented_diarization(self) -> bool:
+        """Whether a fresh session preserves labels across local VAD passages."""
+        return False
+
+    def open_diarization_session(self) -> DiarizationSession:
+        """Create a fresh label space. The channel submits complete passages in order."""
+        raise NotImplementedError("segmented diarization is unsupported")
 
     @property
     def supports_speech_end(self) -> bool:

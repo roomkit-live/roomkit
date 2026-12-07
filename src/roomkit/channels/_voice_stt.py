@@ -7,7 +7,7 @@ import contextlib
 import dataclasses
 import logging
 import time
-from collections.abc import AsyncIterator
+from collections.abc import AsyncIterator, Coroutine
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit import _clock
@@ -49,7 +49,7 @@ if TYPE_CHECKING:
     from roomkit.voice.pipeline.config import AudioPipelineConfig
     from roomkit.voice.pipeline.engine import AudioPipeline
     from roomkit.voice.pipeline.turn.base import TurnEntry
-    from roomkit.voice.stt.base import STTProvider
+    from roomkit.voice.stt.base import DiarizationSession, STTProvider
     from roomkit.voice.stt.language import STTLanguageLock
     from roomkit.voice.tts.context import TTSContextStore
 
@@ -215,6 +215,8 @@ class STTHost(Protocol):
 
     channel_id: str
     _framework: RoomKit | None
+    _segmented_diarization: bool
+    _passage_sessions: dict[str, PassageBinding]
     _stt: STTProvider | None
     _backend: VoiceBackend | None
     _pipeline: AudioPipeline | None
@@ -252,6 +254,17 @@ class STTHost(Protocol):
     _interruption_handler: Any  # InterruptionHandler
 
 
+@dataclasses.dataclass(eq=False)
+class PassageBinding:
+    session: VoiceSession
+    recognizer: DiarizationSession
+    tasks: set[asyncio.Task[Any]] = dataclasses.field(default_factory=set)
+
+    def cancel(self) -> None:
+        for task in tuple(self.tasks):
+            task.get_loop().call_soon_threadsafe(task.cancel)
+
+
 class VoiceSTTMixin:
     """STT streaming and speech-processing helpers for VoiceChannel.
 
@@ -261,6 +274,8 @@ class VoiceSTTMixin:
     # -- attributes provided by VoiceChannel.__init__ (see STTHost) --
     channel_id: str
     _framework: RoomKit | None
+    _segmented_diarization: bool
+    _passage_sessions: dict[str, PassageBinding]
     _stt: STTProvider | None
     _backend: VoiceBackend | None
     _pipeline: AudioPipeline | None
@@ -1473,7 +1488,11 @@ class VoiceSTTMixin:
         speaker: SpeakerAttribution | None,
         *,
         ordered: bool = False,
-    ) -> None:
+        passage: AudioFrame | None = None,
+        dtmf_seen: bool = False,
+        first_in_passage: bool = False,
+        binding: PassageBinding | None = None,
+    ) -> bool:
         """ON_TRANSCRIPTION, the TTS context, then the turn detector or the room.
 
         ``speaker`` is who said ``text``, from a diarizing STT or the pipeline's
@@ -1484,19 +1503,30 @@ class VoiceSTTMixin:
         outside it.
         """
         if not self._framework or not text.strip():
-            return
+            return False
         tx_event = _transcription_event(session, text, language, speaker)
         transcription_result = await hooks.run_sync(HookTrigger.ON_TRANSCRIPTION, tx_event)
         if not transcription_result.allowed:
             logger.info("Transcription blocked by hook: %s", transcription_result.reason)
-            return
+            return False
 
+        if binding is not None:
+            if self._passage_sessions.get(session.id) is not binding:
+                return False
+            if first_in_passage and not await self._supersede_unheard_turn(session):
+                self._release_unheard_turn(session.id)
         final_text = _extract_transcription_text(transcription_result.event, text)
         speaker = _with_hook_attribution(speaker, transcription_result.event)
         if speaker is not None and speaker.source == "stt":
             self._note_stt_speaker(session, speaker, room_id)
-        # Continuous STT keeps no utterance audio: the turn is text only.
-        self._record_user_turn(session, text, final_text)
+        self._record_user_turn(
+            session,
+            text,
+            final_text,
+            audio=passage.data if passage else None,
+            sample_rate=passage.sample_rate if passage else 16000,
+            dtmf_seen=dtmf_seen,
+        )
 
         await_delivery = not ordered
         turn_detector = self._pipeline_config.turn_detector if self._pipeline_config else None
@@ -1506,6 +1536,7 @@ class VoiceSTTMixin:
                 final_text,
                 room_id,
                 hooks,
+                audio_bytes=passage.data if passage else None,
                 speaker=speaker,
                 await_delivery=await_delivery,
             )
@@ -1513,6 +1544,7 @@ class VoiceSTTMixin:
             await self._route_text(
                 session, final_text, room_id, speaker=speaker, await_delivery=await_delivery
             )
+        return True
 
     async def _announce_speech_end(self, session: VoiceSession, hooks: RoomHooks) -> None:
         """Run ON_SPEECH_END's observers, whose failure never costs the utterance.
@@ -1644,7 +1676,51 @@ class VoiceSTTMixin:
             await self._fire_backchannel_hook(session, words, room_id)
         return bool(decision.should_interrupt)
 
-    async def _process_speech_end(
+    async def _transcribe_diarized_passage(
+        self, scoped: PassageBinding, audio: bytes, room_id: str, hooks: RoomHooks, dtmf_seen: bool
+    ) -> bool:
+        """Decode and commit every segment in the binding's capture order."""
+        from roomkit.voice.audio_frame import AudioFrame
+
+        session = scoped.session
+        lock = self._transcript_locks.setdefault(session.id, asyncio.Lock())
+        async with lock:
+            if self._passage_sessions.get(session.id) is not scoped:
+                return False
+            await self._announce_speech_end(session, hooks)
+            frame = AudioFrame(data=audio, sample_rate=self._pipeline_audio_rate(session))
+            result = await scoped.recognizer.transcribe(frame, **self._stt_call_kwargs(session.id))
+            if self._passage_sessions.get(session.id) is not scoped:
+                return False
+            self._observe_stt_language(session, result)
+            if not result.text.strip():
+                return False
+            backend = self._resolve_session_backend(session)
+            if backend:
+                await backend.send_transcription(session, result.text, "user")
+            await self._broadcast_bridge_transcription(session, result.text, room_id)
+            segments = _segments_of(result)
+            accepted = False
+            for segment in segments:
+                if self._passage_sessions.get(session.id) is not scoped:
+                    return False
+                routed = await self._deliver_transcript(
+                    session,
+                    segment.text,
+                    room_id,
+                    hooks,
+                    result.language,
+                    SpeakerAttribution.of(segment.speaker, 0),
+                    ordered=True,
+                    first_in_passage=not accepted,
+                    binding=scoped,
+                    passage=frame if len(segments) == 1 else None,
+                    dtmf_seen=dtmf_seen,
+                )
+                accepted |= routed
+            return accepted
+
+    def _process_speech_end(
         self,
         session: VoiceSession,
         audio: bytes,
@@ -1654,6 +1730,32 @@ class VoiceSTTMixin:
         dtmf_seen: bool = False,
         speaker_claim: Future[SpeakerAttribution | None] | None = None,
         transcript: DueTranscript | None = None,
+    ) -> Coroutine[Any, Any, None]:
+        # Capture the binding before scheduling. The transport can reuse even
+        # the same VoiceSession object while a prior hook or decoder is waiting.
+        scope = self._passage_sessions.get(session.id)
+        return self._finish_speech_end(
+            session,
+            audio,
+            room_id,
+            stream_state,
+            dtmf_seen=dtmf_seen,
+            speaker_claim=speaker_claim,
+            transcript=transcript,
+            scope=scope,
+        )
+
+    async def _finish_speech_end(
+        self,
+        session: VoiceSession,
+        audio: bytes,
+        room_id: str,
+        stream_state: _STTStreamState | None = None,
+        *,
+        dtmf_seen: bool = False,
+        speaker_claim: Future[SpeakerAttribution | None] | None = None,
+        transcript: DueTranscript | None = None,
+        scope: PassageBinding | None,
     ) -> None:
         """Process speech end: fire hooks, transcribe, route inbound.
 
@@ -1670,10 +1772,20 @@ class VoiceSTTMixin:
             transcript: The segment's transcript as the turn waits for it,
                 expected when the speech ended; settled here at the latest.
         """
+        if self._segmented_diarization and (
+            scope is None
+            or scope.session is not session
+            or self._passage_sessions.get(session.id) is not scope
+        ):
+            return
         transcript = transcript or self._expect_transcript(session.id)
         if not self._framework:
             transcript.settle()
             return
+
+        task = asyncio.current_task()
+        if scope is not None and task is not None:
+            scope.tasks.add(task)
 
         from roomkit.telemetry.context import reset_span, set_current_span
 
@@ -1687,6 +1799,11 @@ class VoiceSTTMixin:
         settled = False
         try:
             hooks = RoomHooks(self._framework, room_id)
+            if scope is not None:
+                settled = await self._transcribe_diarized_passage(
+                    scope, audio, room_id, hooks, dtmf_seen
+                )
+                return
             await self._announce_speech_end(session, hooks)
 
             # Transcribe if STT is configured
@@ -1884,8 +2001,12 @@ class VoiceSTTMixin:
                 except Exception:
                     logger.exception("Error emitting stt_error")
         finally:
-            transcript.settle()
-            if not settled:
+            if scope is not None and task is not None:
+                scope.tasks.discard(task)
+            active = scope is None or self._passage_sessions.get(session.id) is scope
+            if active:
+                transcript.settle()
+            if active and not settled:
                 # No transcript, blocked or failed: the held response plays.
                 self._release_unheard_turn(session.id)
             if _vs_token is not None:

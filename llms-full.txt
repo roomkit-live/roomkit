@@ -4711,6 +4711,16 @@ stt = DeepgramSTTProvider(DeepgramConfig(
 ))
 ```
 
+### Speaker labels with a local VAD
+
+A diarizing STT can opt into local VAD by declaring
+`supports_segmented_diarization = True` and implementing
+`open_diarization_session()`. Return a new recognizer for each binding. Its
+`transcribe(audio)` receives complete passages in capture order and returns
+one `SpeakerSegment` per speaker utterance, including simultaneous voices.
+A returning speaker keeps the same label and epoch across VAD pauses. Each
+segment becomes a separate room message. Labels are scoped to their binding.
+
 ### STT language per session
 
 A streaming STT fixes its language when the stream opens. RoomKit opens one

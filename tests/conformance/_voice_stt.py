@@ -81,6 +81,13 @@ class ScriptedSTT(STTProvider):
         return bool(self._spec.get("supports_diarization", False))
 
     @property
+    def supports_segmented_diarization(self) -> bool:
+        return self._spec.get("supports_segmented_diarization") is True
+
+    def open_diarization_session(self) -> ScriptedSTT:
+        return ScriptedSTT(self._spec, self._gates)
+
+    @property
     def supports_speech_end(self) -> bool:
         return bool(self._spec.get("supports_speech_end", False))
 

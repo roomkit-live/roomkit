@@ -23,7 +23,7 @@ from roomkit.channels._voice_speakers import (
     SpeakerAttribution,
     SpeakerTracker,
 )
-from roomkit.channels._voice_stt import VoiceSTTMixin, _frame_us
+from roomkit.channels._voice_stt import PassageBinding, VoiceSTTMixin, _frame_us
 from roomkit.channels._voice_tts import VoiceTTSMixin
 from roomkit.channels._voice_turn import VoiceTurnMixin
 from roomkit.channels._voice_unheard import UnheardTurns
@@ -78,13 +78,7 @@ logger = logging.getLogger("roomkit.voice")
 def _refuse_diarizing_stt(
     stt: STTProvider | None, pipeline: AudioPipelineConfig | None, *, batch_mode: bool
 ) -> None:
-    """Refuse an STT that labels speakers unless the channel runs continuous STT.
-
-    Labels compare only within one stream (RFC §12.2.3). Continuous mode keeps
-    one stream across turns for such a provider; VAD mode opens a stream per
-    utterance and batch mode one per flush, so every turn would restart at
-    the first label.
-    """
+    """Accept ordinary stream labels or a recognizer with binding-scoped labels."""
     if stt is None or not diarizes(stt):
         return
     continuous = (
@@ -92,11 +86,17 @@ def _refuse_diarizing_stt(
         and (pipeline is None or pipeline.vad is None)
         and getattr(stt, "supports_streaming", False) is True
     )
-    if not continuous:
+    segmented = (
+        not batch_mode
+        and pipeline is not None
+        and pipeline.vad is not None
+        and getattr(stt, "supports_segmented_diarization", False) is True
+    )
+    if not (continuous or segmented):
         raise ValueError(
             f"{stt.name} labels speakers (supports_diarization=True), and speaker labels "
-            "hold within one STT stream: VoiceChannel carries them only in continuous "
-            "mode, a streaming STT with no pipeline VAD and no batch_mode (RFC §12.2.3)"
+            "require continuous mode or session-scoped recognition with a local VAD "
+            "(RFC §12.2.3)"
         )
 
 
@@ -289,7 +289,8 @@ class VoiceChannel(
     per session, as ``tts_context`` bounds it, and releases it when the
     session is unbound.
 
-    Who spoke (RFC §12.2.3): with a diarizing STT in continuous mode each
+    Who spoke (RFC §12.2.3): with a diarizing STT in continuous mode or a
+    binding-scoped recognizer with local VAD, each
     segment becomes its own message carrying ``speaker_label``,
     ``speaker_epoch`` and ``sender_name``. ``pipeline_speakers=True`` does the
     same from the pipeline's ``DiarizationProvider`` when the STT labels
@@ -339,6 +340,10 @@ class VoiceChannel(
             _refuse_pipeline_speakers(pipeline, batch_mode=batch_mode)
         # The pipeline stage's speakers, by audio heard, per session (RFC §12.2.3)
         self._pipeline_speaker_tally = PipelineSpeakerTally() if pipeline_speakers else None
+        self._segmented_diarization = (
+            diarizes(stt) and pipeline is not None and pipeline.vad is not None
+        )
+        self._passage_sessions: dict[str, PassageBinding] = {}
         self._stt = stt
         self._tts = tts
         # The dialogue a context-aware TTS hears (RFC §12.2.2); absent for a
@@ -897,7 +902,7 @@ class VoiceChannel(
 
             if not suppress_speech:
                 # Start streaming STT if provider supports it
-                if self._stt and self._stt.supports_streaming:
+                if self._can_transcribe_held_speech():
                     self._start_stt_stream(session, room_id, pre_roll=vad_event.audio_bytes)
 
                 self._schedule(
@@ -1367,12 +1372,19 @@ class VoiceChannel(
         """
         # A bridge with no room left refuses the session before anything binds
         # it: refused, it gets no binding, no pipeline and no speech (RFC §12.7.2).
+        passage = self._passage_sessions.get(session.id)
+        if self._segmented_diarization and self._stt and passage is None:
+            passage = PassageBinding(session, self._stt.open_diarization_session())
+        elif passage is not None and passage.session is not session:
+            raise ValueError("voice session id is already bound")
         bridge_backend = backend or self._added_backend_holding(session) or self._backend
         if self._bridge is not None and bridge_backend is not None:
             self._bridge.add_session(session, room_id, bridge_backend)
         if self._tts_context is not None:
             self._tts_context.open(session.id)
         with self._state_lock:
+            if passage is not None:
+                self._passage_sessions[session.id] = passage
             self._session_bindings[session.id] = (room_id, binding)
             # Dual-signal: atomically check and clear pending ready flag
             # under the same lock that writes _session_bindings, so
@@ -1508,11 +1520,17 @@ class VoiceChannel(
 
     def unbind_session(self, session: VoiceSession) -> None:
         """Remove session binding."""
+        current = self._passage_sessions.get(session.id)
+        if current is not None and current.session is not session:
+            return
+        if current is not None:
+            current.cancel()
         # Cancel any active streaming STT
         self._cancel_stt_stream(session.id)
         with self._state_lock:
             self._session_ready_pending.discard(session.id)
             self._forget_speech_state(session.id)
+            self._passage_sessions.pop(session.id, None)
             binding_info = self._session_bindings.pop(session.id, None)
             self._session_backends.pop(session.id, None)
         if binding_info is None:
@@ -1917,7 +1935,11 @@ class VoiceChannel(
 
     def _can_transcribe_held_speech(self) -> bool:
         """A VAD segment held during playback can be streamed to the STT."""
-        return self._stt is not None and self._stt.supports_streaming and not self._continuous_stt
+        return (
+            self._stt is not None
+            and self._stt.supports_streaming
+            and not (self._continuous_stt or self._segmented_diarization)
+        )
 
     def _is_held_for_transcript(self, session_id: str) -> bool:
         with self._state_lock:
@@ -2108,7 +2130,7 @@ class VoiceChannel(
         with self._state_lock:
             self._suppressed_sessions.discard(session.id)
             self._held_for_transcript.pop(session.id, None)
-        if restart_stt and self._stt is not None and self._stt.supports_streaming:
+        if restart_stt and self._can_transcribe_held_speech():
             self._start_stt_stream(session, room_id)
         await self._fire_speech_start_hooks(session, room_id)
         await self._handle_barge_in(session, playback, room_id)
@@ -2748,6 +2770,7 @@ class VoiceChannel(
             await added.close()
         self._extra_backends.clear()
         self._session_backends.clear()
+        self._passage_sessions.clear()
         self._session_bindings.clear()
         for session_id in list(self._playing_sessions):
             self._release_waiters(session_id)
