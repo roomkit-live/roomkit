@@ -1,7 +1,7 @@
 {
   "$schema": "../../scenario.schema.json",
   "id": "voice/a-diarizing-recognizer-is-refused-where-labels-cannot-hold",
-  "title": "A diarizing recognizer behind a VAD, or in batch mode, is refused at construction",
+  "title": "A stream-scoped recognizer behind a VAD, or a diarizing recognizer in batch mode, is refused",
   "rules": [
     "§12.2.3"
   ],
@@ -50,6 +50,22 @@
       ],
       "stt": {
         "supports_diarization": true
+      },
+      "batch_mode": true,
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "batch-scoped",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "stt": {
+        "supports_diarization": true,
+        "supports_segmented_diarization": true
       },
       "batch_mode": true,
       "expect": {
