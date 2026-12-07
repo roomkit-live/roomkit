@@ -22,6 +22,7 @@ from roomkit.models.room import Room
 from roomkit.models.tool_call import AIResponseEvent, ToolCallVerdict
 from roomkit.providers.ai.base import (
     AIContext,
+    AIImagePart,
     AIMessage,
     AIResponse,
     AITextPart,
@@ -273,6 +274,65 @@ def test_anthropic_puts_references_alone_and_the_result_after_the_tool_results()
         blocks[2]["text"].startswith("[Result of find_tools]")
         and '"found": 1' in blocks[2]["text"]
     )
+
+
+async def test_anthropic_flags_no_error_on_a_refusal_that_references_its_tool(
+    streaming: bool,
+) -> None:
+    """The API refuses ``is_error`` on a ``tool_result`` holding anything but
+    text: a held tool called with arguments its schema refuses is answered by
+    its reference, unflagged, and the text that follows says it failed."""
+    runs = _tool("get_runs").model_copy(
+        update={
+            "parameters": {
+                "type": "object",
+                "properties": {"task_id": {"type": "string"}},
+                "required": ["task_id"],
+            }
+        }
+    )
+    provider = HoldingProvider(ai_responses=[_round("c0", "get_runs"), _DONE], streaming=streaming)
+
+    await _turn(_searching(provider), [*_CATALOGUE, runs])
+
+    request = provider.calls[1]
+    [refusal] = _results(request)
+    assert refusal.is_error and refusal.references == ["get_runs"]
+    result, said = _anthropic_kwargs(request.tools, request.messages)["messages"][-1]["content"]
+    assert result["content"] == [{"type": "tool_reference", "tool_name": "get_runs"}]
+    assert "is_error" not in result
+    assert said["text"].startswith("[Error of get_runs]") and "task_id" in said["text"]
+
+
+_SHOT = AIImagePart(url="data:image/png;base64,aGk=", mime_type="image/png")
+
+
+@pytest.mark.parametrize("references", [[], ["track"]], ids=["plain", "referencing"])
+@pytest.mark.parametrize(
+    "result",
+    ["down", [AITextPart(text="down")], [AITextPart(text="down"), _SHOT], [_SHOT]],
+    ids=["text", "text-part", "text-and-image", "image"],
+)
+def test_anthropic_flags_an_error_on_text_alone_and_loses_nothing(
+    result: Any, references: list[str]
+) -> None:
+    """The API's rule, whatever a failed result holds: ``is_error`` only where
+    all content is text. What the block leaves out follows it, named."""
+    failed = AIToolResultPart(
+        tool_call_id="c0", name="lookup", result=result, is_error=True, references=references
+    )
+    messages = [AIMessage(role="user", content="hi"), AIMessage(role="tool", content=[failed])]
+
+    block, *beside = _anthropic_kwargs([_tool("lookup")], messages)["messages"][1]["content"]
+
+    held = block["content"]
+    kinds = {"text"} if isinstance(held, str) else {part["type"] for part in held}
+    assert block.get("is_error", False) is (not references)
+    assert kinds == {"tool_reference"} if references else kinds <= {"text"}
+    sent = [block, *beside]
+    assert ("down" in str(sent)) is ("down" in str(result))
+    assert ("aGk=" in str(sent)) is (not isinstance(result, str) and _SHOT in result)
+    assert not beside or beside[0]["text"].startswith("[Error of lookup]")
 
 
 def test_the_anthropic_catalogue_says_which_models_hold_tools() -> None:

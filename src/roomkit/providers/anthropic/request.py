@@ -51,8 +51,8 @@ def format_content(
         return content
 
     parts: list[dict[str, Any]] = []
-    # What must follow every tool_result block of the message: the result of
-    # a call that references tools (``_result_beside_references``).
+    # What must follow every tool_result block of the message: what one of
+    # them could not carry (``_beside_tool_result``).
     trailing: list[dict[str, Any]] = []
     for part in content:
         if isinstance(part, AITextPart):
@@ -70,7 +70,7 @@ def format_content(
             )
         elif isinstance(part, AIToolResultPart):
             parts.append(_tool_result_block(part))
-            trailing.extend(_result_beside_references(part))
+            trailing.extend(_beside_tool_result(part))
         elif isinstance(part, AIThinkingPart) and (part.signature or part.redacted is not None):
             parts.append(_thinking_block(part))
         # A reasoning block without a signature is another vendor's (Anthropic
@@ -92,45 +92,54 @@ def _thinking_block(part: AIThinkingPart) -> dict[str, Any]:
 
 def _tool_result_block(part: AIToolResultPart) -> dict[str, Any]:
     """The ``tool_result`` block of a call, flagged an error when the call was
-    refused, failed, blocked, served by nothing or cancelled (RFC §6.7).
+    refused, failed, blocked, served by nothing or cancelled.
 
-    One that makes tools callable carries their ``tool_reference`` blocks
-    alone, where each deferred definition expands out of the cached prefix:
-    the API refuses a reference mixed with any other content, so the call's
-    result follows the message's tool results instead.
+    The API refuses two mixes there (measured 2026-12-07): a
+    ``tool_reference``, where a deferred definition expands out of the cached
+    prefix, beside any other content, and the error flag on anything but
+    text. A result that makes tools callable so carries their references
+    alone, unflagged, and a failed one its text alone; what each leaves out
+    follows the message's tool results (``_beside_tool_result``).
     """
-    content: str | list[dict[str, Any]] = (
-        [{"type": "tool_reference", "tool_name": name} for name in part.references]
-        if part.references
-        else _tool_result_content(part.result)
-    )
+    content: str | list[dict[str, Any]]
+    if part.references:
+        content = [{"type": "tool_reference", "tool_name": name} for name in part.references]
+    else:
+        content = _tool_result_content(part.result)
+        if part.is_error and not isinstance(content, str):
+            content = [block for block in content if block["type"] == "text"]
     block: dict[str, Any] = {
         "type": "tool_result",
         "tool_use_id": part.tool_call_id,
         "content": content,
     }
-    if part.is_error:
+    if part.is_error and not part.references:
         block["is_error"] = True
     return block
 
 
-def _result_beside_references(part: AIToolResultPart) -> list[dict[str, Any]]:
-    """The result of a call whose ``tool_result`` carries references, as the
-    blocks that follow the message's tool results, named after the call."""
-    if not part.references:
-        return []
+def _beside_tool_result(part: AIToolResultPart) -> list[dict[str, Any]]:
+    """What a call's ``tool_result`` could not carry, as the blocks that
+    follow the message's tool results, named after the call and its outcome:
+    the result of one that references tools, the images of one that failed."""
     body = _tool_result_content(part.result)
+    if not part.references:
+        if not part.is_error or isinstance(body, str):
+            return []
+        body = [block for block in body if block["type"] != "text"]
+    if not body:
+        return []
+    label = f"[{'Error' if part.is_error else 'Result'} of {identifier(part.name, 'tool')}]"
     # What the tool returned is data, set apart in a block it cannot close.
-    label = f"[Result of {identifier(part.name, 'tool')}]"
     if isinstance(body, str):
-        return [{"type": "text", "text": f"{label}\n{fence('tool_result', body)}"}] if body else []
+        return [{"type": "text", "text": f"{label}\n{fence('tool_result', body)}"}]
     fenced = [
         {**block, "text": fence("tool_result", block["text"])}
         if block.get("type") == "text"
         else block
         for block in body
     ]
-    return [{"type": "text", "text": label}, *fenced] if body else []
+    return [{"type": "text", "text": label}, *fenced]
 
 
 def _image_block(part: AIImagePart) -> dict[str, Any]:
