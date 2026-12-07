@@ -310,8 +310,8 @@ _SHOT = AIImagePart(url="data:image/png;base64,aGk=", mime_type="image/png")
 @pytest.mark.parametrize("references", [[], ["track"]], ids=["plain", "referencing"])
 @pytest.mark.parametrize(
     "result",
-    ["down", [AITextPart(text="down")], [AITextPart(text="down"), _SHOT], [_SHOT]],
-    ids=["text", "text-part", "text-and-image", "image"],
+    ["down", [AITextPart(text="down")], [AITextPart(text="down"), _SHOT], [_SHOT], ""],
+    ids=["text", "text-part", "text-and-image", "image", "empty"],
 )
 def test_anthropic_flags_an_error_on_text_alone_and_loses_nothing(
     result: Any, references: list[str]
@@ -332,6 +332,7 @@ def test_anthropic_flags_an_error_on_text_alone_and_loses_nothing(
     sent = [block, *beside]
     assert ("down" in str(sent)) is ("down" in str(result))
     assert ("aGk=" in str(sent)) is (not isinstance(result, str) and _SHOT in result)
+    assert bool(beside) is (bool(references) or "aGk=" in str(sent))
     assert not beside or beside[0]["text"].startswith("[Error of lookup]")
 
 

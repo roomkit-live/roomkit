@@ -121,15 +121,17 @@ def _tool_result_block(part: AIToolResultPart) -> dict[str, Any]:
 def _beside_tool_result(part: AIToolResultPart) -> list[dict[str, Any]]:
     """What a call's ``tool_result`` could not carry, as the blocks that
     follow the message's tool results, named after the call and its outcome:
-    the result of one that references tools, the images of one that failed."""
+    the result of one that references tools, the images of one that failed. A
+    failed one that references tools is said to have, its result empty or not:
+    its block has no flag to say it."""
     body = _tool_result_content(part.result)
     if not part.references:
         if not part.is_error or isinstance(body, str):
             return []
         body = [block for block in body if block["type"] != "text"]
-    if not body:
-        return []
     label = f"[{'Error' if part.is_error else 'Result'} of {identifier(part.name, 'tool')}]"
+    if not body:
+        return [{"type": "text", "text": label}] if part.is_error and part.references else []
     # What the tool returned is data, set apart in a block it cannot close.
     if isinstance(body, str):
         return [{"type": "text", "text": f"{label}\n{fence('tool_result', body)}"}]
