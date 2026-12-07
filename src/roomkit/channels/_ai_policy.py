@@ -417,7 +417,8 @@ class AIToolPolicyMixin(_AIChannelContract):
     def _reference_shown(self, loop_ctx: _ToolLoopContext) -> list[str]:
         """The held tools the turn now shows, each referenced once: what a
         provider that cannot hold a tool would have seen declared after the
-        call just served (a reveal, an activation, a call-time recovery).
+        call just settled (a reveal, an activation, a call-time recovery, one
+        whose tool failed included).
 
         Recorded in the turn's declaration (RFC §6.4) and returned for the
         call's result, which makes them callable.

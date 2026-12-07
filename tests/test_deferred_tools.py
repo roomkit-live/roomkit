@@ -347,7 +347,8 @@ def test_the_anthropic_catalogue_says_which_models_hold_tools() -> None:
 
 async def test_a_held_tool_called_without_a_search_references_itself(streaming: bool) -> None:
     """A call to a held tool nothing referenced goes through recovery: it runs,
-    its result references it, and the turn reports it as revealed."""
+    its result references it, and the turn reports it as sticky, as it does
+    where the provider holds no tool (RMK-2627)."""
     provider = HoldingProvider(ai_responses=[_round("c0", "refund"), _DONE], streaming=streaming)
     ch = _searching(provider)
     seen: list[AIResponseEvent] = []
@@ -362,7 +363,7 @@ async def test_a_held_tool_called_without_a_search_references_itself(streaming: 
     assert not run.calls[0].failed
     [refund] = [p for p in _results(provider.calls[-1]) if p.name == "refund"]
     assert refund.references == ["refund"]
-    assert {t.name: t.origin for t in seen[0].declared_tools}["refund"] == "revealed"
+    assert {t.name: t.origin for t in seen[0].declared_tools}["refund"] == "sticky"
     assert [_declaration(call) for call in provider.calls] == [_declaration(provider.calls[0])] * 2
 
 

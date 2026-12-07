@@ -717,10 +717,11 @@ class AIToolsMixin(_AIChannelContract):
         self._settle_served_call(tc.id, served=not outcome.failed)
         kept = kept_in_tool_memory(outcome.kind)
         self._settle_recovery(tc.id, kept=kept)
-        references = [] if outcome.failed else self._reference_shown(self._get_loop_ctx())
         if kept:
             self._retain_called_tool(tc.name)
             self._remember_call(scope.room_id, tc.name, call_arguments, outcome.answer, tc.id)
+        # Whatever the outcome: what the call may show is settled above.
+        references = self._reference_shown(self._get_loop_ctx())
         return self._model_part(tc, outcome, references=references)
 
     def _retain_called_tool(self, name: str) -> None:
