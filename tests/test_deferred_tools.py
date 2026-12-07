@@ -8,6 +8,7 @@ references it: the declaration does not change within the turn.
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from typing import Any
 
@@ -19,7 +20,7 @@ from roomkit.models.channel import ChannelBinding, RetryPolicy
 from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelCategory, ChannelType
 from roomkit.models.room import Room
-from roomkit.models.tool_call import AIResponseEvent, ToolCallVerdict
+from roomkit.models.tool_call import AIResponseEvent, ToolCallEvent, ToolCallVerdict
 from roomkit.providers.ai.base import (
     AIContext,
     AIImagePart,
@@ -108,9 +109,9 @@ def _searching(
         kwargs["router"] = FallbackRouter(provider, fallback)
     else:
         kwargs["provider"] = provider
+    kwargs.setdefault("tool_handler", _served)
     return AIChannel(
         "ai1",
-        tool_handler=_served,
         tool_search=True,
         tool_search_pinned={"lookup"},
         **kwargs,
@@ -274,6 +275,45 @@ def test_anthropic_puts_references_alone_and_the_result_after_the_tool_results()
         blocks[2]["text"].startswith("[Result of find_tools]")
         and '"found": 1' in blocks[2]["text"]
     )
+
+
+async def test_a_sibling_that_ends_first_takes_no_other_call_s_reference(
+    streaming: bool,
+) -> None:
+    """RMK-2627: a call refused for its arguments is told to the observers
+    before its result is built, and its sibling ends meanwhile."""
+    runs = _tool("get_runs").model_copy(
+        update={"parameters": {"type": "object", "required": ["task_id"]}}
+    )
+    both = AIResponse(
+        content="",
+        finish_reason="tool_calls",
+        tool_calls=[
+            AIToolCall(id="c0", name="get_runs", arguments={}),
+            AIToolCall(id="c1", name="refund", arguments={}),
+        ],
+    )
+    provider = HoldingProvider(ai_responses=[both, _DONE], streaming=streaming)
+    failed = asyncio.Event()
+
+    async def failing(name: str, arguments: dict[str, Any]) -> str:
+        raise RuntimeError("down")
+
+    async def observe(event: ToolCallEvent) -> None:
+        if event.name == "refund":
+            failed.set()
+            return
+        await asyncio.wait_for(failed.wait(), 5)
+        for _ in range(20):  # The sibling's result is built meanwhile.
+            await asyncio.sleep(0)
+
+    ch = _searching(provider, tool_handler=failing)
+    ch._tool_observer_hook = observe
+
+    await _turn(ch, [*_CATALOGUE, runs])
+
+    referenced = {part.name: part.references for part in _results(provider.calls[1])}
+    assert referenced == {"get_runs": ["get_runs"], "refund": ["refund"]}
 
 
 async def test_anthropic_flags_no_error_on_a_refusal_that_references_its_tool(

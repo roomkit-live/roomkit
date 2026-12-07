@@ -170,8 +170,9 @@ class AIToolResultPart(BaseModel):
     outcome: ToolCallOutcome | None = None
     # Tools this result makes callable when the provider holds them unseen
     # (``AITool.defer_loading``): a ``find_tools`` result naming them, an
-    # ``activate_skill`` result opening them. Rendered only by a provider
-    # that ``supports_deferred_tools`` (RFC §6.4).
+    # ``activate_skill`` result opening them, the result of a held tool called
+    # by its name, which may be an error. Rendered only by a provider that
+    # ``supports_deferred_tools`` (RFC §6.4).
     references: list[str] = Field(default_factory=list)
 
     def as_text(self) -> str:

@@ -442,17 +442,16 @@ class AIToolPolicyMixin(_AIChannelContract):
 
 
 def declared_for(provider: Any, context: AIContext) -> AIContext:
-    """*context* as *provider* can take it: where it cannot hold a tool unseen,
+    """*context* as *provider* can take it. Where it cannot hold a tool unseen,
     the held tools are dropped and those a result referenced declared plainly
     (a provider a retry is handed to receives what the turn made visible,
-    RFC §6.4), and
-    each result goes as its text, without the references only such a
-    provider reads (a provider behind a gateway that does not take them). The
-    exchange that reopened tools at the turn's start is left out: it only
-    stood for their references, and the tools are declared instead."""
-    if provider.supports_deferred_tools:
-        return context
+    RFC §6.4), and each result goes as its text, without the references only a
+    holding provider reads (a provider behind a gateway that does not take
+    them). The exchange that reopened tools at the turn's start is left out: it
+    only stood for their references, and the tools are declared instead."""
     referenced = _references_in(context.messages)
+    if provider.supports_deferred_tools:
+        return _without_dangling_references(context, referenced)
     if not referenced and not any(t.defer_loading for t in context.tools):
         return context
     tools = [
@@ -460,18 +459,31 @@ def declared_for(provider: Any, context: AIContext) -> AIContext:
         for t in context.tools
         if not t.defer_loading or t.name in referenced
     ]
-    messages = [_without_references(m) for m in context.messages if not m.metadata.get(REOPENING)]
+    messages = [
+        _with_references(m, set()) for m in context.messages if not m.metadata.get(REOPENING)
+    ]
     return context.model_copy(update={"tools": tools, "messages": messages})
 
 
-def _without_references(message: AIMessage) -> AIMessage:
-    """*message* with its tool results carrying their text alone."""
+def _without_dangling_references(context: AIContext, referenced: set[str]) -> AIContext:
+    """*context* with its results referencing only tools it declares. A tool a
+    hook withdrew since has left the declaration, and a vendor refuses the
+    request that still references it."""
+    declared = {t.name for t in context.tools}
+    if referenced <= declared:
+        return context
+    messages = [_with_references(m, declared) for m in context.messages]
+    return context.model_copy(update={"messages": messages})
+
+
+def _with_references(message: AIMessage, kept: set[str]) -> AIMessage:
+    """*message* with its tool results referencing the tools of *kept* alone."""
     if not isinstance(message.content, list) or not any(
         isinstance(part, AIToolResultPart) and part.references for part in message.content
     ):
         return message
     content = [
-        part.model_copy(update={"references": []})
+        part.model_copy(update={"references": [n for n in part.references if n in kept]})
         if isinstance(part, AIToolResultPart) and part.references
         else part
         for part in message.content

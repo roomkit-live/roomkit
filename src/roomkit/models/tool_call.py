@@ -311,9 +311,10 @@ orchestration injected (a handoff, a delegation, a result tool; RFC §21.1)
 and anything a hook added. The other three name which term of the Tool Search
 keep-set admitted a catalogue tool: ``"pinned"`` by the channel's
 ``tool_search_pinned`` configuration, ``"sticky"`` because the room already
-called or found it in an earlier turn, ``"revealed"`` because ``find_tools``
-found it in this turn. A tool that qualifies on several counts carries the
-earliest reason it was visible, in that order.
+called or found it in an earlier turn, or the model called it by its name in
+this one, ``"revealed"`` because ``find_tools`` found it in this turn. A tool
+that qualifies on several counts carries the earliest reason it was visible, in
+that order.
 """
 
 

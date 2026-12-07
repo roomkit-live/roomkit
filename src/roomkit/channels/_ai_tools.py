@@ -534,6 +534,10 @@ class AIToolsMixin(_AIChannelContract):
     ) -> AIToolResultPart:
         """The part of a call a gate stopped, its observers told."""
         self._settle_recovery(tc.id, kept=False)
+        # Before any await: a sibling that ends meanwhile would take them.
+        references = (
+            self._reference_shown(self._get_loop_ctx()) if stopped.invalid_arguments else []
+        )
         # Refusals never reach the handler's guard. Count their raw
         # attempts here; successful calls are counted only by the
         # handler, using the effective payload after folds and hooks.
@@ -549,9 +553,6 @@ class AIToolsMixin(_AIChannelContract):
         # Bounded as any outcome the model reads (RFC §21.5): a hook's reason
         # can be as large as a result.
         bounded = self._bound_tool_result(tc.name, body, tc.id)
-        references = (
-            self._reference_shown(self._get_loop_ctx()) if stopped.invalid_arguments else []
-        )
         return ToolOutcome(OutcomeKind.REFUSED, bounded).as_part(
             tc.id, tc.name, references=references
         )
