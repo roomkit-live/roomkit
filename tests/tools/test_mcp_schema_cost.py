@@ -8,6 +8,7 @@ pair lands on the bound exactly. What a check of a result may spend is in
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -15,8 +16,15 @@ import pytest
 
 from roomkit.tools._mcp_output_schema import _check_references, _dialect, read_schema
 from roomkit.tools._mcp_result import check_structured_content
-from roomkit.tools._mcp_schema_cost import BASE, PER, count, too_costly_to_read
-from roomkit.tools._mcp_schema_graph import read_graph
+from roomkit.tools._mcp_schema_cost import (
+    AGAIN,
+    BASE,
+    PER,
+    applied_again,
+    count,
+    too_costly_to_read,
+)
+from roomkit.tools._mcp_schema_graph import Graph, read_graph
 
 jsonschema = pytest.importorskip("jsonschema")
 referencing = pytest.importorskip("referencing")
@@ -1175,6 +1183,133 @@ def test_a_reading_at_its_bound_passes_and_one_past_it_fails_the_call(
     assert str(raised.value) == f"Invalid schema for tool count: {refused}"
 
 
+def _levels(number: int, through: Callable[[Any], dict[str, Any]]) -> dict[str, Any]:
+    """*number* levels above a record, each gathering, reaching the one below
+    *through* a keyword."""
+    defs = {"l0": {"properties": {"id": {"type": "integer"}}}}
+    for level in range(1, number + 1):
+        below = {"$ref": f"#/$defs/l{level - 1}"}
+        defs[f"l{level}"] = {**through(below), "unevaluatedProperties": False}
+    return {"$defs": defs, "$ref": f"#/$defs/l{number}"}
+
+
+_G = {"unevaluatedProperties": False}
+"""Applies itself, and gathers itself: 2."""
+_TWO = {"allOf": [_G, True], "unevaluatedProperties": False}
+"""Applies itself, 2 and 1, gathers the three and applies 2 again: 9."""
+
+# Each schema, and the most one of its gatherings applies again at one value:
+# each subschema of allOf, anyOf, oneOf and if it goes through that gathers,
+# or reaches one that does, whole, then what it applies again looking into
+# every subschema it reaches in place.
+_AGAIN = {
+    "no-gathering": ({"allOf": [{}, {}]}, 0),
+    "nothing-gathering-in-its-turn": (
+        {
+            "$defs": {"base": {"allOf": [{}, {"allOf": [{}]}]}},
+            "oneOf": [{"allOf": [{"$ref": "#/$defs/base"}]}, {"$ref": "#/$defs/base"}],
+            "if": {"anyOf": [{}]},
+            "unevaluatedProperties": False,
+        },
+        0,
+    ),
+    "each-subschema-of-all-of-any-of-and-one-of": (
+        {"allOf": [_G, {}, True], "anyOf": [_G], "oneOf": [_G], "unevaluatedProperties": False},
+        6,
+    ),
+    "an-if-not-its-then-nor-else": (
+        {"if": _G, "then": _G, "else": _G, "unevaluatedProperties": False},
+        2,
+    ),
+    "not-a-dependent-schema": (
+        {"dependentSchemas": {"a": _G, "b": _G}, "unevaluatedProperties": False},
+        0,
+    ),
+    "not-a-reference-s-target-but-what-looking-into-it-applies": (
+        {"$defs": {"x": {"allOf": [_G]}}, "$ref": "#/$defs/x", "unevaluatedProperties": False},
+        2,
+    ),
+    # The inner allOf's subschema applies itself and 2: 3, then those 2.
+    "what-a-subschema-applies-whole-then-again-inside-it": (
+        {"allOf": [{"allOf": [_G]}], "unevaluatedItems": False},
+        3 + 2,
+    ),
+    "a-gathering-applied-whole-then-looked-into": (
+        {"allOf": [_TWO], "unevaluatedProperties": False},
+        9 + 2,
+    ),
+    # An object or an array: one of the two keywords gathers at a value.
+    "both-keywords-once": (
+        {"allOf": [{**_TWO, "unevaluatedItems": False}], "unevaluatedProperties": False},
+        9 + 2,
+    ),
+    "two-gatherings-at-two-values-apart": ({"properties": {"a": _TWO, "b": {**_TWO}}}, 2),
+    # #n resolves to o, or lands on t: 1 + 7 applied, then 6 again inside it.
+    "a-dynamic-ref-its-costliest-landing": (
+        {
+            "$defs": {
+                "o": {"$id": "https://schemas.invalid/o", "$dynamicAnchor": "n"},
+                "t": {
+                    "$id": "https://schemas.invalid/t",
+                    "$dynamicAnchor": "n",
+                    "allOf": [_G, _G, _G],
+                },
+            },
+            "allOf": [{"$dynamicRef": "https://schemas.invalid/o#n"}],
+            "unevaluatedProperties": False,
+        },
+        8 + 6,
+    ),
+    # t gathers, o applies more: 1 + 4.
+    "a-dynamic-ref-one-of-whose-landings-gathers": (
+        {
+            "$defs": {
+                "o": {
+                    "$id": "https://schemas.invalid/o",
+                    "$dynamicAnchor": "n",
+                    "allOf": [{}, {}, {}],
+                },
+                "t": {**_G, "$id": "https://schemas.invalid/t", "$dynamicAnchor": "n"},
+            },
+            "allOf": [{"$dynamicRef": "https://schemas.invalid/o#n"}],
+            "unevaluatedProperties": False,
+        },
+        5,
+    ),
+}
+
+
+@pytest.mark.parametrize(("schema", "again"), _AGAIN.values(), ids=_AGAIN)
+def test_a_gathering_counts_what_it_applies_again(schema: dict[str, Any], again: int) -> None:
+    assert applied_again(_graph(schema), 1 << 62) == again
+
+
+_THROUGH: dict[str, Callable[[Any], dict[str, Any]]] = {
+    "all-of": lambda below: {"allOf": [below]},
+    "any-of": lambda below: {"anyOf": [below, {"type": "string"}]},
+    "one-of": lambda below: {"oneOf": [below, {"type": "string"}]},
+    "if": lambda below: {"if": below},
+}
+
+
+@pytest.mark.parametrize("through", _THROUGH.values(), ids=_THROUGH)
+def test_nested_gatherings_fail_every_call_past_what_they_apply_again(
+    through: Callable[[Any], dict[str, Any]],
+) -> None:
+    # Each level multiplies a check by about 2.6, in both engines: 6 levels
+    # are checked, and 7 are refused as they are read.
+    checked = SimpleNamespace(structured_content={"id": 1})
+    check_structured_content("count", _levels(6, through), checked)
+    with pytest.raises(RuntimeError, match=r"^Invalid schema for tool count: it is too costly"):
+        check_structured_content("count", _levels(7, through), checked)
+
+
+def test_what_a_gathering_applies_again_is_read_past_its_bound_at_once() -> None:
+    # 2.6^400 applications: each count stops past the bound.
+    graph = _graph(_levels(400, _THROUGH["all-of"]))
+    assert applied_again(graph, AGAIN) == AGAIN + 1
+
+
 def test_a_schema_referencing_cannot_crawl_is_read_in_one_crawl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -1376,6 +1511,10 @@ def _too_costly(schema: dict[str, Any]) -> str | None:
 
 def _counted(schema: dict[str, Any]) -> int | None:
     """What reading *schema* counts, unbounded."""
+    return count(_graph(schema), 1 << 62)
+
+
+def _graph(schema: dict[str, Any]) -> Graph:
     _, specification = _dialect("count", schema)
     reading, _ = _check_references(schema, specification)
-    return count(read_graph(specification, reading, schema), 1 << 62)
+    return read_graph(specification, reading, schema)

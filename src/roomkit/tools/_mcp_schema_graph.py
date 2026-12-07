@@ -90,6 +90,10 @@ _IN_PLACE = frozenset({"allOf", "anyOf", "oneOf", "if", "then", "else", "depende
 and ``dependencies`` apply theirs in place too, but no gathering looks into
 them, in either engine: ``dependencies`` is no keyword where a gathering is."""
 
+_TESTED = frozenset({"allOf", "anyOf", "oneOf", "if"})
+"""Where a gathering applies a subschema to the value again, whole, before it
+looks into it: what one the value breaks evaluated does not count."""
+
 _GATHERING = ("unevaluatedProperties", "unevaluatedItems")
 
 _REF_ALONE = frozenset({"draft-04", "draft-06", "draft-07"})
@@ -147,6 +151,9 @@ class Node:
     the groups of targets it reaches in place, each counting its costliest."""
 
     groups: list[tuple[int, ...]] = field(default_factory=list)
+    tested: list[int] = field(default_factory=list)
+    """Those of its targets a gathering applies again before it looks into
+    them (:data:`_TESTED`)."""
     gathers: int = 0
     """How many of ``unevaluatedProperties`` and ``unevaluatedItems`` it writes."""
     weight: int = 1
@@ -315,6 +322,8 @@ class _Reading:
                 target = self._child(subschema, resolver)
                 if keyword in _IN_PLACE:
                     node.groups.append((target,))
+                if keyword in _TESTED:
+                    node.tested.append(target)
                 if target != LEAF and not alone and keyword not in ("then", "else"):
                     node.steps.append(target)
             if keyword == "if" and not alone:

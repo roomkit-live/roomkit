@@ -36,9 +36,23 @@ too; and what compiling a meta-schema a reference reaches costs, each time
 
 The schema is too costly to check when that count passes :data:`BASE` plus
 :data:`PER` for each subschema read, or when a subschema writing either
-keyword reaches a cycle in place. Each subschema is counted once, the
-landings of one anchor once for every reference to it, and the walk stops
-past the bound: the count's own work is linear in the subschemas read.
+keyword reaches a cycle in place.
+
+It is too when one gathering applies too many others again. Before it looks
+into a subschema of ``allOf``, ``anyOf``, ``oneOf`` or ``if``, a gathering
+applies it to the value, whole, the gatherings written in it included:
+nested gatherings that each go through one multiply a check by about 2.6 at
+each level, in both engines, while the count above only adds. So each
+subschema writing either keyword counts what its gathering applies again at
+one value, in place, where that gathers in its turn, and may not pass
+:data:`AGAIN` plus :data:`PER` for each subschema read
+(:func:`applied_again`). A subschema that neither gathers nor reaches in
+place one that does is left out: variants sharing a composed base, under one
+gathering, add to a check and do not multiply it.
+
+Each subschema is counted once, the landings of one anchor once for every
+reference to it, and the walk stops past the bound: the count's own work is
+linear in the subschemas read.
 """
 
 from __future__ import annotations
@@ -52,8 +66,14 @@ from roomkit.tools._mcp_schema_walk import recompiles
 BASE = 10_000
 """What any reading may count."""
 
+AGAIN = 1_000
+"""What one gathering may apply again, at one value: six nested ones above an
+object stay under it. Seven pass it, and checking a result of some ten
+members against them spends a check's budget
+(:data:`~roomkit.tools._mcp_check_budget.BASE`)."""
+
 PER = 10
-"""What each subschema read adds to the bound."""
+"""What each subschema read adds to either bound."""
 
 
 def too_costly_to_read(specification: Any, resolver: Any, schema: Any) -> str | None:
@@ -62,11 +82,17 @@ def too_costly_to_read(specification: Any, resolver: Any, schema: Any) -> str | 
     if not isinstance(schema, dict):
         return None
     graph = read_graph(specification, resolver, schema)
-    limit = BASE + PER * sum(not (node.landings or node.held) for node in graph.nodes)
-    total = count(graph, limit)
-    if total is None or total > limit:
-        return f"it is too costly to check (more than {limit} subschema applications)"
+    read = PER * sum(not (node.landings or node.held) for node in graph.nodes)
+    total = count(graph, BASE + read)
+    if total is None or total > BASE + read:
+        return _too_costly(BASE + read)
+    if applied_again(graph, AGAIN + read) > AGAIN + read:
+        return _too_costly(AGAIN + read)
     return None
+
+
+def _too_costly(limit: int) -> str:
+    return f"it is too costly to check (more than {limit} subschema applications)"
 
 
 def count(graph: Graph, limit: int) -> int | None:
@@ -81,6 +107,47 @@ def count(graph: Graph, limit: int) -> int | None:
         node.weight + node.gathers * (counts[at] or 0) for at, node in enumerate(graph.nodes)
     ]
     return gathered + recompiles(graph, weights, limit - gathered)
+
+
+def applied_again(graph: Graph, limit: int) -> int:
+    """The most one gathering of *graph* applies again at a value, where none
+    reaches a cycle; past *limit*, any count past it.
+
+    Each node counts twice, after what it reaches in place: what applying it
+    to a value applies, itself included, with what the gathering it writes
+    looks into and applies again; and what a gathering looking into it
+    applies again, each target it tests that gathers, or reaches in place
+    one that does, whole, then what looking into each target applies
+    again."""
+    nodes, past = graph.nodes, limit + 1
+    if not any(node.gathers for node in nodes):
+        return 0
+    looked_into = _reached(nodes, limit)
+    applied, again = [past] * len(nodes), [past] * len(nodes)
+    gathering = [False] * len(nodes)
+    for held in components(nodes)[1]:
+        node, into = nodes[held[0]], looked_into[held[0]]
+        if into is None:
+            # In or reaching a cycle: no gathering reaches it.
+            continue
+        gathering[held[0]] = node.gathers > 0 or any(gathering[at] for at in node.in_place())
+        repeated = sum(applied[at] for at in node.tested if at != LEAF and gathering[at])
+        repeated += _costliest(node, again, leaf=0)
+        whole = (0 if node.landings else 1) + _costliest(node, applied, leaf=1)
+        if node.gathers:
+            # Once: a value is an object or an array, each with its keyword.
+            whole += into + repeated
+        applied[held[0]], again[held[0]] = min(whole, past), min(repeated, past)
+    return max(again[at] for at, node in enumerate(nodes) if node.gathers)
+
+
+def _costliest(node: Node, counts: list[int], leaf: int) -> int:
+    """What *node*'s targets count in *counts*, each group its costliest, a
+    :data:`LEAF` *leaf*."""
+    return sum(
+        max((leaf if target == LEAF else counts[target] for target in group), default=0)
+        for group in node.groups
+    )
 
 
 def _gathered(nodes: list[Node], counts: list[int | None], limit: int) -> int | None:
