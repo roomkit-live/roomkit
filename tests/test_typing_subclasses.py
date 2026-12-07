@@ -11,11 +11,11 @@ application would: in its own process, with no configuration and no cache.
 
 from __future__ import annotations
 
-import ast
 import importlib
 import inspect
 import os
 import pkgutil
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -97,10 +97,18 @@ def test_a_two_base_subclass_of_each_public_class_passes_mypy(tmp_path: Path) ->
     assert result.returncode == 0, result.stdout + result.stderr
 
 
-@pytest.mark.typing  # every module parsed, about 1 s: run by make typecheck
+@pytest.mark.typing  # every module read: run by make typecheck
 def test_no_comment_reads_as_a_type_comment() -> None:
-    """RMK-2627: mypy up to 2.3 reads a line of a comment that begins with
-    ``# type:`` as a type, and one it cannot read ends the check of the whole
-    application. mypy 2.4, the one installed here, no longer does."""
-    for path in Path(roomkit.__file__).parent.rglob("*.py"):
-        ast.parse(path.read_bytes(), str(path), type_comments=True)
+    """RMK-2627: mypy up to 2.3 reads a comment that begins with ``# type:``,
+    alone on its line or after code, as a type, and one it cannot read ends the
+    check of the whole application. mypy 2.4, the one installed here, no longer
+    does."""
+    read_as_a_type = re.compile(r"#[ \t]*type:(?![ \t]*ignore)")
+    found = [
+        f"{path}:{number}"
+        for path in Path(roomkit.__file__).parent.rglob("*.py")
+        for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+        if read_as_a_type.search(line)
+    ]
+
+    assert found == []
