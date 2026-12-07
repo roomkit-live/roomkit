@@ -147,22 +147,23 @@ class Questions:
         self,
         send: Callable[[Retry, float], Awaitable[T | InputRequired]],
         subject: Subject,
-        timeout: float,
+        timeout: float | None,
     ) -> T:
         """What the server answers at last to the request *send* makes.
 
         *send* takes what the request carries besides, and the seconds it has:
-        *timeout* for all the requests the server asks nothing between. The
-        time the host takes to answer is not counted, and the next request
-        has the whole *timeout* again.
+        *timeout* (``None``: no bound) for all the requests the server asks
+        nothing between. The time the host takes to answer is not counted, and
+        the next request has the whole *timeout* again.
 
         Raises:
             RuntimeError: The server asks what the host does not answer,
                 without end, or wrongly; or the answer breaks its form.
         """
         now = asyncio.get_running_loop().time
-        deadline = now() + timeout
-        answered = await send(Retry(), timeout)
+        bound = math.inf if timeout is None else timeout
+        deadline = now() + bound
+        answered = await send(Retry(), bound)
         pause = _PAUSE
         for _ in range(MAX_RETRIES):
             if not isinstance(answered, InputRequired):
@@ -170,7 +171,7 @@ class Questions:
             requests, state = _read(answered, subject)
             if requests:
                 retry = Retry(await self._answers(requests, subject), state)
-                deadline, pause = now() + timeout, _PAUSE
+                deadline, pause = now() + bound, _PAUSE
             else:
                 retry = Retry(state=state)
                 await asyncio.sleep(max(0, min(pause, deadline - now())))
@@ -265,8 +266,8 @@ async def _answer(
 
 async def _check_form(content: dict[str, Any], form: SchemaReading, subject: Subject) -> None:
     """Raise when *content* does not fill in *form*. The error names the field
-    and the rule, never the value: the person gave it to the server, and an
-    error is read by the model."""
+    and the rule, never the value: the person gave it to the server, not to
+    who reads the error or the log."""
     for field, value in content.items():
         if not isinstance(field, str) or not _fills_in(value):
             raise _not_sent(
@@ -274,10 +275,23 @@ async def _check_form(content: dict[str, Any], form: SchemaReading, subject: Sub
                 f"field {field} is neither a text, a number, a boolean nor a list of texts",
             )
     words = str(_asked_wrongly(subject, "a form's schema is invalid"))
-    error = await off_loop(first_error, content, form, words, "answer")
+    error = await off_loop(first_error, content, form, words, "answer", private=True)
     if error is not None:
-        field = f"field {error.absolute_path[0]}" if error.absolute_path else "it"
-        raise _not_sent(subject, f"{field} breaks the form's schema ({error.validator})")
+        raise _not_sent(
+            subject, f"{_broken_at(error)} breaks the form's schema ({error.validator})"
+        )
+
+
+def _broken_at(error: Any) -> str:
+    """Where the ``jsonschema`` *error* is in a form: the field, the one left
+    out included, or the form as a whole."""
+    if error.absolute_path:
+        return f"field {error.absolute_path[0]}"
+    if error.validator == "required":
+        return (
+            f"field {next(name for name in error.validator_value if name not in error.instance)}"
+        )
+    return "it"
 
 
 def _fills_in(value: Any) -> bool:

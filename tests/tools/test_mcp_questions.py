@@ -5,6 +5,7 @@ the words of a refusal (RFC §21.2, RMK-2621)."""
 from __future__ import annotations
 
 import asyncio
+import logging
 import sys
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
@@ -22,12 +23,16 @@ from roomkit import (
     TextContent,
     WebSocketChannel,
 )
-from roomkit.providers.ai import AIResponse, AIToolCall, MockAIProvider
+from roomkit.providers.ai import AIResponse, AITool, AIToolCall, MockAIProvider
 from roomkit.tools import MCPAnswer, MCPQuestion, MCPToolProvider, current_tool_call
+from roomkit.tools._mcp_questions import InputRequired, Questions, Retry, Subject
 
 _ORDERS_SERVER = Path(__file__).parents[2] / "examples" / "mcp_servers" / "orders_server.py"
 _FORM = {"type": "object", "properties": {"pin": {"type": "integer"}}, "required": ["pin"]}
 _DONE = {"resultType": "complete", "content": [{"type": "text", "text": "done"}]}
+
+_CALL = ("tools/call", {"name": "pay", "arguments": {}})
+_READ = ("resources/read", {"uri": "file:///bill"})
 
 Handler = Callable[[MCPQuestion], Awaitable[MCPAnswer]]
 
@@ -50,16 +55,17 @@ async def _asking(
     handler: Handler | None,
     *then: dict[str, Any],
     label: str | None = "bank",
+    request: tuple[str, dict[str, Any]] = _CALL,
 ) -> AsyncGenerator[MCPToolProvider]:
-    """A provider whose server answers a call of ``pay`` with *first*, then
-    each request made again with what *then* scripts: the parameters it
-    expects beside the call's, and its answer."""
-    called = {"name": "pay", "arguments": {}}
-    replies = [{"method": "tools/call", "params": called, "result": first}]
+    """A provider whose server answers *request*, a call of ``pay``, with
+    *first*, then each request made again with what *then* scripts: the
+    parameters it expects beside the first's, and its answer."""
+    method, asked = request
+    replies = [{"method": method, "params": asked, "result": first}]
     for reply in then:
         answer = {key: reply[key] for key in ("result", "hold") if key in reply}
-        params = called | {key: reply[key] for key in reply if key not in answer}
-        replies.append({"method": "tools/call", "params": params} | answer)
+        params = asked | {key: reply[key] for key in reply if key not in answer}
+        replies.append({"method": method, "params": params} | answer)
     async with MCPPeer({"era": "2026-07-28", "replies": replies}) as peer:
         peer.tool_call = True
         provider = MCPToolProvider.from_url(
@@ -98,7 +104,12 @@ async def test_a_server_without_a_label_is_named_by_its_host_alone() -> None:
     ("question", "content", "why"),
     [
         (_question(), {"pin": "hunter2"}, "field pin breaks the form's schema (type)"),
-        (_question(), {}, "it breaks the form's schema (required)"),
+        (_question(), {}, "field pin breaks the form's schema (required)"),
+        (
+            _question(schema={"type": "object", "maxProperties": 1}),
+            {"pin": 1234, "name": "hunter2"},
+            "it breaks the form's schema (maxProperties)",
+        ),
         (
             _question(schema={"type": "object"}),
             {"pin": ["hunter2", 1]},
@@ -119,13 +130,33 @@ async def test_a_server_without_a_label_is_named_by_its_host_alone() -> None:
 async def test_a_refused_answer_names_the_field_and_never_its_value(
     question: dict[str, Any], content: dict[str, Any], why: str
 ) -> None:
-    """The person gave the value to the server, and the model reads the error."""
+    """The person gave the value to the server, not to who reads the error."""
     async with _asking(_asks(question), _answering(MCPAnswer.accept(content))) as mcp:
         with pytest.raises(RuntimeError) as refused:
             await mcp.call_tool("pay", {})
     assert str(refused.value) == (
         f"The answer to the MCP server's question for tool pay is not sent: {why}"
     )
+
+
+async def test_an_answer_the_engine_fails_on_is_in_no_log(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    """``jsonschema`` shows the value in the error of a type it does not know,
+    which a reference reaches past the schema's reading."""
+    schema = {
+        "type": "object",
+        "properties": {"pin": {"$ref": "#/x-types/pin"}},
+        "x-types": {"pin": {"type": "bogus"}},
+    }
+    answer = _answering(MCPAnswer.accept({"pin": "hunter2"}))
+    with caplog.at_level(logging.DEBUG, logger="roomkit"):
+        async with _asking(_asks(_question(schema=schema)), answer) as mcp:
+            with pytest.raises(RuntimeError, match="a form's schema is invalid") as refused:
+                await mcp.call_tool("pay", {})
+    assert "it cannot be applied" in caplog.text
+    assert "hunter2" not in caplog.text
+    assert refused.value.__cause__ is None
 
 
 @pytest.mark.parametrize(
@@ -214,6 +245,48 @@ async def test_a_call_cancelled_while_a_person_is_asked_ends_the_question() -> N
         assert ended.is_set()
 
 
+@pytest.mark.parametrize("request_", [_CALL, _READ], ids=["call", "read"])
+async def test_a_provider_closed_while_a_person_is_asked_fails_the_call(
+    request_: tuple[str, dict[str, Any]],
+) -> None:
+    asked, answered = asyncio.Event(), asyncio.Event()
+
+    async def handler(_question: MCPQuestion) -> MCPAnswer:
+        asked.set()
+        await answered.wait()
+        return MCPAnswer.decline()
+
+    async with _asking(_asks(_question()), handler, request=request_) as mcp:
+        sent = mcp.call_tool("pay", {}) if request_ is _CALL else mcp.read_resource("file:///bill")
+        call = asyncio.create_task(sent)
+        await asyncio.wait_for(asked.wait(), 5)
+    answered.set()
+    with pytest.raises(RuntimeError, match="MCPToolProvider is not connected"):
+        await call
+
+
+async def test_the_request_made_after_an_answer_has_the_whole_bound() -> None:
+    """Not what the server's first answer left of it."""
+    lefts: list[float] = []
+
+    async def send(_retry: Retry, left: float) -> str | InputRequired:
+        lefts.append(left)
+        if len(lefts) > 1:
+            return "paid"
+        await asyncio.sleep(0.05)
+        return InputRequired({"0": _question()}, None)
+
+    questions = Questions("bank", _answering(MCPAnswer.decline()))
+    assert await questions.settled(send, Subject(tool="pay"), 10) == "paid"
+    assert lefts == pytest.approx([10, 10], abs=0.04)
+
+
+async def test_a_call_without_a_bound_is_answered() -> None:
+    again = {"requestState": "again", "result": _DONE}
+    async with _asking(_asks(state="again"), None, again) as mcp:
+        assert await mcp.call_tool("pay", {}, timeout=None) == "done"  # type: ignore[arg-type]
+
+
 async def test_requests_made_again_for_a_state_share_one_bound() -> None:
     """A server that only asks to be called again cannot hold a call past its
     bound, though it answers each request at once: the pauses count."""
@@ -222,6 +295,29 @@ async def test_requests_made_again_for_a_state_share_one_bound() -> None:
         # Pauses of 50, 100 then 200 ms: the bound falls in the third.
         with pytest.raises(TimeoutError):
             await mcp.call_tool("pay", {}, timeout=0.25)
+
+
+async def _agent_turn(tool: str, arguments: dict[str, Any], **channel: Any) -> list[Any]:
+    """The requests of a model that calls *tool* once, in the room ``room``."""
+    tool_call = AIToolCall(id="1", name=tool, arguments=arguments)
+    model = MockAIProvider(
+        ai_responses=[
+            AIResponse(content="", finish_reason="tool_calls", tool_calls=[tool_call]),
+            AIResponse(content="Done.", finish_reason="stop"),
+        ]
+    )
+    kit = RoomKit()
+    kit.register_channel(AIChannel("support", provider=model, **channel))
+    kit.register_channel(WebSocketChannel("customer"))
+    await kit.create_room(room_id="room")
+    await kit.attach_channel("room", "customer")
+    await kit.attach_channel("room", "support", category=ChannelCategory.INTELLIGENCE)
+    content = TextContent(body="Please")
+    await kit.process_inbound(
+        InboundMessage(channel_id="customer", sender_id="ana", content=content)
+    )
+    await kit.close()
+    return model.calls
 
 
 async def test_an_agent_s_tool_call_asks_the_person_of_its_room() -> None:
@@ -234,30 +330,35 @@ async def test_an_agent_s_tool_call_asks_the_person_of_its_room() -> None:
         asked.append((call.room_id if call else None, question))
         return MCPAnswer.accept({"reason": "too late"})
 
-    tool_call = AIToolCall(id="1", name="cancel_order", arguments={"order": "A-1"})
-    model = MockAIProvider(
-        ai_responses=[
-            AIResponse(content="", finish_reason="tool_calls", tool_calls=[tool_call]),
-            AIResponse(content="Cancelled.", finish_reason="stop"),
-        ]
-    )
     async with MCPToolProvider.from_command(
         sys.executable, [str(_ORDERS_SERVER)], question_handler=handler
     ) as mcp:
-        kit = RoomKit()
-        kit.register_channel(AIChannel("support", provider=model, tools=[mcp]))
-        kit.register_channel(WebSocketChannel("customer"))
-        await kit.create_room(room_id="room")
-        await kit.attach_channel("room", "customer")
-        await kit.attach_channel("room", "support", category=ChannelCategory.INTELLIGENCE)
-        content = TextContent(body="Cancel A-1")
-        await kit.process_inbound(
-            InboundMessage(channel_id="customer", sender_id="ana", content=content)
-        )
-        await kit.close()
-
+        calls = await _agent_turn("cancel_order", {"order": "A-1"}, tools=[mcp])
     [(room, question)] = asked
     assert (room, question.server, question.tool) == ("room", sys.executable, "cancel_order")
     assert question.message == "Why do you cancel order A-1?"
     assert question.schema is not None and "reason" in question.schema["properties"]
-    assert "Order A-1 is cancelled (too late)." in str(model.calls[1].messages)
+    assert "Order A-1 is cancelled (too late)." in str(calls[1].messages)
+
+
+async def test_the_channel_s_bound_on_a_tool_covers_the_person_s_time() -> None:
+    ended = asyncio.Event()
+
+    async def handler(_question: MCPQuestion) -> MCPAnswer:
+        try:
+            await asyncio.Event().wait()
+        finally:
+            ended.set()
+        raise AssertionError("never answered")
+
+    async with _asking(_asks(_question()), handler) as mcp:
+        turn = _agent_turn(
+            "pay",
+            {},
+            tools=[AITool(name="pay", description="Pay.")],
+            tool_handler=mcp.as_tool_handler(gate_discovery=False),
+            tool_timeouts={"pay": 0.2},
+        )
+        calls = await asyncio.wait_for(turn, 10)
+    assert ended.is_set()
+    assert len(calls) == 2

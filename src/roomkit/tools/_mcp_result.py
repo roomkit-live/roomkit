@@ -203,9 +203,12 @@ def check_structured_content(
     raise RuntimeError(f"Invalid structured content returned by tool {name}: {text}")
 
 
-def first_error(value: Any, reading: SchemaReading, invalid: str, checked: str) -> Any:
+def first_error(
+    value: Any, reading: SchemaReading, invalid: str, checked: str, *, private: bool = False
+) -> Any:
     """The ``jsonschema`` error that tells best how *value* breaks the schema
-    of *reading*, or ``None`` when it follows it.
+    of *reading*, or ``None`` when it follows it. A *private* value is in no
+    log, nor in the traceback of what is raised.
 
     Raises:
         RuntimeError: The schema cannot be applied to *value*, within the
@@ -217,7 +220,7 @@ def first_error(value: Any, reading: SchemaReading, invalid: str, checked: str) 
 
     with check_budget(value, reading.gathers) as budget:
         try:
-            with _engine_failures_as(invalid):
+            with _engine_failures_as(invalid, private=private):
                 return best_match(reading.validator.iter_errors(value))
         except TooCostlyError as e:
             raise RuntimeError(
@@ -248,11 +251,12 @@ def _not_held(error: Exception) -> str:
 
 
 @contextmanager
-def _engine_failures_as(invalid: str) -> Generator[None]:
+def _engine_failures_as(invalid: str, *, private: bool = False) -> Generator[None]:
     """Fail the call, in the words of *invalid*, where ``jsonschema`` or
     ``referencing`` raise applying a schema to a value, past what its reading
-    foresaw, logged with its trace. Raised in roomkit's own code, the same
-    exception is roomkit's bug: raised as it is."""
+    foresaw, logged with its trace, which may show the value: without it for
+    a *private* one. Raised in roomkit's own code, the same exception is
+    roomkit's bug: raised as it is."""
     from jsonschema.exceptions import UnknownType
 
     try:
@@ -260,8 +264,8 @@ def _engine_failures_as(invalid: str) -> Generator[None]:
     except (UnknownType, *_ENGINE_FAILURES) as error:
         if _raised_in(error) not in _ENGINE:
             raise
-        logger.warning("%s: it cannot be applied", invalid, exc_info=error)
-        raise RuntimeError(f"{invalid}: {type(error).__name__}") from error
+        logger.warning("%s: it cannot be applied", invalid, exc_info=None if private else error)
+        raise RuntimeError(f"{invalid}: {type(error).__name__}") from (None if private else error)
 
 
 def _raised_in(error: BaseException) -> str:

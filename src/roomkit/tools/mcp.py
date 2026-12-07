@@ -1214,13 +1214,14 @@ class MCPToolProvider:
             TimeoutError: No answer within *timeout* seconds.
             RuntimeError: The server asks what the host does not answer.
         """
-        capture = self._wire()
+        self._ensure_connected()
         sent = resource_uri(uri)
 
         async def read(retry: Retry) -> dict[str, Any] | InputRequired:
             # The SDK reads an empty read in place of the server's result,
             # which RoomKit checks itself (roomkit-rs gives rmcp the same).
-            with capture.ticket(_empty_read) as ticket:
+            # The provider may have closed while the host was asked.
+            with self._wire().ticket(_empty_read) as ticket:
                 await self._session.read_resource(
                     sent, input_responses=retry.answers, request_state=retry.state
                 )
@@ -1233,7 +1234,7 @@ class MCPToolProvider:
         self,
         send: Callable[[Retry], Coroutine[Any, Any, T | InputRequired]],
         subject: Subject,
-        timeout: float,
+        timeout: float | None,
     ) -> T:
         """The result of the request *send* makes for *subject*, made again as
         long as the server asks something first (:class:`Questions`), each
@@ -1358,6 +1359,7 @@ class MCPToolProvider:
         # Sent as a request: ``ClientSession.call_tool`` lists every tool to
         # check a name its listing lacks, on every call of that name.
         async def call(retry: Retry) -> Any:
+            self._ensure_connected()  # It may have closed while the host was asked.
             params = CallToolRequestParams(
                 name=name,
                 arguments=arguments,
