@@ -23,10 +23,12 @@ from roomkit.providers.anthropic.models import (
     EFFORT_NO_XHIGH,
     EFFORT_REFUSED,
     EFFORT_UP_TO_HIGH,
+    THINKING_BOUND,
     THINKING_OFF_BETWEEN_TOOLS,
     THINKING_OFF_DISABLED,
     THINKING_OFF_EFFORT_HIGH,
 )
+from roomkit.providers.vendor_endpoint import ANTHROPIC_BASE_URL, is_vendor_endpoint
 
 # The ``thinking`` block that turns reasoning off, by the catalogue tag
 # declaring it.
@@ -34,6 +36,9 @@ _OFF_BLOCKS = (
     (THINKING_OFF_DISABLED, "disabled"),
     (THINKING_OFF_BETWEEN_TOOLS, "between_tools"),
 )
+
+_BETA_HEADER = "anthropic-beta"
+_BINDING_BETA = "thinking-binding-controls-2026-08-01"
 
 # Anthropic's efforts, least to most, under the turn's ``minimal``, which no
 # Claude model takes (400, measured 2026-10-12): it goes as ``low``.
@@ -91,6 +96,52 @@ def _thinking_off(model: ModelInfo | None) -> dict[str, Any] | None:
         if tag in tags:
             return {"type": kind}
     return None
+
+
+def drop_unbound_thinking(
+    config: AnthropicConfig, model: ModelInfo | None, kwargs: dict[str, Any]
+) -> None:
+    """Have the API drop a replayed reasoning block that its request no longer
+    fits, rather than refuse the request.
+
+    A model that binds its blocks (``THINKING_BOUND``) may answer 400 once
+    something before one changed: a tool a hook withdrew between two rounds, a
+    history compacted during the turn. The turn then goes on without that
+    reasoning. Asked only where the request replays a block, which leaves the
+    prompt cache as it was (measured 2026-12-07), and never behind another
+    ``base_url``, which may refuse the beta.
+    """
+    if model is None or THINKING_BOUND not in model.capabilities:
+        return
+    if not is_vendor_endpoint(config.base_url, ANTHROPIC_BASE_URL):
+        return
+    if not any(_replays_thinking(message) for message in kwargs["messages"]):
+        return
+    # Left out, such a model reasons as ``adaptive``. Off takes no other field.
+    thinking = kwargs.get("thinking", {"type": "adaptive"})
+    if thinking["type"] != "adaptive":
+        return
+    kwargs["thinking"] = {
+        **thinking,
+        "block_binding": {"prefix_mismatch_behavior": "drop_block"},
+    }
+    kwargs["extra_headers"] = _with_beta(config.extra_headers or {}, _BINDING_BETA)
+
+
+def _replays_thinking(message: dict[str, Any]) -> bool:
+    content = message["content"]
+    return isinstance(content, list) and any(
+        block["type"] in ("thinking", "redacted_thinking") for block in content
+    )
+
+
+def _with_beta(headers: dict[str, str], beta: str) -> dict[str, str]:
+    """The request's beta header, with those the host's *headers* ask for: a
+    request's header replaces the client's of the same name."""
+    for name, asked in headers.items():
+        if name.lower() == _BETA_HEADER:
+            return {name: f"{asked},{beta}"}
+    return {_BETA_HEADER: beta}
 
 
 def turn_effort(context: AIContext, model: ModelInfo | None) -> str | None:

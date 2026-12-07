@@ -80,6 +80,14 @@ CANNOT_STOP = "reasoning_floor_low"
 is the lowest effort, ``low`` (Claude Opus 5.5, Claude Fable 5.1, Claude Fable
 5; Claude Fable 5.2 and the Mythos models as Anthropic documents them, not
 measured). The shared tag :func:`~roomkit.providers.ai.reasoning.reasoning_floor` reads."""
+THINKING_BOUND = "thinking_bound"
+"""Binds a reasoning block to the system prompt, the tools and the messages
+before it, and may answer 400 to a request that replays it after any of them
+changed. Claude Fable 5.2 does; Claude Opus 5.5, Claude Fable 5.1, Claude Sonnet
+5.5 and Claude Haiku 5.5 did only when asked to check, and Anthropic documents
+that another account may get the 400 unasked (measured 2026-12-07; Claude
+Mythos 5.1 as documented, not measured). Each reasons when ``thinking`` is left
+out."""
 
 MODELS: list[ModelInfo] = [
     ModelInfo(
@@ -87,7 +95,7 @@ MODELS: list[ModelInfo] = [
         display_name="Claude Opus 5.5",
         context_window=1_000_000,
         supports_vision=True,
-        capabilities=["thinking", "deferred_tools", CANNOT_STOP],
+        capabilities=["thinking", "deferred_tools", CANNOT_STOP, THINKING_BOUND],
         pricing=ModelPricing(
             input_per_million=4.0,
             output_per_million=20.0,
@@ -120,7 +128,7 @@ MODELS: list[ModelInfo] = [
         display_name="Claude Fable 5.2",
         context_window=1_000_000,
         supports_vision=True,
-        capabilities=["thinking", "deferred_tools", CANNOT_STOP],
+        capabilities=["thinking", "deferred_tools", CANNOT_STOP, THINKING_BOUND],
         pricing=ModelPricing(
             input_per_million=8.0,
             output_per_million=40.0,
@@ -134,7 +142,7 @@ MODELS: list[ModelInfo] = [
         display_name="Claude Fable 5.1",
         context_window=1_000_000,
         supports_vision=True,
-        capabilities=["thinking", "deferred_tools", CANNOT_STOP],
+        capabilities=["thinking", "deferred_tools", CANNOT_STOP, THINKING_BOUND],
         pricing=ModelPricing(
             input_per_million=10.0,
             output_per_million=50.0,
@@ -162,7 +170,7 @@ MODELS: list[ModelInfo] = [
         display_name="Claude Mythos 5.1",
         context_window=1_000_000,
         supports_vision=True,
-        capabilities=["thinking", "deferred_tools", CANNOT_STOP],
+        capabilities=["thinking", "deferred_tools", CANNOT_STOP, THINKING_BOUND],
         pricing=ModelPricing(
             input_per_million=10.0,
             output_per_million=50.0,
@@ -213,6 +221,7 @@ MODELS: list[ModelInfo] = [
             "deferred_tools",
             THINKING_OFF_BETWEEN_TOOLS,
             THINKING_OFF_EFFORT_HIGH,
+            THINKING_BOUND,
         ],
         pricing=ModelPricing(
             input_per_million=2.0,
@@ -260,6 +269,7 @@ MODELS: list[ModelInfo] = [
             "deferred_tools",
             THINKING_OFF_DISABLED,
             THINKING_OFF_EFFORT_HIGH,
+            THINKING_BOUND,
         ],
         # Priced by prompt length: up to 100,000 input tokens at the rates
         # below, five times them above (pricing page, read 2026-10-07).

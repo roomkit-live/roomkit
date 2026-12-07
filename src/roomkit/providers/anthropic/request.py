@@ -26,7 +26,11 @@ from roomkit.providers.ai.base import (
 from roomkit.providers.ai.image_parts import image_part_base64
 from roomkit.providers.ai.tool_declaration import ToolNameRule, declared_parameters
 from roomkit.providers.anthropic.config import AnthropicConfig
-from roomkit.providers.anthropic.reasoning import thinking_or_temperature, turn_effort
+from roomkit.providers.anthropic.reasoning import (
+    drop_unbound_thinking,
+    thinking_or_temperature,
+    turn_effort,
+)
 from roomkit.providers.vendor_endpoint import ANTHROPIC_BASE_URL, is_vendor_endpoint
 
 ANTHROPIC_TOOL_NAMES = ToolNameRule("anthropic", r"[A-Za-z0-9_-]{1,128}")
@@ -213,6 +217,7 @@ def build_kwargs(
     if context.system_prompt:
         kwargs["system"] = context.system_prompt
     kwargs.update(thinking_or_temperature(config, context, model))
+    drop_unbound_thinking(config, model, kwargs)
     if context.tools:
         if is_vendor_endpoint(config.base_url, ANTHROPIC_BASE_URL):
             # Behind another base_url the server decides its names (RFC §6.7).
