@@ -115,6 +115,35 @@ class TestVoicePipelineWaitsForItsAnnouncement:
         pipeline.process_inbound(session, _frame())
         assert len(recorder.inbound_frames) == 1
 
+    async def test_a_late_announcement_cannot_admit_a_reopened_session(self) -> None:
+        recorder = MockAudioRecorder()
+        pipeline = AudioPipeline(
+            AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig())
+        )
+        old, new = _session(), _session()
+        release_old, release_new = asyncio.Event(), asyncio.Event()
+        old_done, new_done = asyncio.Event(), asyncio.Event()
+
+        async def announce(session: VoiceSession, handle: object) -> None:
+            release, done = (release_old, old_done) if session is old else (release_new, new_done)
+            await release.wait()
+            done.set()
+
+        pipeline.on_recording_started(announce)
+        pipeline.on_session_active(old)
+        pipeline.on_session_ended(old)
+        pipeline.on_session_active(new)
+        release_old.set()
+        await asyncio.wait_for(old_done.wait(), timeout=1)
+        pipeline.process_inbound(new, _frame())
+        assert recorder.inbound_frames == []
+
+        release_new.set()
+        await asyncio.wait_for(new_done.wait(), timeout=1)
+        pipeline.process_inbound(new, _frame())
+        assert [handle for handle, _ in recorder.inbound_frames] == ["rec_2"]
+        pipeline.on_session_ended(new)
+
     async def test_a_refusal_during_the_announcement_records_nothing(self) -> None:
         """Refusing means stopping the recording from inside the hook."""
         recorder = MockAudioRecorder()

@@ -46,6 +46,7 @@ PROVIDED_FEATURES = {
     "transport_provider",
     "video",
     "voice",
+    "voice_session_recording",
     "websocket_channel",
 }
 

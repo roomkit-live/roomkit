@@ -1,0 +1,137 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-session-recording-waits-for-the-start-hook-before-capturing-audio",
+  "title": "A session's pending recording-start hook excludes incoming and outgoing samples until it returns",
+  "rules": [
+    "§17.6",
+    "§12.3.7"
+  ],
+  "requirements": [
+    "RK-17.6-009"
+  ],
+  "notes": "One frame in each direction arrives while the start observer is held. Only the subsequent frames reach the recorder.",
+  "requires_features": [
+    "voice_session_recording"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "consent",
+        "trigger": "on_recording_started",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "consent"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "s-alice"
+      },
+      "recorder": {},
+      "vad": [
+        null,
+        null
+      ]
+    },
+    {
+      "wait_for": "consent"
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "First."
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "recorder"
+      ],
+      "calls": [
+        "tap_inbound",
+        "tap_outbound"
+      ],
+      "expect": {
+        "result": {
+          "stages": []
+        }
+      }
+    },
+    {
+      "open": "consent"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AwQ="
+      ]
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "Second."
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "recorder"
+      ],
+      "calls": [
+        "tap_inbound",
+        "tap_outbound"
+      ],
+      "expect": {
+        "result": {
+          "stages": [
+            {
+              "stage": "recorder",
+              "call": "tap_inbound",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "recorder",
+              "call": "tap_outbound",
+              "stream": "s-alice"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

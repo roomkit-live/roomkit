@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Voice and realtime session recorders now wait for registered recording-start hooks before capturing microphone or reply audio.
+
 - **A tool call an MCP server answers with a task is followed to its result** (RFC §21.2, RMK-2624): a server of MCP 2026-07-28 may run a long call as a task (the extension `io.modelcontextprotocol/tasks`), which failed the call with pydantic's `ValidationError`. `MCPToolProvider` now declares the extension on such a connection, asks `tasks/get` at the server's interval and returns the result the task ends with, for an agent's call and for the host's `call_tool` and `call_tool_result`. What the task asks goes to `question_handler`. A call that ends first (its bound, a cancelled turn, the provider closing) sends `tasks/cancel`. `request("tasks/...")` names the task in the `Mcp-Name` header
 
 - **A host answers what an MCP server asks before it gives a result** (RFC §21.2, RMK-2621): a server of MCP 2026-07-28 may answer a tool call or a resource read with a question, a form to fill in or a page to open. `MCPToolProvider(question_handler=...)` (`from_url` and `from_command` too) takes an async function given an `MCPQuestion` (`server`, `message`, `tool` or `resource`, `schema` or `url`) and returning an `MCPAnswer` (`accept(content)`, `decline()`, `cancel()`); the request is then made again with the answers. The client declares that it answers questions only with a handler. An accepted form that breaks its schema is not sent, and the time a person takes is not counted in the call's `timeout`, though it is in the channel's `tool_timeouts` and `tool_loop_timeout_seconds` (`examples/mcp_question_handler.py`).

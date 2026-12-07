@@ -94,7 +94,14 @@ class _Transport(OutboundTransport):
         super().__init__(spec)
         self.gates = gates
         self.gate = gate
+        self.cancel_audio_gate: str | None = spec.get("cancel_audio_gate")
         self.next_gates: list[str | None] = list(spec.get("playback_gates", []))
+
+    async def cancel_audio(self, session: VoiceSession) -> bool:
+        cancelled = await super().cancel_audio(session)
+        if self.cancel_audio_gate:
+            self.gates.reach(self.cancel_audio_gate)
+        return cancelled
 
     async def send_audio(
         self, session: VoiceSession, audio: bytes | AsyncIterator[AudioChunk]
@@ -366,6 +373,7 @@ VOICE_ARGUMENTS = {
         "backchannels",
         "playback_gate",
         "playback_gates",
+        "cancel_audio_gate",
         *STAGE_ARGUMENTS,
         *TRANSPORT_OPEN_ARGUMENTS,
         *OPEN_ARGUMENTS,

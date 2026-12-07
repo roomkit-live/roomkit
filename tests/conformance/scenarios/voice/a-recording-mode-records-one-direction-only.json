@@ -10,7 +10,7 @@
   ],
   "notes": "BOTH, the default, is read by voice/a-reply-walks-the-outbound-stages-in-their-order and the inbound stage scenarios.",
   "requires_features": [
-    "voice"
+    "voice_session_recording"
   ],
   "setup": {
     "rooms": [

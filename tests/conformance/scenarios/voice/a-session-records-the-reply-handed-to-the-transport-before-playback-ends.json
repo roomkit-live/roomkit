@@ -1,0 +1,150 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-session-records-the-reply-handed-to-the-transport-before-playback-ends",
+  "title": "An outbound recording contains the processed frames handed to the transport while playback is held, even if playback is then interrupted",
+  "rules": [
+    "§12.3",
+    "§12.3.7",
+    "§12.3.14"
+  ],
+  "requirements": [
+    "RK-12.3-008",
+    "RK-12.3.7-019",
+    "RK-12.3.7-021",
+    "RK-12.3.14-022"
+  ],
+  "notes": "The transport consumes the stream and holds playback open. It reports no rendered blocks. Cutting that playback cannot retract frames already handed to the recorder.",
+  "requires_features": [
+    "voice_session_recording"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "s-alice"
+      },
+      "recorder": {},
+      "postprocessors": [
+        {
+          "name": "post",
+          "output": "AQI="
+        }
+      ],
+      "playback_gates": [
+        "queued"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        }
+      ],
+      "transcripts": [
+        "Wait."
+      ],
+      "cancel_audio_gate": "interrupted"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "Hello.",
+      "background": true,
+      "as": "reply"
+    },
+    {
+      "wait_for": "queued"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "recorder"
+      ],
+      "calls": [
+        "tap_outbound"
+      ],
+      "expect": {
+        "result": {
+          "stages": [
+            {
+              "stage": "recorder",
+              "call": "tap_outbound",
+              "stream": "s-alice",
+              "frame": {
+                "data": "AQI="
+              }
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "wait_for": "interrupted"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 1
+          }
+        }
+      }
+    },
+    {
+      "open": "queued"
+    },
+    {
+      "await": "reply"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "recorder"
+      ],
+      "calls": [
+        "tap_outbound"
+      ],
+      "expect": {
+        "result": {
+          "stages": [
+            {
+              "stage": "recorder",
+              "call": "tap_outbound",
+              "stream": "s-alice",
+              "frame": {
+                "data": "AQI="
+              }
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

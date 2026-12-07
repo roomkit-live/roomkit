@@ -1164,9 +1164,10 @@ class AudioPipeline:
             except Exception:
                 logger.exception("Recording started callback error")
 
-        if self._pending_recording_handles.pop(session.id, None) is None:
+        if self._pending_recording_handles.get(session.id) is not handle:
             # Refused, or the session ended while the announcement was heard.
             return
+        del self._pending_recording_handles[session.id]
         self._recording_handles[session.id] = handle
 
     def _release_stage_streams(self, session_id: str) -> None:

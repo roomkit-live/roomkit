@@ -15,7 +15,7 @@
   ],
   "notes": "The scripted recorder's stop returns a RecordingResult under its handle's id; the stop hook carries that id.",
   "requires_features": [
-    "voice"
+    "voice_session_recording"
   ],
   "setup": {
     "rooms": [
