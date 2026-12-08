@@ -1,0 +1,73 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-worker-delivers-processed-frames-on-the-session-runtime-in-stream-order",
+  "title": "A capture worker delivers successive frames on the session runtime in order, outside the DSP thread",
+  "rules": [
+    "\u00a712.3.1"
+  ],
+  "requirements": [
+    "RK-12.3.1-027"
+  ],
+  "requires_features": [
+    "voice_pipeline_processed_frame"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "worker": true,
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AQA=",
+          "timestamp_ms": 20
+        },
+        {
+          "session": "alice",
+          "data": "AgA=",
+          "timestamp_ms": 40
+        },
+        {
+          "session": "alice",
+          "data": "AwA=",
+          "timestamp_ms": 60
+        }
+      ],
+      "expect": {
+        "result": {
+          "callbacks": [
+            {
+              "session": "alice",
+              "on_session_runtime": true,
+              "on_capture_thread": false,
+              "frame": {
+                "data": "AQA=",
+                "timestamp_ms": 20
+              }
+            },
+            {
+              "session": "alice",
+              "on_session_runtime": true,
+              "on_capture_thread": false,
+              "frame": {
+                "data": "AgA=",
+                "timestamp_ms": 40
+              }
+            },
+            {
+              "session": "alice",
+              "on_session_runtime": true,
+              "on_capture_thread": false,
+              "frame": {
+                "data": "AwA=",
+                "timestamp_ms": 60
+              }
+            }
+          ],
+          "returned": []
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

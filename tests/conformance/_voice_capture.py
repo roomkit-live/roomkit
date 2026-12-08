@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import threading
 from typing import TYPE_CHECKING, Any
 
 from roomkit.voice import AudioFrame, VoiceSession
@@ -25,11 +27,24 @@ async def process_inbound(
     callbacks: list[dict[str, Any]] = []
     returned: list[dict[str, Any]] = []
 
+    home = asyncio.get_running_loop()
+    capture_thread: int | None = None
+
     def observe(session: VoiceSession, frame: AudioFrame) -> None:
-        callbacks.append({"session": session.id, "frame": frame_record(frame)})
+        observed = {"session": session.id, "frame": frame_record(frame)}
+        if spec.get("worker"):
+            try:
+                observed["on_session_runtime"] = asyncio.get_running_loop() is home
+            except RuntimeError:
+                observed["on_session_runtime"] = False
+            observed["on_capture_thread"] = threading.get_ident() == capture_thread
+        callbacks.append(observed)
 
     pipeline.on_processed_frame(observe)
-    try:
+
+    def capture() -> None:
+        nonlocal capture_thread
+        capture_thread = threading.get_ident()
         for item in spec["inputs"]:
             frame = AudioFrame(
                 data=base64.b64decode(item["data"], validate=True),
@@ -47,6 +62,12 @@ async def process_inbound(
             else:
                 result = pipeline.process_inbound_stream(item["stream"], frame)
                 returned.append({"stream": item["stream"], "frame": frame_record(result.frame)})
+
+    try:
+        if spec.get("worker"):
+            await asyncio.to_thread(capture)
+        else:
+            capture()
         return {"callbacks": callbacks, "returned": returned}
     finally:
         pipeline.close()

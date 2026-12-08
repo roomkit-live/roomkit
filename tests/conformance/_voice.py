@@ -393,7 +393,7 @@ VOICE_CALLS = {
     **OUTBOUND_CALLS,
 }
 VOICE_ARGUMENTS = {
-    "voice.process_inbound": {"inputs", "denoiser"},
+    "voice.process_inbound": {"inputs", "denoiser", "worker"},
     "voice.process_outbound": {"frame", "transport_outbound_format"},
     "voice.open": {
         "channel_id",
