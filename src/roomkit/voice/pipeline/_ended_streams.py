@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import threading
+from dataclasses import dataclass
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    from roomkit.voice.base import VoiceSession
 
 # How many ended streams are remembered. A mark only has to outlive the frames
 # still in flight and a backend's last deliveries, a matter of seconds; keeping
 # one per session forever would itself leak.
 _KEPT = 4096
+
+
+@dataclass(frozen=True, slots=True)
+class SessionCapture:
+    """A submitted frame belongs to this session until that session ends."""
+
+    session: VoiceSession
+    ended: threading.Event
 
 
 class EndedStreams:
@@ -25,15 +38,43 @@ class EndedStreams:
     def __init__(self, kept: int = _KEPT) -> None:
         self._kept = kept
         self._released: dict[str, bool] = {}  # oldest first
+        self._capture_lifetimes: dict[str, threading.Event] = {}
         self._lock = threading.Lock()
+
+    def capture(self, session: VoiceSession) -> SessionCapture | None:
+        """Bind callbacks to this lifetime before the frame enters any stage."""
+        with self._lock:
+            if session.id in self._released:
+                return None
+            ended = self._capture_lifetimes.get(session.id)
+            if ended is None:
+                ended = threading.Event()
+                self._capture_lifetimes[session.id] = ended
+            return SessionCapture(session, ended)
 
     def mark(self, stream: str, *, released: bool) -> None:
         """Record how far a stream's end has gone, forgetting the oldest beyond the bound."""
         with self._lock:
+            self._end_capture(stream)
             self._released.pop(stream, None)
             self._released[stream] = released
             while len(self._released) > self._kept:
                 del self._released[next(iter(self._released))]
+
+    def _end_capture(self, stream: str) -> None:
+        if (ended := self._capture_lifetimes.pop(stream, None)) is not None:
+            ended.set()
+
+    def release_capture(self, stream: str) -> None:
+        """Release the callback lifetime without placing a tombstone on a lane."""
+        with self._lock:
+            self._end_capture(stream)
+
+    def clear_captures(self) -> None:
+        with self._lock:
+            for ended in self._capture_lifetimes.values():
+                ended.set()
+            self._capture_lifetimes.clear()
 
     def forget(self, stream: str) -> None:
         """Unmark a stream whose session is active again."""

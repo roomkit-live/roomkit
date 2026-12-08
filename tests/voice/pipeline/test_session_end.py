@@ -125,6 +125,48 @@ class TestInbound:
 
         assert heard == ["vad", "speech_frame", "processed"]
 
+    async def test_reopening_before_worker_callbacks_run_discards_the_old_frame(self) -> None:
+        pipeline = AudioPipeline(AudioPipelineConfig(vad=_speech_vad()))
+        session = _session()
+        heard: list[tuple[str, bytes]] = []
+        pipeline.on_processed_frame(lambda s, frame: heard.append((s.id, frame.data)))
+        pipeline.on_session_active(session)
+
+        old = AudioFrame(data=b"\x01\x00")
+        current = AudioFrame(data=b"\x02\x00")
+        other = _session("other")
+
+        def capture() -> None:
+            pipeline.process_inbound(session, old)
+            pipeline.process_inbound(other, old)
+
+        worker = threading.Thread(target=capture)
+        worker.start()
+        worker.join()
+        pipeline.on_session_ended(session)
+        pipeline.on_session_active(session)
+        pipeline.process_inbound(session, current)
+        await asyncio.sleep(0)
+
+        assert heard == [(session.id, current.data), (other.id, old.data)]
+
+    async def test_reopening_before_an_async_listener_starts_discards_its_frame(self) -> None:
+        pipeline = AudioPipeline(AudioPipelineConfig())
+        session = _session()
+        heard: list[bytes] = []
+
+        async def observe(_session: VoiceSession, frame: AudioFrame) -> None:
+            heard.append(frame.data)
+
+        pipeline.on_processed_frame(observe)
+        pipeline.process_inbound(session, AudioFrame(data=b"\x01\x00"))
+        pipeline.on_session_ended(session)
+        pipeline.on_session_active(session)
+        pipeline.process_inbound(session, AudioFrame(data=b"\x02\x00"))
+        await asyncio.sleep(0)
+
+        assert heard == [b"\x02\x00"]
+
 
 class TestEnding:
     def test_ending_drops_inbound_and_keeps_the_rest_until_ended(self) -> None:

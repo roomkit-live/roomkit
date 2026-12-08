@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Queued microphone callbacks expire when their voice session ends, including when the same session ID reopens before the event loop delivers them.
 - Voice pipelines reset frame stages before a stream’s first captured or rendered audio, including lanes opened implicitly. Echo cancellers can declare per-stream playback activity.
 
 ## [0.119.0] — 2026-12-08

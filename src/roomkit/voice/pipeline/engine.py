@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from roomkit.voice.audio_frame import AudioFrame
     from roomkit.voice.base import VoiceSession
+    from roomkit.voice.pipeline._ended_streams import SessionCapture
     from roomkit.voice.pipeline.config import AudioPipelineConfig
     from roomkit.voice.pipeline.debug_taps import DebugTapSession
     from roomkit.voice.pipeline.diarization.base import DiarizationResult
@@ -82,6 +83,25 @@ def _close_unheard(
         close_unstarted(*pending)
         return
     publishing.add_done_callback(lambda _done: close_unstarted(*pending))
+
+
+def _schedule_capture(
+    result: object, subject: SessionCapture, home_loop: asyncio.AbstractEventLoop | None
+) -> None:
+    if not asyncio.coroutines.iscoroutine(result):
+        return
+
+    async def deliver() -> None:
+        if not subject.ended.is_set():
+            await result
+
+    job = deliver()
+    try:
+        scheduled = _maybe_schedule(job, home_loop)
+    except RuntimeError:
+        close_unstarted(job, result)
+        raise
+    _close_unheard(scheduled, [result])
 
 
 def _log_future_exception(future: concurrent.futures.Future[Any]) -> None:
@@ -395,7 +415,7 @@ class AudioPipeline:
     def _fanout(
         self,
         callbacks: Sequence[Callable[..., Any]],
-        subject: VoiceSession | None,
+        subject: SessionCapture | None,
         payload: Any,
         label: str,
     ) -> None:
@@ -441,7 +461,7 @@ class AudioPipeline:
     def _notify(
         self,
         callbacks: Sequence[Callable[..., Any]],
-        subject: VoiceSession,
+        subject: SessionCapture,
         payload: Any,
         label: str,
     ) -> None:
@@ -454,11 +474,11 @@ class AudioPipeline:
         A session whose end has begun has nobody left to hear: a frame still in
         flight when it ended does not reach the channel's handlers.
         """
-        if subject.id in self._ended_streams:
-            return
         for callback in callbacks:
+            if subject.ended.is_set():
+                return
             try:
-                _maybe_schedule(callback(subject, payload), self._home_loop)
+                _schedule_capture(callback(subject.session, payload), subject, self._home_loop)
             except Exception:
                 logger.exception("%s callback error", label)
 
@@ -480,9 +500,10 @@ class AudioPipeline:
         A frame of a session whose end has begun is not processed. One still in
         the stages when its session was released leaves nothing behind.
         """
-        if session.id in self._ended_streams:
+        subject = self._ended_streams.capture(session)
+        if subject is None:
             return
-        self._run_inbound(session.id, session, frame)
+        self._run_inbound(session.id, subject, frame)
         self._release_if_released(session.id)
 
     def process_inbound_stream(self, stream: str, frame: AudioFrame) -> InboundResult:
@@ -514,23 +535,22 @@ class AudioPipeline:
         stream and some of it is native memory, so a stream that is never
         released leaks for as long as the pipeline lives.
         """
+        self._ended_streams.release_capture(stream)
         self._cleanup_session_state(stream)
 
     def _run_inbound(
-        self, stream: str, subject: VoiceSession | None, frame: AudioFrame
+        self, stream: str, subject: SessionCapture | None, frame: AudioFrame
     ) -> InboundResult:
         """Run the inbound stages for one frame.
 
-        ``subject`` is what the registered callbacks are invoked with.  It is
+        ``subject`` holds the session for the registered callbacks. It is
         ``None`` for a stream-keyed caller, which pulls the result instead, and
         the callback fanout is skipped rather than handed something that is not
         a session.
         """
         current_frame = frame
 
-        if not self._admit_stream(stream) or (
-            subject is not None and stream in self._ended_streams
-        ):
+        if not self._admit_stream(stream) or (subject is not None and subject.ended.is_set()):
             return InboundResult(frame=frame, vad_event=None)
 
         self._telemetry.count_frame(stream)
@@ -1385,6 +1405,7 @@ class AudioPipeline:
 
     def reset(self) -> None:
         """Reset all pipeline stage state."""
+        self._ended_streams.clear_captures()
         self._in_speech_sessions.clear()
         self._telemetry.clear()
         self._outbound_locks.clear()
@@ -1438,6 +1459,7 @@ class AudioPipeline:
         Raises:
             ExceptionGroup: if any provider's ``close()`` raised.
         """
+        self._ended_streams.clear_captures()
         self._outbound_locks.clear()
         self._echo_activity.clear()
         # Stop active recordings before closing providers, each reported as
