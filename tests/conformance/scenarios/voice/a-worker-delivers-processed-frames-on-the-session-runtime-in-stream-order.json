@@ -3,7 +3,7 @@
   "id": "voice/a-worker-delivers-processed-frames-on-the-session-runtime-in-stream-order",
   "title": "A capture worker delivers successive frames on the session runtime in order, outside the DSP thread",
   "rules": [
-    "\u00a712.3.1"
+    "§12.3.1"
   ],
   "requirements": [
     "RK-12.3.1-028"
