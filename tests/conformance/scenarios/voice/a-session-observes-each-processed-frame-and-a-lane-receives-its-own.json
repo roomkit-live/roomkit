@@ -30,6 +30,11 @@
           "session": "bob",
           "data": "AgI=",
           "timestamp_ms": 30
+        },
+        {
+          "session": "alice",
+          "data": "BAQ=",
+          "timestamp_ms": 40
         }
       ],
       "expect": {
@@ -54,6 +59,16 @@
                   "denoiser": "denoiser"
                 }
               }
+            },
+            {
+              "session": "alice",
+              "frame": {
+                "data": "AwM=",
+                "timestamp_ms": 40,
+                "metadata": {
+                  "denoiser": "denoiser"
+                }
+              }
             }
           ],
           "returned": [
@@ -68,6 +83,31 @@
               }
             }
           ]
+        }
+      }
+    },
+    {
+      "call": "voice.process_inbound",
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AAA=",
+          "timestamp_ms": 50
+        }
+      ],
+      "expect": {
+        "result": {
+          "callbacks": [
+            {
+              "session": "alice",
+              "frame": {
+                "data": "AAA=",
+                "timestamp_ms": 50,
+                "metadata": {}
+              }
+            }
+          ],
+          "returned": []
         }
       }
     }
