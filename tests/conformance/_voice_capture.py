@@ -29,10 +29,13 @@ async def process_inbound(
 
     home = asyncio.get_running_loop()
     capture_thread: int | None = None
+    finished = threading.Event()
 
     def observe(session: VoiceSession, frame: AudioFrame) -> None:
         observed = {"session": session.id, "frame": frame_record(frame)}
         if spec.get("worker"):
+            if not callbacks:
+                observed["worker_finished_while_callback_waited"] = finished.wait(timeout=3)
             try:
                 observed["on_session_runtime"] = asyncio.get_running_loop() is home
             except RuntimeError:
@@ -62,6 +65,8 @@ async def process_inbound(
             else:
                 result = pipeline.process_inbound_stream(item["stream"], frame)
                 returned.append({"stream": item["stream"], "frame": frame_record(result.frame)})
+
+        finished.set()
 
     try:
         if spec.get("worker"):

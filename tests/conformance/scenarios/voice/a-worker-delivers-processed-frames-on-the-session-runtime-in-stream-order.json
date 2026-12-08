@@ -6,7 +6,7 @@
     "\u00a712.3.1"
   ],
   "requirements": [
-    "RK-12.3.1-027"
+    "RK-12.3.1-028"
   ],
   "requires_features": [
     "voice_pipeline_processed_frame"
@@ -43,7 +43,8 @@
               "frame": {
                 "data": "AQA=",
                 "timestamp_ms": 20
-              }
+              },
+              "worker_finished_while_callback_waited": true
             },
             {
               "session": "alice",
