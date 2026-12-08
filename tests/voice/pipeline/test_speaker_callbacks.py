@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 
 from roomkit.voice import AudioFrame, VoiceSession
 from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
@@ -49,9 +50,11 @@ async def test_a_worker_delivers_a_lone_speaker_listener_on_the_home_loop() -> N
             (session is caller, result.speaker_id, asyncio.get_running_loop() is home)
         )
 
-    pipeline.on_speaker_change(speaker)
     try:
-        await asyncio.to_thread(pipeline.process_inbound, caller, AudioFrame(data=b"\x01\x00"))
+        # Keep the loop paused until the first listener has been registered.
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            worker.submit(pipeline.process_inbound, caller, AudioFrame(data=b"\x01\x00")).result(2)
+        pipeline.on_speaker_change(speaker)
         assert await asyncio.wait_for(received, 2) == (True, "A", True)
     finally:
         pipeline.close()
