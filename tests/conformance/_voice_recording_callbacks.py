@@ -33,13 +33,13 @@ async def recording_lifecycle(
     frame = AudioFrame(data=b"\x05\x00", sample_rate=16000)
     notices: list[str] = []
     sessions: list[VoiceSession] = []
-    ids: list[str] = []
+    recordings: list[tuple[str, list[str]]] = []
     entered, release, reported = asyncio.Event(), asyncio.Event(), asyncio.Event()
     finalized_before_release = False
 
     def started(s: VoiceSession, handle: RecordingHandle) -> None:
         sessions.append(s)
-        ids.append(handle.id)
+        recordings.append((handle.id, [handle.path]))
         notices.append("started")
 
     async def wait_to_start(s: VoiceSession, handle: RecordingHandle) -> None:
@@ -49,7 +49,7 @@ async def recording_lifecycle(
 
     def stopped(s: VoiceSession, result: RecordingResult) -> None:
         sessions.append(s)
-        ids.append(result.id)
+        recordings.append((result.id, result.urls))
         notices.append("stopped")
         reported.set()
 
@@ -75,6 +75,7 @@ async def recording_lifecycle(
         "activate": activate,
         "audio": audio,
         "end": lambda: pipeline.on_session_ended(session),
+        "reset": pipeline.reset,
         "close": pipeline.close,
         "accept": accept,
     }
@@ -87,7 +88,7 @@ async def recording_lifecycle(
         return {
             "notices": notices,
             "original_session": all(s is session for s in sessions),
-            "matching_handle": len(ids) == 2 and ids[0] == ids[1],
+            "matching_handle": len(recordings) == 2 and recordings[0] == recordings[1],
             "inbound_frames": len(recorder.inbound_frames),
             "outbound_frames": len(recorder.outbound_frames),
             "finalized_before_release": finalized_before_release,

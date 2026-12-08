@@ -1510,22 +1510,23 @@ class AudioPipeline:
     # -----------------------------------------------------------------
 
     def reset(self) -> None:
-        """Reset all pipeline stage state."""
+        """Release stream state and report finalized recordings. The pipeline can be reused."""
+        recordings = self._recordings.take_all()
+        try:
+            self._reset_stream_state()
+        finally:
+            # Stop observers can open a new recording on the same session.
+            for recording in recordings:
+                self._stop_and_report(recording)
+
+    def _reset_stream_state(self) -> None:
         self._ended_streams.clear_captures()
         self._in_speech_sessions.clear()
         self._telemetry.clear()
         self._outbound_locks.clear()
         with self._aec_capture_formats_lock:
             self._aec_capture_formats.clear()
-        if self._aec_resampler is not None:
-            self._aec_resampler.reset()
-        if self._playback_aec_resampler is not None:
-            self._playback_aec_resampler.reset()
-        if self._resampler is not None:
-            self._resampler.reset()
-        outbound = self._outbound_resampler
-        if outbound is not None and outbound is not self._resampler:
-            outbound.reset()
+        failures = self._reset_resamplers()
         with self._outbound_streams_lock:
             self._outbound_streams.clear()
         # Stage state is keyed by stream, so a blanket reset releases every
@@ -1534,12 +1535,6 @@ class AudioPipeline:
             self._release_stage_streams(stream)
         with self._speaker_lock:
             self._last_speaker_id.clear()
-        # Stop active recordings before clearing handles
-        for recording in self._recordings.take_all():
-            try:
-                self._recordings.stop(recording)
-            except Exception:
-                logger.exception("Failed to stop recording during reset")
         # Close debug taps from any previous session
         for session_id, dt in self._debug_tap_sessions.items():
             try:
@@ -1547,6 +1542,23 @@ class AudioPipeline:
             except Exception:
                 logger.exception("Failed to close debug taps during reset for %s", session_id)
         self._debug_tap_sessions.clear()
+        if len(failures) == 1:
+            raise failures[0]
+        if failures:
+            raise ExceptionGroup("resetting audio resamplers failed", failures)
+
+    def _reset_resamplers(self) -> list[Exception]:
+        failures = []
+        providers = (self._aec_resampler, self._playback_aec_resampler, self._resampler)
+        if self._outbound_resampler is not self._resampler:
+            providers += (self._outbound_resampler,)
+        for provider in providers:
+            if provider is not None:
+                try:
+                    provider.reset()
+                except Exception as exc:
+                    failures.append(exc)
+        return failures
 
     def close(self) -> None:
         """Release all pipeline resources.

@@ -40,7 +40,7 @@ def test_close_reports_the_live_session_and_the_final_recording() -> None:
     assert recorder.stopped == [handle]
 
 
-@pytest.mark.parametrize("finish", ["end", "close"])
+@pytest.mark.parametrize("finish", ["end", "reset", "close"])
 async def test_an_empty_recording_reports_start_before_stop(finish: str) -> None:
     recorder = MockAudioRecorder()
     pipeline = AudioPipeline(
@@ -65,6 +65,8 @@ async def test_an_empty_recording_reports_start_before_stop(finish: str) -> None
     await asyncio.wait_for(started.wait(), timeout=2)
     if finish == "end":
         pipeline.on_session_ended(session)
+    elif finish == "reset":
+        pipeline.reset()
     else:
         pipeline.close()
     assert len(recorder.stopped) == 1
@@ -261,3 +263,71 @@ def test_each_recording_uses_the_provider_that_opened_it() -> None:
     for provider in (first, second):
         assert len(provider.inbound_frames) == len(provider.outbound_frames) == 1
         assert len(provider.stopped) == 1 and provider.closed
+
+
+def test_reset_reports_the_final_wav_once_and_a_new_recording_survives() -> None:
+    import tempfile
+    import wave
+    from pathlib import Path
+
+    from roomkit.voice.pipeline.recorder.wav import WavFileRecorder
+
+    with tempfile.TemporaryDirectory() as directory:
+        config = RecordingConfig(storage=directory, storage_encrypted_at_rest=True)
+        pipeline = AudioPipeline(
+            AudioPipelineConfig(recorder=WavFileRecorder(), recording_config=config)
+        )
+        sessions = [
+            VoiceSession(id=key, room_id="room", participant_id=key, channel_id="voice")
+            for key in ("first", "next")
+        ]
+        stopped = []
+
+        def report(session: VoiceSession, result: RecordingResult) -> None:
+            stopped.append((session, result))
+            if session is sessions[0]:
+                pipeline.on_session_active(sessions[1])
+
+        pipeline.on_recording_stopped(report)
+        pipeline.on_session_active(sessions[0])
+        for index, session in enumerate(sessions, 1):
+            pipeline.process_outbound(
+                session, AudioFrame(data=bytes(3200 * index), sample_rate=16000)
+            )
+            pipeline.reset()
+        pipeline.close()
+        assert [s for s, _ in stopped] == sessions
+        assert len({r.id for _, r in stopped}) == 2
+        for index, (_, result) in enumerate(stopped, 1):
+            (url,) = result.urls
+            assert Path(url).parent == Path(directory)
+            with wave.open(url, "rb") as wav:
+                assert wav.getnframes() == 1600 * index
+
+
+def test_reset_reports_the_recording_even_when_a_resampler_fails() -> None:
+    from roomkit.voice.pipeline import MockResamplerProvider
+
+    class BrokenResampler(MockResamplerProvider):
+        def reset(self, stream: str | None = None) -> None:
+            if stream is None:
+                raise ValueError("resampler reset failed")
+            super().reset(stream)
+
+    recorder = MockAudioRecorder()
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(
+            resampler=BrokenResampler(), recorder=recorder, recording_config=RecordingConfig()
+        )
+    )
+    session = VoiceSession(id="caller", room_id="room", participant_id="alice", channel_id="voice")
+    stopped = []
+    pipeline.on_recording_stopped(lambda s, result: stopped.append((s, result.urls)))
+    pipeline.on_session_active(session)
+    with pytest.raises(ValueError, match="resampler reset failed"):
+        pipeline.reset()
+    pipeline.process_outbound(session, AudioFrame(data=bytes(320)))
+    pipeline.close()
+    (handle,) = recorder.stopped
+    assert stopped == [(session, [handle.path])]
+    assert recorder.outbound_frames == []

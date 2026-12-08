@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An explicit `AudioPipeline.reset()` delivers each finalized recording to its stop observers, including its file locations.
+
 - Standalone audio pipelines finish reporting a recording's start before reporting its stop, even when the session closes before it captures any audio.
 
 - **`LocalAudioBackend` keeps its echo cancelled while something holds Python** (RFC §12.3.4, RMK-973): the microphone and the speaker were served by Python callbacks. While a garbage collection or a C call held the GIL (an image decoded, 30 ms), the device dropped what it captured and played a hole, and told neither. The AEC's reference then no longer matched the echo: an agent on loudspeakers heard itself, cut its own reply and answered it. Both devices now go through PortAudio's buffers, served by threads, and each captured frame is cancelled against what played while it was captured, placed by counting samples.

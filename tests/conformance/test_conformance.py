@@ -52,6 +52,7 @@ PROVIDED_FEATURES = {
     "voice_pipeline_speech_callbacks",
     "voice_pipeline_speaker_callbacks",
     "voice_pipeline_recording_callbacks",
+    "voice_pipeline_reset",
     "voice_pipeline_aec",
     "voice_pipeline_dtmf",
     "websocket_channel",

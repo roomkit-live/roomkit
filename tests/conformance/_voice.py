@@ -61,6 +61,7 @@ from tests.conformance._voice_pipeline import (
     read_stages,
 )
 from tests.conformance._voice_recording_callbacks import recording_lifecycle
+from tests.conformance._voice_reset import reset_pipeline
 from tests.conformance._voice_stt import (
     OPEN_ARGUMENTS,
     STT_ARGUMENTS,
@@ -382,6 +383,7 @@ async def _process_outbound(
 
 
 VOICE_CALLS = {
+    "voice.reset_pipeline": reset_pipeline,
     "voice.aec_lifecycle": aec_lifecycle,
     "voice.recording_lifecycle": recording_lifecycle,
     "voice.process_inbound": process_inbound,
@@ -401,6 +403,7 @@ VOICE_CALLS = {
     **OUTBOUND_CALLS,
 }
 VOICE_ARGUMENTS = {
+    "voice.reset_pipeline": {"streams"},
     "voice.recording_lifecycle": {"hold_start", "actions"},
     "voice.aec_lifecycle": {"provider", "actions", "include_frames"},
     "voice.process_inbound": {
