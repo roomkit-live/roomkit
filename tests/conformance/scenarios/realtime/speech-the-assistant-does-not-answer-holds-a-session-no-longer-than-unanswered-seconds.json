@@ -1,0 +1,178 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/speech-the-assistant-does-not-answer-holds-a-session-no-longer-than-unanswered-seconds",
+  "title": "Speech heard without an answer holds a realtime session against its silence, not against unanswered_seconds, which is counted from the assistant's last voice or work",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-095"
+  ],
+  "notes": "A tool call holds the session for 60 s, then a song is heard every 10 s and, at the end, without a pause. The session is read 28 s after the call, and 32 s after it.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "lookup": {
+              "gate": "looking",
+              "result": "found"
+            }
+          },
+          "session_ending": {
+            "silence_seconds": 15,
+            "unanswered_seconds": 30
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "lookup"
+    },
+    {
+      "wait_for": "looking"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 60000,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "open": "looking"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "la la",
+      "role": "user",
+      "is_final": false
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "la la la",
+      "role": "user",
+      "is_final": false
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.speech",
+      "channel_id": "rt",
+      "edge": "start"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 8000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 4000,
+      "waiters": 1
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "end_reason": "unanswered"
+        }
+      }
+    },
+    {
+      "open": "ended"
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "event": "voice_session_started"
+        },
+        {
+          "event": "voice_session_ended",
+          "room_id": "r1",
+          "channel_id": "rt",
+          "reason": "unanswered"
+        }
+      ]
+    }
+  }
+}

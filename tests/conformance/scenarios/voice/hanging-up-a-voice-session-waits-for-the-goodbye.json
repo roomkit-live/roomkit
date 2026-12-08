@@ -1,0 +1,119 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/hanging-up-a-voice-session-waits-for-the-goodbye",
+  "title": "hang_up ends a cascaded voice session once the goodbye it plays is over, one second after the call at the earliest",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-098",
+    "RK-12.2-099"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ]
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.hang_up",
+      "channel_id": "phone",
+      "participant_id": "alice"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 900,
+      "waiters": 1
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "sessions": {
+            "alice": [
+              {
+                "state": "active"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 200,
+      "waiters": 1
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "sessions": {
+            "alice": [
+              {
+                "state": "ended"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "open": "ended"
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "$unordered": [
+            {
+              "event": "voice_session_started"
+            },
+            {
+              "event": "voice_session_ready"
+            }
+          ]
+        },
+        {
+          "event": "voice_session_ended",
+          "channel_id": "phone",
+          "reason": "hang_up"
+        }
+      ]
+    }
+  }
+}

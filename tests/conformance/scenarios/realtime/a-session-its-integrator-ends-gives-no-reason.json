@@ -1,0 +1,105 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-session-its-integrator-ends-gives-no-reason",
+  "title": "A realtime session its integrator ends, hung up or not, gives no reason, and is ended once",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-099"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "session_ending": {
+            "silence_seconds": 15
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.hang_up",
+      "channel_id": "rt"
+    },
+    {
+      "call": "realtime.end",
+      "channel_id": "rt",
+      "background": true,
+      "as": "end"
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "open": "ended"
+    },
+    {
+      "await": "end"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 60000
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "end_reason": null
+        }
+      }
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "event": "voice_session_started"
+        },
+        {
+          "event": "voice_session_ended",
+          "reason": {
+            "$absent": true
+          }
+        }
+      ]
+    }
+  }
+}

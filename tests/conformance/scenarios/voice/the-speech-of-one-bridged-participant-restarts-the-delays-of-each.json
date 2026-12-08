@@ -1,0 +1,272 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/the-speech-of-one-bridged-participant-restarts-the-delays-of-each",
+  "title": "Of two bridged participants, one speaks and the other listens: the speech restarts silence_seconds and unanswered_seconds for both, and both sessions end once it stops",
+  "rules": [
+    "§12.2",
+    "§12.7"
+  ],
+  "requirements": [
+    "RK-12.2-096"
+  ],
+  "notes": "Alice speaks every 10 s for 40 s; no assistant answers.",
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice",
+        "bob"
+      ],
+      "bridge": true,
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "one",
+        "two",
+        "three",
+        "four"
+      ],
+      "session_ending": {
+        "silence_seconds": 15,
+        "unanswered_seconds": 25
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 2
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 2
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 2
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 2
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 13000,
+      "waiters": 2
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "sessions": {
+            "alice": [
+              {
+                "state": "active"
+              }
+            ],
+            "bob": [
+              {
+                "state": "active"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 4000,
+      "waiters": 2
+    },
+    {
+      "wait_for": "ended",
+      "times": 2
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "sessions": {
+            "alice": [
+              {
+                "state": "ended"
+              }
+            ],
+            "bob": [
+              {
+                "state": "ended"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "open": "ended"
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "$unordered": [
+            {
+              "event": "voice_session_started"
+            },
+            {
+              "event": "voice_session_ready"
+            },
+            {
+              "event": "voice_session_started"
+            },
+            {
+              "event": "voice_session_ready"
+            }
+          ]
+        },
+        {
+          "event": "voice_session_ended",
+          "channel_id": "phone",
+          "reason": "silence"
+        },
+        {
+          "event": "voice_session_ended",
+          "channel_id": "phone",
+          "reason": "silence"
+        }
+      ]
+    }
+  }
+}

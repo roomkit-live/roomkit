@@ -1,0 +1,173 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-voice-session-nobody-speaks-in-ends-for-its-silence",
+  "title": "A cascaded voice session ends silence_seconds after its participant was last heard, not while they speak, and tells why",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-092",
+    "RK-12.2-093",
+    "RK-12.2-094",
+    "RK-12.2-099"
+  ],
+  "notes": "Alice speaks for 40 s from the tenth second. The session is read 13 and 17 s after.",
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "hello"
+      ],
+      "session_ending": {
+        "silence_seconds": 15
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 1
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40000,
+      "waiters": 1
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "sessions": {
+            "alice": [
+              {
+                "state": "active"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 13000,
+      "waiters": 1
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "sessions": {
+            "alice": [
+              {
+                "state": "active"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 4000,
+      "waiters": 1
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "sessions": {
+            "alice": [
+              {
+                "state": "ended"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "open": "ended"
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "$unordered": [
+            {
+              "event": "voice_session_started"
+            },
+            {
+              "event": "voice_session_ready"
+            }
+          ]
+        },
+        {
+          "event": "voice_session_ended",
+          "channel_id": "phone",
+          "reason": "silence"
+        }
+      ]
+    }
+  }
+}

@@ -1,0 +1,194 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-session-hung-up-ends-within-its-bound-though-the-assistant-goes-on",
+  "title": "An assistant that goes on speaking holds a session hung up for `within` seconds at the latest, 5 by default, counted from the first call: a second one changes nothing",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-098"
+  ],
+  "notes": "Read at 2.9 and 3.1 s for a bound of 3, asked again at 2 s, and at 4.9 and 5.1 s for the default.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "short",
+        "type": "realtime_voice",
+        "realtime": {}
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "short"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "short",
+      "room_id": "r2",
+      "participant_id": "bob"
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "rt",
+      "edge": "start"
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "short",
+      "edge": "start"
+    },
+    {
+      "call": "realtime.hang_up",
+      "channel_id": "rt"
+    },
+    {
+      "call": "realtime.hang_up",
+      "channel_id": "short",
+      "within": 3
+    },
+    {
+      "call": "clock.advance",
+      "ms": 2000,
+      "waiters": 2
+    },
+    {
+      "call": "realtime.hang_up",
+      "channel_id": "short",
+      "within": 3
+    },
+    {
+      "call": "clock.advance",
+      "ms": 900,
+      "waiters": 2
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "short",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 200,
+      "waiters": 2
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "short",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "end_reason": "hang_up"
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "open": "ended"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 1800,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 200,
+      "waiters": 1
+    },
+    {
+      "wait_for": "ended",
+      "times": 2
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "end_reason": "hang_up"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "event": "voice_session_started"
+        },
+        {
+          "event": "voice_session_ended",
+          "room_id": "r1",
+          "channel_id": "rt",
+          "reason": "hang_up"
+        }
+      ]
+    }
+  }
+}

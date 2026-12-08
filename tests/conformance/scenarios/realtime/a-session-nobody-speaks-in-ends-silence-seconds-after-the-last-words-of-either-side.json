@@ -1,0 +1,208 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-session-nobody-speaks-in-ends-silence-seconds-after-the-last-words-of-either-side",
+  "title": "A realtime session ends once nobody has spoken for silence_seconds, counted from the last words of either side, and tells that silence ended it; a channel given no SessionEnding, or one with no condition, ends none",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-092",
+    "RK-12.2-093",
+    "RK-12.2-099"
+  ],
+  "notes": "Each side's words come 10 s after the last sign of the conversation: a delay counted from the start, or from one side alone, ends the session 15 s in. An empty transcript is no speech. The session is read 14 s, then 16 s after the last words.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "session_ending": {
+            "silence_seconds": 15
+          }
+        }
+      },
+      {
+        "id": "unset",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "empty",
+        "type": "realtime_voice",
+        "realtime": {
+          "session_ending": {}
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      },
+      {
+        "id": "r2",
+        "bindings": [
+          {
+            "channel_id": "unset"
+          }
+        ]
+      },
+      {
+        "id": "r3",
+        "bindings": [
+          {
+            "channel_id": "empty"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "unset",
+      "room_id": "r2",
+      "participant_id": "bob"
+    },
+    {
+      "call": "realtime.start",
+      "channel_id": "empty",
+      "room_id": "r3",
+      "participant_id": "carol"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "Are you",
+      "role": "user",
+      "is_final": false
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "Yes.",
+      "role": "assistant",
+      "is_final": false
+    },
+    {
+      "call": "clock.advance",
+      "ms": 10000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "",
+      "role": "user",
+      "is_final": false
+    },
+    {
+      "call": "clock.advance",
+      "ms": 4000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 2000,
+      "waiters": 1
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "end_reason": "silence"
+        }
+      }
+    },
+    {
+      "open": "ended"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 3600000
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "unset",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "empty",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "event": "voice_session_started"
+        },
+        {
+          "event": "voice_session_ended",
+          "room_id": "r1",
+          "channel_id": "rt",
+          "reason": "silence"
+        }
+      ]
+    }
+  }
+}

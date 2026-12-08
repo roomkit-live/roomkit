@@ -1,0 +1,131 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/hanging-up-ends-a-session-once-the-goodbye-is-over",
+  "title": "hang_up returns at once, then ends a realtime session once the answer the assistant still has to give is over, though the session's silence was due before",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-098",
+    "RK-12.2-099"
+  ],
+  "notes": "The goodbye goes on from 500 ms to 3.5 s after the call.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "session_ending": {
+            "silence_seconds": 1
+          }
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.hang_up",
+      "channel_id": "rt"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 500,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "rt",
+      "edge": "start"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 3000,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "rt",
+      "edge": "end"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "clock.advance",
+      "ms": 200,
+      "waiters": 1
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "end_reason": "hang_up"
+        }
+      }
+    },
+    {
+      "open": "ended"
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "event": "voice_session_started"
+        },
+        {
+          "event": "voice_session_ended",
+          "room_id": "r1",
+          "channel_id": "rt",
+          "reason": "hang_up"
+        }
+      ]
+    }
+  }
+}

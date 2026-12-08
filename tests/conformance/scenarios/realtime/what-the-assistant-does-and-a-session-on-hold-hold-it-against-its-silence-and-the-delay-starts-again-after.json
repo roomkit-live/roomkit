@@ -1,0 +1,470 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/what-the-assistant-does-and-a-session-on-hold-hold-it-against-its-silence-and-the-delay-starts-again-after",
+  "title": "A realtime session is not ended for its silence while an answer, the participant's speech, a task delegated from its room, a reasoning delegation or a tool call runs, nor on hold or reconnecting, and each time the whole delay starts again",
+  "rules": [
+    "§12.2",
+    "§12.4.1",
+    "§23"
+  ],
+  "requirements": [
+    "RK-12.2-094"
+  ],
+  "notes": "One after the other, each holds the session for 40.5 s, then leaves it alone for 14.9 s, just short of its delay of 15 s: a hold not seen, or a delay counted from before its end, ends the session. The model comments on no tool result, which holds nothing: the session has ended 16.9 s after the last. The advance of 0 ms waits until the channel has looked at the session while it is held, which the one before it, on several threads, may not.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "lookup": {
+              "gate": "looking",
+              "result": "found"
+            },
+            "ponder": {
+              "gate": "reasoning",
+              "result": "thought"
+            }
+          },
+          "reasoning": {
+            "runs": [
+              [
+                {
+                  "call": "ponder"
+                }
+              ]
+            ]
+          },
+          "session_ending": {
+            "silence_seconds": 15
+          }
+        }
+      },
+      {
+        "id": "worker",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "Look it up."
+            },
+            "gate": "working",
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Found it."
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "event_handlers": [
+      {
+        "event": "voice_session_ended",
+        "reactions": [
+          {
+            "gate": "ended",
+            "repeat": true
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "rt",
+      "edge": "start"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40500,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.response",
+      "channel_id": "rt",
+      "edge": "end"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "clock.advance",
+      "ms": 14900,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.speech",
+      "channel_id": "rt",
+      "edge": "start"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40500,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.speech",
+      "channel_id": "rt",
+      "edge": "end"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "clock.advance",
+      "ms": 14900,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.set_state",
+      "channel_id": "rt",
+      "state": "paused"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40500,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "paused"
+        }
+      }
+    },
+    {
+      "call": "realtime.set_state",
+      "channel_id": "rt",
+      "state": "active"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 14900,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.set_state",
+      "channel_id": "rt",
+      "state": "connecting"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40500,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "connecting"
+        }
+      }
+    },
+    {
+      "call": "realtime.set_state",
+      "channel_id": "rt",
+      "state": "active"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 14900,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "delegate",
+      "room_id": "r1",
+      "agent_id": "worker",
+      "task": "Look it up.",
+      "as": "t"
+    },
+    {
+      "wait_for": "working"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40500,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "open": "working"
+    },
+    {
+      "call": "task.wait",
+      "task_id": "$t"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "clock.advance",
+      "ms": 14900,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "What is my balance?",
+      "role": "user",
+      "is_final": false
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "delegation_id": "d1",
+      "target": "integrator"
+    },
+    {
+      "wait_for": "reasoning"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40500,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "open": "reasoning"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "clock.advance",
+      "ms": 14900,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "lookup"
+    },
+    {
+      "wait_for": "looking"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 40500,
+      "waiters": 1
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "open": "looking"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "clock.advance",
+      "ms": 14900,
+      "waiters": 1
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "active"
+        }
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 2000,
+      "waiters": 1
+    },
+    {
+      "wait_for": "ended"
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "state": "ended",
+          "end_reason": "silence"
+        }
+      }
+    },
+    {
+      "open": "ended"
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "event": "voice_session_started"
+        },
+        {
+          "event": "voice_session_ended",
+          "room_id": "r1",
+          "channel_id": "rt",
+          "reason": "silence"
+        }
+      ]
+    }
+  }
+}
