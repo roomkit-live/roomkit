@@ -13,6 +13,7 @@ from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, TranscriptionResult, VoiceSession, VoiceSessionState
+from roomkit.voice.ending import SessionEnding
 from roomkit.voice.pipeline import (
     AudioFormat,
     AudioPipeline,
@@ -227,6 +228,9 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
         bridge=bridge_config(spec),
         batch_mode=spec.get("batch_mode", False),
         pipeline_speakers=spec.get("pipeline_speakers", False),
+        session_ending=SessionEnding(**spec["session_ending"])
+        if "session_ending" in spec
+        else None,
     )
     kit.register_channel(channel)
     await kit.attach_channel(spec["room_id"], channel.channel_id)
@@ -414,6 +418,7 @@ VOICE_ARGUMENTS = {
         "playback_gate",
         "playback_gates",
         "cancel_audio_gate",
+        "session_ending",
         *STAGE_ARGUMENTS,
         *TRANSPORT_OPEN_ARGUMENTS,
         *OPEN_ARGUMENTS,

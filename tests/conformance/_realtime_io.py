@@ -18,6 +18,7 @@ from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from roomkit.voice.base import VoiceSession
+from roomkit.voice.ending import SessionEnding
 from roomkit.voice.pipeline import AudioPipelineConfig
 from roomkit.voice.pipeline.diarization.base import DiarizationResult
 from roomkit.voice.realtime.injection import VoiceInjectionResult
@@ -57,6 +58,7 @@ SESSION_MEMBERS = {
     "submit_gate",
     "submit_error",
     "mute_on_tool_call",
+    "session_ending",
     "pipeline",
 }
 INJECT_RESULT_MEMBERS = {"status", "reason", "retryable"}
@@ -143,6 +145,8 @@ def channel_options(spec: Mapping[str, Any], trace: Trace) -> dict[str, Any]:
     options: dict[str, Any] = {}
     if "mute_on_tool_call" in spec:
         options["mute_on_tool_call"] = spec["mute_on_tool_call"]
+    if "session_ending" in spec:
+        options["session_ending"] = SessionEnding(**spec["session_ending"])
     if "pipeline" in spec:
         options["pipeline"] = _pipeline(spec["pipeline"], trace)
     return options

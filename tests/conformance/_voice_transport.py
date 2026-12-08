@@ -241,6 +241,12 @@ async def _leave(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Non
     await kit.leave(fixture.sessions[spec["participant_id"]])
 
 
+async def _hang_up(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
+    fixture = harness.voice_fixtures[spec["channel_id"]]
+    within = {"within": spec["within"]} if "within" in spec else {}
+    await fixture.channel.hang_up(fixture.sessions[spec["participant_id"]], **within)
+
+
 async def _dtmf_received(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     fixture = harness.voice_fixtures[spec["channel_id"]]
     await transport_of(fixture, spec["participant_id"]).simulate_dtmf_received(
@@ -260,12 +266,14 @@ async def _trace(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Non
 TRANSPORT_CALLS = {
     "voice.join": _join,
     "voice.leave": _leave,
+    "voice.hang_up": _hang_up,
     "voice.dtmf_received": _dtmf_received,
     "voice.trace": _trace,
 }
 TRANSPORT_ARGUMENTS = {
     "voice.join": {"channel_id", "participant_id", "session_id", "backend", "room_id", "push"},
     "voice.leave": {"channel_id", "participant_id"},
+    "voice.hang_up": {"channel_id", "participant_id", "within"},
     "voice.dtmf_received": {"channel_id", "participant_id", "digit", "duration_ms"},
     "voice.trace": {"channel_id", "participant_id", "trace"},
 }

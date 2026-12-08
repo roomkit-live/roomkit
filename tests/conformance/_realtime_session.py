@@ -327,9 +327,15 @@ class ScriptedRealtimeSession:
         session = self._session or self.provider.connecting
         return None if session is None else session.state.value
 
+    def end_reason(self) -> str | None:
+        """Why the framework ended that session by itself, null otherwise."""
+        reason = self._session.end_reason if self._session else None
+        return None if reason is None else reason.value
+
     def read(self, spec: Mapping[str, Any]) -> dict[str, Any]:
         return {
             "state": self.state(),
+            "end_reason": self.end_reason(),
             "injections": list(self.provider.injections),
             "results": [
                 {"call_id": key, "result": result} for _, key, result in self.provider.tool_results
@@ -362,6 +368,7 @@ REALTIME_ARGUMENTS = {
     | START_MEMBERS
     | set(CONFIGURATION),
     "realtime.end": {"channel_id", "session_id"},
+    "realtime.hang_up": {"channel_id", "within"},
     "realtime.read": {"channel_id"} | READ_MEMBERS,
     "realtime.image": {"channel_id", "image", "mime_type", "prompt", "silent"},
     "realtime.inject": {"channel_id", "text", "role"},
@@ -394,6 +401,9 @@ async def realtime_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any])
             await fixture.start(spec)
         case "realtime.end":
             await fixture.end(spec.get("session_id"))
+        case "realtime.hang_up":
+            within = {"within": spec["within"]} if "within" in spec else {}
+            await fixture.channel.hang_up(fixture.session, **within)
         case "realtime.read":
             return fixture.read(spec)
         case "realtime.image":
