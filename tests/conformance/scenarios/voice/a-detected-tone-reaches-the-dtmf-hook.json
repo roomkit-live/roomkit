@@ -13,7 +13,7 @@
     "RK-9.2-048"
   ],
   "requires_features": [
-    "voice"
+    "voice_pipeline_dtmf"
   ],
   "setup": {
     "rooms": [
