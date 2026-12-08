@@ -1,0 +1,243 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-session-observes-vad-and-its-speech-frames-in-capture-order",
+  "title": "A session receives VAD observations, speech frames and the supplied end audio in capture order",
+  "rules": [
+    "§12.3.1"
+  ],
+  "requirements": [
+    "RK-12.3.1-027",
+    "RK-12.3.1-030"
+  ],
+  "requires_features": [
+    "voice_pipeline_speech_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AQA="
+        },
+        {
+          "session": "alice",
+          "data": "AgA="
+        },
+        {
+          "session": "bob",
+          "data": "CgA="
+        },
+        {
+          "stream": "lane",
+          "data": "CwA="
+        },
+        {
+          "stream": "lane",
+          "data": "DAA="
+        },
+        {
+          "session": "alice",
+          "data": "AwA="
+        },
+        {
+          "session": "alice",
+          "data": "BAA="
+        },
+        {
+          "session": "alice",
+          "data": "BQA="
+        },
+        {
+          "session": "alice",
+          "data": "BgA="
+        },
+        {
+          "session": "alice",
+          "data": "BwA="
+        },
+        {
+          "session": "alice",
+          "data": "CAA="
+        }
+      ],
+      "vad": [
+        null,
+        {
+          "type": "speech_start",
+          "confidence": 0.9,
+          "audio_bytes": "AAE="
+        },
+        null,
+        {
+          "type": "audio_level",
+          "level_db": -32.0
+        },
+        {
+          "type": "speech_end",
+          "audio_bytes": "AQIDBA==",
+          "duration_ms": 60
+        },
+        {
+          "type": "silence"
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_end",
+          "audio_bytes": ""
+        }
+      ],
+      "expect": {
+        "result": {
+          "speech": [
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AQA="
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_start",
+                "confidence": 0.9,
+                "audio_bytes": "AAE="
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "speech_frame",
+              "data": "AgA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AgA="
+            },
+            {
+              "session": "bob",
+              "kind": "processed",
+              "data": "CgA="
+            },
+            {
+              "session": "alice",
+              "kind": "speech_frame",
+              "data": "AwA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AwA="
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "audio_level",
+                "level_db": -32.0
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "speech_frame",
+              "data": "BAA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "BAA="
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_end",
+                "audio_bytes": "AQIDBA==",
+                "duration_ms": 60
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "speech_end",
+              "data": "AQIDBA=="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "BQA="
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "silence"
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "BgA="
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_end"
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "BwA="
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_end",
+                "audio_bytes": ""
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "speech_end",
+              "data": ""
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "CAA="
+            }
+          ],
+          "returned": [
+            {
+              "stream": "lane",
+              "frame": {
+                "data": "CwA="
+              },
+              "vad_event": null
+            },
+            {
+              "stream": "lane",
+              "frame": {
+                "data": "DAA=",
+                "metadata": {
+                  "vad_is_speech": true
+                }
+              },
+              "vad_event": {
+                "type": "speech_start",
+                "confidence": 0.9,
+                "audio_bytes": "AAE="
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

@@ -1,0 +1,99 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-worker-delivers-the-speech-listeners-in-capture-order",
+  "title": "A capture worker delivers VAD, speech and processed-frame callbacks on the session runtime",
+  "rules": [
+    "§12.3.1"
+  ],
+  "requirements": [
+    "RK-12.3.1-027",
+    "RK-12.3.1-028",
+    "RK-12.3.1-030"
+  ],
+  "requires_features": [
+    "voice_pipeline_speech_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AQA="
+        },
+        {
+          "session": "alice",
+          "data": "AgA="
+        }
+      ],
+      "vad": [
+        {
+          "type": "speech_start",
+          "confidence": 0.9,
+          "audio_bytes": "AAE="
+        },
+        {
+          "type": "speech_end",
+          "audio_bytes": "AQIDBA==",
+          "duration_ms": 60
+        }
+      ],
+      "worker": true,
+      "expect": {
+        "result": {
+          "speech": [
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_start",
+                "confidence": 0.9,
+                "audio_bytes": "AAE="
+              },
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "speech_frame",
+              "data": "DQ4=",
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "DQ4=",
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_end",
+                "audio_bytes": "AQIDBA==",
+                "duration_ms": 60
+              },
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "speech_end",
+              "data": "AQIDBA==",
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "DQ4=",
+              "on_session_runtime": true
+            }
+          ]
+        }
+      },
+      "denoiser": {
+        "output": "DQ4="
+      }
+    }
+  ],
+  "expect": {}
+}
