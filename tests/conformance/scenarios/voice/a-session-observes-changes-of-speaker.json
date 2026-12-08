@@ -1,0 +1,324 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-session-observes-changes-of-speaker",
+  "title": "A session observes the first label and each switch in its own diarization history",
+  "rules": [
+    "§12.3.1",
+    "§12.3.9"
+  ],
+  "requirements": [
+    "RK-12.3.1-027",
+    "RK-12.3.9-010"
+  ],
+  "requires_features": [
+    "voice_pipeline_speaker_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "speakers": [
+        {
+          "speaker_id": "A",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "A",
+          "confidence": 0.4,
+          "is_new_speaker": true
+        },
+        null,
+        {
+          "speaker_id": null,
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "   ",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "A",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "B",
+          "confidence": 0.7,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "A",
+          "confidence": 0.9,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "unknown",
+          "confidence": 0.8,
+          "is_new_speaker": true
+        },
+        {
+          "speaker_id": "\u001c",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "unknown",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": " Speaker 1 ",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "1",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        }
+      ],
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AQA="
+        },
+        {
+          "stream": "other",
+          "data": "AgA="
+        },
+        {
+          "session": "other",
+          "data": "AwA="
+        },
+        {
+          "session": "bob",
+          "data": "BAA="
+        },
+        {
+          "session": "alice",
+          "data": "BQA="
+        },
+        {
+          "session": "alice",
+          "data": "BgA="
+        },
+        {
+          "session": "alice",
+          "data": "BwA="
+        },
+        {
+          "session": "alice",
+          "data": "CAA="
+        },
+        {
+          "session": "alice",
+          "data": "CQA="
+        },
+        {
+          "session": "alice",
+          "data": "CgA="
+        },
+        {
+          "session": "alice",
+          "data": "CwA="
+        },
+        {
+          "session": "alice",
+          "data": "DAA="
+        },
+        {
+          "session": "alice",
+          "data": "DQA="
+        },
+        {
+          "session": "alice",
+          "data": "DgA="
+        },
+        {
+          "session": "alice",
+          "data": "DwA="
+        },
+        {
+          "session": "alice",
+          "data": "EAA="
+        },
+        {
+          "session": "alice",
+          "data": "EQA="
+        }
+      ],
+      "expect": {
+        "result": {
+          "speech": [
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "A",
+                "confidence": 0.8,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AQA="
+            },
+            {
+              "session": "other",
+              "kind": "processed",
+              "data": "AwA="
+            },
+            {
+              "session": "bob",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "A",
+                "confidence": 0.8,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "bob",
+              "kind": "processed",
+              "data": "BAA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "BQA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "BgA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "BwA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "CAA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "CQA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "CgA="
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "B",
+                "confidence": 0.7,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "CwA="
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "A",
+                "confidence": 0.9,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "DAA="
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "unknown",
+                "confidence": 0.8,
+                "is_new_speaker": true
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "DQA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "DgA="
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "DwA="
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": " Speaker 1 ",
+                "confidence": 0.8,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "EAA="
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "1",
+                "confidence": 0.8,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "EQA="
+            }
+          ],
+          "returned": [
+            {
+              "stream": "other",
+              "frame": {
+                "data": "AgA=",
+                "metadata": {
+                  "diarization": {
+                    "speaker_id": "A",
+                    "confidence": 0.8
+                  }
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

@@ -1,0 +1,137 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-worker-notifies-speaker-changes-before-the-processed-frame",
+  "title": "A capture worker notifies speaker changes on the session runtime after VAD and before processed frames",
+  "rules": [
+    "§12.3.1",
+    "§12.3.9"
+  ],
+  "requirements": [
+    "RK-12.3.1-027",
+    "RK-12.3.1-028",
+    "RK-12.3.9-010"
+  ],
+  "requires_features": [
+    "voice_pipeline_speaker_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "speakers": [
+        {
+          "speaker_id": "A",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "B",
+          "confidence": 0.7,
+          "is_new_speaker": false
+        },
+        {
+          "speaker_id": "B",
+          "confidence": 0.7,
+          "is_new_speaker": false
+        }
+      ],
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AQA="
+        },
+        {
+          "session": "alice",
+          "data": "AgA="
+        },
+        {
+          "session": "alice",
+          "data": "AwA="
+        }
+      ],
+      "worker": true,
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        null,
+        {
+          "type": "speech_end"
+        }
+      ],
+      "expect": {
+        "result": {
+          "speech": [
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_start"
+              },
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "speech_frame",
+              "data": "AQA=",
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "A",
+                "confidence": 0.8,
+                "is_new_speaker": false
+              },
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AQA=",
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "speech_frame",
+              "data": "AgA=",
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "B",
+                "confidence": 0.7,
+                "is_new_speaker": false
+              },
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AgA=",
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "vad",
+              "event": {
+                "type": "speech_end"
+              },
+              "on_session_runtime": true
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AwA=",
+              "on_session_runtime": true
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

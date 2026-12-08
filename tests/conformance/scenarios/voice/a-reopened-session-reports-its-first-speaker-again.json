@@ -1,0 +1,76 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-reopened-session-reports-its-first-speaker-again",
+  "title": "Reopening a session makes its first label a speaker change again",
+  "rules": [
+    "§12.3.1",
+    "§12.3.9"
+  ],
+  "requirements": [
+    "RK-12.3.1-027",
+    "RK-12.3.1-029",
+    "RK-12.3.9-010"
+  ],
+  "requires_features": [
+    "voice_pipeline_speaker_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "speakers": [
+        {
+          "speaker_id": "A",
+          "confidence": 0.8,
+          "is_new_speaker": false
+        }
+      ],
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AQA="
+        },
+        {
+          "session": "alice",
+          "data": "AgA="
+        }
+      ],
+      "reopen_on_first_callback": "alice",
+      "expect": {
+        "result": {
+          "speech": [
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "A",
+                "confidence": 0.8,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AQA="
+            },
+            {
+              "session": "alice",
+              "kind": "speaker_change",
+              "result": {
+                "speaker_id": "A",
+                "confidence": 0.8,
+                "is_new_speaker": false
+              }
+            },
+            {
+              "session": "alice",
+              "kind": "processed",
+              "data": "AgA="
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
