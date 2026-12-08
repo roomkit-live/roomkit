@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.voice import AudioFrame, VoiceSession
 from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
+from tests.conformance._voice_capture_speech import observe_speech, scripted_vad
 from tests.conformance._voice_pipeline import add_pipeline_stages, frame_record
 
 if TYPE_CHECKING:
@@ -23,7 +24,10 @@ async def process_inbound(
 ) -> dict[str, Any]:
     config = AudioPipelineConfig()
     add_pipeline_stages(config, spec, [])
+    if "vad" in spec:
+        config.vad = scripted_vad(spec["vad"])
     pipeline = AudioPipeline(config)
+    speech = observe_speech(pipeline, worker=bool(spec.get("worker"))) if "vad" in spec else None
     callbacks: list[dict[str, Any]] = []
     returned: list[dict[str, Any]] = []
 
@@ -90,6 +94,9 @@ async def process_inbound(
                 await asyncio.wait_for(delivered.wait(), timeout=4)
         else:
             capture()
-        return {"callbacks": callbacks, "returned": returned}
+        result = {"callbacks": callbacks, "returned": returned}
+        if speech is not None:
+            result["speech"] = speech
+        return result
     finally:
         pipeline.close()

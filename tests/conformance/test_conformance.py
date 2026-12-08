@@ -49,6 +49,7 @@ PROVIDED_FEATURES = {
     "voice_session_recording",
     "voice_pipeline_format",
     "voice_pipeline_processed_frame",
+    "voice_pipeline_speech_callbacks",
     "voice_pipeline_aec",
     "voice_pipeline_dtmf",
     "websocket_channel",
