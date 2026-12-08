@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from roomkit.voice.pipeline.vad import MockVADProvider, VADEvent, VADEventType
@@ -60,6 +61,9 @@ def observe_speech(pipeline: AudioPipeline, *, worker: bool) -> list[dict[str, A
     )
     pipeline.on_speech_end(
         lambda s, audio: record(s, "speech_end", data=base64.b64encode(audio).decode())
+    )
+    pipeline.on_speaker_change(
+        lambda s, result: record(s, "speaker_change", result=asdict(result))
     )
     pipeline.on_processed_frame(
         lambda s, f: record(s, "processed", data=base64.b64encode(f.data).decode())

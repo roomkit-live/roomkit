@@ -9,6 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.voice import AudioFrame, VoiceSession
 from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
+from roomkit.voice.pipeline.diarization import DiarizationResult, MockDiarizationProvider
 from tests.conformance._voice_capture_speech import event_record, observe_speech, scripted_vad
 from tests.conformance._voice_pipeline import add_pipeline_stages, frame_record
 
@@ -26,8 +27,16 @@ async def process_inbound(
     add_pipeline_stages(config, spec, [])
     if "vad" in spec:
         config.vad = scripted_vad(spec["vad"])
+    if "speakers" in spec:
+        config.diarization = MockDiarizationProvider(
+            results=[DiarizationResult(**r) if r is not None else None for r in spec["speakers"]]
+        )
     pipeline = AudioPipeline(config)
-    speech = observe_speech(pipeline, worker=bool(spec.get("worker"))) if "vad" in spec else None
+    speech = (
+        observe_speech(pipeline, worker=bool(spec.get("worker")))
+        if "vad" in spec or "speakers" in spec
+        else None
+    )
     callbacks: list[dict[str, Any]] = []
     returned: list[dict[str, Any]] = []
 
