@@ -1,0 +1,46 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-pipeline-reset-keeps-start-before-stop",
+  "title": "Reset during recording start reports the finalized empty recording after the start callback",
+  "rules": [
+    "§12.3.7"
+  ],
+  "requirements": [
+    "RK-12.3.7-027",
+    "RK-12.3.7-028"
+  ],
+  "requires_features": [
+    "voice_pipeline_reset",
+    "voice_pipeline_recording_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.recording_lifecycle",
+      "hold_start": true,
+      "actions": [
+        "activate",
+        "audio",
+        "reset",
+        "reset",
+        "end",
+        "close",
+        "accept"
+      ],
+      "expect": {
+        "result": {
+          "notices": [
+            "started",
+            "stopped"
+          ],
+          "original_session": true,
+          "matching_handle": true,
+          "inbound_frames": 0,
+          "outbound_frames": 0,
+          "finalized_before_release": true
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

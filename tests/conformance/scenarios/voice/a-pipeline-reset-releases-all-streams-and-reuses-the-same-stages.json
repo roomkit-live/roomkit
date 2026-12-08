@@ -1,0 +1,49 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-pipeline-reset-releases-all-streams-and-reuses-the-same-stages",
+  "title": "A reusable audio pipeline releases all live streams, resets a shared resampler once and keeps its listeners",
+  "rules": [
+    "§12.3.1"
+  ],
+  "requirements": [
+    "RK-12.3.1-020",
+    "RK-12.3.1-024",
+    "RK-12.3.1-031"
+  ],
+  "requires_features": [
+    "voice_pipeline_reset"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.reset_pipeline",
+      "streams": [
+        "alice",
+        "bob"
+      ],
+      "expect": {
+        "result": {
+          "whole_resets": 1,
+          "released": [
+            "alice",
+            "bob"
+          ],
+          "closed_by_reset": false,
+          "idle_whole_resets": 1,
+          "idle_released": [],
+          "readmitted": [
+            "alice",
+            "bob"
+          ],
+          "notified": [
+            "alice",
+            "bob",
+            "alice",
+            "bob"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
