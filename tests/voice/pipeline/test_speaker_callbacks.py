@@ -58,3 +58,65 @@ async def test_a_worker_delivers_a_lone_speaker_listener_on_the_home_loop() -> N
         assert await asyncio.wait_for(received, 2) == (True, "A", True)
     finally:
         pipeline.close()
+
+
+def test_reopening_before_diarization_preserves_the_new_sessions_first_speaker() -> None:
+    from roomkit.voice.pipeline.vad import MockVADProvider, VADEvent, VADEventType
+
+    provider = MockDiarizationProvider(results=[DiarizationResult("A", 0.8, False)])
+    vad = MockVADProvider(events=[VADEvent(type=VADEventType.SPEECH_START)])
+    pipeline = AudioPipeline(AudioPipelineConfig(vad=vad, diarization=provider))
+    caller = _caller()
+    observed: list[str | None] = []
+    reopened = False
+
+    def reopen_once(session: VoiceSession, _frame: AudioFrame) -> None:
+        nonlocal reopened
+        if not reopened:
+            reopened = True
+            pipeline.on_session_ended(session)
+            pipeline.on_session_active(session)
+
+    pipeline.on_speech_frame(reopen_once)
+    pipeline.on_speaker_change(lambda _s, result: observed.append(result.speaker_id))
+    try:
+        for _ in range(2):
+            pipeline.process_inbound(caller, AudioFrame(data=b"\x01\x00"))
+        assert len(provider.frames) == 1
+        assert observed == ["A"]
+    finally:
+        pipeline.close()
+
+
+def test_a_late_diarization_result_leaves_the_reopened_session_untouched() -> None:
+    from threading import Event
+
+    entered, resume = Event(), Event()
+
+    class Diarizer(MockDiarizationProvider):
+        def process(self, frame: AudioFrame, stream: str) -> DiarizationResult | None:
+            result = super().process(frame, stream)
+            if not entered.is_set():
+                entered.set()
+                assert resume.wait(3)
+            return result
+
+    diarizer = Diarizer(results=[DiarizationResult("A", 0.8, False)])
+    pipeline = AudioPipeline(AudioPipelineConfig(diarization=diarizer))
+    caller, frame = _caller(), AudioFrame(data=b"\x01\x00")
+    observed: list[str | None] = []
+    pipeline.on_speaker_change(lambda _s, result: observed.append(result.speaker_id))
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            pending = pool.submit(pipeline.process_inbound, caller, frame)
+            try:
+                assert entered.wait(2)
+                pipeline.on_session_ended(caller)
+                pipeline.on_session_active(caller)
+            finally:
+                resume.set()
+            pending.result(2)
+        pipeline.process_inbound(caller, frame)
+        assert observed == ["A"]
+    finally:
+        pipeline.close()

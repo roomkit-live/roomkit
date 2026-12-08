@@ -254,6 +254,7 @@ class AudioPipeline:
         self._dtmf_callbacks: list[DTMFCallback] = []
         self._recording_started_callbacks: list[RecordingStartedCallback] = []
         self._recording_stopped_callbacks: list[RecordingStoppedCallback] = []
+        self._speaker_lock = threading.Lock()
         self._last_speaker_id: dict[str, str | None] = {}
         # Format that actually reaches AEC after inbound normalization, keyed
         # by stream. A channel can carry sessions with different native
@@ -410,7 +411,9 @@ class AudioPipeline:
         cancellation, RFC §12.3.15), when the taps capture that stage."""
         self._debug_tap(session_id, stage, frame)
 
-    def _is_speaker_change(self, stream: str, speaker_id: str | None) -> bool:
+    def _is_speaker_change(
+        self, stream: str, subject: SessionCapture | None, speaker_id: str | None
+    ) -> bool:
         """Whether a diarization result names a speaker other than the stream's last.
 
         A result attributing the audio to nobody (a null or empty
@@ -419,10 +422,13 @@ class AudioPipeline:
         """
         if speaker_label(speaker_id) is None:
             return False
-        if speaker_id == self._last_speaker_id.get(stream):
-            return False
-        self._last_speaker_id[stream] = speaker_id
-        return True
+        with self._speaker_lock:
+            if subject is not None and subject.ended.is_set():
+                return False
+            if speaker_id == self._last_speaker_id.get(stream):
+                return False
+            self._last_speaker_id[stream] = speaker_id
+            return True
 
     def _fanout(
         self,
@@ -718,21 +724,7 @@ class AudioPipeline:
             current_frame.metadata["vad_speech_end"] = True
 
         # Stage 6: Diarization
-        if self._config.diarization is not None:
-            with self._timed_stage(stream, "diarization"):
-                diarization_result = self._config.diarization.process(current_frame, stream)
-                if diarization_result is not None:
-                    current_frame.metadata["diarization"] = {
-                        "speaker_id": diarization_result.speaker_id,
-                        "confidence": diarization_result.confidence,
-                    }
-                    if self._is_speaker_change(stream, diarization_result.speaker_id):
-                        self._fanout(
-                            self._speaker_change_callbacks,
-                            subject,
-                            diarization_result,
-                            "Speaker change",
-                        )
+        self._diarize_inbound(stream, subject, current_frame)
 
         # Fire processed_frame callbacks for every frame (regardless of speech).
         self._fanout(self._processed_frame_callbacks, subject, current_frame, "Processed frame")
@@ -740,6 +732,24 @@ class AudioPipeline:
         self._telemetry.record_frame(stream, len(frame.data))
 
         return InboundResult(frame=current_frame, vad_event=vad_event)
+
+    def _diarize_inbound(
+        self, stream: str, subject: SessionCapture | None, frame: AudioFrame
+    ) -> None:
+        provider = self._config.diarization
+        if provider is None or (subject is not None and subject.ended.is_set()):
+            return
+        with self._timed_stage(stream, "diarization"):
+            result = provider.process(frame, stream)
+            if result is None:
+                return
+            frame.metadata["diarization"] = {
+                "speaker_id": result.speaker_id,
+                "confidence": result.confidence,
+            }
+            # A worker can finish inference after the session has reopened.
+            if self._is_speaker_change(stream, subject, result.speaker_id):
+                self._fanout(self._speaker_change_callbacks, subject, result, "Speaker change")
 
     # -----------------------------------------------------------------
     # Outbound processing
@@ -1144,7 +1154,8 @@ class AudioPipeline:
         self._release_stage_streams(stream)
         self._in_speech_sessions.discard(stream)
         self._telemetry.release(stream)
-        self._last_speaker_id.pop(stream, None)
+        with self._speaker_lock:
+            self._last_speaker_id.pop(stream, None)
 
     def _remember_running_loop(self) -> None:
         """Capture the home loop when an off-loop pipeline first enters asyncio."""
@@ -1438,7 +1449,8 @@ class AudioPipeline:
         # stream the stages were given rather than one anonymous slot.
         for stream in sorted(self._stage_streams | self._echo_activity.streams()):
             self._release_stage_streams(stream)
-        self._last_speaker_id.clear()
+        with self._speaker_lock:
+            self._last_speaker_id.clear()
         # Stop active recordings before clearing handles
         for handle in (
             *self._recording_handles.values(),
