@@ -1,0 +1,59 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-native-canceller-owns-the-playback-activity",
+  "title": "A native transport owns echo cancellation even while playback sources start, stop and depart",
+  "rules": [
+    "§12.3.4"
+  ],
+  "requirements": [
+    "RK-12.3.4-017",
+    "RK-12.3.4-020"
+  ],
+  "requires_features": [
+    "voice_pipeline_aec"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.aec_lifecycle",
+      "provider": "native",
+      "actions": [
+        {
+          "stream": "A",
+          "event": "start"
+        },
+        {
+          "stream": "A",
+          "event": "start"
+        },
+        {
+          "stream": "A",
+          "event": "start",
+          "source": "bridge"
+        },
+        {
+          "stream": "B",
+          "event": "start"
+        },
+        {
+          "stream": "A",
+          "event": "stop"
+        },
+        {
+          "stream": "A",
+          "event": "release"
+        },
+        {
+          "stream": "B",
+          "event": "stop"
+        }
+      ],
+      "expect": {
+        "result": {
+          "observed": []
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

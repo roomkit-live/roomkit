@@ -1,0 +1,70 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-global-canceller-stays-active-until-the-final-playing-stream-stops",
+  "title": "A global canceller stays active when a second source or a different stream is still playing",
+  "rules": [
+    "§12.3.4"
+  ],
+  "requirements": [
+    "RK-12.3.4-001",
+    "RK-12.3.4-020"
+  ],
+  "requires_features": [
+    "voice_pipeline_aec"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.aec_lifecycle",
+      "provider": "global",
+      "actions": [
+        {
+          "stream": "A",
+          "event": "start"
+        },
+        {
+          "stream": "A",
+          "event": "start"
+        },
+        {
+          "stream": "A",
+          "event": "start",
+          "source": "bridge"
+        },
+        {
+          "stream": "B",
+          "event": "start"
+        },
+        {
+          "stream": "A",
+          "event": "stop"
+        },
+        {
+          "stream": "A",
+          "event": "release"
+        },
+        {
+          "stream": "B",
+          "event": "stop"
+        }
+      ],
+      "expect": {
+        "result": {
+          "observed": [
+            {
+              "stream": null,
+              "active": true,
+              "action": 1
+            },
+            {
+              "stream": null,
+              "active": false,
+              "action": 7
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

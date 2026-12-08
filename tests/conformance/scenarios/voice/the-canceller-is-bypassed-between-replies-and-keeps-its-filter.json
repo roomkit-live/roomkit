@@ -10,7 +10,7 @@
   ],
   "notes": "The reset is the session's start (§12.3.14). On a voice channel the echo tail's bypass follows each reply too, so the bypass at the end of the played blocks is not told apart from it: what is shown is the canceller inactive between replies, active again for the next, and never reset.",
   "requires_features": [
-    "voice"
+    "voice_pipeline_aec"
   ],
   "setup": {
     "rooms": [

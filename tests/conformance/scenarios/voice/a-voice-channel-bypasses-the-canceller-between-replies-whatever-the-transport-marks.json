@@ -10,7 +10,7 @@
   ],
   "notes": "The resets are the session's start and end (§12.3.14). Only the voice channel's bypass after each reply is shown: that the playback's end alone does not bypass the canceller, and a channel keeping it active until the stream ends, are not.",
   "requires_features": [
-    "voice"
+    "voice_pipeline_aec"
   ],
   "setup": {
     "rooms": [

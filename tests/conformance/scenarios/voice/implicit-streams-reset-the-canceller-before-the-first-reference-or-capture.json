@@ -1,0 +1,94 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/implicit-streams-reset-the-canceller-before-the-first-reference-or-capture",
+  "title": "An implicit stream resets its canceller before its earliest reference or capture and starts fresh after release",
+  "rules": [
+    "§12.3.1",
+    "§12.3.4"
+  ],
+  "requirements": [
+    "RK-12.3.1-024",
+    "RK-12.3.4-006",
+    "RK-12.3.4-020"
+  ],
+  "requires_features": [
+    "voice_pipeline_aec"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.aec_lifecycle",
+      "provider": "per_stream",
+      "actions": [
+        {
+          "stream": "A",
+          "event": "reference"
+        },
+        {
+          "stream": "A",
+          "event": "input"
+        },
+        {
+          "stream": "A",
+          "event": "input"
+        },
+        {
+          "stream": "B",
+          "event": "input"
+        },
+        {
+          "stream": "A",
+          "event": "release"
+        },
+        {
+          "stream": "A",
+          "event": "input"
+        }
+      ],
+      "include_frames": true,
+      "expect": {
+        "result": {
+          "observed": [
+            {
+              "stream": "A",
+              "call": "reset"
+            },
+            {
+              "stream": "A",
+              "call": "reference"
+            },
+            {
+              "stream": "A",
+              "call": "capture"
+            },
+            {
+              "stream": "A",
+              "call": "capture"
+            },
+            {
+              "stream": "B",
+              "call": "reset"
+            },
+            {
+              "stream": "B",
+              "call": "capture"
+            },
+            {
+              "stream": "A",
+              "call": "reset"
+            },
+            {
+              "stream": "A",
+              "call": "reset"
+            },
+            {
+              "stream": "A",
+              "call": "capture"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
