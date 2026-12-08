@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import AsyncIterator
+
+import pytest
 
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import VoiceSession
@@ -166,6 +169,23 @@ class TestInbound:
         await asyncio.sleep(0)
 
         assert heard == [b"\x02\x00"]
+
+    async def test_ending_closes_an_unstarted_coroutine_protocol_result(self) -> None:
+        async def values() -> AsyncIterator[int]:
+            yield 7
+
+        pipeline = AudioPipeline(AudioPipelineConfig())
+        session = _session()
+        values_iter = values()
+        pending = anext(values_iter)
+        pipeline.on_processed_frame(lambda *_: pending)
+        pipeline.process_inbound(session, _frame())
+        pipeline.on_session_ended(session)
+        await asyncio.sleep(0)  # The task observes that the session ended.
+        await asyncio.sleep(0)  # Its completion callback releases the result.
+        with pytest.raises(RuntimeError, match="cannot reuse"):
+            await pending
+        await values_iter.aclose()
 
 
 class TestEnding:

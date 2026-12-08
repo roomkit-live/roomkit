@@ -91,17 +91,29 @@ def _schedule_capture(
     if not asyncio.coroutines.iscoroutine(result):
         return
 
+    started = False
+
     async def deliver() -> None:
+        nonlocal started
         if not subject.ended.is_set():
+            started = True
             await result
+
+    def close_pending(_done: object = None) -> None:
+        if not started:
+            result.close()
 
     job = deliver()
     try:
         scheduled = _maybe_schedule(job, home_loop)
     except RuntimeError:
-        close_unstarted(job, result)
+        job.close()
+        close_pending()
         raise
-    _close_unheard(scheduled, [result])
+    if scheduled is None:
+        close_pending()
+    else:
+        scheduled.add_done_callback(close_pending)
 
 
 def _log_future_exception(future: concurrent.futures.Future[Any]) -> None:
