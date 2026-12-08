@@ -26,6 +26,7 @@ from roomkit.voice.pipeline.dtmf.base import DTMFEvent
 from roomkit.voice.pipeline.turn.base import TurnDecision
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.stt.mock import MockSTTProvider
+from tests.conformance._voice_aec import aec_lifecycle
 from tests.conformance._voice_bridge import (
     BRIDGE_ARGUMENTS,
     BRIDGE_CALLS,
@@ -376,6 +377,7 @@ async def _process_outbound(
 
 
 VOICE_CALLS = {
+    "voice.aec_lifecycle": aec_lifecycle,
     "voice.process_inbound": process_inbound,
     "voice.process_outbound": _process_outbound,
     "voice.open": _open,
@@ -393,6 +395,7 @@ VOICE_CALLS = {
     **OUTBOUND_CALLS,
 }
 VOICE_ARGUMENTS = {
+    "voice.aec_lifecycle": {"provider", "actions", "include_frames"},
     "voice.process_inbound": {"inputs", "denoiser", "worker"},
     "voice.process_outbound": {"frame", "transport_outbound_format"},
     "voice.open": {
