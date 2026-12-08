@@ -46,11 +46,19 @@ class EndedStreams:
         with self._lock:
             if session.id in self._released:
                 return None
-            ended = self._capture_lifetimes.get(session.id)
-            if ended is None:
-                ended = threading.Event()
-                self._capture_lifetimes[session.id] = ended
-            return SessionCapture(session, ended)
+            return SessionCapture(session, self._lifetime(session.id))
+
+    def lane_lifetime(self, stream: str) -> threading.Event:
+        """Bind a lane's diarization to the stream until it is released."""
+        with self._lock:
+            return self._lifetime(stream)
+
+    def _lifetime(self, stream: str) -> threading.Event:
+        ended = self._capture_lifetimes.get(stream)
+        if ended is None:
+            ended = threading.Event()
+            self._capture_lifetimes[stream] = ended
+        return ended
 
     def mark(self, stream: str, *, released: bool) -> None:
         """Record how far a stream's end has gone, forgetting the oldest beyond the bound."""

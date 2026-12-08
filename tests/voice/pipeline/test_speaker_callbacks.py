@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from concurrent.futures import ThreadPoolExecutor
 
+import pytest
+
 from roomkit.voice import AudioFrame, VoiceSession
 from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
 from roomkit.voice.pipeline.diarization import DiarizationResult, MockDiarizationProvider
@@ -88,18 +90,22 @@ def test_reopening_before_diarization_preserves_the_new_sessions_first_speaker()
         pipeline.close()
 
 
-def test_a_late_diarization_result_leaves_the_reopened_session_untouched() -> None:
+@pytest.mark.parametrize("lane", [False, True], ids=["session", "lane"])
+@pytest.mark.parametrize("read_first", [False, True], ids=["late-read", "late-return"])
+def test_a_late_diarization_result_leaves_the_reopened_session_untouched(
+    lane: bool, read_first: bool
+) -> None:
     from threading import Event
 
     entered, resume = Event(), Event()
 
     class Diarizer(MockDiarizationProvider):
         def process(self, frame: AudioFrame, stream: str) -> DiarizationResult | None:
-            result = super().process(frame, stream)
+            result = super().process(frame, stream) if read_first else None
             if not entered.is_set():
                 entered.set()
                 assert resume.wait(3)
-            return result
+            return result if read_first else super().process(frame, stream)
 
     diarizer = Diarizer(results=[DiarizationResult("A", 0.8, False)])
     pipeline = AudioPipeline(AudioPipelineConfig(diarization=diarizer))
@@ -108,10 +114,16 @@ def test_a_late_diarization_result_leaves_the_reopened_session_untouched() -> No
     pipeline.on_speaker_change(lambda _s, result: observed.append(result.speaker_id))
     try:
         with ThreadPoolExecutor(max_workers=1) as pool:
-            pending = pool.submit(pipeline.process_inbound, caller, frame)
+            if lane:
+                pending = pool.submit(pipeline.process_inbound_stream, caller.id, frame)
+            else:
+                pending = pool.submit(pipeline.process_inbound, caller, frame)
             try:
                 assert entered.wait(2)
-                pipeline.on_session_ended(caller)
+                if lane:
+                    pipeline.release_stream(caller.id)
+                else:
+                    pipeline.on_session_ended(caller)
                 pipeline.on_session_active(caller)
             finally:
                 resume.set()

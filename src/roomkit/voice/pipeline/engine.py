@@ -12,6 +12,7 @@ import time
 import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
+from functools import partial
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import close_unstarted, log_task_exception
@@ -248,6 +249,9 @@ class AudioPipeline:
         self._stage_locks: weakref.WeakValueDictionary[str, StageLock] = (
             weakref.WeakValueDictionary()
         )
+        self._diarizer_locks: weakref.WeakValueDictionary[str, StageLock] = (
+            weakref.WeakValueDictionary()
+        )
         self._stage_registry_lock = threading.Lock()
         self._ended_streams = EndedStreams()
         self._speaker_change_callbacks: list[SpeakerChangeCallback] = []
@@ -412,7 +416,7 @@ class AudioPipeline:
         self._debug_tap(session_id, stage, frame)
 
     def _is_speaker_change(
-        self, stream: str, subject: SessionCapture | None, speaker_id: str | None
+        self, stream: str, ended: threading.Event, speaker_id: str | None
     ) -> bool:
         """Whether a diarization result names a speaker other than the stream's last.
 
@@ -423,7 +427,7 @@ class AudioPipeline:
         if speaker_label(speaker_id) is None:
             return False
         with self._speaker_lock:
-            if subject is not None and subject.ended.is_set():
+            if ended.is_set():
                 return False
             if speaker_id == self._last_speaker_id.get(stream):
                 return False
@@ -567,6 +571,11 @@ class AudioPipeline:
         a session.
         """
         current_frame = frame
+        speaker_lifetime = None
+        if self._config.diarization is not None:
+            speaker_lifetime = (
+                subject.ended if subject else self._ended_streams.lane_lifetime(stream)
+            )
 
         if not self._admit_stream(stream) or (subject is not None and subject.ended.is_set()):
             return InboundResult(frame=frame, vad_event=None)
@@ -724,7 +733,7 @@ class AudioPipeline:
             current_frame.metadata["vad_speech_end"] = True
 
         # Stage 6: Diarization
-        self._diarize_inbound(stream, subject, current_frame)
+        self._diarize_inbound(stream, subject, current_frame, speaker_lifetime)
 
         # Fire processed_frame callbacks for every frame (regardless of speech).
         self._fanout(self._processed_frame_callbacks, subject, current_frame, "Processed frame")
@@ -734,22 +743,29 @@ class AudioPipeline:
         return InboundResult(frame=current_frame, vad_event=vad_event)
 
     def _diarize_inbound(
-        self, stream: str, subject: SessionCapture | None, frame: AudioFrame
+        self,
+        stream: str,
+        subject: SessionCapture | None,
+        frame: AudioFrame,
+        ended: threading.Event | None,
     ) -> None:
         provider = self._config.diarization
-        if provider is None or (subject is not None and subject.ended.is_set()):
+        if provider is None or ended is None:
             return
-        with self._timed_stage(stream, "diarization"):
-            result = provider.process(frame, stream)
+        with self._stream_lock(stream, self._diarizer_locks) as gate:
+            if ended.is_set() or gate.resetting_here():
+                return
+            with self._timed_stage(stream, "diarization"):
+                result = provider.process(frame, stream)
             if result is None:
                 return
             frame.metadata["diarization"] = {
                 "speaker_id": result.speaker_id,
                 "confidence": result.confidence,
             }
-            # A worker can finish inference after the session has reopened.
-            if self._is_speaker_change(stream, subject, result.speaker_id):
-                self._fanout(self._speaker_change_callbacks, subject, result, "Speaker change")
+            changed = self._is_speaker_change(stream, ended, result.speaker_id)
+        if changed:
+            self._fanout(self._speaker_change_callbacks, subject, result, "Speaker change")
 
     # -----------------------------------------------------------------
     # Outbound processing
@@ -1271,11 +1287,16 @@ class AudioPipeline:
                 logger.exception("Failed to discard unannounced recording for %s", session.id)
 
     def _stage_lock(self, stream: str) -> StageLock:
+        return self._stream_lock(stream, self._stage_locks)
+
+    def _stream_lock(
+        self, stream: str, locks: weakref.WeakValueDictionary[str, StageLock]
+    ) -> StageLock:
         with self._stage_registry_lock:
-            lock = self._stage_locks.get(stream)
+            lock = locks.get(stream)
             if lock is None:
                 lock = StageLock()
-                self._stage_locks[stream] = lock
+                locks[stream] = lock
             return lock
 
     def _admit_stream(self, stream: str) -> bool:
@@ -1331,12 +1352,24 @@ class AudioPipeline:
         for stage in stages:
             if stage is None:
                 continue
-            try:
-                stage.reset(session_id)
-            except Exception:
-                # Best effort: one stage failing to release must not strand
-                # the others, which is the leak this method exists to prevent.
-                logger.exception("Stage '%s' reset error for session %s", stage.name, session_id)
+            if stage is self._config.diarization:
+                # Reopening can finish while an old inference is still running.
+                # Reset before the next inference on this key can use its cursor.
+                gate = self._stream_lock(session_id, self._diarizer_locks)
+                gate.release_or_defer(
+                    partial(gate.reset, partial(self._reset_stage, stage, session_id)),
+                    after_use=True,
+                )
+            else:
+                self._reset_stage(stage, session_id)
+
+    @staticmethod
+    def _reset_stage(stage: Any, session_id: str) -> None:
+        try:
+            stage.reset(session_id)
+        except Exception:
+            # One stage failing to release must not strand the others.
+            logger.exception("Stage '%s' reset error for session %s", stage.name, session_id)
 
     def _release_outbound_streams(self, session_id: str) -> None:
         """Drop every outbound resampler stream a session's audio left behind:

@@ -64,13 +64,16 @@ class StageLock:
         finally:
             self._cleanup_owner = None
 
-    def release_or_defer(self, cleanup: Callable[[], None]) -> None:
+    def release_or_defer(self, cleanup: Callable[[], None], *, after_use: bool = False) -> None:
         # A provider working on A can release B while another working on B
         # releases A. Let each current owner finish its own pending cleanup.
         with self._handoff:
             if self._cleanup_owner == threading.get_ident():
                 return
-            if self.resetting_here() or not self._lock.acquire(blocking=False):
+            if (after_use and self._depth) or self.resetting_here():
+                self._pending = cleanup
+                return
+            if not self._lock.acquire(blocking=False):
                 self._pending = cleanup
                 return
             self._depth += 1
