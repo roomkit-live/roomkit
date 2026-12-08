@@ -8,6 +8,7 @@ from contextlib import contextmanager
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.channels._room_hooks import RoomHooks
+from roomkit.channels._session_ending import session_ended_data
 from roomkit.models.enums import HookTrigger
 from roomkit.telemetry.context import reset_span, set_current_span
 
@@ -50,6 +51,7 @@ class VoiceHooksMixin:
     channel_id: str
     _framework: RoomKit | None
     _pipeline_config: Any  # AudioPipelineConfig | None — see VoiceHookHost
+    _note_heard: Any  # VoiceChannel._note_heard
 
     @contextmanager
     def _voice_span_ctx(self, session: VoiceSession) -> Generator[None, None, None]:
@@ -95,11 +97,7 @@ class VoiceHooksMixin:
                 "voice_session_ended",
                 room_id=room_id,
                 channel_id=self.channel_id,
-                data={
-                    "session_id": session.id,
-                    "participant_id": session.participant_id,
-                    "channel_id": self.channel_id,
-                },
+                data=session_ended_data(session, self.channel_id),
             )
         except Exception:
             logger.exception("Error emitting voice_session_ended")
@@ -163,6 +161,8 @@ class VoiceHooksMixin:
     async def _fire_partial_transcription_hook(
         self, session: VoiceSession, result: Any, room_id: str
     ) -> None:
+        if result.text:
+            self._note_heard(session.id)
         if not self._framework:
             return
         try:

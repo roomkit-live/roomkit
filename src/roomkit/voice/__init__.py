@@ -36,6 +36,7 @@ from roomkit.voice.capture import (
     LocalMicSource,
     MockCaptureSource,
 )
+from roomkit.voice.ending import SessionEnding, SessionEndReason
 from roomkit.voice.events import (
     BackchannelEvent,
     BargeInEvent,
@@ -182,6 +183,8 @@ __all__ = [
     # Base types
     "AudioChunk",
     "AudioFrame",
+    "SessionEndReason",
+    "SessionEnding",
     "SpeakerSegment",
     "TranscriptionResult",
     "VoiceBackend",

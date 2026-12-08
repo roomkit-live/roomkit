@@ -60,6 +60,7 @@ from roomkit.tools.timeout import ToolTimeouts, answer_within
 from roomkit.voice.base import VoiceSessionState
 
 if TYPE_CHECKING:
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.models.context import RoomContext
     from roomkit.models.enums import ChannelType
@@ -234,6 +235,7 @@ class RealtimeToolsMixin:
     _tool_timeouts: ToolTimeouts
     _tool_search_support: Any
     _provider: RealtimeVoiceProvider
+    _endings: SessionEndings
     _transport: VoiceBackend
     _framework: RoomKit | None
     _transcription_order_locks: dict[str, asyncio.Lock]
@@ -373,6 +375,7 @@ class RealtimeToolsMixin:
         continuation (``_expect_provider_output``).
         """
         session_id = call.session.id
+        self._endings.answered(session_id)
         if call.room_id is None:
             # A session already ended no longer maps its room: its calls are
             # reported there all the same (RFC §9.3).
@@ -390,6 +393,7 @@ class RealtimeToolsMixin:
     def _close_tool_call(self, call: RealtimeToolCall) -> None:
         """Take *call* off the books, releasing the input once no call holds it."""
         session_id = call.session.id
+        self._endings.answered(session_id)
         self._tool_calls.close(call)
         released = call.mutes and not self._tool_calls.muting(session_id)
         if released and self._transport is not None:

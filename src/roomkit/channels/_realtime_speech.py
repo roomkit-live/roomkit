@@ -13,6 +13,7 @@ from roomkit.models.enums import HookTrigger
 from roomkit.voice.events import SpeakerChangeEvent
 
 if TYPE_CHECKING:
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.voice.backends.base import VoiceBackend
     from roomkit.voice.base import VoiceSession
@@ -118,6 +119,7 @@ class RealtimeSpeechMixin:
     _update_idle_event: Any  # see RealtimeSpeechHost — cross-mixin
     _rt_span_ctx: Any  # see RealtimeSpeechHost — cross-mixin
     _begin_barge_in: Any  # see RealtimeAudioMixin
+    _endings: SessionEndings
     _reset_outbound_resampler: Any  # see RealtimeSpeechHost — cross-mixin
 
     # -----------------------------------------------------------------
@@ -136,6 +138,7 @@ class RealtimeSpeechMixin:
         """
         if self._has_pipeline_vad.get(session.id, False):
             return
+        self._endings.heard(session.id)
         if self._provider.full_duplex:
             # RFC §12.4.1: interruption belongs to the model. Its speech
             # events are observation only — hooks and the client indicator —
@@ -194,6 +197,7 @@ class RealtimeSpeechMixin:
         """Handle speech end from provider's server-side VAD."""
         if self._has_pipeline_vad.get(session.id, False):
             return
+        self._endings.heard(session.id)
         with self._state_lock:
             self._user_speaking[session.id] = False
             self._barge_in_active.discard(session.id)

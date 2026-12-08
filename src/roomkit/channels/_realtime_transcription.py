@@ -20,6 +20,7 @@ from roomkit.voice.realtime._answer_depth import AnswerDepth
 from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
 if TYPE_CHECKING:
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.voice.base import VoiceSession
 
@@ -74,6 +75,7 @@ class RealtimeTranscriptionMixin:
     """
 
     _provider: RealtimeVoiceProvider
+    _endings: SessionEndings
     _state_lock: threading.Lock
     _session_rooms: dict[str, str]
     _barge_in_active: set[str]
@@ -117,6 +119,9 @@ class RealtimeTranscriptionMixin:
             return
         if transcript_starts_answer(self._provider.full_duplex, role, text, is_final):
             self._note_provider_output(session.id)
+        if text:
+            spoke = self._endings.heard if role == "user" else self._endings.answered
+            spoke(session.id)
         answer_depth = self._session_answer_depth(session.id)
         if role == "user":
             # Noted on arrival, partial or final: the answer being said may

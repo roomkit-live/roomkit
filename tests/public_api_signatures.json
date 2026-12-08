@@ -251,6 +251,7 @@
     "get_last_vision_result": ["def", "session_id"],
     "get_stt_language": ["def", "session"],
     "handle_inbound": ["async def", "message", "context"],
+    "hang_up": ["async def", "session", "*", "within=5.0"],
     "info": ["property"],
     "interrupt": ["async def", "session", "*", "reason='explicit'"],
     "interrupt_all": ["async def", "room_id", "*", "reason='task_delivery'"],
@@ -1741,6 +1742,7 @@
     "get_last_vision_result": ["def", "session_id"],
     "get_room_sessions": ["def", "room_id"],
     "handle_inbound": ["async def", "message", "context"],
+    "hang_up": ["async def", "session", "*", "within=5.0"],
     "info": ["property"],
     "inject_image": ["async def", "session", "image_data", "mime_type='image/png'", "*", "prompt=''", "silent=False"],
     "inject_text": ["async def", "session", "text", "*", "role='user'", "silent=False", "start_audio_stream=False", "chain_depth=0"],
@@ -1784,7 +1786,7 @@
     "wait_idle": ["async def", "room_id", "timeout=15.0", "*", "session_ids=None"]
   },
   "roomkit.RealtimeVoiceChannel": {
-    "__init__": ["def", "channel_id", "*", "provider", "transport", "owns_transport=True", "system_prompt=None", "voice=None", "tools=None", "temperature=None", "input_sample_rate=16000", "output_sample_rate=24000", "transport_sample_rate=None", "emit_transcription_events=True", "tool_handler=None", "human_input_handler=None", "mute_on_tool_call=False", "tool_result_max_length=16384", "tool_timeout_seconds=10.0", "tool_timeouts=None", "pipeline=None", "recording=None", "skills=None", "script_executor=None", "skill_delivery_mode=None", "server_instructions=None", "tool_recovery=True", "tool_search=None", "tool_search_pinned=None", "tool_search_threshold=20", "reasoning_backend=None", "reasoning_timeout_s=120.0", "tool_policy=None"],
+    "__init__": ["def", "channel_id", "*", "provider", "transport", "owns_transport=True", "system_prompt=None", "voice=None", "tools=None", "temperature=None", "input_sample_rate=16000", "output_sample_rate=24000", "transport_sample_rate=None", "emit_transcription_events=True", "tool_handler=None", "human_input_handler=None", "mute_on_tool_call=False", "tool_result_max_length=16384", "tool_timeout_seconds=10.0", "tool_timeouts=None", "pipeline=None", "recording=None", "skills=None", "script_executor=None", "skill_delivery_mode=None", "server_instructions=None", "tool_recovery=True", "tool_search=None", "tool_search_pinned=None", "tool_search_threshold=20", "reasoning_backend=None", "reasoning_timeout_s=120.0", "tool_policy=None", "session_ending=None"],
     "active_turns": ["property"],
     "capabilities": ["def"],
     "channel_call": ["async def", "room_id", "verb", "arguments"],
@@ -1802,6 +1804,7 @@
     "extract_text": ["staticmethod", "event"],
     "get_room_sessions": ["def", "room_id"],
     "handle_inbound": ["async def", "message", "context"],
+    "hang_up": ["async def", "session", "*", "within=5.0"],
     "info": ["property"],
     "inject_image": ["async def", "session", "image_data", "mime_type='image/png'", "*", "prompt=''", "silent=False"],
     "inject_text": ["async def", "session", "text", "*", "role='user'", "silent=False", "start_audio_stream=False", "chain_depth=0"],
@@ -2732,7 +2735,7 @@
   },
   "roomkit.VoiceBackendNotConfiguredError": {},
   "roomkit.VoiceChannel": {
-    "__init__": ["def", "channel_id", "*", "stt=None", "tts=None", "backend=None", "pipeline=None", "streaming=True", "enable_barge_in=True", "barge_in_threshold_ms=200", "interruption=None", "batch_mode=False", "voice_map=None", "max_audio_frames_per_second=None", "tts_filter=None", "max_sentences=None", "bridge=None", "recording=None", "close_providers=True", "stt_language_lock=None", "tts_context=None", "pipeline_speakers=False"],
+    "__init__": ["def", "channel_id", "*", "stt=None", "tts=None", "backend=None", "pipeline=None", "streaming=True", "enable_barge_in=True", "barge_in_threshold_ms=200", "interruption=None", "batch_mode=False", "voice_map=None", "max_audio_frames_per_second=None", "tts_filter=None", "max_sentences=None", "bridge=None", "recording=None", "close_providers=True", "stt_language_lock=None", "tts_context=None", "pipeline_speakers=False", "session_ending=None"],
     "active_turns": ["property"],
     "add_backend": ["def", "backend"],
     "add_media_tap": ["def", "callback"],
@@ -2755,6 +2758,7 @@
     "flush_stt": ["async def", "session", "*", "route=False"],
     "get_stt_language": ["def", "session"],
     "handle_inbound": ["async def", "message", "context"],
+    "hang_up": ["async def", "session", "*", "within=5.0"],
     "info": ["property"],
     "interrupt": ["async def", "session", "*", "reason='explicit'"],
     "interrupt_all": ["async def", "room_id", "*", "reason='task_delivery'"],
@@ -7073,6 +7077,15 @@
     "transcribe_stream": ["async gen def", "audio_stream", "*", "language=None"],
     "warmup": ["async def"]
   },
+  "roomkit.voice.SessionEndReason": {
+    "HANG_UP": ["member", "'hang_up'"],
+    "MAX_DURATION": ["member", "'max_duration'"],
+    "SILENCE": ["member", "'silence'"],
+    "UNANSWERED": ["member", "'unanswered'"]
+  },
+  "roomkit.voice.SessionEnding": {
+    "__init__": ["def", "silence_seconds=None", "unanswered_seconds=None", "max_duration_seconds=None"]
+  },
   "roomkit.voice.SherpaOnnxDenoiserConfig": {
     "__init__": ["def", "model=''", "num_threads=1", "provider='cpu'", "context_frames=3", "silence_threshold=0.005", "model_type='gtcrn'"],
     "from_local_model": ["classmethod", "name", "*", "models_dir=None", "**overrides"]
@@ -7285,6 +7298,7 @@
   },
   "roomkit.voice.VoiceSession": {
     "__init__": ["def", "id", "room_id", "participant_id", "channel_id", "state=<VoiceSessionState.CONNECTING: 'connecting'>", "provider_session_id=None", "created_at=<factory>", "metadata=<factory>", "_last_usage=<factory>"],
+    "end_reason": ["property"],
     "last_usage": ["property"],
     "renegotiate": ["def"]
   },

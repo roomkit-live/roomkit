@@ -54,6 +54,10 @@ class RoomTaskRecord:
         """The tasks running, by id, in the order they started."""
         return list(self._running)
 
+    def any_for(self, room_id: str) -> bool:
+        """Whether a task runs for *room_id*."""
+        return any(task.room_id == room_id for task in self._running.values())
+
     def start(self, task_id: str, room_id: str, reach: TaskReach) -> None:
         self._running[task_id] = RoomTask(room_id, reach)
 

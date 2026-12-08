@@ -11,6 +11,7 @@ from enum import Flag, StrEnum, auto, unique
 from typing import Any
 
 from roomkit.core.exceptions import VoiceSessionEndedError
+from roomkit.voice.ending import SessionEndReason
 
 logger = logging.getLogger("roomkit.voice")
 
@@ -148,6 +149,16 @@ class VoiceSession:
     created_at: datetime = field(default_factory=_utcnow)
     metadata: dict[str, Any] = field(default_factory=dict)
     _last_usage: dict[str, Any] = field(default_factory=dict)
+    _end_reason: SessionEndReason | None = field(default=None, init=False)
+
+    @property
+    def end_reason(self) -> SessionEndReason | None:
+        """Why the framework ended the session by itself (RFC §12.2).
+
+        ``None`` while it lasts, and when the caller, the transport or the
+        application ended it.
+        """
+        return self._end_reason
 
     @property
     def last_usage(self) -> dict[str, Any]:

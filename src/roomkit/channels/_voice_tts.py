@@ -41,6 +41,7 @@ _NOOP = NoopTelemetryProvider()
 if TYPE_CHECKING:
     import threading
 
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.models.channel import ChannelBinding, ChannelOutput
     from roomkit.models.context import RoomContext
@@ -163,6 +164,7 @@ class VoiceTTSMixin:
     _max_sentences: int | None
     _tts_context: TTSContextStore | None
     _unheard_turns: UnheardTurns
+    _endings: SessionEndings
     _state_lock: Any  # threading.Lock — see TTSHost
 
     # -- cross-mixin methods (annotated as Any to avoid MRO shadowing) --
@@ -440,6 +442,7 @@ class VoiceTTSMixin:
                 return
             del self._playing_sessions[session_id]
         self._last_tts_ended_at[session_id] = _clock.monotonic()
+        self._endings.answered(session_id)
         logger.debug(
             "Playback drain complete for session %s (delay=%.1fs)",
             session_id,
@@ -826,6 +829,7 @@ class VoiceTTSMixin:
         if existing is None:
             return
         self._last_tts_ended_at[session.id] = _clock.monotonic()
+        self._endings.answered(session.id)
         if drained:
             # Sent whole, only its echo is draining: this one takes over
             # without cancelling it or the audio still leaving the speaker.

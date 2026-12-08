@@ -70,6 +70,7 @@ CONSOLE=1 uv run python examples/<example>.py
 
 | Example | Feature | Description |
 |---------|---------|-------------|
+| `voice_session_ending.py` | Ending a call | A session ends after a silence, or once the model has said goodbye (no key needed) |
 | `realtime_voice_gemini.py` | Gemini Live | Gemini Live API minimal example over WebSocket |
 | `realtime_voice_fastrtc.py` | Gemini + WebRTC | Gemini Live speech-to-speech over FastRTC WebRTC |
 | `realtime_voice_local_gemini.py` | Gemini + local | Gemini Live with local mic and speakers |

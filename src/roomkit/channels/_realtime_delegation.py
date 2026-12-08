@@ -57,6 +57,7 @@ from roomkit.voice.realtime.reasoning import (
 )
 
 if TYPE_CHECKING:
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
@@ -123,6 +124,7 @@ class RealtimeDelegationMixin:
     _session_answer: Any  # cross-mixin (RealtimeTranscriptionMixin)
     _framework: RoomKit | None
     _provider: RealtimeVoiceProvider
+    _endings: SessionEndings
     _reasoning_backend: ReasoningBackend | None
     _reasoning_timeout_s: float
     _transcript_ledger: dict[str, list[list[str]]]
@@ -199,6 +201,7 @@ class RealtimeDelegationMixin:
             target,
             session.id,
         )
+        self._endings.answered(session.id)
         # The delegation belongs to the model's answer, read as it arrives.
         depth = self._session_answer(session.id)
         self._track_task(
@@ -234,6 +237,7 @@ class RealtimeDelegationMixin:
             pending = self._pending_delegations.get(session_id)
             if pending is not None:
                 pending.discard(delegation_id)
+        self._endings.answered(session_id)
         self._update_idle_event(session_id)
 
     async def _fire_delegation_hook(

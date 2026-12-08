@@ -7,6 +7,7 @@ import warnings
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from uuid import uuid4
 
+from roomkit.channels._session_ending import session_ended_data
 from roomkit.channels.voice import VoiceChannel
 from roomkit.core._participant_channels import record_reached
 from roomkit.core.exceptions import (
@@ -393,11 +394,7 @@ class VoiceOpsMixin(HelpersMixin):
             "voice_session_ended",
             room_id=session.room_id,
             channel_id=session.channel_id,
-            data={
-                "session_id": session.id,
-                "participant_id": session.participant_id,
-                "channel_id": session.channel_id,
-            },
+            data=session_ended_data(session, session.channel_id),
         )
 
     async def _leave_video(self, session: Any, channel: Any) -> None:

@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
+from roomkit.channels._session_ending import SessionEndings
 from roomkit.channels._tts_sentence_budget import checked_budget
 from roomkit.channels._voice_hooks import VoiceHooksMixin
 from roomkit.channels._voice_pipeline import VoicePipelineMixin
@@ -62,6 +63,7 @@ if TYPE_CHECKING:
     from roomkit.voice.audio_frame import AudioFrame
     from roomkit.voice.backends.base import VoiceBackend
     from roomkit.voice.base import AudioChunk, TranscriptionResult, VoiceSession
+    from roomkit.voice.ending import SessionEnding
     from roomkit.voice.pipeline.config import AudioPipelineConfig
     from roomkit.voice.pipeline.diarization.base import DiarizationResult
     from roomkit.voice.pipeline.engine import AudioPipeline
@@ -315,6 +317,9 @@ class VoiceChannel(
     no tool call it would make next started, the text produced so far stored,
     marked cancelled); a text delivered whole is spoken to the budget. A
     sentence BEFORE_TTS drops does not count, and :meth:`say` has no budget.
+
+    ``session_ending`` has the channel end a session by itself, after a
+    silence or a longest duration (RFC §12.2). By default, it never does.
     """
 
     channel_type = ChannelType.VOICE
@@ -344,8 +349,10 @@ class VoiceChannel(
         stt_language_lock: STTLanguageLock | None = None,
         tts_context: TTSContextConfig | None = None,
         pipeline_speakers: bool = False,
+        session_ending: SessionEnding | None = None,
     ) -> None:
         super().__init__(channel_id)
+        self._endings = SessionEndings(session_ending, self)
         _validate_transport_output(pipeline)
         _refuse_diarizing_stt(stt, pipeline, batch_mode=batch_mode)
         if pipeline_speakers:
@@ -1445,6 +1452,7 @@ class VoiceChannel(
         # Start continuous STT if enabled (no local VAD)
         if self._continuous_stt:
             self._start_continuous_stt(session)
+        self._schedule(self._follow_session(session), name=f"follow_session:{session.id}")
         # Emit voice_session_started framework event, unless the kit's join()
         # announces it once it has bound the session
         if self._framework and session.id not in self._announced_by_kit:
@@ -1539,11 +1547,67 @@ class VoiceChannel(
         """
         self._outbound_audio_taps.append(callback)
 
+    async def _follow_session(self, session: VoiceSession) -> None:
+        """Have the session end by itself when it is due, once it is bound."""
+        with self._state_lock:
+            bound = session.id in self._session_bindings
+        if bound:
+            self._endings.start(session, lambda: self._leave_session(session))
+
+    async def _leave_session(self, session: VoiceSession) -> None:
+        if self._framework is not None:
+            await self._framework.leave(session)
+
+    async def hang_up(self, session: VoiceSession, *, within: float = 5.0) -> None:
+        """End *session* once the assistant has said goodbye, and return at once.
+
+        For a hang-up tool: the model reads the tool's result, says goodbye,
+        and the session ends with its voice, or when the caller speaks again.
+
+        Args:
+            session: The session to end.
+            within: The longest wait, in seconds.
+        """
+        if not self._endings.hang_up(session, within, lambda: self._leave_session(session)):
+            await self._leave_session(session)
+
+    def _assistant_busy(self, session: VoiceSession) -> bool:
+        return self._answer_expected(session)
+
+    def _room_works(self, session: VoiceSession) -> bool:
+        kit = self._framework
+        return kit is not None and kit._room_tasks.any_for(session.room_id)
+
+    def _answer_expected(self, session: VoiceSession) -> bool:
+        # A voice sent whole is over: what is left of its playback is echo.
+        with self._state_lock:
+            playback = self._playing_sessions.get(session.id)
+            playing = playback is not None and not self._was_sent(session.id, playback)
+        return playing or self._endings.is_working(session.id)
+
+    def _caller_speaking(self, session: VoiceSession) -> bool:
+        return self._user_speaking_again(session.id)
+
+    def _note_heard(self, session_id: str) -> None:
+        """The session's caller spoke. People bridged together answer each
+        other: the one who listens is in the conversation too."""
+        self._endings.heard(session_id)
+        if self._bridge is None:
+            return
+        with self._state_lock:
+            room_id, _ = self._session_bindings.get(session_id, (None, None))
+            party = [sid for sid, (rid, _) in self._session_bindings.items() if rid == room_id]
+        if len(party) > 1:
+            for sid in party:
+                self._endings.heard(sid)
+                self._endings.answered(sid)
+
     def unbind_session(self, session: VoiceSession) -> None:
         """Remove session binding."""
         current = self._passage_sessions.get(session.id)
         if current is not None and current.session is not session:
             return
+        self._endings.stop(session.id)
         if current is not None:
             current.cancel()
         # Cancel any active streaming STT
@@ -2519,6 +2583,7 @@ class VoiceChannel(
         A *drained* playback went out whole: nothing of it is cut off.
         """
         self._last_tts_ended_at[session.id] = _clock.monotonic()
+        self._endings.answered(session.id)
         config = self._interruption_handler.config
         # ``flush_partial_tts`` decides what happens to audio already handed to
         # the backend (RFC §12.3.13 step 1). Left true, the buffer is dropped

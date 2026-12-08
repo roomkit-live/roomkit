@@ -1592,6 +1592,8 @@
     "STTLanguageLock",
     "STTProvider",
     "ScenarioVoiceBackend",
+    "SessionEndReason",
+    "SessionEnding",
     "SessionReadyCallback",
     "SherpaOnnxDenoiserConfig",
     "SherpaOnnxDenoiserProvider",

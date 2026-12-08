@@ -14,6 +14,7 @@ from roomkit.telemetry.base import Attr, SpanKind
 from roomkit.voice.base import VoiceSessionState
 
 if TYPE_CHECKING:
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.models.enums import ChannelType
     from roomkit.voice.backends.base import VoiceBackend
@@ -112,6 +113,7 @@ class RealtimeResponseMixin:
     _provider_idle: dict[str, bool]
     _user_speaking: dict[str, bool]
     _provider: RealtimeVoiceProvider
+    _endings: SessionEndings
     _transport: VoiceBackend
     _framework: RoomKit | None
     channel_id: str
@@ -129,6 +131,7 @@ class RealtimeResponseMixin:
 
     def _on_provider_response_start(self, session: VoiceSession) -> Any:
         """Handle AI response start — activate AEC, publish typing indicator."""
+        self._endings.answered(session.id)
         self._note_provider_output(session.id)
         with self._state_lock:
             # AI is responding → user has stopped speaking.  Clear the flag
@@ -165,6 +168,7 @@ class RealtimeResponseMixin:
         of awaits inside the transport. When no queue exists (no audio
         was forwarded this turn), the flush runs as its own task.
         """
+        self._endings.answered(session.id)
         with self._state_lock:
             resamplers = self._session_resamplers.get(session.id)
             transport_rate = self._session_transport_output_rates.get(session.id)

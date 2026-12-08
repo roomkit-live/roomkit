@@ -20,6 +20,7 @@ from roomkit.models.enums import EventType, HookTrigger
 
 if TYPE_CHECKING:
     from roomkit.channels._room_hooks import RoomHooks
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.channels._voice_speakers import SpeakerAttribution
     from roomkit.core.framework import RoomKit
     from roomkit.models.channel import ChannelBinding
@@ -139,7 +140,10 @@ class VoiceTurnMixin:
     _barge_in_threshold_ms: int
     _state_lock: threading.Lock
 
+    _endings: SessionEndings
+
     # -- cross-mixin methods (annotated as Any to avoid MRO shadowing) --
+    _note_heard: Any  # VoiceChannel._note_heard
     _task_done: Any  # VoiceChannel._task_done
     _pipeline_audio_rate: Any  # VoicePipelineMixin
 
@@ -409,6 +413,7 @@ class VoiceTurnMixin:
         """Record a VAD speech onset or end for the turn wait. Safe from the audio thread."""
         with self._state_lock:
             self._turn_speech_state[session_id] = (speaking, _clock.monotonic_ns())
+        self._note_heard(session_id)
 
     def _cancel_turn_wait(self, session_id: str) -> None:
         """Drop the session's wait and speech state (session unbound)."""
@@ -467,9 +472,10 @@ class VoiceTurnMixin:
         try:
             # Deferred, so the user's message is committed before the turn can be
             # superseded: resuming speech cancels the delivery, never the commit.
-            result = await self._framework.process_inbound(
-                inbound, room_id=room_id, defer_delivery=True
-            )
+            with self._endings.working(session.id):
+                result = await self._framework.process_inbound(
+                    inbound, room_id=room_id, defer_delivery=True
+                )
         except KitClosedError:
             # The kit is closing: the room refuses the message, as every
             # inbound once the close started, which is no error (RFC
@@ -526,7 +532,8 @@ class VoiceTurnMixin:
     async def _await_delivery(self, session: VoiceSession, handle: Any) -> None:
         """Wait for a committed turn's delivery; giving up on it cancels it."""
         try:
-            await handle.wait()
+            with self._endings.working(session.id):
+                await handle.wait()
         except asyncio.CancelledError:
             # A caller that gives up on the turn takes its delivery with it.
             with contextlib.suppress(TimeoutError):

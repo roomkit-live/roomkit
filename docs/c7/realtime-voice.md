@@ -179,6 +179,27 @@ another organization's room raises `RoomNotFoundError` and no session joins
 it or reaches its recordings. Left unset, `join()` reads the room unscoped and
 `start_session()` does not read it.
 
+### Ending a Session
+
+```python
+from roomkit.voice import SessionEnding
+
+channel = RealtimeVoiceChannel(
+    "voice",
+    provider=provider,
+    transport=transport,
+    session_ending=SessionEnding(silence_seconds=20, max_duration_seconds=900),
+)
+```
+
+The channel then ends a session by itself: after a silence, or at its longest
+duration. Silence is not counted while the assistant answers, nor while a tool,
+a delegation or a delegated task runs. `unanswered_seconds` ends it once the
+assistant answers nothing for that long though speech is heard (a song, a
+television). A hang-up tool calls `await channel.hang_up(session)`, which
+returns at once and ends the session after the goodbye. `voice_session_ended`
+carries the `reason`: `silence`, `unanswered`, `max_duration` or `hang_up`.
+
 ## Tool Calling
 
 Realtime voice channels support tool calling during conversations:

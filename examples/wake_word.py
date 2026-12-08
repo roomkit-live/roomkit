@@ -26,13 +26,13 @@ Environment variables:
     MAX_DISTANCE        Accepted difference in sound, from 0 to 1. Raise it if
                         the phrase is missed (default: 0.125)
 
-Say goodbye to hang up and listen for the phrase again. Press Ctrl+C to stop.
+Say goodbye, or nothing for 20 seconds, to hang up and listen for the phrase
+again. Press Ctrl+C to stop.
 """
 
 from __future__ import annotations
 
 import asyncio
-import contextlib
 import os
 import sys
 from pathlib import Path
@@ -45,6 +45,7 @@ from roomkit import RealtimeVoiceChannel, RoomKit
 from roomkit.providers.gemini import GeminiLiveProvider
 from roomkit.voice import (
     LocalMicSource,
+    SessionEnding,
     SherpaOnnxWakeWordConfig,
     SherpaOnnxWakeWordDetector,
     WakeWordListener,
@@ -82,12 +83,14 @@ async def main() -> None:
     over = asyncio.Event()
 
     async def handle_tool(name: str, arguments: dict) -> str:
-        over.set()
+        for session in channel.get_room_sessions(ROOM):
+            await channel.hang_up(session)
         return "The call ends once you have said goodbye, in a few words."
 
     @kit.on("voice_session_ended")
     async def on_ended(event) -> None:  # noqa: ANN001
-        over.set()  # the connection was lost, or the call ended below
+        logger.info("Call over: %s", event.data.get("reason", "the connection closed"))
+        over.set()
 
     channel = RealtimeVoiceChannel(
         "voice",
@@ -107,6 +110,10 @@ async def main() -> None:
         input_sample_rate=SAMPLE_RATE,
         tools=[HANG_UP],
         tool_handler=handle_tool,
+        # A song or a television is heard too: it does not hold the call open.
+        session_ending=SessionEnding(
+            silence_seconds=20, unanswered_seconds=40, max_duration_seconds=900
+        ),
     )
     kit.register_channel(channel)
     await kit.create_room(room_id=ROOM)
@@ -119,14 +126,10 @@ async def main() -> None:
             logger.info("Heard %r (confidence %.2f)", wake.phrase, wake.confidence or 0)
 
             over.clear()
-            session = await channel.start_session(
+            await channel.start_session(
                 ROOM, "local-user", connection=None, metadata=wake.session_metadata()
             )
             await over.wait()
-            with contextlib.suppress(TimeoutError):
-                await channel.wait_idle(ROOM)  # the goodbye
-            await asyncio.sleep(1)  # and what the speaker still holds
-            await channel.end_session(session)
 
     calls = asyncio.create_task(answer_calls())
 

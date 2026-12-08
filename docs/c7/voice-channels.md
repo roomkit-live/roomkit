@@ -57,6 +57,10 @@ the room is read with that scope first (RFC §17.2), so another
 organization's room raises `RoomNotFoundError` and no session joins it or
 reaches its recordings. Left unset, the read is unscoped.
 
+`VoiceChannel(session_ending=SessionEnding(silence_seconds=20,
+max_duration_seconds=900))` ends a session nobody uses any more, and
+`await voice.hang_up(session)` ends one after the assistant's goodbye.
+
 ## STT Providers
 
 | Provider | Class | Config | Extra |

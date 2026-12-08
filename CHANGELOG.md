@@ -15,6 +15,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `AudioCaptureSource.backlog_seconds` gives how much audio a source keeps for replay.
 
+- **A voice channel ends a session nobody uses any more** (RFC §12.2): `RealtimeVoiceChannel(session_ending=SessionEnding(silence_seconds=20, max_duration_seconds=900))`, and the same on `VoiceChannel`. Silence is counted from the last words heard or played, never while the assistant answers or while a tool, a delegation or a delegated task runs. `unanswered_seconds` keeps a song or a television from holding a call open. Without the option nothing changes (`examples/voice_session_ending.py`).
+
+- **`hang_up(session)` on both voice channels lets the model end the call**: called from a tool, it returns at once and ends the session once the assistant has said goodbye, within 5 seconds by default.
+
+- `voice_session_ended` carries a `reason`, and `VoiceSession.end_reason` gives it, when the framework ended the session: `silence`, `unanswered`, `max_duration` or `hang_up`.
+
 ### Changed
 
 - **`LocalAudioBackend(output_latency_ms=...)` is the audio kept in the speaker's buffer, 85 ms at least** (RMK-973), where it was the latency asked of PortAudio: a smaller value changes nothing. With the default, a cut is heard 83 ms after it is asked, against 26 ms, measured on a MacBook.

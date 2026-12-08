@@ -68,6 +68,7 @@ from roomkit.channels._server_instructions import (
     server_instructions_block,
     with_server_instructions,
 )
+from roomkit.channels._session_ending import SessionEndings, session_ended_data
 from roomkit.channels._skill_constants import (
     ACTIVATE_SKILL_SCHEMA,
     READ_REFERENCE_SCHEMA,
@@ -123,6 +124,7 @@ from roomkit.tools.human_input import HumanInputToolHandler
 from roomkit.tools.timeout import ToolTimeouts
 from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
+from roomkit.voice.ending import SessionEnding
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.provider import _RealtimeSessionRejectedError
 
@@ -295,6 +297,7 @@ class RealtimeVoiceChannel(
         reasoning_backend: ReasoningBackend | None = None,
         reasoning_timeout_s: float = 120.0,
         tool_policy: ToolPolicy | None = None,
+        session_ending: SessionEnding | None = None,
     ) -> None:
         """Initialize realtime voice channel.
 
@@ -360,6 +363,8 @@ class RealtimeVoiceChannel(
                 call comes from the provider, from spoken text the channel
                 recovered, or from a reasoning backend. Role overrides apply
                 to the session's participant, read when the session starts.
+            session_ending: When the channel ends a session by itself: after a
+                silence, or a longest duration (RFC §12.2). By default, never.
             pipeline: Optional ``AudioPipelineConfig`` for local audio
                 processing (AEC, VAD, denoiser, etc.).  When set, mic
                 audio is processed through the pipeline before being
@@ -593,6 +598,8 @@ class RealtimeVoiceChannel(
         # Per-session flag: True when session's pipeline has VAD — local VAD
         # drives speech events, and provider speech callbacks are ignored.
         self._has_pipeline_vad: dict[str, bool] = {}
+
+        self._endings = SessionEndings(session_ending, self)
 
         # Idle tracking: set when BOTH provider is done AND user is not speaking
         self._idle_events: dict[str, asyncio.Event] = {}
@@ -1472,6 +1479,7 @@ class RealtimeVoiceChannel(
         later cannot be forgotten on one path and kept on the other. The
         calls still in flight leave the books with it. What is left to close
         (resamplers, spans, the audio send queue) is returned."""
+        self._endings.stop(session_id)
         with self._state_lock:
             self._sessions.pop(session_id, None)
             self._session_rooms.pop(session_id, None)
@@ -1759,8 +1767,43 @@ class RealtimeVoiceChannel(
         for callback, args in pending.callbacks:
             callback(*args)
         pending.callbacks.clear()
+        self._endings.start(session, lambda: self.end_session(session))
 
         return session
+
+    async def hang_up(self, session: VoiceSession, *, within: float = 5.0) -> None:
+        """End *session* once the assistant has said goodbye, and return at once.
+
+        For a hang-up tool: the model reads the tool's result, says goodbye,
+        and the session ends with its voice, or when the caller speaks again.
+
+        Args:
+            session: The session to end.
+            within: The longest wait, in seconds.
+        """
+        if not self._endings.hang_up(session, within, lambda: self.end_session(session)):
+            await self.end_session(session)
+
+    def _assistant_busy(self, session: VoiceSession) -> bool:
+        return (
+            not self._provider_idle.get(session.id, True)
+            or self._tool_calls.busy(session.id)
+            or bool(self._pending_delegations.get(session.id))
+        )
+
+    def _room_works(self, session: VoiceSession) -> bool:
+        kit = self._framework
+        return kit is not None and kit._room_tasks.any_for(session.room_id)
+
+    def _answer_expected(self, session: VoiceSession) -> bool:
+        return (
+            not self._provider_idle.get(session.id, True)
+            or not self._tool_calls.settled(session.id)
+            or bool(self._pending_delegations.get(session.id))
+        )
+
+    def _caller_speaking(self, session: VoiceSession) -> bool:
+        return self._user_speaking.get(session.id, False)
 
     async def end_session(self, session: VoiceSession) -> None:
         """End a realtime voice session.
@@ -1965,11 +2008,7 @@ class RealtimeVoiceChannel(
                 "voice_session_ended",
                 room_id=room_id,
                 channel_id=self.channel_id,
-                data={
-                    "session_id": session.id,
-                    "participant_id": session.participant_id,
-                    "channel_id": self.channel_id,
-                },
+                data=session_ended_data(session, self.channel_id),
             )
 
         logger.info("Realtime session %s ended", session.id)

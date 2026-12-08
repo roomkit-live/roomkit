@@ -15,9 +15,10 @@ from roomkit.models.enums import Access, HookTrigger
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import VoiceSessionState
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
-from roomkit.voice.utils import rms_db
+from roomkit.voice.utils import pcm16_has_activity, rms_db
 
 if TYPE_CHECKING:
+    from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.voice.backends.base import VoiceBackend
     from roomkit.voice.base import VoiceSession
@@ -187,6 +188,7 @@ class RealtimeAudioMixin:
     _transport_sample_rate: int | None
     _pipeline: AudioPipeline | None
     _provider: RealtimeVoiceProvider
+    _endings: SessionEndings
     _transport: VoiceBackend
     _framework: RoomKit | None
     _recording: Any
@@ -528,6 +530,7 @@ class RealtimeAudioMixin:
     def _begin_barge_in(self, session: VoiceSession) -> tuple[int | None, bool, int]:
         """Retire queued audio and snapshot played position for either VAD path."""
         now = time.monotonic()
+        self._endings.cut(session.id)
         transport_playing = self._transport.is_playing(session)
         with self._state_lock:
             started_at = self._playback_started_at.pop(session.id, None)
@@ -563,6 +566,7 @@ class RealtimeAudioMixin:
 
     def _on_pipeline_speech_start(self, session: VoiceSession) -> None:
         """Handle speech start from local pipeline VAD."""
+        self._endings.heard(session.id)
         with self._state_lock:
             self._user_turn_start_at[session.id] = datetime.now(UTC)
         if self._provider.full_duplex:
@@ -649,6 +653,7 @@ class RealtimeAudioMixin:
 
     def _on_pipeline_speech_end(self, session: VoiceSession) -> None:
         """Handle speech end from local pipeline VAD."""
+        self._endings.heard(session.id)
         with self._state_lock:
             self._user_speaking[session.id] = False
             self._barge_in_active.discard(session.id)
@@ -910,6 +915,9 @@ class RealtimeAudioMixin:
             return
 
         queue.put_nowait(("audio", audio, resamplers, transport_rate, gen))
+        # A full-duplex model sends silence between its words.
+        if not self._provider.full_duplex or pcm16_has_activity(audio):
+            self._endings.said(session.id, len(audio) / 2 / self._output_sample_rate)
         if spawn_worker:
             try:
                 loop = asyncio.get_running_loop()
