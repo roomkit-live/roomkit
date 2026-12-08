@@ -1597,6 +1597,8 @@
     "SherpaOnnxDenoiserProvider",
     "SherpaOnnxVADConfig",
     "SherpaOnnxVADProvider",
+    "SherpaOnnxWakeWordConfig",
+    "SherpaOnnxWakeWordDetector",
     "SimpleAGCProvider",
     "SpeakerChangeEvent",
     "SpeakerSegment",
@@ -1634,6 +1636,10 @@
     "VoiceSession",
     "VoiceSessionState",
     "VoiceTrace",
+    "WakeWord",
+    "WakeWordDetection",
+    "WakeWordDetector",
+    "WakeWordListener",
     "WavFileRecorder",
     "WebRTCNoiseSuppressorProvider",
     "auth_context",
@@ -1958,6 +1964,14 @@
     "VuiVoice",
     "filtered_stream",
     "split_sentences"
+  ],
+  "roomkit.voice.wake": [
+    "SherpaOnnxWakeWordConfig",
+    "SherpaOnnxWakeWordDetector",
+    "WakeWord",
+    "WakeWordDetection",
+    "WakeWordDetector",
+    "WakeWordListener"
   ],
   "roomkit.webrtc": [
     "AdditionalOutputs",

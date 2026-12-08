@@ -15,6 +15,7 @@ CONSOLE=1 uv run python examples/<example>.py
 
 | Example | Feature | Description |
 |---------|---------|-------------|
+| `wake_word.py` | Wake word | A French phrase you type, recognized locally, opens a call that hears it from its start |
 | `shared_mic_capture.py` | Shared capture | Mic owned outside the session, so speech before it opens is replayed in |
 | `voice_cloud.py` | Cloud pipeline | Deepgram STT + Claude + ElevenLabs TTS with full audio pipeline |
 | `voice_gradium.py` | Cloud pipeline | Gradium STT/TTS + Claude with local mic |

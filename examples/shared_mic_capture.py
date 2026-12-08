@@ -11,9 +11,7 @@ session replay what was said before it existed.  See RFC Section 12.12.
 
 **This example is deliberately not a wake word.** The trigger here is "the
 first speech segment opens a session", which is enough to show the primitive
-without dragging in a detection stack.  A real detector — acoustic
-fingerprinting rather than transcription, which mangles trigger phrases — lives
-in the application, not in roomkit.
+without a model.  ``examples/wake_word.py`` waits for a phrase.
 
 What to look for: say a whole sentence in one breath, without pausing after the
 first few words.  The assistant answers the *question*, instead of asking you

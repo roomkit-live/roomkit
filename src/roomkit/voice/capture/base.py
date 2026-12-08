@@ -150,6 +150,7 @@ class AudioCaptureSource(ABC):
         self._sample_width = sample_width
         self._block_duration_ms = block_duration_ms
 
+        self._backlog_seconds = backlog_seconds
         by_duration = int(backlog_seconds * sample_rate * channels * sample_width)
         self._max_ring_bytes = min(by_duration, max_backlog_bytes or by_duration)
         self._slow_threshold_s = (block_duration_ms / 1000) * _SLOW_CALLBACK_RATIO
@@ -183,6 +184,11 @@ class AudioCaptureSource(ABC):
     def block_duration_ms(self) -> int:
         """Nominal duration of one captured block, in milliseconds."""
         return self._block_duration_ms
+
+    @property
+    def backlog_seconds(self) -> float:
+        """How much audio this source retains for replay, at most."""
+        return self._backlog_seconds
 
     @property
     def input_latency_ms(self) -> float | None:

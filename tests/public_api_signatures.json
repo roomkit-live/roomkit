@@ -6716,6 +6716,7 @@
   },
   "roomkit.voice.AudioCaptureSource": {
     "__init__": ["def", "*", "sample_rate=16000", "channels=1", "sample_width=2", "block_duration_ms=20", "backlog_seconds=10.0", "max_backlog_bytes=None"],
+    "backlog_seconds": ["property"],
     "block_duration_ms": ["property"],
     "channels": ["property"],
     "close": ["def"],
@@ -6878,6 +6879,7 @@
   },
   "roomkit.voice.LocalMicSource": {
     "__init__": ["def", "*", "input_device=None", "sample_rate=16000", "channels=1", "block_duration_ms=20", "backlog_seconds=10.0", "max_backlog_bytes=None"],
+    "backlog_seconds": ["property"],
     "block_duration_ms": ["property"],
     "channels": ["property"],
     "close": ["def"],
@@ -6930,6 +6932,7 @@
   },
   "roomkit.voice.MockCaptureSource": {
     "__init__": ["def", "*", "sample_rate=16000", "channels=1", "block_duration_ms=20", "backlog_seconds=10.0", "max_backlog_bytes=None"],
+    "backlog_seconds": ["property"],
     "block_bytes": ["property"],
     "block_duration_ms": ["property"],
     "channels": ["property"],
@@ -7093,6 +7096,18 @@
     "name": ["property"],
     "process": ["def", "frame", "stream"],
     "reset": ["def", "stream"]
+  },
+  "roomkit.voice.SherpaOnnxWakeWordConfig": {
+    "__init__": ["def", "max_distance=0.125", "boost=1.5"]
+  },
+  "roomkit.voice.SherpaOnnxWakeWordDetector": {
+    "__init__": ["def", "recognizer", "phrases", "config"],
+    "close": ["def"],
+    "kroko_fr": ["classmethod", "phrases", "config=None", "*", "directory=None"],
+    "name": ["property"],
+    "process": ["def", "frame", "stream"],
+    "reset": ["def", "stream"],
+    "validate_phrase": ["staticmethod", "phrase"]
   },
   "roomkit.voice.SpeakerChangeEvent": {
     "__init__": ["def", "session", "speaker_id", "confidence", "is_new_speaker", "timestamp=<factory>", "source='pipeline'", "speaker_epoch=None"]
@@ -7278,6 +7293,23 @@
     "CONNECTING": ["member", "'connecting'"],
     "ENDED": ["member", "'ended'"],
     "PAUSED": ["member", "'paused'"]
+  },
+  "roomkit.voice.WakeWord": {
+    "__init__": ["def", "phrase", "mark", "confidence=None"],
+    "session_metadata": ["def"]
+  },
+  "roomkit.voice.WakeWordDetection": {
+    "__init__": ["def", "phrase", "elapsed_ms", "confidence=None"]
+  },
+  "roomkit.voice.WakeWordDetector": {
+    "close": ["def"],
+    "name": ["property"],
+    "process": ["def", "frame", "stream"],
+    "reset": ["def", "stream"]
+  },
+  "roomkit.voice.WakeWordListener": {
+    "__init__": ["def", "source", "detector", "*", "pre_roll_ms=500", "name='wake-word'"],
+    "listen": ["async def"]
   },
   "roomkit.voice.WavFileRecorder": {
     "__init__": ["def"],

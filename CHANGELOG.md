@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A wake phrase opens a voice session, and the session hears it from its start** (RFC §12.12): `WakeWordListener(mic, detector).listen()` waits on a shared `LocalMicSource` and returns a `WakeWord`, whose `session_metadata()` goes to `start_session(metadata=...)`. The detector hears the microphone during `listen()` alone, never the assistant. `WakeWordDetector` is the interface of a detector of your own (`examples/wake_word.py`).
+
+- **`SherpaOnnxWakeWordDetector.kroko_fr(["salut marcel"])` recognizes French phrases chosen at run time**, locally, with nothing to train or record: it transcribes with the streaming model `zipformer-fr-kroko-2025-08-06` (noncommercial weights) and compares how the words sound. On 264 synthetic recordings of 11 phrases it heard 232, accepted 9 of 264 near phrases, and woke 3 times in 2.4 hours of real speech, each time on the word "ordinateur". `validate_phrase()` checks a phrase as it is typed, `SherpaOnnxWakeWordConfig` sets the sensitivity.
+
+- `AudioCaptureSource.backlog_seconds` gives how much audio a source keeps for replay.
+
 ### Fixed
 
 - Queued microphone callbacks expire when their voice session ends, including when the same session ID reopens before the event loop delivers them.

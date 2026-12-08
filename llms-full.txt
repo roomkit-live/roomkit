@@ -5030,6 +5030,33 @@ reference timing in step, so a subscriber must enqueue the frame and return.
 subscribers never stops capture, and a detector can safely detach for the
 duration of a call — which it should, since source frames are pre-AEC.
 
+### Wake Words
+
+`WakeWordListener` waits for a phrase on a capture source and gives the session
+the audio from the phrase on:
+
+```python
+from roomkit.voice import LocalMicSource, SherpaOnnxWakeWordDetector, WakeWordListener
+
+mic = LocalMicSource(sample_rate=24000)
+mic.start()
+detector = SherpaOnnxWakeWordDetector.kroko_fr(["salut marcel", "hey nova"])
+listener = WakeWordListener(mic, detector)
+
+wake = await listener.listen()                     # wake.phrase, wake.confidence
+session = await channel.start_session(
+    room_id, participant_id, connection=None, metadata=wake.session_metadata()
+)
+```
+
+`kroko_fr` takes any French phrase of two words or more, with no training. It
+needs `roomkit[sherpa-onnx]` and `python -m roomkit.local_models download
+zipformer-fr-kroko-2025-08-06` (noncommercial weights). Call `listen()` again
+after the call. For another engine or language, subclass `WakeWordDetector`:
+`process(frame, stream)` returns a `WakeWordDetection` or `None`.
+
+### Capture Format
+
 `LocalAudioBackend(source=...)` derives its input format from the source and
 rejects a contradicting explicit argument; with no source its behaviour is
 unchanged.

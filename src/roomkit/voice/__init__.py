@@ -137,6 +137,14 @@ from roomkit.voice.tts.filters import (
 )
 from roomkit.voice.tts.library import CustomVoice, VoiceConsentError, VoiceLibrary
 from roomkit.voice.voices import DialogueTurn, VoiceInfo, filter_voices
+from roomkit.voice.wake import (
+    SherpaOnnxWakeWordConfig,
+    SherpaOnnxWakeWordDetector,
+    WakeWord,
+    WakeWordDetection,
+    WakeWordDetector,
+    WakeWordListener,
+)
 
 if TYPE_CHECKING:
     from roomkit.voice.auth import AuthCallback, auth_context
@@ -164,6 +172,13 @@ __all__ = [
     "CaptureSubscription",
     "LocalMicSource",
     "MockCaptureSource",
+    # Wake words
+    "SherpaOnnxWakeWordConfig",
+    "SherpaOnnxWakeWordDetector",
+    "WakeWord",
+    "WakeWordDetection",
+    "WakeWordDetector",
+    "WakeWordListener",
     # Base types
     "AudioChunk",
     "AudioFrame",
