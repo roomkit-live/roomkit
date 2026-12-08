@@ -60,6 +60,14 @@ class AECProvider(ABC):
         active).
         """
 
+    @property
+    def supports_stream_activity(self) -> bool:
+        """Whether bypass can be controlled independently for each stream.
+
+        Existing providers implementing per-stream activity opt in automatically.
+        """
+        return type(self).set_stream_active is not AECProvider.set_stream_active
+
     def set_stream_active(self, stream: str, active: bool) -> None:
         """Enable or disable AEC processing for one stream.
 

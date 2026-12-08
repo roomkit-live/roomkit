@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Voice pipelines reset frame stages before a stream’s first captured or rendered audio, including lanes opened implicitly. Echo cancellers can declare per-stream playback activity.
+
 ## [0.119.0] — 2026-12-08
 
 ### Added

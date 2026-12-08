@@ -225,12 +225,12 @@ class TestAECActivityLifecycle:
         pipeline.set_aec_active("s1", False)
 
         assert aec.active_changes == [("s1", True)]
-        assert aec.reset_count == 0
+        assert aec.reset_streams == ["s1"]  # admission only
 
         pipeline.set_aec_active("s1", False, source="bridge")
 
         assert aec.active_changes == [("s1", True), ("s1", False)]
-        assert aec.reset_count == 0
+        assert aec.reset_streams == ["s1"]  # admission only
 
     def test_repeated_bridge_frames_do_not_repeat_provider_activation(self):
         """The realtime bridge path changes provider state only once."""
@@ -270,12 +270,12 @@ class TestAECActivityLifecycle:
         pipeline.set_aec_active("alice", False)
 
         assert aec.active_changes == [(None, True)]
-        assert aec.reset_streams == []
+        assert aec.reset_streams == ["alice", "bob"]
 
         pipeline.set_aec_active("bob", False)
 
         assert aec.active_changes == [(None, True), (None, False)]
-        assert aec.reset_streams == []
+        assert aec.reset_streams == ["alice", "bob"]
 
     def test_session_teardown_deactivates_legacy_global_provider(self):
         """An ended final stream cannot leave a global provider enabled."""
@@ -290,7 +290,7 @@ class TestAECActivityLifecycle:
         pipeline.on_session_ended(_session("alice"))
 
         assert aec.active_changes == [(None, True), (None, False)]
-        assert aec.reset_streams == ["alice"]
+        assert aec.reset_streams == ["alice", "alice"]
 
     def test_reset_deactivates_each_stream_local_provider(self):
         """Blanket reset releases activity even before capture audio arrives."""
@@ -308,6 +308,20 @@ class TestAECActivityLifecycle:
             ("bob", False),
         ]
         assert set(aec.reset_streams) == {"alice", "bob"}
+
+    def test_provider_can_choose_global_activity_despite_a_stream_override(self):
+        class GlobalAEC(MockAECProvider):
+            @property
+            def supports_stream_activity(self) -> bool:
+                return False
+
+        echo = GlobalAEC()
+        pipeline = AudioPipeline(AudioPipelineConfig(aec=echo))
+        pipeline.set_aec_active("alice", True)
+        pipeline.set_aec_active("bob", True)
+        pipeline.release_stream("alice")
+        pipeline.release_stream("bob")
+        assert echo.active_changes == [(None, True), (None, False)]
 
     def test_failed_stream_activation_can_be_retried(self):
         """Provider/bookkeeping state stays aligned after a transient failure."""

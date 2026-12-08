@@ -185,7 +185,7 @@ class TestSetupPipelineFeedsAEC:
 
         assert aec.reference_streams == ["s1"]
         assert aec.active_changes == [("s1", True), ("s1", False)]
-        assert aec.reset_streams == []
+        assert aec.reset_streams == ["s1"]  # admission only
 
     def test_a_reference_that_goes_on_keeps_the_pipeline_aec_active(self):
         """RFC §12.3.4: the backend reports the silence between responses
@@ -324,3 +324,16 @@ def test_pipeline_leaves_the_native_canceller_lifecycle_to_the_backend() -> None
     pipeline.close()
     assert canceller.reset_count == 0
     assert not canceller.closed
+
+
+def test_a_delayed_playback_marker_and_tail_cannot_stop_the_next_replies_filter() -> None:
+    aec = MockAECProvider()
+    pipeline = AudioPipeline(AudioPipelineConfig(aec=aec))
+    older, newer = object(), object()
+    pipeline._begin_aec_playback("s", older)
+    pipeline._begin_aec_playback("s", newer)
+    pipeline._finish_aec_marker("s", False)
+    pipeline._finish_aec_tail("s", older)
+    assert aec.active_changes == [("s", True)]
+    pipeline._finish_aec_marker("s", False)
+    assert aec.active_changes == [("s", True), ("s", False)]

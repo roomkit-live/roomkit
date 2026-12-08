@@ -1,0 +1,57 @@
+"""Serialize a stream's stage setup and release, including releases from DSP callbacks."""
+
+from __future__ import annotations
+
+import threading
+from collections.abc import Callable
+from types import TracebackType
+
+
+class StageLock:
+    def __init__(self) -> None:
+        self._lock = threading.RLock()
+        self._handoff = threading.Lock()
+        self._pending: Callable[[], None] | None = None
+        self._depth = 0
+
+    def __enter__(self) -> StageLock:
+        self._lock.acquire()
+        self._depth += 1
+        return self
+
+    def __exit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        tb: TracebackType | None,
+    ) -> None:
+        self._leave()
+
+    def _leave(self) -> None:
+        while True:
+            with self._handoff:
+                if self._depth > 1 or self._pending is None:
+                    self._depth -= 1
+                    self._lock.release()
+                    return
+                cleanup, self._pending = self._pending, None
+            try:
+                cleanup()
+            except BaseException:
+                with self._handoff:
+                    self._depth -= 1
+                    self._lock.release()
+                raise
+
+    def release_or_defer(self, cleanup: Callable[[], None]) -> None:
+        # A provider working on A can release B while another working on B
+        # releases A. Let each current owner finish its own pending cleanup.
+        with self._handoff:
+            if not self._lock.acquire(blocking=False):
+                self._pending = cleanup
+                return
+            self._depth += 1
+        try:
+            cleanup()
+        finally:
+            self._leave()

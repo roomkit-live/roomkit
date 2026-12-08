@@ -129,8 +129,8 @@ class TestDepartedSpeakersDoNotAccumulate:
             pipeline.process_inbound(session, _frame())
             pipeline.on_session_ended(session)
 
-        assert aec.reset_streams == ["alice", "bob", "carol"]
-        assert vad.reset_count == 3
+        assert aec.reset_streams == ["alice", "alice", "bob", "bob", "carol", "carol"]
+        assert vad.reset_count == 6
 
     def test_pipeline_reset_releases_streams_still_open(self) -> None:
         aec = MockAECProvider()
@@ -141,7 +141,7 @@ class TestDepartedSpeakersDoNotAccumulate:
 
         pipeline.reset()
 
-        assert sorted(aec.reset_streams) == ["alice", "bob"]
+        assert aec.reset_streams == ["alice", "bob", "alice", "bob"]
 
 
 class TestConferenceLanesHaveIndependentVAD:

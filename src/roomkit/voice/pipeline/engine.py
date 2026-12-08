@@ -9,15 +9,17 @@ import itertools
 import logging
 import threading
 import time
+import weakref
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import close_unstarted, log_task_exception
 from roomkit.voice.base import VoiceCapability, speaker_label
+from roomkit.voice.pipeline._aec_activity import EchoActivity
 from roomkit.voice.pipeline._ended_streams import EndedStreams
+from roomkit.voice.pipeline._stream_stages import StageLock
 from roomkit.voice.pipeline._telemetry import _PipelineTelemetry, active_stage_names
-from roomkit.voice.pipeline.aec.base import AECProvider
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 from roomkit.voice.pipeline.vad.base import VADEventType
@@ -211,6 +213,11 @@ class AudioPipeline:
         self._in_speech_sessions: set[str] = set()
         # Streams handed to the stages — the keys reset() must release.
         self._stage_streams: set[str] = set()
+        self._preparing_streams: set[str] = set()
+        self._stage_locks: weakref.WeakValueDictionary[str, StageLock] = (
+            weakref.WeakValueDictionary()
+        )
+        self._stage_registry_lock = threading.Lock()
         self._ended_streams = EndedStreams()
         self._speaker_change_callbacks: list[SpeakerChangeCallback] = []
         self._dtmf_callbacks: list[DTMFCallback] = []
@@ -226,8 +233,8 @@ class AudioPipeline:
         # example TTS layered onto a human-to-human bridge).  Keep the AEC
         # active until the last source stops; resetting it when only TTS ends
         # would destroy the bridge's still-live adaptive filter.
-        self._aec_active_sources: dict[str, set[str]] = {}
-        self._aec_active_sources_lock = threading.Lock()
+        self._echo_activity = EchoActivity()
+        self._playback_markers: dict[str, tuple[int, int]] = {}
         # Lazy resampler for AEC reference (created on first mismatch)
         self._aec_resampler: ResamplerProvider | None = None
         self._aec_resampler_lock = threading.Lock()
@@ -522,10 +529,10 @@ class AudioPipeline:
         """
         current_frame = frame
 
-        # Remember which streams the stages hold state for, so the blanket
-        # reset() can release every one of them.  Stage state is keyed by
-        # stream now, and the engine is the only thing that knows the keys.
-        self._stage_streams.add(stream)
+        if not self._admit_stream(stream) or (
+            subject is not None and stream in self._ended_streams
+        ):
+            return InboundResult(frame=frame, vad_event=None)
 
         self._telemetry.count_frame(stream)
 
@@ -819,7 +826,8 @@ class AudioPipeline:
     ) -> AudioFrame:
         """Internal outbound processing (caller holds per-session lock)."""
         current_frame = frame
-        self._stage_streams.add(session.id)
+        if session.id not in self._ended_streams and not self._admit_stream(session.id):
+            return frame
 
         # Debug tap: outbound_raw (before postprocessors)
         self._debug_tap(session.id, "outbound_raw", current_frame)
@@ -875,8 +883,12 @@ class AudioPipeline:
         if self._outbound_resampler is not None and self._config.contract is not None:
             out_fmt = self._config.contract.transport_outbound_format
             with self._outbound_streams_lock:
-                self._outbound_streams.setdefault(session.id, set()).add(stream)
+                streams = self._outbound_streams.setdefault(session.id, set())
+                first_frame = stream not in streams
+                streams.add(stream)
             try:
+                if first_frame:
+                    self._outbound_resampler.reset(stream)
                 current_frame = self._outbound_resampler.resample(
                     current_frame,
                     out_fmt.sample_rate,
@@ -949,8 +961,13 @@ class AudioPipeline:
         ):
             return
         try:
-            ref_frame = self._normalize_aec_reference(frame, stream, playback=True)
-            self._config.aec.feed_reference(ref_frame, stream)
+            with self._stage_lock(stream):
+                if stream in self._ended_streams:
+                    return
+                if not self._admit_stream(stream) or stream in self._ended_streams:
+                    return
+                ref_frame = self._normalize_aec_reference(frame, stream, playback=True)
+                self._config.aec.feed_reference(ref_frame, stream)
         except Exception:
             logger.exception("AEC feed_reference error (playback)")
 
@@ -1004,6 +1021,32 @@ class AudioPipeline:
             and VoiceCapability.NATIVE_AEC not in self._backend_capabilities
         )
 
+    def _begin_aec_playback(self, stream: str, playback: object) -> None:
+        if not self.runs_aec:
+            return
+        with self._stage_lock(stream):
+            _, outstanding = self._playback_markers.get(stream, (0, 0))
+            self._playback_markers[stream] = (id(playback), outstanding + 1)
+            self.set_aec_active(stream, True)
+
+    def _finish_aec_marker(self, stream: str, reference_continues: bool) -> None:
+        with self._stage_lock(stream):
+            if stream in self._playback_markers:
+                owner, outstanding = self._playback_markers[stream]
+                outstanding = max(0, outstanding - 1)
+                self._playback_markers[stream] = (owner, outstanding)
+                if outstanding:
+                    return
+            if not reference_continues:
+                self.set_aec_active(stream, False)
+
+    def _finish_aec_tail(self, stream: str, playback: object) -> None:
+        # The timer holds playback until it returns, keeping its identity unique.
+        with self._stage_lock(stream):
+            marker = self._playback_markers.get(stream)
+            if marker is not None and marker[0] == id(playback):
+                self.set_aec_active(stream, False)
+
     def set_aec_active(
         self,
         stream: str,
@@ -1021,47 +1064,11 @@ class AudioPipeline:
         aec = self._config.aec
         if aec is None or not self.runs_aec or stream in self._ended_streams:
             return
-        with self._aec_active_sources_lock:
-            was_globally_active = any(self._aec_active_sources.values())
-            sources = self._aec_active_sources.setdefault(stream, set())
-            previous_sources = set(sources)
-            was_active = bool(sources)
-            if active:
-                sources.add(source)
-            else:
-                sources.discard(source)
-            is_active = bool(sources)
-            if not is_active:
-                self._aec_active_sources.pop(stream, None)
-            is_globally_active = any(self._aec_active_sources.values())
-
-            # Repeated audio frames from one source must not repeatedly touch
-            # provider state on the realtime audio thread.
-            stream_state_changed = was_active != is_active
-            supports_stream_activity = (
-                type(aec).set_stream_active is not AECProvider.set_stream_active
-            )
-            provider_state_changed = (
-                stream_state_changed
-                if supports_stream_activity
-                else was_globally_active != is_globally_active
-            )
-            if not provider_state_changed:
+        with self._stage_lock(stream):
+            if active and not self._admit_stream(stream):
                 return
-            try:
-                if supports_stream_activity:
-                    aec.set_stream_active(stream, is_active)
-                else:
-                    aec.set_active(is_globally_active)
-            except Exception:
-                # Roll the logical edge back so a repeated lifecycle signal
-                # retries a transient provider failure instead of looking like
-                # a no-op while provider and engine disagree.
-                if previous_sources:
-                    self._aec_active_sources[stream] = previous_sources
-                else:
-                    self._aec_active_sources.pop(stream, None)
-                logger.exception("AEC activation error for stream %s", stream)
+            if stream not in self._ended_streams:
+                self._echo_activity.update(aec, stream, source, active)
 
     # -----------------------------------------------------------------
     # Session lifecycle
@@ -1118,7 +1125,11 @@ class AudioPipeline:
         """Clean up stale session state and start recording if configured."""
         self._remember_running_loop()
         self._ended_streams.forget(session.id)
-        self._cleanup_session_state(session.id)
+        with self._stage_lock(session.id):
+            self._cleanup_session_state(session.id)
+            if session.id in self._ended_streams:
+                return
+            self._stage_streams.add(session.id)
         self._outbound_locks[session.id] = threading.Lock()
 
         # Start debug taps if configured. Refused (an output_dir with '..'),
@@ -1215,7 +1226,47 @@ class AudioPipeline:
             except Exception:
                 logger.exception("Failed to discard unannounced recording for %s", session.id)
 
+    def _stage_lock(self, stream: str) -> StageLock:
+        with self._stage_registry_lock:
+            lock = self._stage_locks.get(stream)
+            if lock is None:
+                lock = StageLock()
+                self._stage_locks[stream] = lock
+            return lock
+
+    def _admit_stream(self, stream: str) -> bool:
+        """Prepare a key once, even when capture and playback arrive together."""
+        with self._stage_lock(stream):
+            if stream in self._preparing_streams:
+                return False
+            if stream not in self._stage_streams:
+                self._stage_streams.add(stream)
+                self._preparing_streams.add(stream)
+                try:
+                    self._reset_frame_stages(stream)
+                finally:
+                    self._preparing_streams.discard(stream)
+            return stream in self._stage_streams
+
     def _release_stage_streams(self, session_id: str) -> None:
+        self._stage_lock(session_id).release_or_defer(lambda: self._drop_stages(session_id))
+
+    def _drop_stages(self, session_id: str) -> None:
+        self._playback_markers.pop(session_id, None)
+        self._release_aec_activity(session_id)
+        self._release_outbound_streams(session_id)
+        preparing = session_id in self._preparing_streams
+        self._preparing_streams.add(session_id)
+        try:
+            self._reset_frame_stages(session_id)
+        finally:
+            if not preparing:
+                self._preparing_streams.discard(session_id)
+        with self._aec_capture_formats_lock:
+            self._aec_capture_formats.pop(session_id, None)
+        self._stage_streams.discard(session_id)
+
+    def _reset_frame_stages(self, session_id: str) -> None:
         """Drop one stream's state in every stage.
 
         Stage state is keyed by stream and some of it is native — a
@@ -1228,9 +1279,6 @@ class AudioPipeline:
         leaks and — if the stream key is ever reused, as a track id can be —
         opens the next stream with the previous one's samples.
         """
-        self._release_aec_activity(session_id)
-        self._release_outbound_streams(session_id)
-
         stages = (
             self._resampler,
             self._aec_resampler,
@@ -1252,9 +1300,6 @@ class AudioPipeline:
                 # Best effort: one stage failing to release must not strand
                 # the others, which is the leak this method exists to prevent.
                 logger.exception("Stage '%s' reset error for session %s", stage.name, session_id)
-        with self._aec_capture_formats_lock:
-            self._aec_capture_formats.pop(session_id, None)
-        self._stage_streams.discard(session_id)
 
     def _release_outbound_streams(self, session_id: str) -> None:
         """Drop every outbound resampler stream a session's audio left behind:
@@ -1279,23 +1324,8 @@ class AudioPipeline:
         This is especially important for legacy providers whose bypass state is
         global: the final departing stream must turn that provider off.
         """
-        aec = self._config.aec
-        with self._aec_active_sources_lock:
-            was_globally_active = any(self._aec_active_sources.values())
-            sources = self._aec_active_sources.pop(session_id, None)
-            is_globally_active = any(self._aec_active_sources.values())
-
-        if not sources or aec is None or VoiceCapability.NATIVE_AEC in self._backend_capabilities:
-            return
-
-        supports_stream_activity = type(aec).set_stream_active is not AECProvider.set_stream_active
-        try:
-            if supports_stream_activity:
-                aec.set_stream_active(session_id, False)
-            elif was_globally_active != is_globally_active:
-                aec.set_active(is_globally_active)
-        except Exception:
-            logger.exception("AEC deactivation error for stream %s", session_id)
+        if self._config.aec is not None and self.runs_aec:
+            self._echo_activity.update(self._config.aec, session_id, None, False)
 
     def on_session_ending(self, session: VoiceSession) -> None:
         """Called when a voice session's end begins, before its teardown awaits.
@@ -1379,9 +1409,7 @@ class AudioPipeline:
             self._outbound_streams.clear()
         # Stage state is keyed by stream, so a blanket reset releases every
         # stream the stages were given rather than one anonymous slot.
-        with self._aec_active_sources_lock:
-            active_streams = set(self._aec_active_sources)
-        for stream in sorted(self._stage_streams | active_streams):
+        for stream in sorted(self._stage_streams | self._echo_activity.streams()):
             self._release_stage_streams(stream)
         self._last_speaker_id.clear()
         # Stop active recordings before clearing handles
@@ -1417,8 +1445,7 @@ class AudioPipeline:
             ExceptionGroup: if any provider's ``close()`` raised.
         """
         self._outbound_locks.clear()
-        with self._aec_active_sources_lock:
-            self._aec_active_sources.clear()
+        self._echo_activity.clear()
         # Stop active recordings before closing providers, each reported as
         # at its session's end, so ON_RECORDING_STOPPED tells where it was
         # written (RMK-2561).

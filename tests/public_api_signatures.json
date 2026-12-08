@@ -6686,7 +6686,8 @@
     "process": ["def", "frame", "stream"],
     "reset": ["def", "stream"],
     "set_active": ["def", "active"],
-    "set_stream_active": ["def", "stream", "active"]
+    "set_stream_active": ["def", "stream", "active"],
+    "supports_stream_activity": ["property"]
   },
   "roomkit.voice.AGCConfig": {
     "__init__": ["def", "target_level_dbfs=-3.0", "max_gain_db=30.0", "attack_ms=10.0", "release_ms=100.0", "metadata=<factory>"]
@@ -6900,7 +6901,8 @@
     "process": ["def", "frame", "stream"],
     "reset": ["def", "stream"],
     "set_active": ["def", "active"],
-    "set_stream_active": ["def", "stream", "active"]
+    "set_stream_active": ["def", "stream", "active"],
+    "supports_stream_activity": ["property"]
   },
   "roomkit.voice.MockAGCProvider": {
     "__init__": ["def"],
@@ -7106,7 +7108,8 @@
     "process": ["def", "frame", "stream"],
     "reset": ["def", "stream"],
     "set_active": ["def", "active"],
-    "set_stream_active": ["def", "stream", "active"]
+    "set_stream_active": ["def", "stream", "active"],
+    "supports_stream_activity": ["property"]
   },
   "roomkit.voice.StripBrackets": {
     "__init__": ["def", "keep=()"],
@@ -7632,7 +7635,8 @@
     "set_active": ["def", "active"],
     "set_stream_active": ["def", "stream", "active"],
     "set_stream_delay_ms": ["def", "delay_ms"],
-    "stream_delay_ms": ["property"]
+    "stream_delay_ms": ["property"],
+    "supports_stream_activity": ["property"]
   },
   "roomkit.voice.pipeline.diarization.SherpaOnnxDiarizationConfig": {
     "__init__": ["def", "model", "num_threads=1", "provider='cpu'", "search_threshold=0.5", "min_speech_ms=500"]

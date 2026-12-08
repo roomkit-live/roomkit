@@ -479,8 +479,8 @@ class TestAudioPipelineReset:
         pipeline.process_frame(_session(), _frame())
         pipeline.reset()
 
-        assert vad.reset_count == 1
-        assert diarizer.reset_count == 1
+        assert vad.reset_count == 2
+        assert diarizer.reset_count == 2
 
     def test_reset_clears_last_speaker(self) -> None:
         vad = MockVADProvider()
@@ -622,7 +622,7 @@ class TestAudioPipelineNoVAD:
         pipeline = AudioPipeline(AudioPipelineConfig(diarization=diarizer))
         pipeline.process_frame(_session(), _frame())
         pipeline.reset()
-        assert diarizer.reset_count == 1
+        assert diarizer.reset_count == 2
 
     def test_close_without_vad(self) -> None:
         denoiser = MockDenoiserProvider()

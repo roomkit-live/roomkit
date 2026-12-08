@@ -396,7 +396,7 @@ class VoiceTTSMixin:
         self._end_playback(session_id, drain_s=0.0, playback=playback)
         if pipeline_aec:
             self._schedule(
-                self._bypass_aec_after_echo_tail(session_id),
+                self._bypass_aec_after_echo_tail(session_id, playback),
                 name=f"aec_echo_tail:{session_id}",
             )
         # The bot has finished — anything the DISABLED strategy queued while it
@@ -446,7 +446,9 @@ class VoiceTTSMixin:
             drain_s,
         )
 
-    async def _bypass_aec_after_echo_tail(self, session_id: str) -> None:
+    async def _bypass_aec_after_echo_tail(
+        self, session_id: str, playback: TTSPlaybackState
+    ) -> None:
         """Bypass the AEC once the echo tail has decayed, unless a new playback started."""
         await _clock.sleep(_AEC_ECHO_TAIL_S)
         if self._pipeline is None:
@@ -455,7 +457,7 @@ class VoiceTTSMixin:
             # A playback started meanwhile owns the AEC again: leave it on.
             if session_id in self._playing_sessions:
                 return
-            self._pipeline.set_aec_active(session_id, False)
+        self._pipeline._finish_aec_tail(session_id, playback)
 
     def _find_sessions(self, room_id: str, binding: ChannelBinding) -> list[VoiceSession]:
         """Find voice sessions for a room/binding pair, on every backend."""
@@ -946,7 +948,7 @@ class VoiceTTSMixin:
             playbacks[session.id] = playback
         # Activate AEC so echo cancellation runs during playback
         if self._pipeline is not None and self._pipeline._config.aec is not None:
-            self._pipeline.set_aec_active(session.id, True)
+            self._pipeline._begin_aec_playback(session.id, playback)
         t0 = time.monotonic()
         logger.info("Streaming TTS playback started for session %s", session.id)
 
@@ -1126,7 +1128,7 @@ class VoiceTTSMixin:
             raise RuntimeError("TTS provider not configured")
         # Activate AEC so echo cancellation runs during playback
         if self._pipeline is not None and self._pipeline._config.aec is not None:
-            self._pipeline.set_aec_active(session.id, True)
+            self._pipeline._begin_aec_playback(session.id, playback)
 
         # Resolve telemetry provider
         _t = getattr(self._framework, "_telemetry", None) if self._framework else None

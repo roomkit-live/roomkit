@@ -185,7 +185,7 @@ class TestOutbound:
 
         assert aec.reference_streams == []
         assert aec.active_changes == []
-        assert pipeline._aec_active_sources == {}
+        assert pipeline._echo_activity.streams() == set()
 
 
 def test_the_oldest_ended_streams_are_forgotten_beyond_the_bound() -> None:

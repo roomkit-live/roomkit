@@ -415,13 +415,10 @@ class TestResetClose:
         pipeline = AudioPipeline(config)
 
         pipeline.process_inbound(_session(), _frame())
+        stages = (aec, agc, denoiser, dtmf, vad)
+        assert all(stage.reset_count == 1 for stage in stages)
         pipeline.reset()
-
-        assert aec.reset_count == 1
-        assert agc.reset_count == 1
-        assert denoiser.reset_count == 1
-        assert dtmf.reset_count == 1
-        assert vad.reset_count == 1
+        assert all(stage.reset_count == 2 for stage in stages)
 
     def test_reset_releases_every_stream(self):
         """Two sessions through one pipeline — both streams released."""
@@ -432,9 +429,9 @@ class TestResetClose:
         pipeline.process_inbound(_session("alice"), _frame())
         pipeline.process_inbound(_session("bob"), _frame())
 
-        pipeline.reset()
-
         assert vad.reset_count == 2
+        pipeline.reset()
+        assert vad.reset_count == 4
 
     def test_reset_without_frames_touches_no_stage(self):
         """No frames processed means no stream state to release."""

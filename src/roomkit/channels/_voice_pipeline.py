@@ -126,10 +126,10 @@ class VoicePipelineMixin:
                 # of step — the echo it then leaves can read as the user
                 # speaking (RFC §12.3.4).  Only a reference that stops with the
                 # playback leaves nothing to run on.
-                if frame.metadata.get("playback_ended") and not frame.metadata.get(
-                    "reference_continues"
-                ):
-                    self._pipeline.set_aec_active(session.id, False)
+                if frame.metadata.get("playback_ended"):
+                    self._pipeline._finish_aec_marker(
+                        session.id, bool(frame.metadata.get("reference_continues"))
+                    )
 
             self._pipeline_unsubscribers.append(backend.on_audio_played(_on_audio_played))
             pipeline.enable_playback_aec_feed()
