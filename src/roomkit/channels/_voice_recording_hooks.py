@@ -111,7 +111,7 @@ class VoiceRecordingHooksMixin:
         """Subscribe to *pipeline*'s recording start and stop."""
         self._starting_recordings: dict[tuple[str, str], _StartReport] = {}
         pipeline.on_recording_started(self._on_pipeline_recording_started)
-        pipeline.on_recording_stopped(self._on_pipeline_recording_stopped)
+        pipeline._recording_finalized = self._on_pipeline_recording_stopped
 
     def _on_pipeline_recording_started(
         self, session: VoiceSession, handle: Any
