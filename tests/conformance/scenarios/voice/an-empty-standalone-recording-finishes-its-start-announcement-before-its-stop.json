@@ -1,0 +1,42 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/an-empty-standalone-recording-finishes-its-start-announcement-before-its-stop",
+  "title": "A session ending during its standalone start announcement finalizes at once and reports start before stop",
+  "rules": [
+    "§12.3.7"
+  ],
+  "requirements": [
+    "RK-12.3.7-027"
+  ],
+  "requires_features": [
+    "voice_pipeline_recording_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.recording_lifecycle",
+      "hold_start": true,
+      "actions": [
+        "activate",
+        "audio",
+        "end",
+        "accept",
+        "close"
+      ],
+      "expect": {
+        "result": {
+          "notices": [
+            "started",
+            "stopped"
+          ],
+          "original_session": true,
+          "matching_handle": true,
+          "inbound_frames": 0,
+          "outbound_frames": 0,
+          "finalized_before_release": true
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

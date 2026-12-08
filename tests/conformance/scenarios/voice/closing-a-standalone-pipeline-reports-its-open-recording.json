@@ -1,0 +1,41 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/closing-a-standalone-pipeline-reports-its-open-recording",
+  "title": "Closing the standalone pipeline finalizes and reports its active session's recording once",
+  "rules": [
+    "§12.3.7"
+  ],
+  "requirements": [
+    "RK-12.3.7-027"
+  ],
+  "requires_features": [
+    "voice_pipeline_recording_callbacks"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.recording_lifecycle",
+      "hold_start": false,
+      "actions": [
+        "activate",
+        "audio",
+        "close",
+        "end"
+      ],
+      "expect": {
+        "result": {
+          "notices": [
+            "started",
+            "stopped"
+          ],
+          "original_session": true,
+          "matching_handle": true,
+          "inbound_frames": 1,
+          "outbound_frames": 1,
+          "finalized_before_release": false
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
