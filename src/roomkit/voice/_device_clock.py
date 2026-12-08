@@ -1,49 +1,90 @@
-"""The audio devices' own clocks, as PortAudio's callbacks report them.
+"""When a device captured or played each sample: counted from one date.
 
-Browsers and LiveKit's console give WebRTC's echo canceller its render-to-capture
-delay from these on every captured block (``set_stream_delay_ms``): how long
-until the reference fed last is played, plus how long ago the captured block
-was recorded. The nominal stream latencies PortAudio reports are no substitute:
-on a MacBook they added up to 296 ms (the input's alone 243 ms) where the clocks
-put the whole delay at 42 ms.
+An echo canceller compares samples that must stay the same distance apart.
+Replayed on a MacBook's own echo, a reference moved by 1 ms every few seconds
+left it at -17 dB, against -34 dB left in place; a reference a constant 80 ms off,
+or moved by one sample twice a second, cost nothing. So a stream is dated once
+and then counted, whatever its later dates say, until the device reports a loss.
 """
 
 from __future__ import annotations
 
 import time
-from typing import Any
+from collections import deque
 
 CAPTURED_AT = "captured_at"
 """``AudioFrame.metadata`` key: ``time.monotonic()`` when the frame's first sample
-was captured, from the input device's clock, when the host API reports it."""
+was captured, counted: frames that follow one another to the sample have dates
+that do too, and a gap between two dates is audio the device lost."""
 
-_MAX_DEVICE_DELAY_S = 1.0
-"""Beyond, a callback's timestamps are not read as a delay (a host API that
-reports none gives zeros, or times from another clock)."""
+_SETTLING_S = 0.5
+"""Audio over which the date is fixed, the earliest seen: a device hands over its
+audio by periods of its own, so most blocks come later than they could."""
 
+_STRETCH_S = 0.1
+_STRETCHES = 30
+"""A drift is read from the earliest date of the last 3 s, kept by stretches."""
 
-def _delay(later: Any, earlier: Any) -> float | None:
-    try:
-        delay = float(later) - float(earlier)
-    except (TypeError, ValueError):
-        return None
-    if float(later) <= 0 or float(earlier) <= 0 or not 0 <= delay < _MAX_DEVICE_DELAY_S:
-        return None
-    return delay
+_DRIFT_S = 0.005
+"""Distance to the clock past which the count follows it. A microphone's own dates
+wander by 1 ms over seconds."""
 
-
-def playout_delay(time_info: Any) -> float | None:
-    """Seconds from an output callback to the device playing its block's first
-    sample (``outputBufferDacTime - currentTime``); ``None`` when unreported."""
-    return _delay(
-        getattr(time_info, "outputBufferDacTime", None), getattr(time_info, "currentTime", None)
-    )
+_STEP_EVERY_S = 0.5
+"""Between two corrections, of one sample each: 125 ppm at 16 kHz."""
 
 
-def capture_metadata(time_info: Any) -> dict[str, float]:
-    """The metadata stamping an input callback's frame with ``CAPTURED_AT``:
-    ``currentTime - inputBufferAdcTime`` before now; empty when unreported."""
-    age = _delay(
-        getattr(time_info, "currentTime", None), getattr(time_info, "inputBufferAdcTime", None)
-    )
-    return {} if age is None else {CAPTURED_AT: time.monotonic() - age}
+class CountedClock:
+    """The date of each sample frame a device's stream handles."""
+
+    def __init__(self, sample_rate: int) -> None:
+        self._rate = sample_rate
+        # The earliest date of each stretch: frame 0's, read from its own count.
+        self._earliest: deque[float] = deque(maxlen=_STRETCHES)
+        self._stretch = -1
+        self._last: int | None = None  # the last count seen, since the last loss
+        self._settled_at: float | None = None  # the count that ends the settling
+        self._origin = 0.0
+        self._stepped_at = 0
+
+    def look(self, count: int) -> None:
+        """The device has handled *count* frames. Call it right after reading the
+        count: a wait for the GIL in between can only make the date later, and the
+        earliest is kept.
+
+        Only a count that moved says when the device handles its audio: one that
+        did not dates the opening of the stream, or the end of a loss.
+        """
+        date = time.monotonic() - count / self._rate
+        last, self._last = self._last, count
+        if last is None:
+            self._origin = date
+        if last is None or count <= last:
+            return
+        stretch = int(count / (_STRETCH_S * self._rate))
+        if stretch != self._stretch or not self._earliest:
+            self._stretch = stretch
+            self._earliest.append(date)
+        elif date < self._earliest[-1]:
+            self._earliest[-1] = date
+        if self._settled_at is None:
+            self._settled_at = count + _SETTLING_S * self._rate
+        if count < self._settled_at:
+            self._origin = min(self._earliest)
+        elif len(self._earliest) == _STRETCHES:
+            self._follow(min(self._earliest) - self._origin, count)
+
+    def _follow(self, apart: float, count: int) -> None:
+        """Follow a clock *apart* from the count, one sample at a time."""
+        if abs(apart) > _DRIFT_S and count - self._stepped_at >= _STEP_EVERY_S * self._rate:
+            self._origin += (1 if apart > 0 else -1) / self._rate
+            self._stepped_at = count
+
+    def at(self, count: int) -> float:
+        """``time.monotonic()`` at which the device handles frame *count*."""
+        return self._origin + count / self._rate
+
+    def restart(self) -> None:
+        """The device reported a loss: date what follows anew."""
+        self._earliest.clear()
+        self._settled_at = None
+        self._last = None

@@ -33,16 +33,17 @@ import contextlib
 import logging
 import math
 import threading
-import time
 import uuid
 from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import await_interruptible
 from roomkit.telemetry.redaction import log_content
-from roomkit.voice._device_clock import CAPTURED_AT, capture_metadata
+from roomkit.voice._device_clock import CAPTURED_AT
+from roomkit.voice._mic_stream import MicStream
 from roomkit.voice._sounddevice import import_sounddevice
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends._local_speaker import MAX_BUFFER_SECONDS, LocalSpeaker
+from roomkit.voice.backends._played_timeline import PlayedTimeline
 from roomkit.voice.backends.base import (
     AECTapCallback,
     AudioPlayedCallback,
@@ -64,9 +65,7 @@ from roomkit.voice.capture.base import CaptureMark
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable
-
-    import sounddevice as sd
+    from collections.abc import AsyncIterator, Callable, Iterator
 
     from roomkit.voice.backends._local_speaker import SpeakerBlock
     from roomkit.voice.capture.base import AudioCaptureSource, CaptureSubscription
@@ -76,12 +75,6 @@ logger = logging.getLogger("roomkit.voice.local")
 
 _WEBRTC_MAX_DELAY_MS = 500
 """WebRTC clamps a stream delay at 500 ms."""
-
-_AEC_DELAY_STEP_MS = 10
-"""A change of the clocks' delay below this is jitter: AEC3 is not told again."""
-
-_MAX_CAPTURE_AGE_S = 0.5
-"""A frame captured longer ago comes from a backlog, not the device."""
 
 _DEFAULT_INPUT_SAMPLE_RATE = 16000
 _DEFAULT_CHANNELS = 1
@@ -162,8 +155,8 @@ class LocalAudioBackend(VoiceBackend):
         input_device: Sounddevice input device index or name (None = default).
         output_device: Sounddevice output device index or name (None = default).
         aec: Optional AEC provider for transport-level echo cancellation.
-            Speaker audio is fed as reference via ``aec.feed_reference()``
-            from the output callback.
+            Each captured frame is cancelled against what the speaker played
+            while it was captured (RFC §12.3.4).
         mute_mic_during_playback: If True, suppress mic frames while the
             speaker is playing (half-duplex): echo cannot trigger VAD or a
             false barge-in, and the user cannot talk over the agent either.
@@ -176,21 +169,12 @@ class LocalAudioBackend(VoiceBackend):
             momentary starvation inserts an audible mid-sentence gap.  A
             response shorter than this plays once complete.  ``0`` plays
             from the first byte.
-        output_latency_ms: The output latency to ask PortAudio for, in
-            milliseconds: the margin the speaker's Python callback has before
-            the device runs dry.  The default (None) asks for PortAudio's
-            "low" with ``aec`` and "high" without it, and always "high" on
-            macOS.  A wider margin stops the underflows, heard as clicks, that
-            a stalled callback causes: with an AEC, a C call holding the GIL
-            for 50 ms every 400 ms gave 84 underflows over three responses at
-            "low" and none at 100 ms.  It costs latency: a wider margin
-            delays each response and each cut by as much.  With an ``aec``,
-            the margin adds about as much to the echo delay (100 ms asked:
-            echo at about 149 ms instead of 38); keep it inside the
-            canceller's range: WebRTC about 500 ms in all, Speex its
-            ``filter_length`` (200 ms by default).  The AEC's echo delay can
-            still drift under such stalls, more with the wider margin, and
-            can let more echo through (RMK-973).
+        output_latency_ms: Audio to keep in PortAudio's output buffer, in
+            milliseconds, when more than the default 85: how long Python may be
+            held (a C call, a garbage collection) before the speaker plays a
+            hole, heard as a click.  It costs latency: each response starts
+            later by as much, and each cut is heard later.  The echo delay is
+            the same.
     """
 
     def __init__(
@@ -249,7 +233,7 @@ class LocalAudioBackend(VoiceBackend):
         self._sessions: dict[str, VoiceSession] = {}
 
         # Active mic stream per session
-        self._input_streams: dict[str, sd.RawInputStream] = {}
+        self._input_streams: dict[str, MicStream] = {}
 
         # Event loop reference for dispatching callbacks from the audio thread
         self._loop: asyncio.AbstractEventLoop | None = None
@@ -280,10 +264,10 @@ class LocalAudioBackend(VoiceBackend):
             channels=channels,
             block_duration_ms=block_duration_ms,
             device=output_device,
-            low_latency=aec is not None,
             latency_ms=output_latency_ms,
             prebuffer_ms=rt_prebuffer_ms,
             on_block=self._on_speaker_block,
+            on_written=self._on_speaker_written,
             on_finished=self._on_speaker_finished,
         )
         # Set by disconnect()/close(): realtime audio arriving afterwards is
@@ -301,12 +285,15 @@ class LocalAudioBackend(VoiceBackend):
         # The capture side's latency, once known: with the speaker's, it seeds
         # an unset WebRTC delay (_configure_aec_delay).
         self._input_latency_ms: float | None = None
-        # An unset WebRTC delay then follows the devices' clocks, as browsers
-        # do (_follow_aec_delay): the speaker's playout delay, updated every
-        # block, and the delay last given to the AEC.
-        self._aec_delay_follows_clocks = getattr(aec, "stream_delay_ms", None) == 0
-        self._playout_delay: float | None = None
-        self._aec_clock_delay_ms: int | None = None
+        # Each captured frame is given the reference played while it was captured
+        # (_aec_feed_paired), by stream. A delay the host set describes the
+        # reference fed as it is played: kept as is.
+        self._aec_pairs = getattr(aec, "stream_delay_ms", None) in (None, 0)
+        self._played_timelines: dict[str, PlayedTimeline] = {}
+        # The speaker may open while the first frame is paired: one of them sees
+        # what the other did.
+        self._aec_delay_seeded = False
+        self._aec_delay_lock = threading.Lock()
         # A delay past WebRTC's limit is logged once per session's capture.
         self._aec_delay_cap_warned = False
         # Debug taps of this transport's AEC (RFC §12.3.15): the reference fed
@@ -465,10 +452,10 @@ class LocalAudioBackend(VoiceBackend):
             # half-duplex) would pause its capture timeline against the
             # speaker's.  The channel's pipeline skips AEC (NATIVE_AEC).
             reference: AudioFrame | None = None
+            if aec_ref is not None:
+                self._aec_feed_paired(frame, session.id)
             if aec_ref is not None and self._aec_tap_callbacks:
                 reference = self._take_tap_reference(session.id, frame)
-            if aec_ref is not None:
-                self._follow_aec_delay(frame)
             processed = aec_ref.process(frame, session.id) if aec_ref is not None else frame
 
             # Explicit mute via set_input_muted()
@@ -570,34 +557,13 @@ class LocalAudioBackend(VoiceBackend):
         self, session: VoiceSession, handler: Callable[[AudioFrame], None]
     ) -> None:
         """Open a device stream owned by this session (no shared source)."""
-        blocksize = int(self._input_sample_rate * self._block_duration_ms / 1000)
-        input_sample_rate = self._input_sample_rate
-        channels = self._channels
-        deliver = handler
-        has_callback = self._audio_received_callback is not None
-
-        def _audio_callback(indata: bytes, frames: int, time_info: Any, status: Any) -> None:
-            if status:
-                logger.warning("Mic status: %s", status)
-            if not has_callback:
-                return
-            deliver(
-                AudioFrame(
-                    data=bytes(indata),
-                    sample_rate=input_sample_rate,
-                    channels=channels,
-                    sample_width=2,
-                    metadata=capture_metadata(time_info),
-                )
-            )
-
-        stream = self._sd.RawInputStream(
-            samplerate=self._input_sample_rate,
-            blocksize=blocksize,
+        stream = MicStream(
+            self._sd,
+            sample_rate=self._input_sample_rate,
             channels=self._channels,
-            dtype="int16",
+            block_frames=int(self._input_sample_rate * self._block_duration_ms / 1000),
             device=self._input_device,
-            callback=_audio_callback,
+            on_frame=handler,
         )
         self._note_input_latency(_stream_latency_ms(stream))
         stream.start()
@@ -629,8 +595,6 @@ class LocalAudioBackend(VoiceBackend):
                 stream.stop()
             except Exception:
                 logger.warning("Error stopping mic stream for session %s", session.id)
-            finally:
-                stream.close()
             logger.info("Mic capture stopped: session=%s", session.id)
         # No capture, nothing to cancel: the canceller stops with it.
         self._aec_end(session.id)
@@ -893,7 +857,7 @@ class LocalAudioBackend(VoiceBackend):
     def end_of_response(self, session: VoiceSession) -> None:
         """Mark the AI response complete — release a partial prebuffer.
 
-        Lets the speaker callback drain a final buffer smaller than the
+        Lets the speaker drain a final buffer smaller than the
         prebuffer threshold (short responses).  Ignored while interrupted:
         providers fire response_end on barge-in too (e.g. Gemini's
         ``interrupted`` message), and that stale signal must not release
@@ -976,8 +940,6 @@ class LocalAudioBackend(VoiceBackend):
         """What a played block means past the device (speaker thread): the
         AEC's reference, played-audio listeners, the playing state and the
         drained wait."""
-        if block.playout_delay is not None:
-            self._playout_delay = block.playout_delay
         stream = self._speaker_owner()
         if stream is None:
             return
@@ -1073,13 +1035,11 @@ class LocalAudioBackend(VoiceBackend):
 
         It needs both: the capture side's (this backend's input stream, or a
         shared capture source's report) and the speaker's.  Called when either
-        opens, so whichever opens last seeds it, in either mode.
+        opens, so whichever opens last seeds it, in either mode.  A paired
+        reference needs none (``_drop_aec_delay_seed``).
         """
         if self._aec is None or self._input_latency_ms is None or not self._speaker.is_open:
             return
-        if self._aec_clock_delay_ms is not None:
-            return  # the devices' clocks gave it already
-
         setter = getattr(self._aec, "set_stream_delay_ms", None)
         configured_delay = getattr(self._aec, "stream_delay_ms", None)
         if not callable(setter) or configured_delay != 0:
@@ -1089,19 +1049,22 @@ class LocalAudioBackend(VoiceBackend):
         if output_latency_ms <= 0:
             return  # the speaker reports none: nothing to seed from
 
-        # A first guess only: the devices' clocks replace it from the first
-        # captured frame where the host API reports them (_follow_aec_delay).
+        # A first guess only: AEC3 finds the delay itself.
         delay_ms = self._capped_aec_delay(
             max(0, round(self._input_latency_ms + output_latency_ms))
         )
         if delay_ms == 0:
             return
 
-        try:
-            setter(delay_ms)
-        except Exception:
-            logger.warning("AEC delay auto-configuration failed", exc_info=True)
-            return
+        with self._aec_delay_lock:
+            if self._played_timelines:
+                return
+            try:
+                setter(delay_ms)
+            except Exception:
+                logger.warning("AEC delay auto-configuration failed", exc_info=True)
+                return
+            self._aec_delay_seeded = True
 
         logger.info(
             "AEC delay auto-configured from PortAudio: input=%.1fms output=%.1fms total=%dms",
@@ -1110,46 +1073,29 @@ class LocalAudioBackend(VoiceBackend):
             delay_ms,
         )
 
-    def _follow_aec_delay(self, frame: AudioFrame) -> None:
-        """Give an unset WebRTC AEC its render-to-capture delay from the devices'
-        clocks, as browsers and LiveKit's console do on every captured block:
-        how long until the reference fed last is played, plus how long ago this
-        frame was captured (capture thread).
+    def _drop_aec_delay_seed(self) -> None:
+        """Take back the delay seeded before the reference was paired (capture
+        thread, ``_aec_delay_lock`` held).
 
-        The seed from PortAudio's nominal latencies (``_configure_aec_delay``)
-        can be far off: on a MacBook it read 296 ms where the clocks give
-        42 ms, and AEC3 told a delay longer than the real one lets the start of
-        an answer through (-39 dB left of a -32 dB echo; -64 dB once told the
-        clocks' figure). A delay told a little short costs nothing: AEC3 finds
-        the rest itself. A frame replayed from a shared source's backlog is no
-        measure of the delay.
+        Between a paired reference and its echo there are only the devices' own
+        delays, which AEC3 finds, and PortAudio's figure counts its buffer too: on a
+        MacBook it gave 139 ms. Told that, AEC3 let the first half second of the
+        first answer through (-7 to -11 dB left of a recorded echo, -35 untold).
+        It reads it with its first frame: taken back later, it changes nothing.
         """
-        if not self._aec_delay_follows_clocks:
+        if not self._aec_delay_seeded:
             return
-        playout = self._playout_delay
-        captured_at = frame.metadata.get(CAPTURED_AT)
-        if playout is None or captured_at is None:
-            return
-        capture = time.monotonic() - captured_at
-        if not 0 <= capture < _MAX_CAPTURE_AGE_S:
-            return
-        delay_ms = self._capped_aec_delay(round((playout + capture) * 1000))
-        last = self._aec_clock_delay_ms
-        if last is not None and abs(delay_ms - last) < _AEC_DELAY_STEP_MS:
-            return
-        self._aec_clock_delay_ms = delay_ms
+        self._aec_delay_seeded = False
         try:
-            self._aec.set_stream_delay_ms(delay_ms)  # ty: ignore[unresolved-attribute]
+            self._aec.set_stream_delay_ms(0)  # ty: ignore[unresolved-attribute]
         except Exception:
-            logger.warning("AEC delay from the device clocks failed", exc_info=True)
-            self._aec_delay_follows_clocks = False
+            logger.warning("AEC delay reset failed", exc_info=True)
 
     def _capped_aec_delay(self, delay_ms: int) -> int:
         """*delay_ms* within the 500 ms WebRTC clamps a stream delay at.
 
         Past it, AEC3 lets the echo beyond its window through: said once per
-        session's capture, since a wide ``output_latency_ms`` adds about as
-        much to the delay.
+        session's capture.
         """
         if delay_ms <= _WEBRTC_MAX_DELAY_MS:
             return delay_ms
@@ -1157,8 +1103,7 @@ class LocalAudioBackend(VoiceBackend):
             self._aec_delay_cap_warned = True
             logger.warning(
                 "AEC echo delay %d ms is past WebRTC's %d ms limit: told %d ms, the "
-                "canceller lets the echo beyond it through. The speaker's output "
-                "latency (output_latency_ms) adds to this delay.",
+                "canceller lets the echo beyond it through.",
                 delay_ms,
                 _WEBRTC_MAX_DELAY_MS,
                 _WEBRTC_MAX_DELAY_MS,
@@ -1222,9 +1167,21 @@ class LocalAudioBackend(VoiceBackend):
             return
         self._aec_active_sessions.discard(stream)
         self._ref_buffers.pop(stream, None)
+        self._played_timelines.pop(stream, None)
+
+    def _on_speaker_written(self, pcm: bytes, taken_at: float) -> None:
+        """Keep what the device is about to play for the frames captured while it
+        does (speaker thread)."""
+        stream = self._speaker_owner()
+        timeline = None if stream is None else self._played_timelines.get(stream)
+        if stream is None or timeline is None:
+            return
+        for block, ahead_s in self._reference_blocks(pcm, stream):
+            timeline.write(block, taken_at + ahead_s)
 
     def _aec_on_block(self, stream: str, block: SpeakerBlock) -> None:
-        """Feed the transport AEC every played block, silence included.
+        """Keep the transport AEC running, and feed it every played block, silence
+        included, when its captured frames do not bring their own reference.
 
         Capture advances on the mic thread whether or not anything plays, so
         the reference advances with it: skipping render silence would compress
@@ -1240,56 +1197,64 @@ class LocalAudioBackend(VoiceBackend):
             self._aec_begin(stream)
             if stream not in self._aec_active_sessions:
                 return
-        self._aec_feed_played(bytearray(block.data), stream)
+        if stream not in self._played_timelines:
+            for reference, _ in self._reference_blocks(block.data, stream):
+                self._aec_feed(reference, stream)
 
-    def _aec_feed_played(self, played: bytearray, stream: str) -> None:
-        """Feed actually-played speaker bytes to the AEC as reference.
+    def _aec_feed_paired(self, frame: AudioFrame, stream: str) -> None:
+        """Feed the AEC the reference played while *frame* was captured (capture
+        thread), when its source dates it.
 
-        Called from ``_output_callback`` so the reference is time-aligned
-        with what the speaker is outputting.  Accumulates bytes and feeds
-        them in exact block-aligned chunks.  When the output and input
-        sample rates differ, each block is resampled to the input rate
-        before feeding the AEC.
-
-        Args:
-            played: The speaker bytes actually written this block.
-            stream: The session this playback belongs to — the same key the
-                capture path passes to ``aec.process()``.
+        Both are counted in samples, so the echo delay holds still however late
+        Python gets to either.
         """
-        ref_buffer = self._ref_buffers.setdefault(stream, bytearray())
-        ref_buffer.extend(played)
+        captured_at = frame.metadata.get(CAPTURED_AT)
+        if not self._aec_pairs or captured_at is None:
+            return
+        timeline = self._played_timelines.get(stream)
+        if timeline is None:
+            # The speaker writes to it from its next piece on.
+            timeline = PlayedTimeline(self._input_sample_rate, self._channels * 2)
+            with self._aec_delay_lock:
+                self._played_timelines[stream] = timeline
+                self._drop_aec_delay_seed()
+        self._aec_feed(timeline.read(captured_at, len(frame.data)), stream)
 
-        if self._aec_needs_resample:
-            # Chunk at the output rate, then resample each block to input rate
-            block = self._aec_out_block_bytes
-            while len(ref_buffer) >= block:
-                chunk = bytes(ref_buffer[:block])
-                del ref_buffer[:block]
-                out_frame = AudioFrame(
-                    data=chunk,
-                    sample_rate=self._output_sample_rate,
-                    channels=self._channels,
-                    sample_width=2,
-                )
-                ref_frame = self._aec_resampler.resample(  # ty: ignore[unresolved-attribute]
-                    out_frame,
-                    self._input_sample_rate,
-                    self._channels,
-                    2,
-                    stream,
-                )
-                self._aec.feed_reference(ref_frame, stream)  # ty: ignore[unresolved-attribute]
-                self._tap_reference(stream, ref_frame.data)
-        else:
-            block = self._aec_block_bytes
-            while len(ref_buffer) >= block:
-                chunk = bytes(ref_buffer[:block])
-                del ref_buffer[:block]
-                frame = AudioFrame(
-                    data=chunk,
-                    sample_rate=self._input_sample_rate,
-                    channels=self._channels,
-                    sample_width=2,
-                )
-                self._aec.feed_reference(frame, stream)  # ty: ignore[unresolved-attribute]
-                self._tap_reference(stream, frame.data)
+    def _aec_feed(self, pcm: bytes, stream: str) -> None:
+        """Give the AEC *pcm*, at the capture's rate, as its next reference."""
+        frame = AudioFrame(
+            data=pcm,
+            sample_rate=self._input_sample_rate,
+            channels=self._channels,
+            sample_width=2,
+        )
+        self._aec.feed_reference(frame, stream)  # ty: ignore[unresolved-attribute]
+        self._tap_reference(stream, pcm)
+
+    def _reference_blocks(self, played: bytes, stream: str) -> Iterator[tuple[bytes, float]]:
+        """*played* as whole blocks at the capture's rate, which the AEC expects,
+        each with how long after the start of *played* it starts (seconds; negative
+        when it starts with what the last call left)."""
+        pending = self._ref_buffers.setdefault(stream, bytearray())
+        block = self._aec_out_block_bytes if self._aec_needs_resample else self._aec_block_bytes
+        ahead_s = -len(pending) / (self._output_sample_rate * self._channels * 2)
+        pending.extend(played)
+        while len(pending) >= block:
+            chunk = bytes(pending[:block])
+            del pending[:block]
+            yield self._at_input_rate(chunk, stream), ahead_s
+            ahead_s += self._block_duration_ms / 1000
+
+    def _at_input_rate(self, pcm: bytes, stream: str) -> bytes:
+        """One played block at the capture's rate, which the AEC expects."""
+        if self._aec_resampler is None:
+            return pcm
+        frame = AudioFrame(
+            data=pcm,
+            sample_rate=self._output_sample_rate,
+            channels=self._channels,
+            sample_width=2,
+        )
+        return self._aec_resampler.resample(
+            frame, self._input_sample_rate, self._channels, 2, stream
+        ).data

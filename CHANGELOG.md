@@ -15,8 +15,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `AudioCaptureSource.backlog_seconds` gives how much audio a source keeps for replay.
 
+### Changed
+
+- **`LocalAudioBackend(output_latency_ms=...)` is the audio kept in the speaker's buffer, 85 ms at least** (RMK-973), where it was the latency asked of PortAudio: a smaller value changes nothing. With the default, a cut is heard 83 ms after it is asked, against 26 ms, measured on a MacBook.
+
 ### Fixed
 
+- **`LocalAudioBackend` keeps its echo cancelled while something holds Python** (RFC §12.3.4, RMK-973): the microphone and the speaker were served by Python callbacks. While a garbage collection or a C call held the GIL (an image decoded, 30 ms), the device dropped what it captured and played a hole, and told neither. The AEC's reference then no longer matched the echo: an agent on loudspeakers heard itself, cut its own reply and answered it. Both devices now go through PortAudio's buffers, served by threads, and each captured frame is cancelled against what played while it was captured, placed by counting samples.
+  - `LocalMicSource` reads its microphone the same way. The microphone adds about 15 ms of delay.
+  - An AEC given to the audio pipeline gets the buffers, not the paired reference.
 - Queued microphone callbacks expire when their voice session ends, including when the same session ID reopens before the event loop delivers them.
 - Voice pipelines reset frame stages before a stream’s first captured or rendered audio, including lanes opened implicitly. Echo cancellers can declare per-stream playback activity.
 

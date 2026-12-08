@@ -30,11 +30,9 @@ Usage::
 from __future__ import annotations
 
 import logging
-from typing import Any
 
-from roomkit.voice._device_clock import capture_metadata
+from roomkit.voice._mic_stream import MicStream
 from roomkit.voice._sounddevice import import_sounddevice
-from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.capture.base import DEFAULT_BACKLOG_SECONDS, AudioCaptureSource
 
 logger = logging.getLogger("roomkit.voice.capture")
@@ -63,31 +61,24 @@ class LocalMicSource(AudioCaptureSource):
         )
         self._sd = import_sounddevice("LocalMicSource")
         self._input_device = input_device
-        self._stream: Any = None  # sd.RawInputStream
+        self._stream: MicStream | None = None
 
     @property
     def input_latency_ms(self) -> float | None:
-        """PortAudio's reported input latency, once the stream is open."""
-        if self._stream is None:
-            return None
-        try:
-            return float(self._stream.latency) * 1000
-        except Exception:
-            logger.debug("Input latency unavailable", exc_info=True)
-            return None
+        """How old a block is when delivered, once the stream is open."""
+        return None if self._stream is None else self._stream.latency * 1000
 
     def start(self) -> None:
         if self._stream is not None:
             return
 
-        blocksize = int(self._sample_rate * self._block_duration_ms / 1000)
-        stream = self._sd.RawInputStream(
-            samplerate=self._sample_rate,
-            blocksize=blocksize,
+        stream = MicStream(
+            self._sd,
+            sample_rate=self._sample_rate,
             channels=self._channels,
-            dtype="int16",
+            block_frames=int(self._sample_rate * self._block_duration_ms / 1000),
             device=self._input_device,
-            callback=self._audio_callback,
+            on_frame=self._dispatch,
         )
         stream.start()
         self._stream = stream
@@ -108,20 +99,4 @@ class LocalMicSource(AudioCaptureSource):
             stream.stop()
         except Exception:
             logger.warning("Error stopping shared mic stream", exc_info=True)
-        finally:
-            stream.close()
         logger.info("Shared mic capture stopped")
-
-    def _audio_callback(self, indata: bytes, frames: int, time_info: Any, status: Any) -> None:
-        """PortAudio callback.  Runs on the capture thread."""
-        if status:
-            logger.warning("Mic status: %s", status)
-        self._dispatch(
-            AudioFrame(
-                data=bytes(indata),
-                sample_rate=self._sample_rate,
-                channels=self._channels,
-                sample_width=2,
-                metadata=capture_metadata(time_info),
-            )
-        )

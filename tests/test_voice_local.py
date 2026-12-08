@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from itertools import pairwise
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -12,12 +13,14 @@ import pytest
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import AudioChunk, VoiceCapability, VoiceSessionState
 from roomkit.voice.capture import MockCaptureSource
+from tests.voice.backends.fake_audio_devices import FakeMic, FakeSpeaker
 
 
 def _mock_sounddevice() -> MagicMock:
     """Create a mock sounddevice module."""
     sd = MagicMock()
-    sd.RawInputStream = MagicMock
+    sd.RawInputStream = FakeMic
+    sd.RawOutputStream = FakeSpeaker
     sd.CallbackStop = type("CallbackStop", (Exception,), {})
     sd.play = MagicMock()
     sd.wait = MagicMock()
@@ -214,7 +217,7 @@ class TestLocalAudioMicCapture:
         await backend.start_listening(session)
         await backend.stop_listening(session)
 
-        mock_stream.stop.assert_called_once()
+        mock_stream.abort.assert_called_once()
         mock_stream.close.assert_called_once()
         assert session.id not in backend._input_streams
 
@@ -249,7 +252,7 @@ class TestLocalAudioMicCapture:
         await backend.start_listening(session)
         await backend.stop_listening(session)
 
-        mock_stream.stop.assert_called_once()
+        mock_stream.abort.assert_called_once()
         mock_stream.close.assert_called_once()
         assert session.id not in backend._input_streams
 
@@ -263,45 +266,25 @@ class TestLocalAudioMicCapture:
         await backend.start_listening(session)
         await backend.disconnect(session)
 
-        mock_stream.stop.assert_called_once()
+        mock_stream.abort.assert_called_once()
         mock_stream.close.assert_called_once()
 
-    async def test_mic_callback_fires_on_audio_received(self) -> None:
-        """The sounddevice callback should invoke on_audio_received."""
+    async def test_captured_audio_reaches_on_audio_received(self) -> None:
         backend, sd = _make_backend()
-
-        captured_callback = None
-
-        def fake_raw_input_stream(**kwargs):
-            nonlocal captured_callback
-            captured_callback = kwargs["callback"]
-            return MagicMock()
-
-        sd.RawInputStream = fake_raw_input_stream
-
-        received_frames: list[AudioFrame] = []
-
-        def on_audio(session, frame):
-            received_frames.append(frame)
-
-        backend.on_audio_received(on_audio)
-
+        sd.RawInputStream = FakeMic
+        received: list[AudioFrame] = []
+        backend.on_audio_received(lambda session, frame: received.append(frame))
         session = await backend.connect("room-1", "user-1", "voice-1")
         await backend.start_listening(session)
 
-        assert captured_callback is not None
+        pcm = b"\x00\x01" * 320
+        backend._input_streams[session.id]._stream.held += pcm
+        async with asyncio.timeout(2):
+            while not received:
+                await asyncio.sleep(0.005)
+        await backend.stop_listening(session)
 
-        # Simulate sounddevice calling the callback from the audio thread
-        # (in tests we're in the same thread, call_soon_threadsafe dispatches)
-        pcm_data = b"\x00\x01" * 160  # 160 samples of 16-bit audio
-        captured_callback(pcm_data, 160, None, None)
-
-        # Allow event loop to process call_soon_threadsafe
-        await asyncio.sleep(0.01)
-
-        assert len(received_frames) == 1
-        assert received_frames[0].data == pcm_data
-        assert received_frames[0].sample_rate == 16000
+        assert [(f.data, f.sample_rate) for f in received] == [(pcm, 16000)]
 
 
 # ---------------------------------------------------------------------------
@@ -313,23 +296,25 @@ _PCM = b"\x01\x00"
 
 
 def _drain_block(backend) -> bytes:
-    """Play one 20 ms block: the speaker's PortAudio callback."""
-    out = bytearray(_BLOCK)
-    backend._speaker._callback(out, _BLOCK // 2, None, None)
-    return bytes(out)
+    """Play one 20 ms block at once, as if nothing waited in PortAudio's buffer."""
+    speaker = backend._speaker
+    played = speaker._take(_BLOCK // 2)
+    speaker._report(speaker._ends)
+    return played
 
 
 def _speaker_backend(*, latency: float = 0.0, **kwargs):
     """A VoiceChannel-mode backend (24 kHz, 20 ms blocks) whose speaker streams
-    are mocks; each records the arguments it was opened with."""
+    are fakes; each records the arguments it was opened with."""
     backend, sd = _make_backend(output_sample_rate=24000, block_duration_ms=20, **kwargs)
-    streams: list[MagicMock] = []
+    streams: list[FakeSpeaker] = []
 
     def raw_output_stream(**stream_kwargs):
-        stream = MagicMock(latency=latency)
-        stream.kwargs = stream_kwargs
-        streams.append(stream)
-        return stream
+        # What PortAudio reports counts the buffer.
+        reported = latency + backend._speaker._kept_s
+        streams.append(FakeSpeaker(**{**stream_kwargs, "latency": reported}))
+        streams[-1].kwargs = stream_kwargs
+        return streams[-1]
 
     sd.RawOutputStream = raw_output_stream
     return backend, streams
@@ -372,31 +357,29 @@ class TestLocalAudioSpeakerPlayback:
         streams[0].start.assert_called_once()
         streams[0].stop.assert_not_called()
         streams[0].abort.assert_not_called()
-        assert streams[0].kwargs["blocksize"] == 480  # fixed 20 ms blocks
 
     @pytest.mark.parametrize(
-        ("platform", "kwargs", "latency"),
+        ("platform", "kwargs", "latency", "kept"),
         [
-            ("linux", {}, "high"),
-            ("linux", {"aec": MagicMock()}, "low"),
-            ("darwin", {"aec": MagicMock()}, "high"),
-            ("linux", {"aec": MagicMock(), "output_latency_ms": 100}, 0.1),
-            ("linux", {"output_latency_ms": 100}, 0.1),
-            ("darwin", {"aec": MagicMock(), "output_latency_ms": 100}, 0.1),
+            ("linux", {}, 0.085, 0.085),
+            ("darwin", {}, 0.03, 0.085),
+            ("linux", {"output_latency_ms": 200}, 0.2, 0.2),
+            ("darwin", {"output_latency_ms": 200}, 0.1, 0.2),
+            ("darwin", {"output_latency_ms": 20}, 0.03, 0.085),
         ],
     )
-    async def test_the_output_stream_asks_portaudio_for_its_latency(
-        self, monkeypatch, platform: str, kwargs: dict, latency: str | float
+    async def test_the_output_stream_asks_portaudio_for_a_buffer_that_outlasts_a_hold(
+        self, monkeypatch, platform: str, kwargs: dict, latency: float, kept: float
     ) -> None:
-        """A wider margin than "low" stops the underflows a stalled callback
-        causes (RMK-554); without one, "low" serves an AEC, except on macOS."""
+        """CoreAudio's buffer is at least twice the latency asked."""
         monkeypatch.setattr("sys.platform", platform)
         backend, streams = _speaker_backend(**kwargs)
         session = await backend.connect("room-1", "user-1", "voice-1")
 
         await _play(backend, session, _response())
 
-        assert streams[0].kwargs["latency"] == latency
+        assert streams[0].kwargs["latency"] == pytest.approx(latency)
+        assert backend._speaker._kept_s == pytest.approx(kept)
 
     async def test_send_audio_returns_once_the_response_has_played(self) -> None:
         backend, _ = _speaker_backend()
@@ -570,56 +553,31 @@ class TestLocalAudioSpeakerPlayback:
 
         assert backend._speaker.is_open
 
-    async def test_an_output_underflow_is_logged(self, caplog) -> None:
-        backend, _ = _speaker_backend()
-        with caplog.at_level(logging.WARNING, logger="roomkit.voice.local"):
-            backend._speaker._callback(bytearray(_BLOCK), _BLOCK // 2, None, "output underflow")
-        assert "output underflow" in caplog.text
-
     async def test_the_aec_delay_is_seeded_from_both_streams_at_capture_start(self) -> None:
         aec = MagicMock()
         aec.stream_delay_ms = 0
         backend, _ = _speaker_backend(latency=0.0181, aec=aec)
-        backend._sd.RawInputStream = lambda **kwargs: MagicMock(latency=0.0378)
+        backend._sd.RawInputStream = FakeMic
         session = await backend.connect("room-1", "user-1", "voice-1")
 
         await backend.start_listening(session)  # the speaker opens with capture
 
-        aec.set_stream_delay_ms.assert_called_once_with(56)
+        aec.set_stream_delay_ms.assert_called_once_with(38)  # and a block of capture
 
-    async def test_an_echo_delay_past_webrtc_s_limit_is_capped_and_warned_once_per_session(
-        self, caplog
-    ) -> None:
-        """The output margin adds to the echo delay; past 500 ms, AEC3 is told
-        500 and lets the rest of the echo through, which the log says (RMK-554)."""
+    async def test_an_echo_delay_past_webrtc_s_limit_is_capped_and_warned(self, caplog) -> None:
+        """Past 500 ms, AEC3 is told 500 and lets the rest of the echo through,
+        which the log says (RMK-554)."""
         aec = MagicMock()
         aec.stream_delay_ms = 0
-        aec.process.side_effect = lambda frame, stream: frame
-        backend, _ = _speaker_backend(latency=0.32, aec=aec, output_latency_ms=300)
-        mics: list = []
-
-        def raw_input_stream(**kwargs):
-            mics.append(kwargs["callback"])
-            return MagicMock(latency=0.25)
-
-        backend._sd.RawInputStream = raw_input_stream
-        backend.on_audio_received(lambda _s, _f: None)
-        clock = SimpleNamespace(
-            currentTime=10.0, inputBufferAdcTime=9.9, outputBufferDacTime=10.45
-        )
+        backend, _ = _speaker_backend(latency=0.55, aec=aec)
+        session = await backend.connect("room-1", "user-1", "voice-1")
 
         with caplog.at_level(logging.WARNING, logger="roomkit.voice.local"):
-            for user in ("user-1", "user-2"):
-                session = await backend.connect("room-1", user, "voice-1")
-                await backend.start_listening(session)  # PortAudio's seed: 570 ms
-                backend._speaker._callback(bytearray(_BLOCK), _BLOCK // 2, clock, None)
-                mics[-1](_PCM * 320, 320, clock, None)  # the devices' clocks: 550 ms
-                await backend.stop_listening(session)
+            await backend.start_listening(session)
+        await backend.stop_listening(session)
 
-        # PortAudio's seed, then the clocks; the second session's clocks, the same
-        # delay, are not told again, but warned.
-        assert [c.args for c in aec.set_stream_delay_ms.call_args_list] == [(500,), (500,)]
-        assert caplog.text.count("past WebRTC's 500 ms limit") == 2
+        aec.set_stream_delay_ms.assert_called_once_with(500)
+        assert caplog.text.count("past WebRTC's 500 ms limit") == 1
 
     def test_with_an_aec_the_mic_stays_open_by_default(self) -> None:
         def mutes(**kwargs) -> bool:
@@ -958,6 +916,111 @@ class TestContinuousPlayedCallbacks:
 
         aec.reset.assert_not_called()
         assert all(c.args[1] is True for c in aec.set_stream_active.call_args_list)
+
+
+class _CountingAEC:
+    """A canceller's two timelines: it compares the nth captured sample with the
+    nth of the reference, wherever either lost audio."""
+
+    stream_delay_ms = 0
+
+    def __init__(self) -> None:
+        self.captured = b""
+        self.reference = b""
+
+    def feed_reference(self, frame, stream) -> None:
+        self.reference += frame.data
+
+    def process(self, frame, stream):
+        self.captured += frame.data
+        return frame
+
+    def reset(self, stream: str) -> None:
+        self.captured = self.reference = b""
+
+    def set_stream_delay_ms(self, delay_ms: int) -> None: ...
+
+    def set_stream_active(self, stream: str, active: bool) -> None: ...
+
+    def sounds_at(self, block: int) -> bool:
+        at = block * 640
+        return any(self.reference[at : at + 2]) and any(self.captured[at : at + 2])
+
+    def delay_at(self, block: int) -> int:
+        """How much later the reference's sample was played than the captured one."""
+        at = block * 640
+        return int.from_bytes(self.reference[at : at + 2], "little") - int.from_bytes(
+            self.captured[at : at + 2], "little"
+        )
+
+
+class TestReferenceUnderHolds:
+    """Python held, neither device loses audio and the echo delay holds still; a
+    loss a device reports is skipped on the other side."""
+
+    async def _run(self, monkeypatch, holds: dict[int, int]) -> _CountingAEC:
+        """Four seconds of numbered samples played and heard back at once, the
+        microphone's blocks coming by its own periods. *holds*: at which tick of
+        10 ms Python is held, for how many."""
+        from roomkit.voice import _device_clock, _mic_stream
+        from roomkit.voice.backends import _speaker_stream
+
+        now = [100.0]
+        for module in (_device_clock, _mic_stream, _speaker_stream):
+            monkeypatch.setattr(module, "time", SimpleNamespace(monotonic=lambda: now[0]))
+        for stream in (_mic_stream.MicStream, _speaker_stream.SpeakerStream):
+            monkeypatch.setattr(stream, "start", lambda self: None)
+        aec = _CountingAEC()
+        backend, _ = _make_backend(
+            input_sample_rate=16000, output_sample_rate=16000, aec=aec, rt_prebuffer_ms=0
+        )
+        backend.on_audio_received(lambda session, frame: None)
+        session = await backend.connect("r", "u", "v")
+        await backend.start_listening(session)
+        mic, speaker = backend._input_streams[session.id], backend._speaker._stream
+        pcm = b"".join(n.to_bytes(2, "little") for n in range(1, 60000))
+        period, captured, held = 23.2, 0, 0
+        for tick in range(400):
+            now[0] = 100 + tick / 100
+            speaker._stream.play(160)
+            if tick == 60:
+                backend._speaker.append(pcm)
+            heard = speaker._stream.played
+            while (captured // 20 + 1) * 20 <= int(tick * 10 / period) * period:
+                block = bytes(heard[captured * 32 : captured * 32 + 640])
+                if len(mic._stream.held) >= 4096 * 2:
+                    mic._stream.overflowed = True
+                else:
+                    mic._stream.held += block
+                captured += 20
+            held = max(held - 1, holds.get(tick, 0))
+            if not held:
+                speaker.poll()
+                mic.poll()
+        return aec
+
+    @pytest.mark.parametrize(
+        "holds",
+        [
+            pytest.param({}, id="never held"),
+            pytest.param({t: 7 for t in range(100, 380, 40)}, id="70 ms, seven times"),
+            pytest.param({150: 15}, id="150 ms: the speaker runs dry"),
+            pytest.param({150: 45}, id="450 ms: both lose audio"),
+        ],
+    )
+    async def test_the_echo_delay_holds_still(self, monkeypatch, holds: dict[int, int]) -> None:
+        aec = await self._run(monkeypatch, holds)
+        blocks = len(aec.captured) // 640
+        delays = [aec.delay_at(n) for n in range(45, blocks) if aec.sounds_at(n)]
+        assert len(delays) > 60
+        steps = [abs(b - a) for a, b in pairwise(delays)]
+        if any(ticks > 8 for ticks in holds.values()):
+            # A loss is dated anew, within the microphone's period.
+            assert max(delays) - min(delays) <= 400
+            steps = steps[-30:]
+        # A drift may be followed, one sample at a time: a step costs the echo.
+        assert max(steps) <= 1
+        assert sum(steps) <= 8
 
 
 # ---------------------------------------------------------------------------

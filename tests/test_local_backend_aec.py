@@ -9,7 +9,7 @@ Tests are skipped when sounddevice/numpy are not installed.
 from __future__ import annotations
 
 import asyncio
-import time
+import threading
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -18,11 +18,7 @@ import pytest
 sd = pytest.importorskip("sounddevice")
 np = pytest.importorskip("numpy")
 
-from roomkit.voice._device_clock import (  # noqa: E402
-    CAPTURED_AT,
-    capture_metadata,
-    playout_delay,
-)
+from roomkit.voice._device_clock import CAPTURED_AT  # noqa: E402
 from roomkit.voice.audio_frame import AudioFrame  # noqa: E402
 from roomkit.voice.backends._local_speaker import SpeakerBlock  # noqa: E402
 from roomkit.voice.backends.base import VoiceBackend  # noqa: E402
@@ -65,8 +61,14 @@ class TestFeedsAECReferenceProperty:
         assert backend.feeds_aec_reference is True
 
 
+def _feed_played(backend: LocalAudioBackend, pcm: bytearray, stream: str) -> None:
+    """The device took a block, and the captured frames bring no reference."""
+    backend._aec_active_sessions.add(stream)
+    backend._aec_on_block(stream, SpeakerBlock(bytes(pcm), len(pcm), False, False, True))
+
+
 class TestAECFeedPlayed:
-    """Tests for LocalAudioBackend._aec_feed_played transport-level reference feeding."""
+    """Tests for LocalAudioBackend.played blocks: transport-level reference feeding."""
 
     def test_feed_played_with_rate_mismatch(self):
         """AEC reference resampled when output_rate != input_rate."""
@@ -81,7 +83,7 @@ class TestAECFeedPlayed:
 
         # Output block size: 24000 * 20/1000 * 1 * 2 = 960 bytes
         output_block = bytearray(b"\x01\x00" * (24000 * 20 // 1000))
-        backend._aec_feed_played(output_block, "s1")
+        _feed_played(backend, output_block, "s1")
 
         assert len(aec.reference_frames) == 1
         assert aec.reference_frames[0].sample_rate == 16000
@@ -99,13 +101,13 @@ class TestAECFeedPlayed:
 
         # Block size: 16000 * 20/1000 * 1 * 2 = 640 bytes
         block = bytearray(b"\x01\x00" * (16000 * 20 // 1000))
-        backend._aec_feed_played(block, "s1")
+        _feed_played(backend, block, "s1")
 
         assert len(aec.reference_frames) == 1
         assert aec.reference_frames[0].sample_rate == 16000
 
     def test_feed_played_accumulates_partial_blocks(self):
-        """_aec_feed_played accumulates data until a full block is available."""
+        """The reference accumulates data until a full block is available."""
         aec = MockAECProvider()
         backend = LocalAudioBackend(
             input_sample_rate=16000,
@@ -116,11 +118,11 @@ class TestAECFeedPlayed:
         )
 
         # Block size = 640 bytes; send less than one block
-        backend._aec_feed_played(bytearray(b"\x01\x00" * 100), "s1")  # 200 bytes
+        _feed_played(backend, bytearray(b"\x01\x00" * 100), "s1")  # 200 bytes
         assert len(aec.reference_frames) == 0
 
         # Send more to complete the block
-        backend._aec_feed_played(bytearray(b"\x01\x00" * 220), "s1")  # 440 bytes, total 640
+        _feed_played(backend, bytearray(b"\x01\x00" * 220), "s1")  # 440 bytes, total 640
         assert len(aec.reference_frames) == 1
 
     def test_partial_reference_buffers_are_isolated_per_stream(self):
@@ -134,12 +136,12 @@ class TestAECFeedPlayed:
             aec=aec,
         )
 
-        backend._aec_feed_played(bytearray(b"\x01\x00" * 100), "alice")
-        backend._aec_feed_played(bytearray(b"\x02\x00" * 220), "bob")
+        _feed_played(backend, bytearray(b"\x01\x00" * 100), "alice")
+        _feed_played(backend, bytearray(b"\x02\x00" * 220), "bob")
 
         assert aec.reference_frames == []
 
-        backend._aec_feed_played(bytearray(b"\x03\x00" * 220), "alice")
+        _feed_played(backend, bytearray(b"\x03\x00" * 220), "alice")
         assert aec.reference_streams == ["alice"]
 
 
@@ -164,93 +166,54 @@ class TestAECDelayAutoConfiguration:
 
         aec.set_stream_delay_ms.assert_not_called()
 
-
-class TestAECDelayFromDeviceClocks:
-    """As browsers do: the render-to-capture delay from the devices' clocks, every
-    captured frame, rather than PortAudio's nominal latencies (296 ms announced
-    on a MacBook where the clocks give 42 ms)."""
-
-    @staticmethod
-    def _backend(stream_delay_ms: int = 0) -> tuple[LocalAudioBackend, MagicMock]:
+    @pytest.mark.parametrize("speaker_opens_first", [True, False])
+    def test_a_paired_reference_leaves_no_delay_told(self, speaker_opens_first: bool) -> None:
+        """PortAudio's figure counts its buffer: told it, AEC3 lets the start of the
+        first answer through (RMK-973)."""
+        told = [0]
         aec = MagicMock()
-        aec.stream_delay_ms = stream_delay_ms
-        return LocalAudioBackend(aec=aec), aec
-
-    @staticmethod
-    def _captured(ago: float) -> AudioFrame:
-        return AudioFrame(data=b"\x00\x00" * 320, metadata={CAPTURED_AT: time.monotonic() - ago})
-
-    @staticmethod
-    def _played(backend: LocalAudioBackend, playout_delay: float | None) -> None:
-        backend._on_speaker_block(
-            SpeakerBlock(b"", 0, False, False, False, playout_delay=playout_delay)
+        aec.stream_delay_ms = 0
+        aec.set_stream_delay_ms.side_effect = told.append
+        backend = LocalAudioBackend(aec=aec)
+        frame = AudioFrame(
+            data=bytes(640), sample_rate=16000, channels=1, metadata={CAPTURED_AT: 1.0}
         )
 
-    def test_playout_plus_capture_delay_every_frame(self):
-        backend, aec = self._backend()
-        self._played(backend, 0.0142)
-        backend._follow_aec_delay(self._captured(0.0274))
-        (delay,), _ = aec.set_stream_delay_ms.call_args
-        assert 41 <= delay <= 43
+        if speaker_opens_first:
+            backend._speaker._stream = SimpleNamespace(latency=0.119)
+            backend._note_input_latency(20)
+            assert told[-1] == 139
+            backend._aec_feed_paired(frame, "alice")
+        else:
+            backend._aec_feed_paired(frame, "alice")
+            backend._speaker._stream = SimpleNamespace(latency=0.119)
+            backend._note_input_latency(20)
 
-    def test_jitter_is_not_told_again_a_change_is(self):
-        backend, aec = self._backend()
-        self._played(backend, 0.014)
-        backend._follow_aec_delay(self._captured(0.027))
-        backend._follow_aec_delay(self._captured(0.030))  # 3 ms more: jitter
-        assert aec.set_stream_delay_ms.call_count == 1
-        self._played(backend, 0.180)  # Bluetooth headphones now
-        backend._follow_aec_delay(self._captured(0.027))
-        assert aec.set_stream_delay_ms.call_count == 2
-        (delay,), _ = aec.set_stream_delay_ms.call_args
-        assert 205 <= delay <= 209
+        assert told[-1] == 0
 
-    def test_an_explicit_delay_is_left_alone(self):
-        backend, aec = self._backend(stream_delay_ms=80)
-        self._played(backend, 0.014)
-        backend._follow_aec_delay(self._captured(0.027))
-        aec.set_stream_delay_ms.assert_not_called()
+    def test_a_frame_paired_while_the_delay_is_told_leaves_none(self) -> None:
+        aec = MagicMock()
+        aec.stream_delay_ms = 0
+        backend = LocalAudioBackend(aec=aec)
+        backend._speaker._stream = SimpleNamespace(latency=0.119)
+        frame = AudioFrame(
+            data=bytes(640), sample_rate=16000, channels=1, metadata={CAPTURED_AT: 1.0}
+        )
+        capture = threading.Thread(target=backend._aec_feed_paired, args=(frame, "alice"))
+        told = []
 
-    def test_nothing_is_told_without_both_clocks(self):
-        backend, aec = self._backend()
-        backend._follow_aec_delay(self._captured(0.027))  # no block played yet
-        self._played(backend, None)  # a host API that reports no clock
-        backend._follow_aec_delay(self._captured(0.027))
-        self._played(backend, 0.014)
-        backend._follow_aec_delay(AudioFrame(data=b"\x00\x00" * 320))  # an unstamped frame
-        aec.set_stream_delay_ms.assert_not_called()
+        def tell(delay_ms: int) -> None:
+            told.append(delay_ms)
+            if delay_ms:
+                capture.start()
+                capture.join(0.05)  # the first frame comes before the call returns
 
-    def test_a_frame_replayed_from_a_backlog_is_no_measure(self):
-        backend, aec = self._backend()
-        self._played(backend, 0.014)
-        backend._follow_aec_delay(self._captured(2.0))
-        aec.set_stream_delay_ms.assert_not_called()
+        aec.set_stream_delay_ms.side_effect = tell
 
-    def test_the_portaudio_seed_stands_down_once_the_clocks_spoke(self):
-        backend, aec = self._backend()
-        backend._speaker._stream = SimpleNamespace(latency=0.0532)
-        self._played(backend, 0.014)
-        backend._follow_aec_delay(self._captured(0.027))
-        aec.stream_delay_ms = 41
-        aec.set_stream_delay_ms.reset_mock()
-        backend._note_input_latency(242.6)  # a shared source subscribed late
-        aec.set_stream_delay_ms.assert_not_called()
+        backend._note_input_latency(20)
+        capture.join(1)
 
-    def test_the_speaker_reports_each_blocks_playout_delay(self):
-        backend, _ = self._backend()
-        speaker = backend._speaker
-        out = bytearray(speaker._blocksize * speaker._frame_width)
-        clock = SimpleNamespace(currentTime=12.0, outputBufferDacTime=12.0142)
-        speaker._callback(out, speaker._blocksize, clock, None)
-        assert backend._playout_delay == pytest.approx(0.0142)
-
-    def test_the_captured_frames_say_when_they_were_captured(self):
-        clock = SimpleNamespace(currentTime=5.0274, inputBufferAdcTime=5.0)
-        stamp = capture_metadata(clock)[CAPTURED_AT]
-        assert time.monotonic() - stamp == pytest.approx(0.0274, abs=0.005)
-        assert capture_metadata(SimpleNamespace(currentTime=0, inputBufferAdcTime=0)) == {}
-        assert capture_metadata(object()) == {}
-        assert playout_delay(SimpleNamespace(currentTime=3.0, outputBufferDacTime=0)) is None
+        assert told == [139, 0]
 
 
 class TestAECDebugTaps:
@@ -275,7 +238,7 @@ class TestAECDebugTaps:
         frame = AudioFrame(data=b"\x01\x00" * 320, sample_rate=16000, channels=1, sample_width=2)
 
         handle(frame)  # nothing played yet
-        backend._aec_feed_played(bytearray(b"\x02\x00" * 320), "s1")  # 20 ms played
+        _feed_played(backend, bytearray(b"\x02\x00" * 320), "s1")  # 20 ms played
         handle(frame)
         await asyncio.sleep(0)
 

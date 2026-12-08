@@ -290,8 +290,8 @@ class VoiceBackend(ABC):
 
         When True, the pipeline skips ``aec.feed_reference()`` in the
         outbound path to avoid double-feeding.  Transport-level feeding
-        (from the speaker callback) is preferred because it is
-        time-aligned with actual speaker output.
+        is preferred because it is time-aligned with actual speaker output
+        (RFC §12.3.4).
         """
         return False
 

@@ -2,27 +2,27 @@
 
 :class:`~roomkit.voice.backends.local.LocalAudioBackend` plays every response,
 realtime or streamed TTS, through one PortAudio output stream opened once and
-kept open: its thread pulls queued PCM each block and plays silence when there
-is none. An output stream opened per response starts at a new render-to-capture
+kept open: its thread pulls queued PCM block by block and plays silence when
+there is none. An output stream opened per response starts at a new render-to-capture
 delay each time, which the audio server then takes seconds to settle — an echo
 canceller cannot follow a delay moving under it (measured on PipeWire: a quarter
 of the echo left above -50 dBFS, against one twentieth with the delay held
 still).
 
-The speaker knows nothing of sessions or echo cancellation: after each block it
-hands the backend a :class:`SpeakerBlock` saying what was played.
+The speaker knows nothing of sessions or echo cancellation. It tells the backend
+what it gives the device, with the time it will play, and once the device took a
+block it hands over a :class:`SpeakerBlock` saying what was played.
 """
 
 from __future__ import annotations
 
 import logging
-import sys
 import threading
 from collections import deque
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from roomkit.voice._device_clock import playout_delay
+from roomkit.voice.backends._speaker_stream import KEPT_S, SpeakerStream
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -33,31 +33,18 @@ MAX_BUFFER_SECONDS = 30
 _MAX_UNDERRUN_WARNINGS = 5
 
 
-def _requested_latency(low_latency: bool, latency_ms: float | None) -> str | float:
-    """PortAudio's ``latency=``: seconds when *latency_ms* is given, else a name."""
-    if latency_ms is not None:
-        return latency_ms / 1000
-    return "low" if low_latency and sys.platform != "darwin" else "high"
-
-
-def _latency_name(latency: str | float) -> str:
-    """The requested latency as the log names it: "low", "high" or "100ms"."""
-    return latency if isinstance(latency, str) else f"{latency * 1000:g}ms"
-
-
 @dataclass(frozen=True, slots=True)
 class SpeakerBlock:
     """One block the speaker played.
 
     Attributes:
         data: The whole block: the queued audio and the silence completing it.
-        written: Bytes of queued audio in the block (0: silence only).
-        drained: The response's last audio left the queue in this block, or a
-            response that had no audio completed.
+        written: Bytes of queued audio in the block (0: silence only, or what a
+            cut came too late to stop).
+        drained: The response's last audio was in this block, or a response that
+            had no audio completed.
         flushed: The queue was flushed (a cut) since the previous block.
-        queued: Audio is still queued after this block.
-        playout_delay: Seconds until the device plays the block's first sample,
-            from its own clock, when the host API reports it.
+        queued: Audio is still to be played after this block.
     """
 
     data: bytes
@@ -65,11 +52,21 @@ class SpeakerBlock:
     drained: bool
     flushed: bool
     queued: bool
-    playout_delay: float | None = None
+
+
+@dataclass(slots=True)
+class _Filled:
+    """A block on its way: filled from the queue, not yet all taken by the device."""
+
+    data: bytearray
+    written: int
+    drained: bool
+    ends: int
+    """The stream's frame that follows the block."""
 
 
 class LocalSpeaker:
-    """A persistent callback-driven output stream fed from a byte queue.
+    """A persistent output stream fed from a byte queue.
 
     Playback is primed: the speaker holds silence until ``prebuffer_ms`` of audio
     is queued, so the burst jitter of a realtime provider or a streamed TTS does
@@ -83,15 +80,13 @@ class LocalSpeaker:
         channels: Number of channels.
         block_duration_ms: Duration of each output block.
         device: Output device index or name (None = default).
-        low_latency: Ask PortAudio for a low-latency stream (with an AEC: the
-            reference is fed when a block is handed over, so the less waits
-            between that and the speaker, the better). macOS always gets "high":
-            CoreAudio's tiny "low" buffers underrun from Python callback jitter.
-        latency_ms: The output latency to ask PortAudio for, in milliseconds,
-            in place of the choice ``low_latency`` makes (None: that choice).
+        latency_ms: Audio kept in PortAudio's buffer, in milliseconds, when more
+            than ``KEPT_S``.
         prebuffer_ms: Audio to accumulate before playing (``0``: the first byte).
-        on_block: Called on the audio thread after each block is filled.
-        on_finished: Called on the audio thread when the stream stops, with
+        on_block: Called on the speaker's thread once the device took a block.
+        on_written: Called on the speaker's thread with each piece given to the
+            device and the ``time.monotonic()`` at which it takes it.
+        on_finished: Called on an audio thread when the stream stops, with
             whether this speaker stopped it (False: PortAudio did, e.g. the device
             went away).
     """
@@ -104,9 +99,9 @@ class LocalSpeaker:
         channels: int,
         block_duration_ms: int,
         device: int | str | None,
-        low_latency: bool,
         prebuffer_ms: int,
         on_block: Callable[[SpeakerBlock], None],
+        on_written: Callable[[bytes, float], None],
         on_finished: Callable[[bool], None] | None = None,
         latency_ms: float | None = None,
     ) -> None:
@@ -115,12 +110,13 @@ class LocalSpeaker:
         self._channels = channels
         self._blocksize = int(sample_rate * block_duration_ms / 1000)
         self._device = device
-        self._latency = _requested_latency(low_latency, latency_ms)
+        self._kept_s = max(KEPT_S, (latency_ms or 0) / 1000)
         self._frame_width = channels * 2  # int16
         self._on_block = on_block
+        self._on_written = on_written
         self._on_finished = on_finished
 
-        self._stream: Any = None  # sd.RawOutputStream
+        self._stream: SpeakerStream | None = None
         # Which stream is current: a finished callback of a replaced stream,
         # late from PortAudio's thread, must not mark the new one finished.
         self._generation = 0
@@ -130,7 +126,7 @@ class LocalSpeaker:
         self._lock = threading.Lock()
         self._queue: deque[bytes] = deque()
         self._offset = 0  # bytes consumed in the front chunk
-        # Running total of queued bytes: an O(1) check in the callback.
+        # Running total of queued bytes: an O(1) check for each block.
         self._buffered = 0
         self._max_bytes = sample_rate * self._frame_width * MAX_BUFFER_SECONDS
         self._prebuffer_bytes = int(sample_rate * self._frame_width * prebuffer_ms / 1000)
@@ -146,6 +142,11 @@ class LocalSpeaker:
         self._interrupted = False
         self._flushed = False
         self._underruns = 0
+        # What the device has not taken yet: the last block may be given to it in
+        # pieces, the first ``_given`` bytes so far.
+        self._filled: deque[_Filled] = deque()
+        self._given = 0
+        self._ends = 0  # frames filled since the stream opened
 
     # -- lifecycle -------------------------------------------------------------
 
@@ -164,31 +165,31 @@ class LocalSpeaker:
             return
         self._discard_stream()
         self._reset_queue(interrupted=False)
+        with self._lock:
+            self._filled.clear()
+            self._ends = 0
         self._generation += 1
         generation = self._generation
         self._finished = False
         self._closing = False
-        stream = self._sd.RawOutputStream(
-            samplerate=self._sample_rate,
-            blocksize=self._blocksize,
+        stream = SpeakerStream(
+            self._sd,
+            sample_rate=self._sample_rate,
             channels=self._channels,
-            dtype="int16",
             device=self._device,
-            latency=self._latency,
-            callback=self._callback,
-            finished_callback=lambda: self._stream_finished(generation),
+            kept_s=self._kept_s,
+            take=self._take,
+            on_written=self._on_written,
+            on_taken=self._report,
+            on_failed=lambda: self._stream_finished(generation),
         )
-        try:
-            stream.start()
-        except Exception:
-            stream.close()
-            raise
+        stream.start()
         self._stream = stream
         logger.info(
-            "Speaker stream: rate=%dHz blocksize=%d latency=%s device=%s",
+            "Speaker stream: rate=%dHz blocksize=%d buffer=%dms device=%s",
             self._sample_rate,
             self._blocksize,
-            _latency_name(self._latency),
+            round(self._kept_s * 1000),
             self._device if self._device is not None else "default",
         )
 
@@ -203,13 +204,12 @@ class LocalSpeaker:
         if stream is None:
             return
         try:
-            stream.abort()
-            stream.close()
+            stream.stop()
         except Exception:
             logger.debug("Error closing the speaker stream", exc_info=True)
 
     def _stream_finished(self, generation: int) -> None:
-        if generation != self._generation:
+        if generation != self._generation or self._finished:
             return
         self._finished = True
         if self._on_finished is not None:
@@ -217,11 +217,11 @@ class LocalSpeaker:
 
     @property
     def latency(self) -> float:
-        """Seconds between a block leaving the queue and the device playing it."""
+        """Seconds between the device taking a block and playing it."""
         if self._stream is None:
             return 0.0
         try:
-            return max(0.0, float(self._stream.latency))
+            return self._stream.latency
         except Exception:
             return 0.0
 
@@ -281,11 +281,20 @@ class LocalSpeaker:
     def flush(self) -> int:
         """Drop the queued audio and play silence until the next append.
 
+        What PortAudio's buffer holds still plays, ``KEPT_S`` at most: it is the
+        reference of an echo, but no longer counts as the response's audio.
+
         Returns the number of chunks dropped. The next block reports
         ``flushed``.
         """
         with self._lock:
             queued = len(self._queue)
+            if self._filled:
+                last = self._filled[-1].data
+                last[self._given :] = bytes(len(last) - self._given)
+            for block in self._filled:
+                block.written = 0
+                block.drained = False
             self._reset_queue_locked(interrupted=True)
             self._flushed = True
         return queued
@@ -303,29 +312,49 @@ class LocalSpeaker:
         self._prime_idle_blocks = 0
         self._interrupted = interrupted
 
-    # -- the audio thread ------------------------------------------------------
+    # -- the speaker's thread --------------------------------------------------
 
-    def _callback(self, outdata: Any, frames: int, time_info: Any, status: Any) -> None:
-        """Fill one block from the queue, silence for the rest, then report it."""
-        if status:
-            logger.warning("Speaker callback status: %s", status)
+    def _take(self, frames: int) -> bytes:
+        """The next *frames* to give the device, filling blocks as needed."""
         needed = frames * self._frame_width
+        taken = bytearray()
+        starved = 0
         with self._lock:
-            flushed, self._flushed = self._flushed, False
-            written, drained, underrun_no = self._fill(outdata, needed)
-            queued = bool(self._queue)
-        if written < needed:
-            outdata[written:] = b"\x00" * (needed - written)
-        if underrun_no and underrun_no <= _MAX_UNDERRUN_WARNINGS:
+            while len(taken) < needed:
+                if not self._filled or self._given == len(self._filled[-1].data):
+                    starved = self._fill_block() or starved
+                data = self._filled[-1].data
+                piece = data[self._given : self._given + needed - len(taken)]
+                self._given += len(piece)
+                taken += piece
+        if starved and starved <= _MAX_UNDERRUN_WARNINGS:
             logger.warning(
-                "Speaker underrun #%d — buffer starved mid-response, re-priming",
-                underrun_no,
+                "Speaker underrun #%d — buffer starved mid-response, re-priming", starved
             )
-        self._on_block(
-            SpeakerBlock(
-                bytes(outdata), written, drained, flushed, queued, playout_delay(time_info)
+        return bytes(taken)
+
+    def _fill_block(self) -> int:
+        """Fill one more block from the queue, silence for the rest (lock held).
+        Returns the underrun's number when the queue starved, else 0."""
+        data = bytearray(self._blocksize * self._frame_width)
+        written, drained, starved = self._fill(data, len(data))
+        self._ends += self._blocksize
+        self._filled.append(_Filled(data, written, drained, self._ends))
+        self._given = 0
+        return starved
+
+    def _report(self, taken: int) -> None:
+        """Hand over the blocks of which the device took the last frame."""
+        while True:
+            with self._lock:
+                if not self._filled or self._filled[0].ends > taken:
+                    return
+                block = self._filled.popleft()
+                flushed, self._flushed = self._flushed, False
+                queued = bool(self._queue) or any(b.written for b in self._filled)
+            self._on_block(
+                SpeakerBlock(bytes(block.data), block.written, block.drained, flushed, queued)
             )
-        )
 
     def _fill(self, outdata: Any, needed: int) -> tuple[int, bool, int]:
         """Copy queued audio into *outdata* (lock held).
@@ -348,7 +377,7 @@ class LocalSpeaker:
                 or (self._buffered > 0 and self._prime_idle_blocks >= self._prime_max_idle_blocks)
             )
             if release:
-                # Drain starts in this same callback — no wasted block.
+                # Drain starts in this same block — none is wasted.
                 self._priming = False
                 self._prime_idle_blocks = 0
             else:
