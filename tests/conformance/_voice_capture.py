@@ -30,6 +30,8 @@ async def process_inbound(
     home = asyncio.get_running_loop()
     capture_thread: int | None = None
     finished = threading.Event()
+    delivered = asyncio.Event()
+    expected = sum("session" in item for item in spec["inputs"])
 
     def observe(session: VoiceSession, frame: AudioFrame) -> None:
         observed = {"session": session.id, "frame": frame_record(frame)}
@@ -42,6 +44,8 @@ async def process_inbound(
                 observed["on_session_runtime"] = False
             observed["on_capture_thread"] = threading.get_ident() == capture_thread
         callbacks.append(observed)
+        if len(callbacks) == expected:
+            home.call_soon_threadsafe(delivered.set)
 
     pipeline.on_processed_frame(observe)
 
@@ -71,6 +75,8 @@ async def process_inbound(
     try:
         if spec.get("worker"):
             await asyncio.to_thread(capture)
+            if expected:
+                await asyncio.wait_for(delivered.wait(), timeout=4)
         else:
             capture()
         return {"callbacks": callbacks, "returned": returned}
