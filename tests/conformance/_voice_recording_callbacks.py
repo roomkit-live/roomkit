@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 from typing import TYPE_CHECKING, Any
 
 from roomkit.voice import AudioFrame, VoiceSession
@@ -55,24 +56,33 @@ async def recording_lifecycle(
     held = spec.get("hold_start", False)
     pipeline.on_recording_started(wait_to_start if held else started)
     pipeline.on_recording_stopped(stopped)
+
+    async def activate() -> None:
+        pipeline.on_session_active(session)
+        if held:
+            await asyncio.wait_for(entered.wait(), 2)
+
+    def audio() -> None:
+        pipeline.process_inbound(session, frame)
+        pipeline.process_outbound(session, frame)
+
+    def accept() -> None:
+        nonlocal finalized_before_release
+        finalized_before_release = len(recorder.stopped) == 1
+        release.set()
+
+    actions = {
+        "activate": activate,
+        "audio": audio,
+        "end": lambda: pipeline.on_session_ended(session),
+        "close": pipeline.close,
+        "accept": accept,
+    }
     try:
         for action in spec["actions"]:
-            if action == "activate":
-                pipeline.on_session_active(session)
-                if held:
-                    await asyncio.wait_for(entered.wait(), 2)
-            elif action == "audio":
-                pipeline.process_inbound(session, frame)
-                pipeline.process_outbound(session, frame)
-            elif action == "end":
-                pipeline.on_session_ended(session)
-            elif action == "close":
-                pipeline.close()
-            elif action == "accept":
-                finalized_before_release = len(recorder.stopped) == 1
-                release.set()
-            else:
-                raise ValueError(f"Unknown recording action {action!r}")
+            result = actions[action]()
+            if inspect.isawaitable(result):
+                await result
         await asyncio.wait_for(reported.wait(), 2)
         return {
             "notices": notices,

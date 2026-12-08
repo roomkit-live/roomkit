@@ -5,6 +5,7 @@ import asyncio
 import pytest
 
 from roomkit.voice import VoiceSession
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.pipeline import (
     AudioPipeline,
     AudioPipelineConfig,
@@ -106,3 +107,135 @@ async def test_a_late_recorder_start_cannot_replace_a_reopened_recording() -> No
     pipeline.close()
     assert notices == [("new", "rec_2")]
     assert sorted(h.id for h in recorder.stopped) == ["rec_1", "rec_2"]
+
+
+async def test_an_awaitable_start_callback_gates_both_audio_directions() -> None:
+    recorder = MockAudioRecorder()
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig())
+    )
+    session = VoiceSession(id="caller", room_id="room", participant_id="alice", channel_id="voice")
+    frame = AudioFrame(data=bytes(320), sample_rate=16000)
+    permission = asyncio.get_running_loop().create_future()
+    pipeline.on_recording_started(lambda _s, _h: permission)
+    pipeline.on_session_active(session)
+    pipeline.process_inbound(session, frame)
+    pipeline.process_outbound(session, frame)
+    assert not recorder.inbound_frames and not recorder.outbound_frames
+    permission.set_result(None)
+    await asyncio.sleep(0)
+    pipeline.process_inbound(session, frame)
+    pipeline.process_outbound(session, frame)
+    assert len(recorder.inbound_frames) == len(recorder.outbound_frames) == 1
+    pipeline.close()
+
+
+def test_close_prevents_a_stop_observer_from_reopening_the_recorder() -> None:
+    recorder = MockAudioRecorder()
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig())
+    )
+    session = VoiceSession(id="caller", room_id="room", participant_id="alice", channel_id="voice")
+    pipeline.on_recording_stopped(lambda s, _r: pipeline.on_session_active(s))
+    pipeline.on_session_active(session)
+    pipeline.close()
+    pipeline.process_outbound(session, AudioFrame(data=bytes(320), sample_rate=16000))
+    assert len(recorder.started) == len(recorder.stopped) == 1
+    assert not recorder.outbound_frames
+
+
+@pytest.mark.parametrize("direction", ["inbound", "outbound"])
+async def test_audio_in_flight_cannot_move_to_a_new_recording(
+    direction: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import threading
+
+    from roomkit.voice.pipeline import AudioPipelineContract, MockResamplerProvider
+    from roomkit.voice.pipeline.postprocessor.base import AudioPostProcessor
+
+    entered, resume = threading.Event(), threading.Event()
+
+    def pause(frame: AudioFrame, *_: object) -> AudioFrame:
+        entered.set()
+        assert resume.wait(2)
+        return frame
+
+    class Postprocessor(AudioPostProcessor):
+        name = "test"
+        process = staticmethod(pause)
+
+    resampler = MockResamplerProvider()
+    if direction == "inbound":
+        monkeypatch.setattr(resampler, "resample", pause)
+    recorder = MockAudioRecorder()
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(
+            recorder=recorder,
+            recording_config=RecordingConfig(),
+            resampler=resampler,
+            contract=AudioPipelineContract(),
+            postprocessors=[Postprocessor()] if direction == "outbound" else [],
+        )
+    )
+    old = VoiceSession(id="caller", room_id="room", participant_id="old", channel_id="voice")
+    new = VoiceSession(id="caller", room_id="room", participant_id="new", channel_id="voice")
+    permission = asyncio.Event()
+    pipeline.on_recording_started(lambda s, _: permission.wait() if s is old else None)
+    pipeline.on_session_active(old)
+    process = pipeline.process_inbound if direction == "inbound" else pipeline.process_outbound
+    job = asyncio.create_task(asyncio.to_thread(process, old, AudioFrame(data=bytes(320))))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        pipeline.on_session_ended(old)
+        pipeline.on_session_active(new)
+    finally:
+        resume.set()
+        await job
+        permission.set()
+        pipeline.close()
+    assert recorder.inbound_frames == recorder.outbound_frames == []
+
+
+@pytest.mark.parametrize("blocked", ["start", "stop"])
+async def test_provider_close_follows_an_in_flight_start_or_refusal(blocked: str) -> None:
+    import threading
+
+    entered, resume = threading.Event(), threading.Event()
+    order = []
+
+    class BlockingRecorder(MockAudioRecorder):
+        def pause(self, operation: str) -> None:
+            if operation == blocked:
+                entered.set()
+                assert resume.wait(2)
+            order.append(operation)
+
+        def start(self, session: VoiceSession, config: RecordingConfig) -> RecordingHandle:
+            self.pause("start")
+            return super().start(session, config)
+
+        def stop(self, handle: RecordingHandle) -> RecordingResult:
+            self.pause("stop")
+            return super().stop(handle)
+
+        def close(self) -> None:
+            order.append("close")
+            super().close()
+
+    def refuse(_session: VoiceSession, _handle: RecordingHandle) -> None:
+        raise ValueError("consent refused")
+
+    recorder = BlockingRecorder()
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(recorder=recorder, recording_config=RecordingConfig())
+    )
+    session = VoiceSession(id="caller", room_id="room", participant_id="alice", channel_id="voice")
+    pipeline.on_recording_started(refuse)
+    job = asyncio.create_task(asyncio.to_thread(pipeline.on_session_active, session))
+    try:
+        assert await asyncio.to_thread(entered.wait, 2)
+        pipeline.close()
+    finally:
+        resume.set()
+        await job
+    assert order == ["start", "stop", "close"]
