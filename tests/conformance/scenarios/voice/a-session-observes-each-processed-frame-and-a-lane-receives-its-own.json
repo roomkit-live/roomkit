@@ -1,0 +1,76 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-session-observes-each-processed-frame-and-a-lane-receives-its-own",
+  "title": "Each session receives its processed capture frame including silence, while a lane returns its frame without notifying session listeners",
+  "rules": [
+    "§12.3.1"
+  ],
+  "requires_features": [
+    "voice_pipeline_processed_frame"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "denoiser": {
+        "output": "AwM="
+      },
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AAA=",
+          "timestamp_ms": 10
+        },
+        {
+          "stream": "track",
+          "data": "AQE=",
+          "timestamp_ms": 20
+        },
+        {
+          "session": "bob",
+          "data": "AgI=",
+          "timestamp_ms": 30
+        }
+      ],
+      "expect": {
+        "result": {
+          "callbacks": [
+            {
+              "session": "alice",
+              "frame": {
+                "data": "AwM=",
+                "timestamp_ms": 10,
+                "metadata": {
+                  "denoiser": "denoiser"
+                }
+              }
+            },
+            {
+              "session": "bob",
+              "frame": {
+                "data": "AwM=",
+                "timestamp_ms": 30,
+                "metadata": {
+                  "denoiser": "denoiser"
+                }
+              }
+            }
+          ],
+          "returned": [
+            {
+              "stream": "track",
+              "frame": {
+                "data": "AwM=",
+                "timestamp_ms": 20,
+                "metadata": {
+                  "denoiser": "denoiser"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

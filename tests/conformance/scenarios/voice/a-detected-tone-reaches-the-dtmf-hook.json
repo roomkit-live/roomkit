@@ -64,6 +64,7 @@
           "voice": {
             "participant_id": "alice",
             "digit": "7",
+            "redacted_digit": "7",
             "duration_ms": 160
           }
         }
