@@ -239,3 +239,25 @@ async def test_provider_close_follows_an_in_flight_start_or_refusal(blocked: str
         resume.set()
         await job
     assert order == ["start", "stop", "close"]
+
+
+def test_each_recording_uses_the_provider_that_opened_it() -> None:
+    unused, first, second = MockAudioRecorder(), MockAudioRecorder(), MockAudioRecorder()
+    config = AudioPipelineConfig(recorder=unused, recording_config=RecordingConfig())
+    pipeline = AudioPipeline(config)
+    one = VoiceSession(id="one", room_id="room", participant_id="alice", channel_id="voice")
+    two = VoiceSession(id="two", room_id="room", participant_id="bob", channel_id="voice")
+    config.recorder = first
+    pipeline.on_session_active(one)
+    config.recorder = second
+    pipeline.on_session_active(two)
+    frame = AudioFrame(data=bytes(320))
+    for session in (one, two):
+        pipeline.process_inbound(session, frame)
+        pipeline.process_outbound(session, frame)
+    pipeline.on_session_ended(one)
+    pipeline.close()
+    assert not unused.closed and not unused.stopped
+    for provider in (first, second):
+        assert len(provider.inbound_frames) == len(provider.outbound_frames) == 1
+        assert len(provider.stopped) == 1 and provider.closed

@@ -21,13 +21,14 @@ if TYPE_CHECKING:
 class SessionRecording:
     session: VoiceSession
     handle: RecordingHandle
+    provider: AudioRecorder
     announced: Future[None] = field(default_factory=Future)
     settling: bool = False
 
 
 class RecordingSessions:
-    def __init__(self, provider: AudioRecorder | None) -> None:
-        self._provider = provider
+    def __init__(self) -> None:
+        self._providers: dict[int, AudioRecorder] = {}
         self._in_use = 0
         self.closed = False
         self._close_requested = False
@@ -44,10 +45,11 @@ class RecordingSessions:
             self._opening[key] = token
         return token
 
-    def begin_open(self, key: str, token: object) -> bool:
+    def begin_open(self, key: str, token: object, provider: AudioRecorder) -> bool:
         with self._lock:
             if self._opening.get(key) is not token:
                 return False
+            self._providers[id(provider)] = provider
             self._in_use += 1
             return True
 
@@ -56,38 +58,45 @@ class RecordingSessions:
         with self._lock:
             self._in_use -= 1
             close = self._close_requested and self._in_use == 0
-        if close and self._provider is not None:
+        if close:
             try:
-                self._provider.close()
+                self._close_idle_providers()
             except Exception:
                 logging.getLogger(__name__).exception("Deferred audio recorder close failed")
 
-    def stop(self, handle: RecordingHandle) -> RecordingResult:
-        assert self._provider is not None
+    def stop(self, recording: SessionRecording) -> RecordingResult:
         try:
-            return self._provider.stop(handle)
+            return recording.provider.stop(recording.handle)
         finally:
             self.release()
 
     def close(self) -> None:
         with self._lock:
             self._close_requested = True
-            close = self._in_use == 0
-        if close and self._provider is not None:
-            self._provider.close()
+        self._close_idle_providers()
 
-    def attach(
-        self, session: VoiceSession, token: object, handle: RecordingHandle | None
-    ) -> SessionRecording | None:
+    def _close_idle_providers(self) -> None:
         with self._lock:
-            if self._opening.get(session.id) is not token:
-                return None
-            del self._opening[session.id]
-            if handle is None:
-                return None
-            recording = SessionRecording(session, handle)
-            self._open[session.id] = recording
-            return recording
+            if self._in_use:
+                return
+            providers, self._providers = self._providers, {}
+        failures = []
+        for provider in providers.values():
+            try:
+                provider.close()
+            except Exception as exc:
+                failures.append(exc)
+        if failures:
+            raise ExceptionGroup("closing audio recorders failed", failures)
+
+    def attach(self, key: str, token: object, recording: SessionRecording | None) -> bool:
+        with self._lock:
+            if self._opening.get(key) is not token:
+                return False
+            del self._opening[key]
+            if recording is not None:
+                self._open[key] = recording
+            return True
 
     def finish_start(self, recording: SessionRecording, *, heard: bool) -> bool | None:
         """Claim completion once. True asks the caller to discard a refused recording."""
@@ -108,10 +117,8 @@ class RecordingSessions:
         with self._lock:
             return self._open.get(key) if key in self.admitted else None
 
-    def current_handle(self, recording: SessionRecording | None) -> RecordingHandle | None:
-        if recording is not None and self.admitted_recording(recording.session.id) is recording:
-            return recording.handle
-        return None
+    def still_admitted(self, recording: SessionRecording) -> bool:
+        return self.admitted_recording(recording.session.id) is recording
 
     def take(self, key: str) -> SessionRecording | None:
         with self._lock:
@@ -123,11 +130,13 @@ class RecordingSessions:
         with self._lock:
             return self._drain()
 
-    def begin_close(self) -> list[SessionRecording] | None:
+    def begin_close(self, configured: AudioRecorder | None) -> list[SessionRecording] | None:
         with self._lock:
             if self.closed:
                 return None
             self.closed = True
+            if configured is not None:
+                self._providers[id(configured)] = configured
             return self._drain()
 
     def _drain(self) -> list[SessionRecording]:
