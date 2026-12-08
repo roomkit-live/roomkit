@@ -1,0 +1,60 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-reopened-session-drops-the-outstanding-listeners-for-its-old-frame",
+  "title": "Closing and reopening a session in its first capture listener discards the remaining notifications for the old frame",
+  "rules": [
+    "§12.3.1"
+  ],
+  "requirements": [
+    "RK-12.3.1-029"
+  ],
+  "requires_features": [
+    "voice_pipeline_processed_frame"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.process_inbound",
+      "reopen_on_first_callback": "alice",
+      "inputs": [
+        {
+          "session": "alice",
+          "data": "AQA=",
+          "timestamp_ms": 20
+        },
+        {
+          "session": "bob",
+          "data": "AgA=",
+          "timestamp_ms": 40
+        },
+        {
+          "session": "alice",
+          "data": "AwA=",
+          "timestamp_ms": 60
+        }
+      ],
+      "expect": {
+        "result": {
+          "callbacks": [
+            {
+              "session": "bob",
+              "frame": {
+                "data": "AgA=",
+                "timestamp_ms": 40
+              }
+            },
+            {
+              "session": "alice",
+              "frame": {
+                "data": "AwA=",
+                "timestamp_ms": 60
+              }
+            }
+          ],
+          "returned": []
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
