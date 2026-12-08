@@ -29,6 +29,18 @@ def scripted_vad(events: list[Mapping[str, Any] | None]) -> MockVADProvider:
     return MockVADProvider(events=observations)
 
 
+def event_record(observation: VADEvent | None) -> dict[str, Any] | None:
+    if observation is None:
+        return None
+    fields: dict[str, Any] = {"type": observation.type.value}
+    for key in ("confidence", "duration_ms", "level_db"):
+        if (value := getattr(observation, key)) is not None:
+            fields[key] = value
+    if observation.audio_bytes is not None:
+        fields["audio_bytes"] = base64.b64encode(observation.audio_bytes).decode()
+    return fields
+
+
 def observe_speech(pipeline: AudioPipeline, *, worker: bool) -> list[dict[str, Any]]:
     rows: list[dict[str, Any]] = []
     home = asyncio.get_running_loop()
@@ -42,16 +54,7 @@ def observe_speech(pipeline: AudioPipeline, *, worker: bool) -> list[dict[str, A
                 row["on_session_runtime"] = False
         rows.append(row)
 
-    def event(session: VoiceSession, observation: VADEvent) -> None:
-        fields: dict[str, Any] = {"type": observation.type.value}
-        for key in ("confidence", "duration_ms", "level_db"):
-            if (value := getattr(observation, key)) is not None:
-                fields[key] = value
-        if observation.audio_bytes is not None:
-            fields["audio_bytes"] = base64.b64encode(observation.audio_bytes).decode()
-        record(session, "vad", event=fields)
-
-    pipeline.on_vad_event(event)
+    pipeline.on_vad_event(lambda s, event: record(s, "vad", event=event_record(event)))
     pipeline.on_speech_frame(
         lambda s, f: record(s, "speech_frame", data=base64.b64encode(f.data).decode())
     )

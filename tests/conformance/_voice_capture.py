@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.voice import AudioFrame, VoiceSession
 from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
-from tests.conformance._voice_capture_speech import observe_speech, scripted_vad
+from tests.conformance._voice_capture_speech import event_record, observe_speech, scripted_vad
 from tests.conformance._voice_pipeline import add_pipeline_stages, frame_record
 
 if TYPE_CHECKING:
@@ -83,7 +83,13 @@ async def process_inbound(
                 pipeline.process_inbound(session, frame)
             else:
                 result = pipeline.process_inbound_stream(item["stream"], frame)
-                returned.append({"stream": item["stream"], "frame": frame_record(result.frame)})
+                returned.append(
+                    {
+                        "stream": item["stream"],
+                        "frame": frame_record(result.frame),
+                        "vad_event": event_record(result.vad_event),
+                    }
+                )
 
         finished.set()
 
