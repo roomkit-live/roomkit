@@ -5,6 +5,9 @@
   "rules": [
     "§12.3.1"
   ],
+  "requirements": [
+    "RK-12.3.1-027"
+  ],
   "requires_features": [
     "voice_pipeline_processed_frame"
   ],
