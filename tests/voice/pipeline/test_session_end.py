@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator
 
 import pytest
 
@@ -171,7 +171,7 @@ class TestInbound:
         assert heard == [b"\x02\x00"]
 
     async def test_ending_closes_an_unstarted_coroutine_protocol_result(self) -> None:
-        async def values() -> AsyncIterator[int]:
+        async def values() -> AsyncGenerator[int, None]:
             yield 7
 
         pipeline = AudioPipeline(AudioPipelineConfig())
