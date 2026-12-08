@@ -33,6 +33,7 @@ from tests.conformance._voice_bridge import (
     bridge_config,
     read_transports,
 )
+from tests.conformance._voice_capture import process_inbound
 from tests.conformance._voice_interruption import (
     INTERRUPTION_OPEN_ARGUMENTS,
     interruption,
@@ -375,6 +376,7 @@ async def _process_outbound(
 
 
 VOICE_CALLS = {
+    "voice.process_inbound": process_inbound,
     "voice.process_outbound": _process_outbound,
     "voice.open": _open,
     "voice.feed": _feed,
@@ -391,6 +393,7 @@ VOICE_CALLS = {
     **OUTBOUND_CALLS,
 }
 VOICE_ARGUMENTS = {
+    "voice.process_inbound": {"inputs", "denoiser"},
     "voice.process_outbound": {"frame", "transport_outbound_format"},
     "voice.open": {
         "channel_id",
