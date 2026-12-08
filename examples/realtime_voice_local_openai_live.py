@@ -25,7 +25,8 @@ Environment variables:
                         willow, stone, gleam, meridian, delta, cinder, beacon,
                         bossa, tempo (fixed for the session)
     BACKEND_MODEL       Hosted backend model (default: gpt-5.6-terra)
-    SYSTEM_PROMPT       Custom instructions for the live model
+    SYSTEM_PROMPT       Custom instructions for the live model (the delegation
+                        policy still follows them)
     AEC                 webrtc (default) | speex | 0 to disable
     DENOISE             webrtc (default) | rnnoise | sherpa | 0 to disable
     AEC_DELAY_MS        Optional measured speaker-to-mic delay (default: auto)
@@ -57,26 +58,34 @@ from shared import (
 )
 
 from roomkit import HookExecution, HookTrigger, RealtimeVoiceChannel, RoomKit
-from roomkit.providers.openai import HostedReasoning, OpenAILiveProvider
+from roomkit.providers.openai import (
+    HostedReasoning,
+    LiveDelegationPolicy,
+    OpenAILiveProvider,
+)
 from roomkit.voice.backends import LocalAudioBackend
 
 logger = setup_logging("realtime_voice_local_openai_live")
 
-# The live model only needs to know how to converse and when to delegate.
-# Task knowledge, tools and business rules belong to the backend prompt.
+# The live model only needs to know how to converse. DELEGATION below tells it
+# what the backend can do. Task knowledge and business rules belong to the
+# backend prompt.
 FRONTEND_INSTRUCTIONS = """You are a friendly, concise voice assistant. Speak warmly and
 naturally, at an unhurried pace, one or two sentences at a time, and let the
 user finish before responding. Be clear and direct, not overly cheerful.
 Speak the language the user speaks, and keep to it.
 
-Answer simple conversational questions directly. Delegate when the user asks
-for current information, such as the weather or a restaurant recommendation.
-When delegating, include the user's goal and the exact details they gave, so
-the request is self-contained. While the delegated work runs, keep the
-conversation going and relay the result once it arrives; ignore results the
-conversation has already moved past.
-
 Stop speaking when the user interrupts and listen to the new request."""
+
+# The live model sees no tools. The policy lists the channel's TOOLS for it, and
+# says when to delegate; without it the model may announce work it never hands over.
+DELEGATION = LiveDelegationPolicy(
+    guidance=(
+        "When delegating, include the user's goal and the exact details they gave. "
+        "While the work runs, keep the conversation going and relay the result once it "
+        "arrives. Ignore results the conversation has already moved past."
+    ),
+)
 
 BACKEND_INSTRUCTIONS = """You are helping an assistant during a live voice conversation.
 The request may contain transcription errors; use the most likely intent. Use
@@ -137,6 +146,7 @@ async def main() -> None:
             instructions=BACKEND_INSTRUCTIONS,
             reasoning_effort="low",
         ),
+        delegation_policy=DELEGATION,
     )
 
     # --- Audio: AEC and noise suppression, no local VAD ---

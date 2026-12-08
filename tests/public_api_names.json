@@ -982,6 +982,7 @@
   "roomkit.providers.openai": [
     "HostedReasoning",
     "IntegratorReasoning",
+    "LiveDelegationPolicy",
     "OpenAIAIProvider",
     "OpenAIConfig",
     "OpenAIImageConfig",

@@ -59,6 +59,7 @@ from roomkit.providers.openai.live_events import (
 from roomkit.providers.openai.live_handlers import OpenAILiveEventHandlersMixin
 from roomkit.providers.openai.live_hosted import OpenAILiveHostedDelegationMixin
 from roomkit.providers.openai.live_models import MODELS
+from roomkit.providers.openai.live_policy import LiveDelegationPolicy, joined
 from roomkit.providers.vendor_endpoint import is_vendor_endpoint
 from roomkit.voice._g711 import _get_codec
 from roomkit.voice.base import VoiceSession, VoiceSessionState
@@ -93,6 +94,12 @@ class OpenAILiveProvider(
     usual ``on_tool_call`` / ``submit_tool_result`` path — or
     :class:`IntegratorReasoning` (the default) to serve delegations from a
     ``ReasoningBackend`` configured on the channel.
+
+    **Delegation policy.** The live model knows of the backend only what its
+    instructions say. ``delegation_policy`` adds that section after the system
+    prompt, in either mode: :class:`LiveDelegationPolicy` lists the session's
+    tools and when to hand a request over. Without it, write it in the system
+    prompt: told nothing, the model announces actions it never delegates.
 
     **Fixed session.** Model, instructions, voice, audio format, delegation
     mode and seeded history are set once by ``session.start``.
@@ -135,6 +142,7 @@ class OpenAILiveProvider(
         provider = OpenAILiveProvider(
             api_key="sk-...",
             delegation=HostedReasoning(model="gpt-5.6-terra", instructions="..."),
+            delegation_policy=LiveDelegationPolicy(),
         )
     """
 
@@ -147,6 +155,7 @@ class OpenAILiveProvider(
         delegation: HostedReasoning | IntegratorReasoning | None = None,
         turn_gap_ms: int = 800,
         close_timeout_s: float = 5.0,
+        delegation_policy: LiveDelegationPolicy | None = None,
     ) -> None:
         super().__init__()
         if turn_gap_ms <= 0:
@@ -159,6 +168,7 @@ class OpenAILiveProvider(
         self._delegation: HostedReasoning | IntegratorReasoning = (
             delegation if delegation is not None else IntegratorReasoning()
         )
+        self._delegation_policy = delegation_policy
         self._turn_gap_s = turn_gap_ms / 1000.0
         self._close_timeout_s = close_timeout_s
         self._states: dict[str, _LiveSession] = {}
@@ -252,6 +262,11 @@ class OpenAILiveProvider(
                 if tool.get("type", "function") == "function"
             )
 
+    def _policy(self, tools: list[dict[str, Any]]) -> str:
+        """The delegation section of a session given *tools*; empty without one."""
+        policy = self._delegation_policy
+        return policy.render(tools) if policy is not None else ""
+
     def _build_session_config(
         self,
         *,
@@ -262,8 +277,9 @@ class OpenAILiveProvider(
         pc: dict[str, Any],
     ) -> dict[str, Any]:
         config: dict[str, Any] = {"model": self._model}
-        if system_prompt:
-            config["instructions"] = system_prompt
+        instructions = joined(system_prompt, self._policy(tools))
+        if instructions:
+            config["instructions"] = instructions
         audio: dict[str, Any] = {"format": audio_format}
         if voice:
             audio["output"] = {"voice": voice}
@@ -584,9 +600,10 @@ class OpenAILiveProvider(
     ) -> None:
         """Apply what the fixed session can take; reconnect for the rest.
 
-        A changed system prompt is appended to the instructions and, in
-        hosted mode, a changed tool list reaches the backend through
-        ``session.update``. A voice change (or a new codec) needs a new
+        A changed system prompt is appended to the instructions, the
+        delegation policy after it, and a tool list that changes the policy
+        appends the policy alone. In hosted mode, a changed tool list reaches
+        the backend through ``session.update``. A voice change (or a new codec) needs a new
         session: the connection is replaced and reseeded from the remembered
         settings (RFC §12.4.1).
         """
@@ -622,13 +639,17 @@ class OpenAILiveProvider(
             )
             return
 
-        if system_prompt is not None and system_prompt != state.system_prompt:
+        policy = self._policy(state.tools if tools is None else list(tools))
+        new_prompt = system_prompt is not None and system_prompt != state.system_prompt
+        if new_prompt or policy != self._policy(state.tools):
             logger.info(
                 "[%s →] instructions append (reconfigure, session %s)", _LOG_TAG, session.id
             )
-            pieces = chunk_text(system_prompt, tok=await tokenizer())
+            text = joined(system_prompt if new_prompt else None, policy)
+            pieces = chunk_text(text, tok=await tokenizer())
             await self._send_append(state, EVT_INSTRUCTIONS_APPEND, None, pieces)
-            state.system_prompt = system_prompt
+            if new_prompt:
+                state.system_prompt = system_prompt
 
         if tools is not None:
             new_tools = list(tools)

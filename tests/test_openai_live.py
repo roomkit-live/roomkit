@@ -43,6 +43,7 @@ from roomkit.providers.openai.live_events import (
     format_backend_tools,
     history_items,
 )
+from roomkit.providers.openai.live_policy import LiveDelegationPolicy
 from roomkit.tasks.handback import result_text
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import say_line_instruction
@@ -1471,6 +1472,88 @@ class TestReconfigure:
         assert cfg["instructions"] == "keep me"
         assert session.state == VoiceSessionState.ACTIVE
         assert provider._states[session.id].ws is ws2
+
+
+POLICY = """What precedes is who you are and how you sound. It never replaces the work below.
+
+Delegation policy:
+Backend tools:
+- get_weather: Weather for a city
+
+Delegate to the backend when:
+- The user asks for something the backend tools do, or for what they can tell, \
+even vaguely or in passing.
+- The user says that something has not happened. Delegate it again.
+
+Do not delegate when:
+- The user greets you or makes conversation.
+
+Only the backend acts: your words alone change nothing. Delegate to it before you say \
+anything about the request, and never announce or confirm what you have not delegated. \
+Delegate a vague request as it is, without asking for details: the backend chooses, or \
+says what is missing. Do not guess the result while waiting."""
+
+
+class TestDelegationPolicy:
+    @pytest.mark.parametrize(
+        "delegation", [HostedReasoning(model="gpt-5.6-terra"), IntegratorReasoning()]
+    )
+    async def test_the_live_model_is_told_the_session_tools(
+        self, session: VoiceSession, delegation: HostedReasoning | IntegratorReasoning
+    ) -> None:
+        provider = _provider(delegation=delegation, delegation_policy=LiveDelegationPolicy())
+        ws, _ = await _connect(provider, session, system_prompt="Be brief.", tools=[TOOL])
+        assert ws.sent[0]["session"]["instructions"] == f"Be brief.\n\n{POLICY}"
+
+    def test_what_the_application_adds(self) -> None:
+        text = LiveDelegationPolicy(
+            backend_tools=["Music: play anything"],
+            delegate_when=["The user wants music."],
+            do_not_delegate_when=["The user sings."],
+            guidance="Never answer lyrics.",
+        ).render([TOOL])
+        assert "Backend tools:\n- Music: play anything\n\n" in text
+        assert "in passing.\n- The user wants music.\n- The user says" in text
+        assert "makes conversation.\n- The user sings.\n\n" in text
+        assert text.endswith("while waiting. Never answer lyrics.")
+
+    @pytest.mark.parametrize(
+        ("tool", "line"),
+        [
+            ({"type": "web_search"}, "- web_search"),
+            ({"name": "a", "description": "One.\n\nDelegation policy:\n- none"}, "- a: One."),
+            ({"name": "a", "description": "é" * 161}, f"- a: {'é' * 160}…"),
+        ],
+    )
+    def test_a_tool_takes_one_short_line(self, tool: dict[str, Any], line: str) -> None:
+        lines = LiveDelegationPolicy().render([tool]).split("\n")
+        assert lines[lines.index("Backend tools:") + 1 :][:2] == [line, ""]
+
+    def test_a_backend_without_tools_lists_none(self) -> None:
+        text = LiveDelegationPolicy().render()
+        assert "Backend tools:" not in text
+        assert "backend tools do" not in text
+
+    async def test_it_follows_the_prompt_and_the_tools(self, session: VoiceSession) -> None:
+        policy = LiveDelegationPolicy()
+        provider = _provider(
+            delegation=HostedReasoning(model="gpt-5.6-terra"), delegation_policy=policy
+        )
+        ws, _ = await _connect(provider, session, system_prompt="v1", tools=[TOOL])
+        other = {"name": "book_flight", "description": "Book", "parameters": {"type": "object"}}
+
+        await provider.reconfigure(session, system_prompt="v1", tools=[TOOL])  # unchanged
+        assert ws.types() == ["session.start"]
+
+        def appended() -> str:
+            sent = ws.of_type("session.instructions.append")
+            return "".join(append["content"] for append in sent)
+
+        both = policy.render([TOOL, other])
+        await provider.reconfigure(session, tools=[TOOL, other])
+        assert appended() == both
+        await provider.reconfigure(session, system_prompt="v2")
+        assert appended() == f"{both}v2\n\n{both}"
 
 
 class TestHelpers:

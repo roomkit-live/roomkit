@@ -12,6 +12,7 @@ from roomkit.providers.openai.image import OpenAIImageProvider
 if TYPE_CHECKING:
     from roomkit.providers.openai.live import OpenAILiveProvider
     from roomkit.providers.openai.live_config import HostedReasoning, IntegratorReasoning
+    from roomkit.providers.openai.live_policy import LiveDelegationPolicy
     from roomkit.providers.openai.realtime import OpenAIRealtimeProvider
 else:
     __getattr__ = lazy_exports(
@@ -19,6 +20,7 @@ else:
         {
             "HostedReasoning": "roomkit.providers.openai.live_config",
             "IntegratorReasoning": "roomkit.providers.openai.live_config",
+            "LiveDelegationPolicy": "roomkit.providers.openai.live_policy",
             "OpenAILiveProvider": "roomkit.providers.openai.live",
             "OpenAIRealtimeProvider": "roomkit.providers.openai.realtime",
         },
@@ -27,6 +29,7 @@ else:
 __all__ = [
     "HostedReasoning",
     "IntegratorReasoning",
+    "LiveDelegationPolicy",
     "OpenAIAIProvider",
     "OpenAIConfig",
     "OpenAIImageConfig",

@@ -5649,6 +5649,9 @@ provider = OpenAILiveProvider(
 )
 # IntegratorReasoning() (the default) serves delegations through
 # RealtimeVoiceChannel(reasoning_backend=AIProviderReasoningBackend(...))
+# The live model sees no tools: delegation_policy=LiveDelegationPolicy() (same module)
+# lists the channel's tools after the system prompt and says when to delegate.
+# backend_tools=["Music: find and play anything"] replaces the list.
 
 # xAI Grok
 from roomkit.providers.xai import XAIRealtimeConfig, XAIRealtimeProvider
