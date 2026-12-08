@@ -103,5 +103,7 @@ def test_reset_cannot_feed_audio_to_stages_that_have_yet_to_be_reset() -> None:
     echo = Echo()
     pipeline = AudioPipeline(AudioPipelineConfig(aec=echo))
     pipeline.process_inbound_stream("a", frame)
+    pipeline.on_session_ended(caller)
+    assert echo.reset_streams == ["a", "a"]
     assert echo.streams == ["a"]
     assert echo.reference_streams == []

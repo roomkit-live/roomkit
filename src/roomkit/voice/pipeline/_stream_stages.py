@@ -13,6 +13,20 @@ class StageLock:
         self._handoff = threading.Lock()
         self._pending: Callable[[], None] | None = None
         self._depth = 0
+        self._reset_owner: int | None = None
+        self._cleanup_owner: int | None = None
+
+    def resetting_here(self) -> bool:
+        return self._reset_owner == threading.get_ident()
+
+    def reset(self, stages: Callable[[], None]) -> None:
+        if self.resetting_here():
+            return
+        self._reset_owner = threading.get_ident()
+        try:
+            stages()
+        finally:
+            self._reset_owner = None
 
     def __enter__(self) -> StageLock:
         self._lock.acquire()
@@ -36,22 +50,31 @@ class StageLock:
                     return
                 cleanup, self._pending = self._pending, None
             try:
-                cleanup()
+                self._cleanup(cleanup)
             except BaseException:
                 with self._handoff:
                     self._depth -= 1
                     self._lock.release()
                 raise
 
+    def _cleanup(self, callback: Callable[[], None]) -> None:
+        self._cleanup_owner = threading.get_ident()
+        try:
+            callback()
+        finally:
+            self._cleanup_owner = None
+
     def release_or_defer(self, cleanup: Callable[[], None]) -> None:
         # A provider working on A can release B while another working on B
         # releases A. Let each current owner finish its own pending cleanup.
         with self._handoff:
-            if not self._lock.acquire(blocking=False):
+            if self._cleanup_owner == threading.get_ident():
+                return
+            if self.resetting_here() or not self._lock.acquire(blocking=False):
                 self._pending = cleanup
                 return
             self._depth += 1
         try:
-            cleanup()
+            self._cleanup(cleanup)
         finally:
             self._leave()

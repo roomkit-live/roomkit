@@ -213,7 +213,6 @@ class AudioPipeline:
         self._in_speech_sessions: set[str] = set()
         # Streams handed to the stages — the keys reset() must release.
         self._stage_streams: set[str] = set()
-        self._preparing_streams: set[str] = set()
         self._stage_locks: weakref.WeakValueDictionary[str, StageLock] = (
             weakref.WeakValueDictionary()
         )
@@ -741,6 +740,8 @@ class AudioPipeline:
         what :meth:`process_outbound` is handed. The other stages see the
         session: they model what it plays.
         """
+        if self._stage_lock(session.id).resetting_here():
+            return frame
         lock = self._outbound_locks.get(session.id)
         if lock is not None:
             lock.acquire()
@@ -1236,32 +1237,25 @@ class AudioPipeline:
 
     def _admit_stream(self, stream: str) -> bool:
         """Prepare a key once, even when capture and playback arrive together."""
-        with self._stage_lock(stream):
-            if stream in self._preparing_streams:
+        with self._stage_lock(stream) as stages:
+            if stages.resetting_here():
                 return False
             if stream not in self._stage_streams:
                 self._stage_streams.add(stream)
-                self._preparing_streams.add(stream)
-                try:
-                    self._reset_frame_stages(stream)
-                finally:
-                    self._preparing_streams.discard(stream)
+                stages.reset(lambda: self._reset_frame_stages(stream))
             return stream in self._stage_streams
 
     def _release_stage_streams(self, session_id: str) -> None:
-        self._stage_lock(session_id).release_or_defer(lambda: self._drop_stages(session_id))
+        stages = self._stage_lock(session_id)
+        if stages.resetting_here():
+            self._stage_streams.discard(session_id)
+        stages.release_or_defer(lambda: self._drop_stages(session_id))
 
     def _drop_stages(self, session_id: str) -> None:
         self._playback_markers.pop(session_id, None)
         self._release_aec_activity(session_id)
         self._release_outbound_streams(session_id)
-        preparing = session_id in self._preparing_streams
-        self._preparing_streams.add(session_id)
-        try:
-            self._reset_frame_stages(session_id)
-        finally:
-            if not preparing:
-                self._preparing_streams.discard(session_id)
+        self._stage_lock(session_id).reset(lambda: self._reset_frame_stages(session_id))
         with self._aec_capture_formats_lock:
             self._aec_capture_formats.pop(session_id, None)
         self._stage_streams.discard(session_id)
