@@ -47,6 +47,17 @@ async def process_inbound(
         if len(callbacks) == expected:
             home.call_soon_threadsafe(delivered.set)
 
+    reopen = spec.get("reopen_on_first_callback")
+    if reopen is not None:
+
+        def reopen_once(session: VoiceSession, _frame: AudioFrame) -> None:
+            nonlocal reopen
+            if session.id == reopen:
+                reopen = None
+                pipeline.on_session_ended(session)
+                pipeline.on_session_active(session)
+
+        pipeline.on_processed_frame(reopen_once)
     pipeline.on_processed_frame(observe)
 
     def capture() -> None:

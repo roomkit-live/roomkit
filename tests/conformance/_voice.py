@@ -396,7 +396,7 @@ VOICE_CALLS = {
 }
 VOICE_ARGUMENTS = {
     "voice.aec_lifecycle": {"provider", "actions", "include_frames"},
-    "voice.process_inbound": {"inputs", "denoiser", "worker"},
+    "voice.process_inbound": {"inputs", "denoiser", "worker", "reopen_on_first_callback"},
     "voice.process_outbound": {"frame", "transport_outbound_format"},
     "voice.open": {
         "channel_id",
