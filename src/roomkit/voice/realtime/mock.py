@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
 from typing import Any
 
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.ai.tool_calls import CutArguments, realtime_call_arguments
 from roomkit.voice.backends.base import (
     AudioReceivedCallback,
@@ -63,7 +64,13 @@ class MockRealtimeProvider(RealtimeVoiceProvider):
         await provider.simulate_tool_call(session, "call-1", "get_weather", {"city": "NYC"})
     """
 
-    def __init__(self, model: str | None = None, *, full_duplex: bool = False) -> None:
+    def __init__(
+        self,
+        model: str | None = None,
+        *,
+        full_duplex: bool = False,
+        tool_result_images: bool = False,
+    ) -> None:
         # Left None by default so a test sees what a provider that names no
         # model reports — the case ElevenLabs and PersonaPlex are really in.
         # Pass one to stand in for a provider that does name its model.
@@ -72,6 +79,9 @@ class MockRealtimeProvider(RealtimeVoiceProvider):
         self.sent_audio: list[tuple[str, bytes]] = []
         self.injected_texts: list[tuple[str, str, str]] = []  # (session_id, text, role)
         self.tool_results: list[tuple[str, str, str]] = []  # (session_id, call_id, result)
+        # (session_id, call_id, parts): the results submit_tool_parts received
+        self.tool_parts: list[tuple[str, str, list[AITextPart | AIImagePart]]] = []
+        self._tool_result_images = tool_result_images
         # (session_id, delegation_id, text, spoken)
         self.delegation_outputs: list[tuple[str, str, str, bool]] = []
         self._full_duplex = full_duplex
@@ -96,6 +106,12 @@ class MockRealtimeProvider(RealtimeVoiceProvider):
     def supports_integrator_delegation(self) -> bool:
         """The scripted provider can emit caller transcripts and integrator handoffs."""
         return True
+
+    @property
+    def supports_tool_result_images(self) -> bool:
+        """``tool_result_images`` at construction: whether results with images
+        come through :meth:`submit_tool_parts`."""
+        return self._tool_result_images
 
     async def connect(
         self,
@@ -154,6 +170,17 @@ class MockRealtimeProvider(RealtimeVoiceProvider):
             MockCall(
                 method="submit_tool_result",
                 args={"session_id": session.id, "call_id": call_id, "result": result},
+            )
+        )
+
+    async def submit_tool_parts(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> None:
+        self.tool_parts.append((session.id, call_id, list(parts)))
+        self.calls.append(
+            MockCall(
+                method="submit_tool_parts",
+                args={"session_id": session.id, "call_id": call_id, "parts": list(parts)},
             )
         )
 

@@ -52,6 +52,9 @@ from roomkit.tools._outcome import OutcomeKind, ToolOutcome, kept_in_tool_memory
 from roomkit.tools.context import with_delegating_agent
 from roomkit.tools.result import (
     GateRefusal,
+    ToolResult,
+    as_tool_result,
+    bounded_parts,
     bounded_result,
     declined_answer,
     result_text,
@@ -64,6 +67,7 @@ if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
     from roomkit.models.context import RoomContext
     from roomkit.models.enums import ChannelType
+    from roomkit.providers.ai.base import AIImagePart, AITextPart
     from roomkit.tools._human_input_channel import ChannelHumanInput
     from roomkit.tools.context import _ToolLoopContext
     from roomkit.voice.backends.base import VoiceBackend
@@ -143,11 +147,11 @@ class RealtimeToolsHost(Protocol):
     def _withdraw_provider_output(self, session_id: str) -> None: ...
 
 
-def _timed_result_text(name: str, raw: Any) -> str:
-    """*raw* as the text a voice provider reads, warning when flattening it
-    held the event loop past the realtime segment budget."""
+def _timed_tool_result(name: str, raw: Any) -> ToolResult:
+    """*raw* as the model reads it, text or content parts, warning when
+    serializing it held the event loop past the realtime segment budget."""
     started = time.perf_counter()
-    text = result_text(raw)
+    answer = as_tool_result(raw)
     held = time.perf_counter() - started
     if held > _LOOP_SEGMENT_BUDGET_S:
         # Pure sync CPU (wall == loop hold), and it runs on the FULL result
@@ -159,10 +163,10 @@ def _timed_result_text(name: str, raw: Any) -> str:
             "compact reference instead of a large object",
             name,
             held * 1000,
-            len(text),
+            len(result_text(answer)),
             _LOOP_SEGMENT_BUDGET_S * 1000,
         )
-    return text
+    return answer
 
 
 class _ProviderDoor:
@@ -174,11 +178,18 @@ class _ProviderDoor:
     def __init__(self, channel: RealtimeToolsMixin) -> None:
         self._channel = channel
 
+    @property
+    def takes_images(self) -> bool:
+        return self._channel._provider.supports_tool_result_images
+
     async def deliver(self, call: RealtimeToolCall, outcome: ToolOutcome) -> bool:
-        text = result_text(outcome.result)
-        delivered = await self._channel._submit_realtime_tool_result(
-            call, text, failed=outcome.failed
-        )
+        result = outcome.result
+        if isinstance(result, list) and not outcome.failed and self.takes_images:
+            delivered = await self._channel._submit_realtime_tool_parts(call, result)
+        else:
+            delivered = await self._channel._submit_realtime_tool_result(
+                call, result_text(result), failed=outcome.failed
+            )
         if delivered:
             await self._channel._retain_called_tool(call, outcome)
         return delivered
@@ -501,7 +512,7 @@ class RealtimeToolsMixin:
     def _tool_framework(self, call: RealtimeToolCall) -> RoomKit | None:
         return self._framework if call.room_id else None
 
-    def _tool_event(self, call: RealtimeToolCall, result: str | None) -> ToolCallEvent:
+    def _tool_event(self, call: RealtimeToolCall, result: ToolResult | None) -> ToolCallEvent:
         """The ON_TOOL_CALL event of one call on this session."""
         return ToolCallEvent(
             channel_id=self.channel_id,
@@ -584,8 +595,12 @@ class RealtimeToolsMixin:
             timeout = self._call_timeout(call.name, loop_ctx.room_id)
             return await answer_within(timeout, call.name, answer)
 
-    async def _answer_call(self, call: RealtimeToolCall, carrying: RoomContext | None) -> str:
-        """The handler's answer, as the text the model reads.
+    async def _answer_call(
+        self, call: RealtimeToolCall, carrying: RoomContext | None
+    ) -> ToolResult:
+        """The handler's answer as the model reads it: text, or content parts
+        (a text and its images), which the serving reads as text for a
+        provider whose model reads no image.
 
         Raises :class:`~roomkit.core.exceptions.UnservedToolCallError` when
         nothing serves the call, and lets the handler's
@@ -607,12 +622,12 @@ class RealtimeToolsMixin:
         logger.debug(
             "tool %s handler segment: %.0fms wall", name, (time.perf_counter() - t_seg) * 1000
         )
-        text = _timed_result_text(name, raw)
+        answer = _timed_tool_result(name, raw)
         # Yield so realtime pacing gets a slot between the handler segment and
         # hook dispatch — sync hooks run inline next and would otherwise fuse
         # with this segment into one loop step.
         await asyncio.sleep(0)
-        return text
+        return answer
 
     def _bound_call_result(self, call: RealtimeToolCall, text: str, *, served: bool = True) -> str:
         """*text* within ``tool_result_max_length`` (RFC §21.5). The complete
@@ -623,6 +638,13 @@ class RealtimeToolsMixin:
         if served and call.name == TOOL_LIST_TOOLS and call.arguments.get("name"):
             return text
         return bounded_result(text, self._tool_result_max_length, call.name)
+
+    def _bound_call_parts(
+        self, call: RealtimeToolCall, parts: list[AITextPart | AIImagePart]
+    ) -> list[AITextPart | AIImagePart]:
+        """*parts* within ``tool_result_max_length``, their text bounded and
+        their images kept in place (RFC §21.5)."""
+        return bounded_parts(parts, self._tool_result_max_length, call.name)
 
     async def _call_tool_handler(
         self, call: RealtimeToolCall, gate_context: RoomContext | None
@@ -891,6 +913,25 @@ class RealtimeToolsMixin:
         self._expect_provider_output(session.id)
         try:
             await submit_tool_outcome(self._provider, session, call.call_id, result, failed=failed)
+        except Exception:
+            self._withdraw_provider_output(session.id)
+            raise
+        return session.state != VoiceSessionState.ENDED
+
+    async def _submit_realtime_tool_parts(
+        self, call: RealtimeToolCall, parts: list[AITextPart | AIImagePart]
+    ) -> bool:
+        """Send *call*'s result of text and images to a provider whose model
+        reads them (RFC §12.4); whether it reached a live session.
+
+        False when the session ended.
+        """
+        session = call.session
+        if session.state == VoiceSessionState.ENDED:
+            return False
+        self._expect_provider_output(session.id)
+        try:
+            await self._provider.submit_tool_parts(session, call.call_id, parts)
         except Exception:
             self._withdraw_provider_output(session.id)
             raise

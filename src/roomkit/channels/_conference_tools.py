@@ -23,6 +23,8 @@ from roomkit.models.tool_call import ToolCallEvent
 from roomkit.tools.policy import policy_refusal
 from roomkit.tools.result import (
     GateRefusal,
+    ToolResult,
+    bounded_parts,
     bounded_result,
     pre_execution_denial,
     undeclared_tool_refusal,
@@ -37,6 +39,7 @@ if TYPE_CHECKING:
     from roomkit.channels._realtime_tool_calls import RealtimeToolCall
     from roomkit.conference.models import ConferenceRealtimeConfig
     from roomkit.core.framework import RoomKit
+    from roomkit.providers.ai.base import AIImagePart, AITextPart
     from roomkit.tools.external import BeforeToolCallback
 
 logger = logging.getLogger("roomkit.channels.conference")
@@ -108,7 +111,7 @@ class ConferenceToolGate:
     def set_framework(self, framework: RoomKit) -> None:
         self._before = framework._build_before_tool_call_hook(self._channel_id)
 
-    def event(self, call: RealtimeToolCall, result: str | None = None) -> ToolCallEvent:
+    def event(self, call: RealtimeToolCall, result: ToolResult | None = None) -> ToolCallEvent:
         """The ON_TOOL_CALL event of one call of a conference session."""
         return ToolCallEvent(
             channel_id=self._channel_id,
@@ -174,6 +177,14 @@ class ConferenceToolGate:
 def bound_result(text: str, name: str) -> str:
     """*text* within the bound on a result the model reads (RFC §21.5)."""
     return bounded_result(text, MAX_RESULT_CHARS, name)
+
+
+def bound_parts(
+    parts: list[AITextPart | AIImagePart], name: str
+) -> list[AITextPart | AIImagePart]:
+    """*parts* within the same bound, their text bounded and their images
+    kept in place (RFC §21.5)."""
+    return bounded_parts(parts, MAX_RESULT_CHARS, name)
 
 
 def _error(reason: str) -> str:

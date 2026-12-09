@@ -9,7 +9,8 @@ from typing import Any
 
 from pydantic import SecretStr
 
-from roomkit.providers.ai.base import ModelInfo
+from roomkit.providers.ai.base import AIImagePart, AITextPart, ModelInfo, ProviderError
+from roomkit.providers.ai.image_parts import image_part_payload
 from roomkit.providers.ai.tool_declaration import ToolNameRule
 from roomkit.providers.openai.ai import OPENAI_TOOL_NAMES
 from roomkit.providers.openai.realtime_base import OpenAIRealtimeBase
@@ -25,6 +26,8 @@ _DEFAULT_BASE_URL = "wss://api.openai.com/v1/realtime"
 
 # The Realtime API reads an image from a data URI, and only these two formats.
 _IMAGE_MIME_TYPES = frozenset({"image/png", "image/jpeg"})
+_TOOL_IMAGES_LABEL = "The images of the tool result above, in order:"
+"""What precedes a tool result's images in the message that carries them."""
 _IMAGE_DETAIL_VALUES = frozenset({"auto", "low", "high"})
 _REASONING_EFFORT_VALUES = frozenset({"minimal", "low", "medium", "high", "xhigh"})
 
@@ -319,6 +322,77 @@ class OpenAIRealtimeProvider(OpenAIRealtimeBase):
         )
 
         await self._maybe_request_response(session, ws, silent=silent)
+
+    @property
+    def supports_tool_result_images(self) -> bool:
+        """The models the catalogue says read images (``gpt-realtime-2.1``
+        and later): their tool results go through :meth:`submit_tool_parts`."""
+        return any(m.id == self._model and m.supports_vision for m in self.available_models())
+
+    async def submit_tool_parts(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> None:
+        """A result of text and images: its text as the call's output, then
+        its images in a user message, before the model answers (RFC §12.4).
+
+        A ``function_call_output`` takes a string only (an array is refused,
+        verified against the live API with ``gpt-realtime-2.1``, 2026-12-09),
+        and a user message is where the wire takes an image, as
+        :meth:`inject_image` sends one. An image the API cannot read (not a
+        PNG or JPEG ``data:`` URI) stays the ``[image]`` mark the output
+        already holds, and is logged.
+        """
+        images: list[dict[str, Any]] = []
+        detail = self._validate_image_detail(
+            self._provider_configs.get(session.id, {}).get("image_detail")
+        )
+        for part in parts:
+            if isinstance(part, AIImagePart):
+                image = self._readable_image(part)
+                if image is None:
+                    continue
+                if detail is not None:
+                    image["detail"] = detail
+                images.append(image)
+        text = "\n".join(p.text if isinstance(p, AITextPart) else "[image]" for p in parts)
+        if not await self._send_function_output(session, call_id, text):
+            return
+        ws = self._connection_of(session)
+        if images and ws is not None:
+            logger.debug(
+                "[OpenAI →] conversation.item.create (%d tool image(s), call=%s)",
+                len(images),
+                call_id,
+            )
+            content = [{"type": "input_text", "text": _TOOL_IMAGES_LABEL}, *images]
+            await ws.send(
+                json.dumps(
+                    {
+                        "type": "conversation.item.create",
+                        "item": {"type": "message", "role": "user", "content": content},
+                    }
+                )
+            )
+        await self._continue_after_function_output(session)
+
+    @staticmethod
+    def _readable_image(part: AIImagePart) -> dict[str, Any] | None:
+        """*part* as an ``input_image`` the API reads, or ``None``: a PNG or
+        JPEG ``data:`` URI only."""
+        if part.url.startswith("data:"):
+            try:
+                media_type, data = image_part_payload(part, provider="openai")
+            except ProviderError:
+                media_type, data = "", b""
+            if media_type in _IMAGE_MIME_TYPES and data:
+                encoded = base64.b64encode(data).decode("ascii")
+                return {"type": "input_image", "image_url": f"data:{media_type};base64,{encoded}"}
+        logger.warning(
+            "OpenAI Realtime reads PNG and JPEG data URIs only: a tool's image (%s) "
+            "reaches the model as its [image] mark",
+            part.mime_type or part.url[:32],
+        )
+        return None
 
     # -- Builders ------------------------------------------------------------
 

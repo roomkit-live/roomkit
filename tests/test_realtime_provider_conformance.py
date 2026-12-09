@@ -35,7 +35,7 @@ from roomkit import ConferenceChannel, ConferenceRealtimeConfig, RoomKit
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
 from roomkit.conference.mock import MockConferenceBackend
 from roomkit.models.enums import HookExecution, HookTrigger
-from roomkit.providers.ai.base import ProviderError
+from roomkit.providers.ai.base import AIImagePart, AITextPart, ProviderError
 from roomkit.providers.ai.tool_calls import MALFORMED_CALL_NUDGE
 from roomkit.providers.anam.config import AnamConfig
 from roomkit.providers.anam.realtime import AnamRealtimeProvider
@@ -50,6 +50,7 @@ from roomkit.providers.personaplex.realtime import PersonaPlexRealtimeProvider
 from roomkit.providers.xai.realtime import XAIRealtimeProvider
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 from tests.conference.test_conference_realtime import ROOM, realtime_kit, until
 from tests.test_openai_live import (
     TOOL,
@@ -460,6 +461,26 @@ def test_supports_tools_says_whether_the_model_calls_tools(
     build: Callable[[], Any], supports: bool
 ) -> None:
     assert build().supports_tools is supports
+
+
+async def test_a_provider_s_default_reads_a_result_s_parts_as_text() -> None:
+    """RFC §12.4: a provider that declares nothing reads no image; handed
+    parts anyway, it submits their text, each image an [image] mark."""
+
+    class _Plain(MockRealtimeProvider):
+        submit_tool_parts = RealtimeVoiceProvider.submit_tool_parts  # the base's default
+
+    provider = _Plain()
+    session = _session()
+    assert provider.supports_tool_result_images is False
+
+    await provider.submit_tool_parts(
+        session,
+        "c1",
+        [AITextPart(text="the screen"), AIImagePart(url="data:image/png;base64,AAAA")],
+    )
+
+    assert provider.tool_results == [(session.id, "c1", "the screen\n[image]")]
 
 
 class _Toolless(MockRealtimeProvider):

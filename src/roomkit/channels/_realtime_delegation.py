@@ -652,6 +652,7 @@ class _BackendDoor:
 
     channel_serves = False
     can_activate = False
+    takes_images = False
 
     async def deliver(self, call: RealtimeToolCall, outcome: ToolOutcome) -> bool:
         return True

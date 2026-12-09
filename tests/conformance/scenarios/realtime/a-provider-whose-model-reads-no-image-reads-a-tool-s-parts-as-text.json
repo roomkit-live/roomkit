@@ -1,0 +1,115 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-provider-whose-model-reads-no-image-reads-a-tool-s-parts-as-text",
+  "title": "A provider whose model reads no image of a tool's result receives a tool's parts as their text through submit_tool_result, one part per line, the image an [image] mark, and ON_TOOL_CALL reads that text",
+  "rules": [
+    "§12.4",
+    "§21.5",
+    "§9.3"
+  ],
+  "requirements": [
+    "RK-12.4-134",
+    "RK-21.5-005"
+  ],
+  "notes": "The scripted provider keeps supports_tool_result_images false, the default.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "look": {
+              "returns_parts": [
+                {
+                  "text": "the screen"
+                },
+                {
+                  "image": "data:image/png;base64,AAAA",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "sync"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "look"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "call_id": "c1",
+              "result": "the screen\n[image]",
+              "parts": {
+                "$absent": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "audit": [
+        {
+          "trigger": "on_tool_call",
+          "room_id": "r1",
+          "tool_call": {
+            "name": "look",
+            "tool_call_id": "c1",
+            "result": "the screen\n[image]",
+            "is_error": false
+          }
+        }
+      ]
+    }
+  }
+}

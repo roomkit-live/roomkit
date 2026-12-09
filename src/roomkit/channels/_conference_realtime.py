@@ -38,6 +38,7 @@ from roomkit.channels._conference_operations import ConferenceResource
 from roomkit.channels._conference_tools import (
     ConferenceToolGate,
     alias_judge,
+    bound_parts,
     bound_result,
     catalogue,
     declared_tools,
@@ -86,7 +87,13 @@ from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.models.tool_call import ToolCallEvent
 from roomkit.tools._human_input_channel import ChannelHumanInput
 from roomkit.tools._outcome import ToolOutcome
-from roomkit.tools.result import GateRefusal, declined_answer, result_text
+from roomkit.tools.result import (
+    GateRefusal,
+    ToolResult,
+    as_tool_result,
+    declined_answer,
+    result_text,
+)
 from roomkit.tools.timeout import answer_within
 from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
 from roomkit.voice.realtime._answer_depth import AnswerDepth
@@ -101,6 +108,7 @@ if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
     from roomkit.models.channel import ChannelBinding
     from roomkit.models.context import RoomContext
+    from roomkit.providers.ai.base import AIImagePart, AITextPart
     from roomkit.tools.context import _ToolLoopContext
     from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
@@ -994,7 +1002,7 @@ class ConferenceRealtime:
     def _tool_framework(self, call: RealtimeToolCall) -> RoomKit | None:
         return self._framework if call.room_id else None
 
-    def _tool_event(self, call: RealtimeToolCall, result: str | None) -> ToolCallEvent:
+    def _tool_event(self, call: RealtimeToolCall, result: ToolResult | None) -> ToolCallEvent:
         return self._tools.event(call, result)
 
     async def _authorize_call(
@@ -1016,7 +1024,9 @@ class ConferenceRealtime:
     ) -> ToolOutcome | None:
         return None  # a conference serves no tool of its own (RFC §21.1)
 
-    async def _answer_call(self, call: RealtimeToolCall, carrying: RoomContext | None) -> str:
+    async def _answer_call(
+        self, call: RealtimeToolCall, carrying: RoomContext | None
+    ) -> ToolResult:
         """The answer of the person's tools, else of the configured handler,
         inside the call's tool call context, at the depth of the answer that
         issued it (RFC §21.4, §8.3)."""
@@ -1033,7 +1043,7 @@ class ConferenceRealtime:
             answered = await answer_within(bound, call.name, serve())
         # A person's answer is what they said: only the host's may be the
         # "not mine" envelope (RFC §21.4).
-        return result_text(answered if asks else declined_answer(answered, call.name))
+        return as_tool_result(answered if asks else declined_answer(answered, call.name))
 
     def _server(
         self, config: ConferenceRealtimeConfig, call: RealtimeToolCall
@@ -1077,6 +1087,11 @@ class ConferenceRealtime:
     def _bound_call_result(self, call: RealtimeToolCall, text: str, *, served: bool = True) -> str:
         return bound_result(text, call.name)
 
+    def _bound_call_parts(
+        self, call: RealtimeToolCall, parts: list[AITextPart | AIImagePart]
+    ) -> list[AITextPart | AIImagePart]:
+        return bound_parts(parts, call.name)
+
     async def _submit_tool_result(
         self, config: ConferenceRealtimeConfig, call: RealtimeToolCall, outcome: ToolOutcome
     ) -> bool:
@@ -1091,13 +1106,18 @@ class ConferenceRealtime:
             with self._operations.use(
                 ConferenceResource.REALTIME, what=f"tool result for room {call.room_id}"
             ):
-                await submit_tool_outcome(
-                    config.provider,
-                    call.session,
-                    call.call_id,
-                    result_text(outcome.result),
-                    failed=outcome.failed,
-                )
+                result = outcome.result
+                if isinstance(result, list) and not outcome.failed:
+                    # Parts only reach here for a provider that reads images.
+                    await config.provider.submit_tool_parts(call.session, call.call_id, result)
+                else:
+                    await submit_tool_outcome(
+                        config.provider,
+                        call.session,
+                        call.call_id,
+                        result_text(result),
+                        failed=outcome.failed,
+                    )
         except Exception:
             if room is not None:
                 room.stop_awaiting(call.session)
@@ -1262,6 +1282,10 @@ class _ConferenceDoor:
     def __init__(self, realtime: ConferenceRealtime, config: ConferenceRealtimeConfig) -> None:
         self._realtime = realtime
         self._config = config
+
+    @property
+    def takes_images(self) -> bool:
+        return self._config.provider.supports_tool_result_images
 
     async def deliver(self, call: RealtimeToolCall, outcome: ToolOutcome) -> bool:
         return await self._realtime._submit_tool_result(self._config, call, outcome)

@@ -14,6 +14,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 import pytest
 
 from roomkit import content_logging_enabled, set_content_logging
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from tests.private_module import load_private_copy
 
@@ -723,6 +724,103 @@ class TestOpenAIRealtimeProvider:
 
         second_msg = json.loads(ws.send.call_args_list[1][0][0])
         assert second_msg["type"] == "response.create"
+
+    async def _issue_call(self, provider, session, call_id: str) -> None:
+        await provider._handle_server_event(
+            session,
+            {
+                "type": "response.output_item.done",
+                "item": {
+                    "type": "function_call",
+                    "call_id": call_id,
+                    "name": "look",
+                    "arguments": "{}",
+                    "status": "completed",
+                },
+            },
+        )
+        await provider._handle_server_event(
+            session, {"type": "response.done", "response": {"status": "completed", "usage": {}}}
+        )
+
+    async def test_a_result_s_images_follow_its_output_before_the_response(self):
+        """A function output takes a string only: the text goes there, its
+        images in a user message after it, and only then the response, so the
+        model answers with the images in front of it (RFC §12.4)."""
+        mod = _load_provider()
+        provider, ws, session = _make_connected_provider(mod)
+        assert provider.supports_tool_result_images
+        await self._issue_call(provider, session, "call-1")
+        ws.send.reset_mock()
+
+        png = base64.b64encode(b"\x89PNG...").decode("ascii")
+        await provider.submit_tool_parts(
+            session,
+            "call-1",
+            [
+                AITextPart(text="the screen"),
+                AIImagePart(url=f"data:image/png;base64,{png}", mime_type="image/png"),
+            ],
+        )
+
+        sent = [json.loads(c[0][0]) for c in ws.send.call_args_list]
+        assert [m["type"] for m in sent] == [
+            "conversation.item.create",
+            "conversation.item.create",
+            "response.create",
+        ]
+        assert sent[0]["item"] == {
+            "type": "function_call_output",
+            "call_id": "call-1",
+            "output": "the screen\n[image]",
+        }
+        message = sent[1]["item"]
+        assert (message["type"], message["role"]) == ("message", "user")
+        assert message["content"][1:] == [
+            {"type": "input_image", "image_url": f"data:image/png;base64,{png}"}
+        ]
+
+    async def test_an_image_the_api_cannot_read_stays_its_mark(self, caplog):
+        """PNG and JPEG data URIs only: anything else is left as the mark the
+        output already holds, rather than a message the API refuses."""
+        mod = _load_provider()
+        provider, ws, session = _make_connected_provider(mod)
+        await self._issue_call(provider, session, "call-1")
+        ws.send.reset_mock()
+
+        with caplog.at_level("WARNING"):
+            await provider.submit_tool_parts(
+                session,
+                "call-1",
+                [
+                    AITextPart(text="the screen"),
+                    AIImagePart(url="https://example.com/a.webp", mime_type="image/webp"),
+                ],
+            )
+
+        sent = [json.loads(c[0][0]) for c in ws.send.call_args_list]
+        assert [m["type"] for m in sent] == ["conversation.item.create", "response.create"]
+        assert sent[0]["item"]["output"] == "the screen\n[image]"
+        assert "[image] mark" in caplog.text
+
+    async def test_parts_for_a_call_never_issued_send_nothing(self):
+        mod = _load_provider()
+        provider, ws, session = _make_connected_provider(mod)
+
+        await provider.submit_tool_parts(
+            session, "nobody", [AIImagePart(url="data:image/png;base64,AAAA")]
+        )
+
+        ws.send.assert_not_awaited()
+
+    @pytest.mark.parametrize(
+        ("model", "reads"),
+        [("gpt-realtime-2.1", True), ("gpt-realtime-2.1-mini", True), ("gpt-realtime-1.5", False)],
+    )
+    def test_only_a_model_that_reads_images_takes_a_result_s(self, model: str, reads: bool):
+        mod = _load_provider()
+        provider = mod.OpenAIRealtimeProvider(api_key="sk-test", model=model)
+        assert provider.supports_tool_result_images is reads
 
     async def test_a_result_for_a_call_never_issued_is_dropped(self):
         """Nothing goes out for an id the provider never issued or already

@@ -13,6 +13,8 @@ import logging
 from collections.abc import Callable, Coroutine
 from typing import Any
 
+from roomkit.providers.ai.base import AIImagePart, AITextPart, ProviderError
+from roomkit.providers.ai.image_parts import image_part_payload
 from roomkit.providers.gemini.realtime_config import enum_value, genai_types, warn_unsupported
 from roomkit.providers.gemini.realtime_models import live_model_profile
 from roomkit.providers.gemini.realtime_state import _GeminiSessionState
@@ -52,13 +54,51 @@ class GeminiLiveToolsMixin(RealtimeVoiceProvider):
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
         await self._submit_function_response(session, call_id, result, is_error=False)
 
+    @property
+    def supports_tool_result_images(self) -> bool:
+        """The models whose ``FunctionResponse`` carries images in its parts
+        (the 3.8 family, ``live_model_profile``)."""
+        return live_model_profile(self._model).tool_result_images
+
+    async def submit_tool_parts(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> None:
+        """A result of text and images: the text as the response, each image
+        a ``FunctionResponsePart`` of it (RFC §12.4).
+
+        Only a ``data:`` URI's bytes go: an image at another address stays an
+        ``[image]`` mark in the text, and is logged, rather than risk a session
+        the API closes on a reference it refuses.
+        """
+        types = genai_types()
+        texts: list[str] = []
+        images: list[Any] = []
+        for part in parts:
+            if isinstance(part, AITextPart):
+                texts.append(part.text)
+                continue
+            blob = _function_response_image(types, part)
+            if blob is None:
+                texts.append("[image]")
+            else:
+                images.append(blob)
+        await self._submit_function_response(
+            session, call_id, "\n".join(texts), is_error=False, images=images
+        )
+
     async def submit_tool_error(self, session: VoiceSession, call_id: str, result: str) -> None:
         """A failed call's result under the ``error`` key, Gemini's failure
         flag, as Gemini text sends it (RFC §12.4)."""
         await self._submit_function_response(session, call_id, result, is_error=True)
 
     async def _submit_function_response(
-        self, session: VoiceSession, call_id: str, result: str, *, is_error: bool
+        self,
+        session: VoiceSession,
+        call_id: str,
+        result: str,
+        *,
+        is_error: bool,
+        images: list[Any] | None = None,
     ) -> None:
         """Answer *call_id* with *result*, releasing the call as it goes."""
         types = genai_types()
@@ -110,6 +150,8 @@ class GeminiLiveToolsMixin(RealtimeVoiceProvider):
         }
         if scheduling is not None and not was_blocking:
             response_kwargs["scheduling"] = scheduling
+        if images:
+            response_kwargs["parts"] = images
 
         await state.live_session.send_tool_response(
             function_responses=[types.FunctionResponse(**response_kwargs)],
@@ -304,3 +346,23 @@ class GeminiLiveToolsMixin(RealtimeVoiceProvider):
         await self._abandon_open_tool_calls(session, ids)
         if not state.blocking_call_ids:
             await self._flush_queued_injections(state)
+
+
+def _function_response_image(types: Any, part: AIImagePart) -> Any | None:
+    """*part* as a ``FunctionResponsePart`` of its bytes, or ``None`` for an
+    image that is not a readable ``data:`` URI."""
+    if part.url.startswith("data:"):
+        try:
+            media_type, data = image_part_payload(part, provider="gemini")
+        except ProviderError:
+            media_type, data = "", b""
+        if data:
+            return types.FunctionResponsePart(
+                inline_data=types.FunctionResponseBlob(mime_type=media_type, data=data)
+            )
+    logger.warning(
+        "Gemini Live takes a tool's images as data URIs only: one (%s) reaches the "
+        "model as its [image] mark",
+        part.mime_type or part.url[:32],
+    )
+    return None

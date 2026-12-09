@@ -16,6 +16,7 @@ import logging
 from collections.abc import Callable
 from typing import Any, ClassVar
 
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.ai.tool_calls import realtime_call_arguments
 from roomkit.providers.openai.live_config import (
     _LOG_TAG,
@@ -219,6 +220,26 @@ class OpenAILiveHostedDelegationMixin(RealtimeVoiceProvider):
             )
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
+        await self._submit_function_output(session, call_id, result)
+
+    async def submit_tool_parts(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> None:
+        """A result of text and images as the backend's function output: the
+        Responses API takes ``input_text`` and ``input_image`` parts there, a
+        data URL or an HTTPS URL each (RFC §12.4; verified against the live
+        API with gpt-6.1-terra, 2026-12-09)."""
+        output = [
+            {"type": "input_text", "text": part.text}
+            if isinstance(part, AITextPart)
+            else {"type": "input_image", "image_url": part.url}
+            for part in parts
+        ]
+        await self._submit_function_output(session, call_id, output)
+
+    async def _submit_function_output(
+        self, session: VoiceSession, call_id: str, output: str | list[dict[str, str]]
+    ) -> None:
         state = self._state_of(session)
         if state is None:
             # Its calls, if any, are a newer session's under the id (RMK-2521).
@@ -245,7 +266,7 @@ class OpenAILiveHostedDelegationMixin(RealtimeVoiceProvider):
             json.dumps(
                 {
                     "type": EVT_RESPONSE_ITEM_CREATE,
-                    "item": {"type": "function_call_output", "call_id": call_id, "output": result},
+                    "item": {"type": "function_call_output", "call_id": call_id, "output": output},
                 }
             )
         )

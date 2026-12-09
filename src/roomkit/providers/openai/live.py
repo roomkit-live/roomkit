@@ -199,6 +199,13 @@ class OpenAILiveProvider(
         return isinstance(self._delegation, IntegratorReasoning)
 
     @property
+    def supports_tool_result_images(self) -> bool:
+        """In hosted mode, the backend model reads the images of a tool's
+        result (:meth:`submit_tool_parts`); the live model takes none, and an
+        integrator's backend reads its results through its own channel."""
+        return isinstance(self._delegation, HostedReasoning)
+
+    @property
     def delegation(self) -> HostedReasoning | IntegratorReasoning:
         """The delegation mode this provider opens its sessions with."""
         return self._delegation

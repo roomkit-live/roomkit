@@ -615,7 +615,7 @@ def result_content(result: Any) -> Any:
     return _parts_of(result) if isinstance(result, list) else result
 
 
-def _returned_parts(parts: list[Mapping[str, Any]]) -> list[AITextPart | AIImagePart]:
+def returned_parts(parts: list[Mapping[str, Any]]) -> list[AITextPart | AIImagePart]:
     """The parts a tool that ``returns_parts`` answers, in order."""
     return [
         AITextPart(text=part["text"])
@@ -699,7 +699,7 @@ def _tool_handler(tools: list[Mapping[str, Any]], gates: Gates, kit: RoomKit | N
             names = current_tool_allowed_names()
             return None if names is None else sorted(names)
         if "returns_parts" in tool:
-            return _returned_parts(tool["returns_parts"])
+            return returned_parts(tool["returns_parts"])
         _raise_as_scripted(tool)
         if "fails" in tool:
             raise ToolFailedError(tool["fails"])

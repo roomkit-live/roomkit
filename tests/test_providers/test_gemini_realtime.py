@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import base64
 import contextlib
 import logging
 import sys
@@ -12,6 +13,7 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from tests.private_module import load_private_copy
 
@@ -1257,6 +1259,73 @@ class TestGeminiLiveProvider:
 
         sent = mock_live_session.send_tool_response.await_args.kwargs["function_responses"][0]
         assert sent.scheduling is None
+
+    async def test_a_result_s_images_go_as_parts_of_its_response(self):
+        """The 3.8 models read a FunctionResponse's image parts: the text is
+        the response, each image an inline blob of it (RFC §12.4; verified
+        live, 2026-12-09)."""
+        mod = _load_provider()
+        provider = mod.GeminiLiveProvider(api_key="test-key", model="gemini-3.8-live")
+        assert provider.supports_tool_result_images
+        session = _make_session()
+        mock_live_session = _make_mock_live_session()
+        state = mod._GeminiSessionState(session=session, live_session=mock_live_session)
+        provider._sessions[session.id] = state
+        await _issue_calls(provider, session, ("look", "call-1"))
+
+        await provider.submit_tool_parts(
+            session,
+            "call-1",
+            [
+                AITextPart(text="the screen"),
+                AIImagePart(url="data:image/png;base64,iVBORw0K", mime_type="image/png"),
+            ],
+        )
+
+        sent = mock_live_session.send_tool_response.await_args.kwargs["function_responses"][0]
+        assert sent.response == {"result": "the screen"}
+        [image] = sent.parts
+        assert image.inline_data.mime_type == "image/png"
+        assert image.inline_data.data == base64.b64decode("iVBORw0K")
+
+    async def test_an_image_at_an_address_stays_its_mark(self, caplog):
+        """Only a data URI's bytes go: a reference the API might refuse would
+        close the session."""
+        mod = _load_provider()
+        provider = mod.GeminiLiveProvider(api_key="test-key", model="gemini-3.8-live")
+        session = _make_session()
+        mock_live_session = _make_mock_live_session()
+        state = mod._GeminiSessionState(session=session, live_session=mock_live_session)
+        provider._sessions[session.id] = state
+        await _issue_calls(provider, session, ("look", "call-1"))
+
+        with caplog.at_level("WARNING"):
+            await provider.submit_tool_parts(
+                session,
+                "call-1",
+                [
+                    AITextPart(text="the screen"),
+                    AIImagePart(url="https://example.com/a.png", mime_type="image/png"),
+                ],
+            )
+
+        sent = mock_live_session.send_tool_response.await_args.kwargs["function_responses"][0]
+        assert sent.response == {"result": "the screen\n[image]"}
+        assert not sent.parts
+        assert "[image] mark" in caplog.text
+
+    @pytest.mark.parametrize(
+        ("model", "reads"),
+        [
+            ("gemini-3.8-live", True),
+            ("gemini-3.8-live-extended-thinking", True),
+            ("gemini-2.5-flash-native-audio-preview-12-2025", False),
+        ],
+    )
+    def test_only_a_model_that_reads_a_response_s_images_takes_them(self, model: str, reads: bool):
+        mod = _load_provider()
+        provider = mod.GeminiLiveProvider(api_key="test-key", model=model)
+        assert provider.supports_tool_result_images is reads
 
     async def test_a_model_that_refuses_scheduling_never_receives_it(self, caplog):
         """Verified live: extended-thinking closes the session over this field."""

@@ -1,0 +1,157 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-tool-s-parts-reach-a-provider-that-reads-images-bounded-in-their-text-alone",
+  "title": "A tool's parts reach a provider whose model reads images with their text bounded and their image kept in place, while ON_TOOL_CALL reads the whole result first",
+  "rules": [
+    "§12.4",
+    "§21.5",
+    "§9.3"
+  ],
+  "requirements": [
+    "RK-12.4-134",
+    "RK-21.5-004",
+    "RK-21.5-006"
+  ],
+  "notes": "The channel bounds results at 100 characters (tool_result_max_length). The text part is longer: the provider's copy keeps its start and loses its end, the image follows it unchanged, and the hook, which runs before the bound, read the whole text.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tool_result_images": true,
+          "tool_result_max_length": 100,
+          "tools": {
+            "look": {
+              "returns_parts": [
+                {
+                  "text": "found: detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail END-OF-RESULT"
+                },
+                {
+                  "image": "data:image/png;base64,AAAA",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "sync"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "look"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "call_id": "c1",
+              "parts": [
+                {
+                  "text": {
+                    "$lacks": "END-OF-RESULT"
+                  }
+                },
+                {
+                  "image": "data:image/png;base64,AAAA",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "call_id": "c1",
+              "parts": [
+                {
+                  "text": {
+                    "$starts_with": "found: detail"
+                  }
+                },
+                {
+                  "image": "data:image/png;base64,AAAA",
+                  "mime_type": "image/png"
+                }
+              ]
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "audit": [
+        {
+          "trigger": "on_tool_call",
+          "room_id": "r1",
+          "tool_call": {
+            "name": "look",
+            "tool_call_id": "c1",
+            "result": [
+              {
+                "text": "found: detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail detail END-OF-RESULT"
+              },
+              {
+                "image": "data:image/png;base64,AAAA",
+                "mime_type": "image/png"
+              }
+            ],
+            "is_error": false
+          }
+        }
+      ]
+    }
+  }
+}

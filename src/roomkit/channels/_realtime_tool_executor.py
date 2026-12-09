@@ -27,8 +27,10 @@ from roomkit.tools._outcome import OutcomeKind, ToolOutcome, read_outcome
 from roomkit.tools.context import ToolCallContext, _installed, _ToolLoopContext
 from roomkit.tools.result import (
     GateRefusal,
+    ToolResult,
     cancelled_tool_error,
     failure_detail,
+    holds_image,
     read_tool_call_verdict,
     result_text,
     tool_failure,
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
     from roomkit.models.context import RoomContext
     from roomkit.models.room import Room
     from roomkit.models.tool_call import ToolCallEvent
+    from roomkit.providers.ai.base import AIImagePart, AITextPart
     from roomkit.voice.base import VoiceSession
     from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
@@ -69,6 +72,13 @@ class ToolCallDoor(Protocol):
     so a skill's refusal tells it to (RFC §21.1): the realtime model can; a
     reasoning backend cannot."""
 
+    @property
+    def takes_images(self) -> bool:
+        """Whether whoever reads the result reads its images (RFC §12.4): the
+        provider's model when the provider says so; a recovered call's
+        injected text and a reasoning backend do not."""
+        ...
+
     async def deliver(self, call: RealtimeToolCall, outcome: ToolOutcome) -> bool:
         """Hand *outcome* to whoever waits for it; whether it reached them."""
         ...
@@ -85,7 +95,7 @@ class ToolCallHost(Protocol):
         or without a room."""
         ...
 
-    def _tool_event(self, call: RealtimeToolCall, result: str | None) -> ToolCallEvent:
+    def _tool_event(self, call: RealtimeToolCall, result: ToolResult | None) -> ToolCallEvent:
         """The ON_TOOL_CALL event of *call*, carrying *result*."""
         ...
 
@@ -107,8 +117,11 @@ class ToolCallHost(Protocol):
         when *call* names none."""
         ...
 
-    async def _answer_call(self, call: RealtimeToolCall, carrying: RoomContext | None) -> str:
-        """The answer to *call*, as text, inside its tool call context.
+    async def _answer_call(
+        self, call: RealtimeToolCall, carrying: RoomContext | None
+    ) -> ToolResult:
+        """The answer to *call*, text or content parts, inside its tool call
+        context.
 
         Raises :class:`UnservedToolCallError` when nothing serves the call,
         :class:`ToolRefusedError` when its handler refuses it and
@@ -120,6 +133,13 @@ class ToolCallHost(Protocol):
         """*text* within the bound on what the model reads (RFC §21.5);
         *served* when it is the call's own answer, not a refusal or a hook's
         replacement."""
+        ...
+
+    def _bound_call_parts(
+        self, call: RealtimeToolCall, parts: list[AITextPart | AIImagePart]
+    ) -> list[AITextPart | AIImagePart]:
+        """*parts* within the same bound, their text bounded and their images
+        kept in place (RFC §21.5)."""
         ...
 
 
@@ -212,7 +232,7 @@ async def _decide(host: ToolCallHost, call: RealtimeToolCall, door: ToolCallDoor
         served = await host._serve_channel_tool(call, door, carrying)
         if served is not None:
             return served
-    return await serve_tool_call(host, call, carrying)
+    return await serve_tool_call(host, call, carrying, images=door.takes_images)
 
 
 async def serve_tool_call(
@@ -220,13 +240,23 @@ async def serve_tool_call(
     call: RealtimeToolCall,
     carrying: RoomContext | None,
     answer_with: Callable[[], Awaitable[str]] | None = None,
+    *,
+    images: bool = False,
 ) -> ToolOutcome:
     """The answer to a gated *call*, as ON_TOOL_CALL leaves it: the host's
-    handler's, or *answer_with*'s for one of the channel's own tools."""
+    handler's, or *answer_with*'s for one of the channel's own tools.
+
+    An answer that holds an image stays content parts when the reader takes
+    *images*, which the hooks then read; otherwise it is its text, each
+    image an ``[image]`` mark, for the hooks and the model alike (RFC §12.4,
+    §21.5).
+    """
     try:
-        answer = await (
+        answer: ToolResult = await (
             answer_with() if answer_with is not None else host._answer_call(call, carrying)
         )
+        if not (images and holds_image(answer)):
+            answer = result_text(answer)
     except UnservedToolCallError:
         # Nothing served it: the hooks may still (RFC §21.4).
         outcome = ToolOutcome(OutcomeKind.UNSERVED, unserved_tool_error(call.name))
@@ -263,7 +293,7 @@ async def judge_tool_call(
     framework = host._tool_framework(call)
     verdict: ToolCallVerdict | None = None
     if framework is not None:
-        event = host._tool_event(call, None if served is None else str(served))
+        event = host._tool_event(call, served)
         if served is not None:
             # The handler's structured copy, which the SYNC chain may replace
             # or clear and the observers then receive (RFC §9.3).
@@ -293,9 +323,14 @@ async def finish_tool_call(
     The delivery precedes the report: the provider holds a turn open on the
     result, and an observer must not stand in front of it.
     """
-    text = result_text(outcome.result)
     served = outcome.kind is OutcomeKind.SERVED
-    bounded = replace(outcome, result=host._bound_call_result(call, text, served=served))
+    result = outcome.result
+    if door.takes_images and isinstance(result, list) and holds_image(result):
+        # Its text bounded, its images kept in place (RFC §12.4, §21.5).
+        bounded = replace(outcome, result=host._bound_call_parts(call, result))
+    else:
+        text = result_text(result)
+        bounded = replace(outcome, result=host._bound_call_result(call, text, served=served))
     if outcome.failed:
         # Reported after it goes out: an ending that cuts in between still
         # owes the observers this outcome.

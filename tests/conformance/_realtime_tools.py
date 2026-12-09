@@ -59,6 +59,7 @@ REALTIME = {
 REALTIME_TOOL = {
     "gate",
     "result",
+    "returns_parts",
     "reconnect",
     "parameters",
     "fails",

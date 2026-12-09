@@ -80,6 +80,40 @@ def result_text(raw: Any) -> str:
     return "\n".join(p.text if isinstance(p, AITextPart) else "[image]" for p in value)
 
 
+def holds_image(result: ToolResult) -> bool:
+    """Whether *result*, as :func:`as_tool_result` reads it, holds an image."""
+    return isinstance(result, list) and any(isinstance(p, AIImagePart) for p in result)
+
+
+def bounded_parts(
+    parts: list[AITextPart | AIImagePart], limit: int, name: str
+) -> list[AITextPart | AIImagePart]:
+    """*parts* with their text within *limit* characters and their images kept
+    in place (RFC §21.5), for a model that reads a tool's images whole.
+
+    Each text is kept while it fits; the one past the bound is cut as
+    :func:`bounded_result` cuts a text, and the texts after it are left out.
+    A cut is logged once, naming the tool.
+    """
+    left = limit
+    cut = False
+    kept: list[AITextPart | AIImagePart] = []
+    for part in parts:
+        if isinstance(part, AIImagePart):
+            kept.append(part)
+        elif len(part.text) <= left:
+            left -= len(part.text)
+            kept.append(part)
+        else:
+            cut = True
+            if left > 0:
+                kept.append(AITextPart(text=cut_result(part.text, left)))
+                left = 0
+    if cut:
+        logger.warning("Tool result for %s truncated to %d chars, its images kept", name, limit)
+    return kept
+
+
 def tool_call_verdict(hook_result: Any, event: ToolCallEvent) -> ToolCallVerdict:
     """ON_TOOL_CALL's SYNC chain on *event*, as the verdict the channel applies.
 

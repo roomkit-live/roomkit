@@ -571,3 +571,45 @@ def test_content_parts_given_as_mappings_stay_content_parts() -> None:
 
 def test_a_list_of_plain_mappings_is_json() -> None:
     assert as_tool_result([{"id": 1}]) == '[{"id": 1}]'
+
+
+class TestResultParts:
+    """A result of text and images, for a model that reads them (RFC §21.5)."""
+
+    IMAGE = AIImagePart(url="data:image/png;base64,AAAA", mime_type="image/png")
+
+    def test_holds_image_tells_a_result_with_an_image(self) -> None:
+        from roomkit.tools.result import holds_image
+
+        assert holds_image([AITextPart(text="a"), self.IMAGE])
+        assert not holds_image([AITextPart(text="a")])
+        assert not holds_image("text")
+
+    def test_parts_within_the_bound_are_kept_whole(self) -> None:
+        from roomkit.tools.result import bounded_parts
+
+        parts = [AITextPart(text="short"), self.IMAGE, AITextPart(text="tail")]
+        assert bounded_parts(parts, 100, "look") == parts
+
+    def test_the_text_past_the_bound_is_cut_and_the_images_kept_in_place(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        from roomkit.tools.result import bounded_parts
+
+        parts = [
+            AITextPart(text="x" * 60),
+            self.IMAGE,
+            AITextPart(text="y" * 100),
+            self.IMAGE,
+            AITextPart(text="dropped"),
+        ]
+        with caplog.at_level("WARNING"):
+            kept = bounded_parts(parts, 100, "look")
+
+        assert kept[0] == parts[0]
+        assert kept[1] == self.IMAGE
+        assert isinstance(kept[2], AITextPart)
+        assert len(kept[2].text) == 40
+        assert kept[3:] == [self.IMAGE]
+        assert sum(len(p.text) for p in kept if isinstance(p, AITextPart)) <= 100
+        assert caplog.text.count("truncated") == 1

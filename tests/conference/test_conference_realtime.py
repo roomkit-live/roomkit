@@ -32,6 +32,7 @@ from roomkit.models.enums import ChannelType, HookExecution, HookTrigger
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.models.hook import HookResult
 from roomkit.models.tool_call import ToolCallEvent
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.tools.policy import ToolPolicy
 from roomkit.voice.base import VoiceSessionState
 from roomkit.voice.realtime.mock import MockRealtimeProvider
@@ -404,6 +405,39 @@ class TestToolCalls:
 
         assert seen == [(ROOM, "get_weather", {"city": "QC"})]
         assert provider.tool_results == [(session.id, "call-1", '{"weather": "sunny"}')]
+
+    @pytest.mark.parametrize("reads_images", [True, False])
+    async def test_a_result_s_images_reach_a_provider_that_reads_them(
+        self, reads_images: bool
+    ) -> None:
+        """The conference's model reads the image, or its [image] mark,
+        exactly as a realtime channel's does (RFC §12.4)."""
+        image = AIImagePart(url="data:image/png;base64,AAAA", mime_type="image/png")
+
+        async def handler(room_id: str, name: str, arguments: dict) -> list:  # type: ignore[type-arg]
+            return [AITextPart(text="the screen"), image]
+
+        provider = MockRealtimeProvider(tool_result_images=reads_images)
+        _, channel, _, _ = await realtime_kit(
+            provider=provider,
+            config=ConferenceRealtimeConfig(
+                provider=provider, tools=[{"name": "look"}], tool_handler=handler
+            ),
+        )
+        session = await channel._realtime.ensure_session(ROOM)
+        assert session is not None
+
+        await provider.simulate_tool_call(session, "call-1", "look", {})
+        await until(lambda: bool(provider.tool_results or provider.tool_parts))
+
+        if reads_images:
+            assert provider.tool_parts == [
+                (session.id, "call-1", [AITextPart(text="the screen"), image])
+            ]
+            assert provider.tool_results == []
+        else:
+            assert provider.tool_results == [(session.id, "call-1", "the screen\n[image]")]
+            assert provider.tool_parts == []
 
     async def test_a_failing_handler_submits_an_error_result(self) -> None:
         async def handler(room_id: str, name: str, arguments: dict) -> str:  # type: ignore[type-arg]

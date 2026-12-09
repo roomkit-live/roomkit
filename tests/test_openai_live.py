@@ -24,6 +24,7 @@ from roomkit.channels._realtime_host_hooks import broadcast_text
 from roomkit.channels._realtime_tool_recovery import recovered_result_text
 from roomkit.models.context import RoomContext
 from roomkit.models.room import Room
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.openai import live, live_append, live_events
 from roomkit.providers.openai.live import (
     HostedReasoning,
@@ -635,6 +636,51 @@ class TestDelegation:
         assert (backend["cached_tokens"], backend["reasoning_tokens"]) == (100, 10)
         assert "input_tokens" not in session._last_usage  # never the live model's
         assert billed[-1]["backend"] == backend  # and the host is told, not polled
+
+    async def test_a_result_s_images_reach_the_backend_in_its_output(
+        self, session: VoiceSession
+    ) -> None:
+        """The backend reads images in a function output: each part goes as
+        ``input_text`` or ``input_image``, in order, and the response resumes
+        once the last call is answered (RFC §12.4)."""
+        provider = _provider(delegation=HostedReasoning(model="gpt-5.6-terra"))
+        assert provider.supports_tool_result_images
+        ws, _ = await _connect(provider, session, tools=[TOOL])
+        ws.push(_response_event({"type": "response.created"}))
+        ws.push(_function_call("call_1", "get_weather", "{}"))
+        ws.push(_response_event({"type": "response.completed", "response": {}}))
+        await _settle()
+
+        await provider.submit_tool_parts(
+            session,
+            "call_1",
+            [
+                AITextPart(text="the screen"),
+                AIImagePart(url="data:image/png;base64,AAAA", mime_type="image/png"),
+            ],
+        )
+
+        assert ws.of_type("response.item.create")[-1]["item"] == {
+            "type": "function_call_output",
+            "call_id": "call_1",
+            "output": [
+                {"type": "input_text", "text": "the screen"},
+                {"type": "input_image", "image_url": "data:image/png;base64,AAAA"},
+            ],
+        }
+        assert len(ws.of_type("response.create")) == 1
+
+    async def test_parts_for_a_call_never_issued_send_nothing(self, session: VoiceSession) -> None:
+        provider = _provider(delegation=HostedReasoning(model="gpt-5.6-terra"))
+        ws, _ = await _connect(provider, session, tools=[TOOL])
+
+        await provider.submit_tool_parts(session, "nobody", [AITextPart(text="late")])
+
+        assert ws.of_type("response.item.create") == []
+
+    def test_an_integrator_s_backend_reads_no_image_through_the_provider(self) -> None:
+        """The integrator's own model reads its results through its own channel."""
+        assert not _provider(delegation=IntegratorReasoning()).supports_tool_result_images
 
     async def test_results_before_completion_wait_for_it(self, session: VoiceSession) -> None:
         provider = _provider(delegation=HostedReasoning(model="gpt-5.6-terra"))

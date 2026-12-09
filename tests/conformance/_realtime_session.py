@@ -10,10 +10,12 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit import RealtimeAudioVideoChannel, RoomKit, UnservedToolCallError
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.tools import compose_tool_handlers
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.reasoning import ReasoningBackend, ReasoningOutput, ReasoningRequest
+from tests.conformance._agent import result_content, returned_parts
 from tests.conformance._capture import CAPTURE_SINCE
 from tests.conformance._conference_model import MODEL_CALLS
 from tests.conformance._handler_scripts import act as script_act
@@ -69,6 +71,9 @@ class _Provider(IOProvider):
         # Per declaration, the tools it declares that name nothing.
         self.nameless: list[list[dict[str, Any]]] = []
         self.reconfigures: list[dict[str, Any]] = []
+        # Each result the provider received, in order: its text, or the parts
+        # submit_tool_parts was handed (README, ``results``).
+        self.answers: list[dict[str, Any]] = []
 
     def _declare(self, tools: Any) -> None:
         self.declared.append(declared_names(tools))
@@ -113,6 +118,14 @@ class _Provider(IOProvider):
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
         self.outstanding.discard(call_id)
         await super().submit_tool_result(session, call_id, result)
+        self.answers.append({"call_id": call_id, "result": result})
+
+    async def submit_tool_parts(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> None:
+        self.outstanding.discard(call_id)
+        await super().submit_tool_parts(session, call_id, parts)
+        self.answers.append({"call_id": call_id, "parts": result_content(parts)})
 
     async def reconfigure(self, session: VoiceSession, **kwargs: Any) -> None:
         self.reconfigures.append(configuration(session, kwargs))
@@ -320,6 +333,9 @@ class ScriptedRealtimeSession:
             self.handlers.append({"name": name, "outcome": "raised"})
             raise RuntimeError(tool["fails"])
         self.handlers.append({"name": name, "outcome": "returned"})
+        if "returns_parts" in tool:
+            # A text and its images (README, a tool's ``returns_parts``).
+            return returned_parts(tool["returns_parts"])
         return tool["result"]
 
     def state(self) -> str | None:
@@ -337,9 +353,7 @@ class ScriptedRealtimeSession:
             "state": self.state(),
             "end_reason": self.end_reason(),
             "injections": list(self.provider.injections),
-            "results": [
-                {"call_id": key, "result": result} for _, key, result in self.provider.tool_results
-            ],
+            "results": list(self.provider.answers),
             "handlers": list(self.handlers),
             "declared": list(self.provider.declared),
             "declared_nameless": list(self.provider.nameless),

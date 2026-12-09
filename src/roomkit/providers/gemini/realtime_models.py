@@ -113,6 +113,10 @@ class LiveModelProfile:
     default_tool_behavior: str
     """``Behavior`` value put on a declaration the caller left unqualified."""
 
+    tool_result_images: bool
+    """A ``FunctionResponse`` may carry images in its ``parts``, which the
+    model reads with the result (RFC §12.4). False where it is unverified."""
+
 
 PRE_38_PROFILE = LiveModelProfile(
     affective_dialog=True,
@@ -124,6 +128,7 @@ PRE_38_PROFILE = LiveModelProfile(
     response_scheduling=False,
     blocking_tools=True,
     default_tool_behavior="BLOCKING",
+    tool_result_images=False,
 )
 """Everything before the 3.8 family, and any id this module does not know."""
 
@@ -138,6 +143,9 @@ LIVE_38_PROFILE = LiveModelProfile(
     response_scheduling=True,
     blocking_tools=True,
     default_tool_behavior="NON_BLOCKING",
+    # Verified 2026-12-09 against the live API: the model read the text of an
+    # image a FunctionResponse carried in its parts.
+    tool_result_images=True,
 )
 """``gemini-3.8-live``: no thinking config at all, blocking still tolerated."""
 
@@ -155,6 +163,7 @@ LIVE_38_THINKING_PROFILE = LiveModelProfile(
     response_scheduling=False,
     blocking_tools=False,
     default_tool_behavior="NON_BLOCKING",
+    tool_result_images=True,
 )
 """``gemini-3.8-live-extended-thinking``: a level instead of a budget, required
 rather than optional, and a hard error on a blocking tool."""

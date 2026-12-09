@@ -1,0 +1,161 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-provider-whose-model-reads-images-receives-a-tool-s-parts-intact",
+  "title": "A provider whose model reads the images of a tool's result receives a tool's text and image as parts, in order, through submit_tool_parts, and ON_TOOL_CALL reads the same parts; a result without an image still goes through submit_tool_result",
+  "rules": [
+    "§12.4",
+    "§21.4",
+    "§9.3"
+  ],
+  "requirements": [
+    "RK-12.4-134",
+    "RK-21.4-002"
+  ],
+  "notes": "The scripted provider declares supports_tool_result_images (tool_result_images). look answers a text and an image, clock a text alone: the provider receives look's parts as submit_tool_parts was handed them and clock's text through submit_tool_result.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tool_result_images": true,
+          "tools": {
+            "look": {
+              "returns_parts": [
+                {
+                  "text": "the screen"
+                },
+                {
+                  "image": "data:image/png;base64,AAAA",
+                  "mime_type": "image/png"
+                }
+              ]
+            },
+            "clock": {
+              "result": "noon"
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "audit",
+        "trigger": "on_tool_call",
+        "execution": "sync"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c1",
+      "name": "look"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "c2",
+      "name": "clock"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "results": [
+            {
+              "call_id": "c1",
+              "parts": [
+                {
+                  "text": "the screen"
+                },
+                {
+                  "image": "data:image/png;base64,AAAA",
+                  "mime_type": "image/png"
+                }
+              ],
+              "result": {
+                "$absent": true
+              }
+            },
+            {
+              "call_id": "c2",
+              "result": "noon",
+              "parts": {
+                "$absent": true
+              }
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "audit": [
+        {
+          "trigger": "on_tool_call",
+          "room_id": "r1",
+          "tool_call": {
+            "name": "look",
+            "tool_call_id": "c1",
+            "result": [
+              {
+                "text": "the screen"
+              },
+              {
+                "image": "data:image/png;base64,AAAA",
+                "mime_type": "image/png"
+              }
+            ],
+            "is_error": false
+          }
+        },
+        {
+          "trigger": "on_tool_call",
+          "room_id": "r1",
+          "tool_call": {
+            "name": "clock",
+            "tool_call_id": "c2",
+            "result": "noon",
+            "is_error": false
+          }
+        }
+      ]
+    }
+  }
+}

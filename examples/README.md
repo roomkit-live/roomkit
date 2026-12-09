@@ -86,6 +86,7 @@ CONSOLE=1 uv run python examples/<example>.py
 | `realtime_av_anam.py` | Avatar | Realtime audio-video with Anam AI avatar |
 | `realtime_av_bridge_detections.py` | Avatar bridge | What a `RealtimeAVBridge`'s video filters detect, handed to `on_video_detection` (mock provider, no API key) |
 | `realtime_tool_gate.py` | Tool gate | One pre-execution gate for every realtime tool call — API, spoken, and infrastructure (mock provider, no API key) |
+| `realtime_tool_images.py` | Tool images | A tool's screenshot reaches a realtime model that reads images, and its text with `[image]` marks any other (mock provider, no API key) |
 
 ## Video
 

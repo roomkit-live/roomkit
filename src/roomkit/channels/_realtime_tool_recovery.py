@@ -256,6 +256,7 @@ class _RecoveredDoor:
 
     channel_serves = False
     can_activate = True
+    takes_images = False
 
     def __init__(self, channel: RealtimeToolRecoveryMixin) -> None:
         self._channel = channel

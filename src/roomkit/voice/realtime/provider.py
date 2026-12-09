@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.core.exceptions import RoomKitError
 from roomkit.core.task_utils import log_task_exception
-from roomkit.providers.ai.base import ProviderError
+from roomkit.providers.ai.base import AIImagePart, AITextPart, ProviderError
 from roomkit.telemetry.base import Attr
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
@@ -207,6 +207,18 @@ class RealtimeVoiceProvider(ABC):
         a catalogue nobody can call.
         """
         return True
+
+    @property
+    def supports_tool_result_images(self) -> bool:
+        """Whether the model reads the images of a tool's result (RFC §12.4).
+
+        ``True`` hands such a result to :meth:`submit_tool_parts`, text and
+        images in order, its text bounded; ``False``, the default, sends its
+        text through :meth:`submit_tool_result`, each image an ``[image]``
+        mark. A provider says ``True`` only for a model that reads images
+        given with a tool's result.
+        """
+        return False
 
     @property
     def supports_context_preservation(self) -> bool:
@@ -425,6 +437,26 @@ class RealtimeVoiceProvider(ABC):
             result: JSON-serialized result string.
         """
         ...
+
+    async def submit_tool_parts(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> None:
+        """Submit a result of text and images, for a model that reads them
+        (:attr:`supports_tool_result_images`, RFC §12.4).
+
+        A provider that declares the trait brings each image to the model
+        before it answers the call: in the result itself where its protocol
+        takes images there, else beside the result in the conversation. The
+        default sends the text through :meth:`submit_tool_result`, one part
+        per line, each image an ``[image]`` mark.
+
+        Args:
+            session: The active session.
+            call_id: The tool call ID from the on_tool_call callback.
+            parts: The result's text and images, in order.
+        """
+        text = "\n".join(p.text if isinstance(p, AITextPart) else "[image]" for p in parts)
+        await self.submit_tool_result(session, call_id, text)
 
     async def submit_tool_error(self, session: VoiceSession, call_id: str, result: str) -> None:
         """Submit the result of a call that failed: refused, failed, blocked,

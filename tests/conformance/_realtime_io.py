@@ -17,6 +17,7 @@ import base64
 from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
+from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.ending import SessionEnding
 from roomkit.voice.pipeline import AudioPipelineConfig
@@ -53,6 +54,7 @@ SESSION_MEMBERS = {
     "supports_tools",
     "supports_mid_session_reconfigure",
     "supports_context_preservation",
+    "tool_result_images",
     "inject_result",
     "inject_script",
     "submit_gate",
@@ -73,7 +75,10 @@ class IOProvider(MockRealtimeProvider):
     """The provider's traits, its connects and its scripted answers."""
 
     def __init__(self, spec: Mapping[str, Any], gates: Gates) -> None:
-        super().__init__(full_duplex=spec.get("full_duplex", False))
+        super().__init__(
+            full_duplex=spec.get("full_duplex", False),
+            tool_result_images=spec.get("tool_result_images", False),
+        )
         self._spec = spec
         self._gates = gates
         self.connects: list[dict[str, Any]] = []
@@ -137,6 +142,15 @@ class IOProvider(MockRealtimeProvider):
         if (message := self._spec.get("submit_error")) is not None:
             raise ScriptedProviderError(message)
         await super().submit_tool_result(session, call_id, result)
+
+    async def submit_tool_parts(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> None:
+        if (gate := self._spec.get("submit_gate")) is not None:
+            await self._gates.hold(gate)
+        if (message := self._spec.get("submit_error")) is not None:
+            raise ScriptedProviderError(message)
+        await super().submit_tool_parts(session, call_id, parts)
 
 
 def channel_options(spec: Mapping[str, Any], trace: Trace) -> dict[str, Any]:

@@ -338,14 +338,22 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         await self._request_response(session, ws, "text injected")
 
     async def submit_tool_result(self, session: VoiceSession, call_id: str, result: str) -> None:
+        if await self._send_function_output(session, call_id, result):
+            await self._continue_after_function_output(session)
+
+    async def _send_function_output(
+        self, session: VoiceSession, call_id: str, result: str
+    ) -> bool:
+        """Send *call_id*'s output, releasing the call; whether it went out:
+        not for a call nobody waits for any more."""
         ws = self._connection_of(session)
         if ws is None:
             # Its calls, if any, are a newer session's under the id (RMK-2521).
             self._log_dropped_result(session, call_id)
-            return
+            return False
         held, _ = self._answerable_tool_call(session, call_id)
         if not held:
-            return
+            return False
         # Off the response's books before the send yields, as off the open
         # calls: a call issued under the id meanwhile is a new call, which
         # holds its response (RFC §12.4).
@@ -365,9 +373,12 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
                 }
             )
         )
+        return True
 
-        # A call of a response the conversation has left joins the one in
-        # progress, or continues at once when none is (RFC §12.4)
+    async def _continue_after_function_output(self, session: VoiceSession) -> None:
+        """Answer the call's output: a call of a response the conversation has
+        left joins the one in progress, or continues at once when none is
+        (RFC §12.4)."""
         pending = self._pending_responses.setdefault(session.id, PendingResponse(finished=True))
         pending.had_calls = True
         await self._continue_after_tool_results(session)

@@ -5822,6 +5822,23 @@ realtime = RealtimeVoiceChannel(
 )
 ```
 
+### Images in a tool's result
+
+A handler may return text and images, as for an `AIChannel`. A provider whose model reads images declares `supports_tool_result_images`, and its model reads the image itself: `OpenAILiveProvider` with `HostedReasoning`, `OpenAIRealtimeProvider` on `gpt-realtime-2.1` or `gpt-realtime-2.1-mini`, and `GeminiLiveProvider` on the 3.8 models. Any other provider gets the text, each image replaced by an `[image]` mark. `tool_result_max_length` bounds the text only, and `ON_TOOL_CALL` hooks receive what the model receives.
+
+```python
+from roomkit.providers.ai import AIImagePart, AITextPart
+
+async def handle_tool(name: str, arguments: dict) -> list[AITextPart | AIImagePart]:
+    png = base64.b64encode(take_screenshot()).decode("ascii")
+    return [
+        AITextPart(text="The screen, captured now."),
+        AIImagePart(url=f"data:image/png;base64,{png}", mime_type="image/png"),
+    ]
+```
+
+OpenAI Realtime reads PNG and JPEG images only, and both OpenAI Realtime and Gemini Live take images given as `data:` URIs. Any other image reaches the model as its mark, and a warning is logged.
+
 ## Text Injection
 
 Inject text into an active realtime session (appears as if the AI said it):
