@@ -161,7 +161,9 @@ class SessionEndings:
         watched = self._watched.get(session.id)
         if watched is None:
             return False
-        if not watched.hanging_up:
+        # An end already begun goes on: cutting the task that runs it would
+        # leave the session half ended.
+        if not watched.hanging_up and watched.session.end_reason is None:
             watched.hanging_up = True
             # The end is bounded from here: a silence must not cut the goodbye.
             _cancel(watched.tasks, None)

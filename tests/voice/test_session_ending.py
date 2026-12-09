@@ -248,11 +248,23 @@ async def test_a_paused_session_is_silent_without_ending(clock):
 
 async def test_a_session_ends_at_its_longest_duration_whatever_happens(clock):
     call = await Call(SessionEnding(silence_seconds=15, max_duration_seconds=60)).open()
+    closed = asyncio.Event()
+    disconnect = call.provider.disconnect
+
+    async def slow_disconnect(session: VoiceSession) -> None:
+        await closed.wait()  # the network is slow to close
+        await disconnect(session)
+
+    call.provider.disconnect = slow_disconnect  # type: ignore[method-assign]
     for _ in range(59):
         await call.provider.simulate_transcription(call.session, "encore", "assistant", False)
         await clock.passes(1)
     assert call.open_sessions == 1
     await call.provider.simulate_speech_start(call.session)
+    await clock.passes(1)
+    # Hung up while it ends (a tool of the model): its end goes on.
+    await call.channel.hang_up(call.session)
+    closed.set()
     await clock.passes(1)
     assert call.reason() == "max_duration"
 
