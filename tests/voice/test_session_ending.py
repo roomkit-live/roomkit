@@ -11,7 +11,14 @@ import pytest
 
 from roomkit import RealtimeVoiceChannel, RoomKit, VoiceChannel, _clock
 from roomkit.models.framework_event import FrameworkEvent
-from roomkit.voice import SessionEnding, SessionEndReason, VoiceSession, VoiceSessionState
+from roomkit.voice import (
+    SessionEnding,
+    SessionEndReason,
+    VoiceBackend,
+    VoiceSession,
+    VoiceSessionState,
+)
+from roomkit.voice.backends import TwilioWebSocketBackend
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk
 from roomkit.voice.bridge import AudioBridgeConfig
@@ -354,8 +361,14 @@ def test_a_delay_is_positive_and_finite(name, value):
 # -- VoiceChannel --------------------------------------------------------------
 
 
-async def voice_call(ending: SessionEnding | None, *, people: int = 1, **options):
-    backend = MockVoiceBackend()
+async def voice_call(
+    ending: SessionEnding | None,
+    *,
+    people: int = 1,
+    backend: VoiceBackend | None = None,
+    **options,
+):
+    backend = backend or MockVoiceBackend()
     stt, tts = MockSTTProvider(), MockTTSProvider()
     channel = VoiceChannel(
         "voice", stt=stt, tts=tts, backend=backend, session_ending=ending, **options
@@ -373,14 +386,16 @@ async def voice_call(ending: SessionEnding | None, *, people: int = 1, **options
     sessions = [
         await kit.join("room", "voice", participant_id=f"person-{n}") for n in range(people)
     ]
-    for session in sessions:
-        session.state = VoiceSessionState.ACTIVE
     await settle()
     return kit, channel, sessions, ended
 
 
-async def test_a_voice_channel_ends_a_silent_session(clock):
-    kit, channel, [session], ended = await voice_call(SessionEnding(silence_seconds=15))
+# Each backend's live session is ACTIVE, so its silence counts (RFC §12.2).
+@pytest.mark.parametrize("backend", [MockVoiceBackend, TwilioWebSocketBackend])
+async def test_a_voice_channel_ends_a_silent_session(clock, backend):
+    kit, channel, [session], ended = await voice_call(
+        SessionEnding(silence_seconds=15), backend=backend()
+    )
     await clock.passes(10)
     channel._note_turn_speech(session.id, speaking=True)
     await clock.passes(60)

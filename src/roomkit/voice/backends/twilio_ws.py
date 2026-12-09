@@ -41,7 +41,7 @@ from roomkit.voice.backends.base import (
     TransportDisconnectCallback,
     VoiceBackend,
 )
-from roomkit.voice.base import AudioChunk, VoiceSession
+from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
 
 logger = logging.getLogger("roomkit.voice.backend.twilio_ws")
 
@@ -103,6 +103,8 @@ class TwilioWebSocketBackend(VoiceBackend):
             room_id=room_id,
             participant_id=participant_id,
             channel_id=channel_id,
+            # Twilio's media stream is already connected when the call joins.
+            state=VoiceSessionState.ACTIVE,
             metadata=metadata or {},
         )
         self._sessions[session.id] = session

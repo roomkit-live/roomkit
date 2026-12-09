@@ -12,7 +12,7 @@ import pytest
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends._mulaw import pcm16_to_mulaw
 from roomkit.voice.backends.twilio_ws import TWILIO_SAMPLE_RATE, TwilioWebSocketBackend
-from roomkit.voice.base import AudioChunk, VoiceSession
+from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
 
 
 def _make_mulaw_payload(num_samples: int = 160) -> str:
@@ -55,6 +55,7 @@ class TestSessionLifecycle:
         assert session.participant_id == "user1"
         assert session.channel_id == "ch1"
         assert session.id == "twilio-room1-user1"
+        assert session.state is VoiceSessionState.ACTIVE
 
     async def test_connect_with_metadata(self) -> None:
         backend = TwilioWebSocketBackend()
