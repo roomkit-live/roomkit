@@ -50,6 +50,8 @@ PROVIDED_FEATURES = {
     "voice_pipeline_format",
     "voice_pipeline_processed_frame",
     "voice_pipeline_speech_callbacks",
+    "voice_pipeline_vad_config",
+    "voice_channel_speech_start",
     "voice_pipeline_speaker_callbacks",
     "voice_pipeline_recording_callbacks",
     "voice_pipeline_reset",

@@ -9,7 +9,7 @@
     "RK-12.3.1-008"
   ],
   "requires_features": [
-    "voice"
+    "voice_pipeline_vad_config"
   ],
   "setup": {
     "rooms": [
@@ -59,6 +59,42 @@
               "stage": "vad",
               "call": "reset",
               "stream": "s-alice"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "standby",
+      "room_id": "r1",
+      "participants": [],
+      "vad_config": {
+        "speech_pad_ms": 120,
+        "min_speech_duration_ms": 80
+      }
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "standby",
+      "stages": [
+        "vad"
+      ],
+      "calls": [
+        "configure",
+        "reset"
+      ],
+      "expect": {
+        "result": {
+          "stages": [
+            {
+              "stage": "vad",
+              "call": "configure",
+              "config": {
+                "silence_threshold_ms": null,
+                "speech_pad_ms": 120,
+                "min_speech_duration_ms": 80
+              }
             }
           ]
         }

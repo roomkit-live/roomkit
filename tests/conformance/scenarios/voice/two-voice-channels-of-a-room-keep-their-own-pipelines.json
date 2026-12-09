@@ -9,7 +9,8 @@
     "RK-12.3.1-012"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_speech_start",
+    "voice_pipeline_dtmf"
   ],
   "setup": {
     "rooms": [
