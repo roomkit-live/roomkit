@@ -2811,7 +2811,10 @@ class VoiceChannel(
         return ChannelOutputModel.empty()
 
     async def close(self) -> None:
-        # 0. No more frames, and those in flight finish first: their callbacks
+        # 0. No session ends by itself any more: a delay due during or after
+        #    the close would leave the session through the closed kit.
+        await self._endings.close()
+        #    No more frames, and those in flight finish first: their callbacks
         #    run against live state and anything they open is swept below.
         await self._pipeline_quiesce()
         # 1. Cancel STT streams first (stops feeding audio)

@@ -433,6 +433,16 @@ async def test_hanging_up_a_voice_session_lets_the_voice_finish(clock):
     assert [event.data["reason"] for event in ended] == ["hang_up"]
 
 
+async def test_a_closed_voice_channel_ends_no_session_any_more(clock):
+    kit, channel, [session], _ = await voice_call(SessionEnding(max_duration_seconds=60))
+    await kit.close()
+    await clock.passes(61)
+    assert session.end_reason is None
+    await channel.hang_up(session)
+    await clock.passes(6)
+    assert session.end_reason is None
+
+
 async def test_people_bridged_together_keep_each_other_s_session(clock):
     _, channel, [one, two], ended = await voice_call(
         SessionEnding(silence_seconds=15, unanswered_seconds=15),

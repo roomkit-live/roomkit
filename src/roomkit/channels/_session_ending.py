@@ -11,6 +11,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from roomkit import _clock
+from roomkit.core.task_utils import cancel_and_wait
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.ending import SessionEnding, SessionEndReason
 
@@ -87,6 +88,7 @@ class SessionEndings:
         self._ending = ending if ending != SessionEnding() else None
         self._host = host
         self._watched: dict[str, _Watched] = {}
+        self._closed = False
 
     # -- The conversation ------------------------------------------------------
 
@@ -135,6 +137,8 @@ class SessionEndings:
 
     def start(self, session: VoiceSession, end: Callable[[], Awaitable[None]]) -> None:
         """Follow *session*, active from now on, and *end* it when it is due."""
+        if self._closed:
+            return
         watched = self._watched[session.id] = _Watched(session)
         if self._ending is not None:
             self._spawn(watched, self._end_when_due(watched, self._ending, end), "ending")
@@ -153,6 +157,16 @@ class SessionEndings:
                 watched.loop.call_soon_threadsafe(_cancel, watched.tasks, None)
             return
         _cancel(watched.tasks, current)
+
+    async def close(self) -> None:
+        """Follow no session any more, the channel closing: what waits to end
+        one is cut, and waited for."""
+        self._closed = True
+        watched = list(self._watched.values())
+        self._watched.clear()
+        await cancel_and_wait(
+            *(task for each in watched for task in each.tasks), log_errors_to=logger
+        )
 
     def hang_up(
         self, session: VoiceSession, within: float, end: Callable[[], Awaitable[None]]
