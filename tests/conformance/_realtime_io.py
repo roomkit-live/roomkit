@@ -221,6 +221,17 @@ def parked_send_workers(channel: RealtimeVoiceChannel) -> tuple[set[asyncio.Task
     return workers, working
 
 
+def inbound_stages_busy(channel: RealtimeVoiceChannel) -> bool:
+    """Whether the threads that run the channel's inbound stages (RFC
+    §12.3.1 ``inbound_dsp_threads``) still hold the caller's audio: what they
+    process reaches the provider after them."""
+    offload = channel._inbound_offload
+    if offload is None:
+        return False
+    with offload._lock:
+        return bool(offload._active) or any(offload._pending.values())
+
+
 IO_ARGUMENTS = {
     "realtime.transcribe": {"channel_id", "text", "role", "is_final"},
     "realtime.speech": {"channel_id", "edge"},

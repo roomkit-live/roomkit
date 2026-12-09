@@ -116,7 +116,7 @@ from tests.conformance._normalize import Observed, is_lifecycle_record
 from tests.conformance._platform import PlatformProviders
 from tests.conformance._process import ProcessReports
 from tests.conformance._publications import Publications
-from tests.conformance._realtime_io import parked_send_workers
+from tests.conformance._realtime_io import inbound_stages_busy, parked_send_workers
 from tests.conformance._realtime_session import REALTIME_CALLS, ScriptedRealtimeSession
 from tests.conformance._recording import RECORDING_CALLS
 from tests.conformance._routing import ROUTING_CALLS
@@ -1309,7 +1309,7 @@ class Harness:
                 for task in fixture.channel._scheduled_tasks
                 if not task.done() and task not in workers
             )
-            if working:
+            if working or inbound_stages_busy(fixture.channel):
                 busy = True
                 await asyncio.sleep(0.001)
         if after_turn:
