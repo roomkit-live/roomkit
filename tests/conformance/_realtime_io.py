@@ -63,7 +63,7 @@ SESSION_MEMBERS = {
 }
 INJECT_RESULT_MEMBERS = {"status", "reason", "retryable"}
 INJECT_ANSWER_MEMBERS = {"gate", "result", "fails"}
-PIPELINE_MEMBERS = {"vad", "speakers", "aec", "agc", "denoiser", "recorder"}
+PIPELINE_MEMBERS = {"vad", "speakers", "aec", "agc", "denoiser", "recorder", "inbound_dsp_threads"}
 # What ``realtime.start`` and ``realtime.read`` take beside their own members.
 START_MEMBERS = {"gate", "fail"}
 READ_MEMBERS = {"stages", "calls"}
@@ -158,7 +158,7 @@ def _pipeline(spec: Mapping[str, Any], trace: Trace) -> AudioPipelineConfig:
     vad = None
     if "vad" in spec:
         vad = TracedVAD(trace, [_vad(s) if s is not None else None for s in spec["vad"]])
-    pipeline = AudioPipelineConfig(vad=vad)
+    pipeline = AudioPipelineConfig(vad=vad, inbound_dsp_threads=spec.get("inbound_dsp_threads"))
     if "speakers" in spec:
         pipeline.diarization = TracedDiarization(
             trace, [DiarizationResult(**s) for s in spec["speakers"]]
