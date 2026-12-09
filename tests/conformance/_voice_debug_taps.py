@@ -96,6 +96,7 @@ async def vad_segment_taps(
             before = sorted(p.name for p in root.iterdir())
             for _ in spec["vad"]:
                 pipeline.process_inbound_stream(session.id, _pcm(999))
+            pipeline.on_session_ended(session)
             return _tracks(root, before)
         finally:
             pipeline.close()

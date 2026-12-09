@@ -26,18 +26,18 @@
           "audio_bytes": "eACn/wQA"
         },
         {
-          "type": "speech_end"
-        },
-        {
-          "type": "speech_end",
-          "audio_bytes": ""
-        },
-        {
           "type": "speech_start"
         },
         {
           "type": "speech_end",
           "audio_bytes": "s/8yAQ=="
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_end",
+          "audio_bytes": ""
         }
       ],
       "expect": {
@@ -45,7 +45,7 @@
           "files_before_audio": [],
           "files": [
             "call_05_post_vad_speech_001.wav",
-            "call_05_post_vad_speech_003.wav"
+            "call_05_post_vad_speech_002.wav"
           ],
           "tracks": {
             "05_post_vad_speech_001": [
@@ -53,7 +53,7 @@
               -89,
               4
             ],
-            "05_post_vad_speech_003": [
+            "05_post_vad_speech_002": [
               -77,
               306
             ]
