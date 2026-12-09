@@ -162,6 +162,24 @@ async def test_gemini_medium_thinking_reaches_the_wire_on_nano_banana_2_1() -> N
     assert request["generation_config"] == {"thinking_level": "medium"}
 
 
+async def test_gemini_nano_banana_3_returns_png_at_its_sizes() -> None:
+    """Nano Banana 3 is catalogued: PNG, which 2.1 refuses, reaches the wire
+    with 2.1's other controls."""
+    provider = gemini(model="gemini-nano-banana-3")
+    provider._client.aio.interactions.create = AsyncMock(return_value=_interaction())
+    options = ImageOptions(
+        aspect_ratio="8:1", image_size="4K", output_format="png", thinking_level="medium"
+    )
+
+    await provider.generate_with_options("a banner", options=options)
+
+    request = provider._client.aio.interactions.create.await_args.kwargs
+    assert request["response_format"]["aspect_ratio"] == "8:1"
+    assert request["response_format"]["image_size"] == "4K"
+    assert request["response_format"]["mime_type"] == "image/png"
+    assert request["generation_config"] == {"thinking_level": "medium"}
+
+
 @pytest.mark.parametrize(
     ("model", "options"),
     [
@@ -172,6 +190,7 @@ async def test_gemini_medium_thinking_reaches_the_wire_on_nano_banana_2_1() -> N
         ("gemini-3-pro-image", ImageOptions(search_types=["image_search"])),
         ("gemini-nano-banana-2.1", ImageOptions(image_size="512")),
         ("gemini-nano-banana-2.1", ImageOptions(output_format="png")),
+        ("gemini-nano-banana-3", ImageOptions(image_size="512")),
         ("gemini-3.1-flash-image", ImageOptions(thinking_level="medium")),
         ("gemini-3.1-flash-lite-image", ImageOptions(thinking_level="medium")),
         ("gemini-3-pro-image", ImageOptions(thinking_level="medium")),

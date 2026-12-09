@@ -23,6 +23,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`OpenAILiveProvider(delegation_policy=LiveDelegationPolicy())` tells GPT-Live what its backend can do** and when to delegate. The live model sees no tools: told nothing, it could announce an action it never handed over. The section follows the system prompt, lists the session's tools and follows them when they change. `backend_tools` replaces the list with your own lines, which a session with many tools or Tool Search needs; `delegate_when`, `do_not_delegate_when` and `guidance` add yours. Without a policy nothing changes (`examples/realtime_voice_local_openai_live.py`).
 
+- **`gemini-nano-banana-3` is in the Gemini image catalog**, at Nano Banana 2.1's prices and with its controls, and it returns PNG as well as JPEG. The default model stays `gemini-nano-banana-2.1`.
+
 ### Changed
 
 - **`LocalAudioBackend(output_latency_ms=...)` is the audio kept in the speaker's buffer, 85 ms at least** (RMK-973), where it was the latency asked of PortAudio: a smaller value changes nothing. With the default, a cut is heard 83 ms after it is asked, against 26 ms, measured on a MacBook.
