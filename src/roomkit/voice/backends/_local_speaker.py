@@ -86,9 +86,9 @@ class LocalSpeaker:
         on_block: Called on the speaker's thread once the device took a block.
         on_written: Called on the speaker's thread with each piece given to the
             device and the ``time.monotonic()`` at which it takes it.
-        on_finished: Called on an audio thread when the stream stops, with
-            whether this speaker stopped it (False: PortAudio did, e.g. the device
-            went away).
+        on_finished: Called once when the stream stops, with whether this
+            speaker stopped it (on the thread that closed it) or not (False: the
+            device went away, on an audio thread).
     """
 
     def __init__(
@@ -207,11 +207,16 @@ class LocalSpeaker:
             stream.stop()
         except Exception:
             logger.debug("Error closing the speaker stream", exc_info=True)
+        # PortAudio's ALSA host never calls a blocking stream's finished callback.
+        self._stream_finished(self._generation)
 
     def _stream_finished(self, generation: int) -> None:
-        if generation != self._generation or self._finished:
-            return
-        self._finished = True
+        """Say the stream stopped, once: PortAudio's callback (CoreAudio, WASAPI),
+        the speaker's thread and closing may each report it."""
+        with self._lock:
+            if generation != self._generation or self._finished:
+                return
+            self._finished = True
         if self._on_finished is not None:
             self._on_finished(self._closing)
 

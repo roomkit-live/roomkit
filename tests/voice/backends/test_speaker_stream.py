@@ -174,10 +174,19 @@ def test_a_wider_margin_is_kept_when_asked(monkeypatch: pytest.MonkeyPatch) -> N
     assert len(rig.device.held) // (2 * MS) == 200
 
 
-def test_closing_a_speaker_whose_device_is_gone_returns_at_once() -> None:
+class _ReportsStop(FakeSpeaker):
+    reports_stop = True
+
+
+@pytest.mark.parametrize("device", [FakeSpeaker, _ReportsStop], ids=["alsa", "coreaudio"])
+def test_closing_a_speaker_returns_at_once_and_says_it_stopped_once(
+    device: type[FakeSpeaker],
+) -> None:
+    """Whether PortAudio calls the finished callback of a blocking stream or not
+    (ALSA does not), the speaker says once that it stopped (RMK-973)."""
     finished: list[bool] = []
     speaker = LocalSpeaker(
-        SimpleNamespace(RawOutputStream=FakeSpeaker),
+        SimpleNamespace(RawOutputStream=device),
         sample_rate=RATE,
         channels=1,
         block_duration_ms=20,
@@ -194,6 +203,7 @@ def test_closing_a_speaker_whose_device_is_gone_returns_at_once() -> None:
     speaker.close()
     assert time.monotonic() - started < 0.5
     assert not thread.is_alive()
+    assert finished == [True]
 
 
 def test_a_device_that_fails_says_so(caplog: pytest.LogCaptureFixture) -> None:

@@ -962,7 +962,7 @@ class LocalAudioBackend(VoiceBackend):
             self._signal_drained()
 
     def _on_speaker_finished(self, closed: bool) -> None:
-        """The stream stopped (speaker thread): release a playback waiting on it."""
+        """The stream stopped: release a playback waiting on it."""
         if not closed:
             logger.warning("Speaker stream stopped by the audio device")
         self._signal_drained()

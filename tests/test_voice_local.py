@@ -519,15 +519,22 @@ class TestLocalAudioSpeakerPlayback:
         # Nothing is reported once it has played: the reference stops there.
         assert all(f.metadata["reference_continues"] is False for f in frames)
 
-    async def test_disconnect_releases_a_streamed_response(self) -> None:
+    @pytest.mark.parametrize("disconnecting", ["its own", "another"])
+    async def test_disconnect_releases_a_streamed_response(self, disconnecting: str) -> None:
+        """Another session's disconnect closes the speaker under the response, and
+        PortAudio's ALSA host never says a blocking stream stopped (RMK-973)."""
         backend, _ = _speaker_backend()
         session = await backend.connect("room-1", "user-1", "voice-1")
-        task = asyncio.create_task(backend.send_audio(session, _endless()))
-        await asyncio.sleep(0.01)
+        other = await backend.connect("room-1", "user-2", "voice-1")
+        task = asyncio.create_task(backend.send_audio(session, _response(1200)))
+        async with asyncio.timeout(1):
+            while backend._speaker.buffered_bytes < 1200:  # then it waits for the drain
+                await asyncio.sleep(0)
 
-        await backend.disconnect(session)
+        await backend.disconnect(session if disconnecting == "its own" else other)
 
         await asyncio.wait_for(task, 1)
+        await backend.close()
 
     async def test_a_device_that_stops_releases_the_playback(self, caplog) -> None:
         backend, streams = _speaker_backend()
@@ -535,7 +542,7 @@ class TestLocalAudioSpeakerPlayback:
         task = asyncio.create_task(backend.send_audio(session, _response()))
         await asyncio.sleep(0.01)
 
-        streams[0].kwargs["finished_callback"]()  # PortAudio stopped the stream
+        streams[0].gone = True  # the speaker's thread finds it so
 
         await asyncio.wait_for(task, 1)
         assert "stopped by the audio device" in caplog.text

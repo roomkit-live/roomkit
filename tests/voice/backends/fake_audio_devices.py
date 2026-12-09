@@ -44,7 +44,14 @@ class FakeMic:
 
 class FakeSpeaker:
     """``sounddevice.RawOutputStream`` without a callback: a buffer full of silence
-    at first, which plays when the test says so."""
+    at first, which plays when the test says so.
+
+    Stopping it never calls ``finished_callback``: PortAudio's ALSA host does not
+    for a blocking stream. CoreAudio and WASAPI do, as aborting does here when
+    ``reports_stop`` is set. Once ``gone``, it fails like a device that went away.
+    """
+
+    reports_stop = False
 
     def __init__(self, *, size: int = 2048, latency: float = 0.0, **kwargs: Any) -> None:
         self.kwargs = kwargs
@@ -54,11 +61,19 @@ class FakeSpeaker:
         self.held = bytearray(size * self.width)
         self.played = bytearray()
         self.dry = False
-        self.start, self.stop, self.abort, self.close = (MagicMock() for _ in range(4))
+        self.gone = False
+        self.start, self.stop, self.close = (MagicMock() for _ in range(3))
+        self.abort = MagicMock(side_effect=self._aborted)
 
     @property
     def write_available(self) -> int:
+        if self.gone:
+            raise OSError("device unavailable")
         return self.size - len(self.held) // self.width
+
+    def _aborted(self) -> None:
+        if self.reports_stop:
+            self.kwargs["finished_callback"]()
 
     def write(self, data: bytes) -> bool:
         if len(data) // self.width > self.write_available:
