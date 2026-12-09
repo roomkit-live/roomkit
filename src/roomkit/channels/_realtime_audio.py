@@ -11,7 +11,8 @@ from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.channels._realtime_tool_calls import audio_starts_answer
-from roomkit.models.enums import Access, HookTrigger
+from roomkit.channels._voice_pipeline import _binding_allows_microphone
+from roomkit.models.enums import HookTrigger
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import VoiceSessionState
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
@@ -352,11 +353,8 @@ class RealtimeAudioMixin:
         a tuple).
         """
         with self._state_lock:
-            binding = self._session_bindings.get(session.id)
-        if binding is not None and (
-            binding.access in (Access.READ_ONLY, Access.NONE) or binding.muted
-        ):
-            return
+            if not _binding_allows_microphone(self._session_bindings.get(session.id)):
+                return
 
         # Voice backends deliver AudioFrame, while realtime transports
         # (WebSocket, SIP and FastRTC) intentionally expose raw PCM bytes.
@@ -782,10 +780,7 @@ class RealtimeAudioMixin:
         if session.state not in (VoiceSessionState.ACTIVE, VoiceSessionState.CONNECTING):
             return False
         with self._state_lock:
-            binding = self._session_bindings.get(session.id)
-        return binding is None or (
-            binding.access not in (Access.READ_ONLY, Access.NONE) and not binding.muted
-        )
+            return _binding_allows_microphone(self._session_bindings.get(session.id))
 
     async def _forward_client_audio(
         self,

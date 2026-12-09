@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Native echo diagnostics now respect the voice channel's microphone permissions and mute setting.
+
 ## [0.120.0] — 2026-12-08
 
 ### Added

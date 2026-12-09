@@ -12,6 +12,7 @@ from unittest.mock import MagicMock
 import pytest
 
 from roomkit.channels.voice import VoiceChannel
+from roomkit.models.enums import Access
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.pipeline.config import AudioPipelineConfig
@@ -482,6 +483,37 @@ class TestTransportAECTaps:
         for name in ("call_00_transport_raw.wav", "call_08_aec_reference.wav"):
             with wave.open(str(tmp_path / name), "rb") as f:
                 assert f.getnframes() == 320
+
+    @pytest.mark.parametrize(
+        ("access", "muted"),
+        [(Access.READ_ONLY, False), (Access.NONE, False), (Access.READ_WRITE, True)],
+    )
+    @pytest.mark.parametrize("realtime", [False, True])
+    def test_closed_binding_drops_native_microphone_taps(
+        self, tmp_path: Path, access: Access, muted: bool, realtime: bool
+    ) -> None:
+        from roomkit.channels.realtime_voice import RealtimeVoiceChannel
+        from roomkit.voice.realtime.mock import MockRealtimeProvider
+
+        backend = _AECTransport()
+        config = AudioPipelineConfig(debug_taps=PipelineDebugTaps(output_dir=str(tmp_path)))
+        session = MagicMock(id="call")
+        binding = MagicMock(access=access, muted=muted)
+        if realtime:
+            channel = RealtimeVoiceChannel(
+                "voice", transport=backend, provider=MockRealtimeProvider(), pipeline=config
+            )
+            channel._create_pipeline(config, backend)
+            channel._session_bindings[session.id] = binding
+        else:
+            channel = VoiceChannel("voice", backend=backend, pipeline=config)
+            channel._session_bindings[session.id] = ("room", binding)
+        channel._pipeline.on_session_active(session)
+        [tap] = backend.aec_taps
+        tap(session, "transport_raw", _make_frame())
+        tap(session, "aec_reference", _make_frame(value=0))
+        channel._pipeline.on_session_ended(session)
+        assert not list(tmp_path.glob("*.wav"))
 
     def test_without_taps_the_transport_aec_is_not_wired(self) -> None:
         backend = _AECTransport()

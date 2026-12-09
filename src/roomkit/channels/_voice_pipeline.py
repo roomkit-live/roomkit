@@ -24,12 +24,20 @@ from roomkit.voice.pipeline.engine import AudioPipeline
 from roomkit.voice.pipeline.offload import InboundFrameOffload
 
 if TYPE_CHECKING:
+    from roomkit.models.channel import ChannelBinding
     from roomkit.voice.audio_frame import AudioFrame
     from roomkit.voice.backends.base import VoiceBackend
     from roomkit.voice.base import VoiceSession
     from roomkit.voice.pipeline.config import AudioPipelineConfig
 
 logger = logging.getLogger("roomkit.channels.voice_pipeline")
+
+
+def _binding_allows_microphone(entry: ChannelBinding | tuple[str, ChannelBinding] | None) -> bool:
+    binding = entry[1] if isinstance(entry, tuple) else entry
+    return binding is None or (
+        not binding.muted and binding.access not in (Access.READ_ONLY, Access.NONE)
+    )
 
 
 @runtime_checkable
@@ -141,7 +149,9 @@ class VoicePipelineMixin:
         if taps is not None and taps.output_dir and backend.feeds_aec_reference:
 
             def _on_aec_tap(session: VoiceSession, stage: str, frame: AudioFrame) -> None:
-                if self._pipeline is not None:
+                with self._state_lock:
+                    allowed = _binding_allows_microphone(self._session_bindings.get(session.id))
+                if self._pipeline is not None and allowed:
                     self._pipeline.debug_tap(session.id, stage, frame)
 
             self._pipeline_unsubscribers.append(backend.on_aec_tap(_on_aec_tap))
@@ -159,10 +169,7 @@ class VoicePipelineMixin:
         audio is dropped when the binding is READ_ONLY, NONE, or muted.
         """
         with self._state_lock:
-            binding_info = self._session_bindings.get(session.id)
-        if binding_info is not None:
-            binding = binding_info[1]
-            if binding.access in (Access.READ_ONLY, Access.NONE) or binding.muted:
+            if not _binding_allows_microphone(self._session_bindings.get(session.id)):
                 return
 
         self._pipeline_submit_inbound(session, frame)
