@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import struct
+import wave
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
@@ -45,3 +46,52 @@ def _take(taps: PipelineDebugTaps, sample: int) -> int:
         return struct.unpack("<h", result.frame.data)[0]
     finally:
         pipeline.close()
+
+
+async def transport_taps(
+    _kit: RoomKit, _harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        taps = PipelineDebugTaps(
+            output_dir=directory, stages=["transport_raw", "raw", "aec_reference"]
+        )
+        session = VoiceSession(
+            id="call", room_id="room", participant_id="caller", channel_id="voice"
+        )
+        pipeline = AudioPipeline(AudioPipelineConfig(debug_taps=taps))
+        marker = _pcm(999)
+        try:
+            pipeline.debug_tap(session.id, "transport_raw", marker)
+            pipeline.on_session_active(session)
+            pipeline.debug_tap(session.id, "transport_raw", AudioFrame(data=b"", sample_rate=8000))
+            pipeline.debug_tap(session.id, "post_agc", marker)
+            before = sorted(p.name for p in root.iterdir())
+            for microphone, reference, processed in spec["blocks"]:
+                pipeline.debug_tap(session.id, "transport_raw", _pcm(microphone))
+                pipeline.debug_tap(session.id, "aec_reference", _pcm(reference))
+                pipeline.process_inbound_stream(session.id, _pcm(processed))
+            pipeline.on_session_ended(session)
+            pipeline.debug_tap(session.id, "aec_reference", marker)
+        finally:
+            pipeline.close()
+        paths = sorted(root.iterdir())
+        tracks = {}
+        rates = []
+        for path in paths:
+            with wave.open(str(path), "rb") as wav:
+                rates.append(wav.getframerate())
+                tracks[path.stem.removeprefix("call_")] = [
+                    sample
+                    for (sample,) in struct.iter_unpack("<h", wav.readframes(wav.getnframes()))
+                ]
+        return {
+            "files_before_audio": before,
+            "files": [p.name for p in paths],
+            "tracks": tracks,
+            "rates_hz": rates,
+        }
+
+
+def _pcm(sample: int) -> AudioFrame:
+    return AudioFrame(data=struct.pack("<h", sample), sample_rate=8000)
