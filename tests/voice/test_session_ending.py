@@ -380,12 +380,15 @@ async def voice_call(ending: SessionEnding | None, *, people: int = 1, **options
 
 
 async def test_a_voice_channel_ends_a_silent_session(clock):
-    _, channel, [session], ended = await voice_call(SessionEnding(silence_seconds=15))
+    kit, channel, [session], ended = await voice_call(SessionEnding(silence_seconds=15))
     await clock.passes(10)
     channel._note_turn_speech(session.id, speaking=True)
     await clock.passes(60)
     channel._note_turn_speech(session.id, speaking=False)
-    await clock.passes(14)
+    await clock.passes(5)
+    # Bound again (its binding refreshed), the session is followed as before.
+    channel.bind_session(session, "room", await kit.get_binding("room", "voice"))
+    await clock.passes(9)
     assert ended == []
     await clock.passes(1)
     assert [event.data["reason"] for event in ended] == ["silence"]

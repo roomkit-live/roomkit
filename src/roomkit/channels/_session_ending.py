@@ -136,9 +136,13 @@ class SessionEndings:
     # -- The sessions ----------------------------------------------------------
 
     def start(self, session: VoiceSession, end: Callable[[], Awaitable[None]]) -> None:
-        """Follow *session*, active from now on, and *end* it when it is due."""
-        if self._closed:
+        """Follow *session*, active from now on, and *end* it when it is due.
+        A session followed already (bound again) is followed on as it was."""
+        followed = self._watched.get(session.id)
+        if self._closed or (followed is not None and followed.session is session):
             return
+        # Another session under its id: the watch of the first one ends.
+        self.stop(session.id)
         watched = self._watched[session.id] = _Watched(session)
         if self._ending is not None:
             self._spawn(watched, self._end_when_due(watched, self._ending, end), "ending")
