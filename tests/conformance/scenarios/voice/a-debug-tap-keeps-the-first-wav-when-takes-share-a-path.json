@@ -1,0 +1,35 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-debug-tap-keeps-the-first-wav-when-takes-share-a-path",
+  "title": "A second capture sharing a diagnostic WAV path reports the collision and keeps processing audio",
+  "rules": [
+    "§12.3.15"
+  ],
+  "requirements": [
+    "RK-12.3.15-025"
+  ],
+  "requires_features": [
+    "voice_pipeline_debug_taps"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.debug_takes",
+      "takes": [
+        177,
+        378
+      ],
+      "expect": {
+        "result": {
+          "first_wav_preserved": true,
+          "collision_reported": true,
+          "processed_samples": [
+            177,
+            378
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

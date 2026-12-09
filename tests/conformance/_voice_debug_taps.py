@@ -1,0 +1,47 @@
+"""Capture two takes at the same diagnostic WAV path through the standalone pipeline."""
+
+from __future__ import annotations
+
+import struct
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from typing import TYPE_CHECKING, Any
+from unittest import TestCase
+
+from roomkit.voice import AudioFrame, VoiceSession
+from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
+from roomkit.voice.pipeline.debug_taps import PipelineDebugTaps
+
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
+    from roomkit import RoomKit
+    from tests.conformance._harness import Harness
+
+
+async def debug_takes(_kit: RoomKit, _harness: Harness, spec: Mapping[str, Any]) -> dict[str, Any]:
+    first, *later = spec["takes"]
+    with TemporaryDirectory() as directory:
+        path = Path(directory) / "take_01_raw.wav"
+        taps = PipelineDebugTaps(output_dir=directory, stages=["raw"])
+        processed = [_take(taps, first)]
+        original = path.read_bytes()
+        with TestCase().assertLogs("roomkit.voice.pipeline.debug_taps", level="WARNING") as logs:
+            processed.extend(_take(taps, sample) for sample in later)
+        return {
+            "first_wav_preserved": original.startswith(b"RIFF") and path.read_bytes() == original,
+            "collision_reported": any(str(path) in record.getMessage() for record in logs.records),
+            "processed_samples": processed,
+        }
+
+
+def _take(taps: PipelineDebugTaps, sample: int) -> int:
+    session = VoiceSession(id="take", room_id="room", participant_id="caller", channel_id="voice")
+    pipeline = AudioPipeline(AudioPipelineConfig(debug_taps=taps))
+    try:
+        pipeline.on_session_active(session)
+        frame = AudioFrame(data=struct.pack("<h", sample), sample_rate=16000)
+        result = pipeline.process_inbound_stream(session.id, frame)
+        return struct.unpack("<h", result.frame.data)[0]
+    finally:
+        pipeline.close()
