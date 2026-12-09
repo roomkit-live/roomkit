@@ -36,7 +36,7 @@ from tests.conformance._voice_bridge import (
     read_transports,
 )
 from tests.conformance._voice_capture import process_inbound
-from tests.conformance._voice_debug_taps import debug_takes, transport_taps
+from tests.conformance._voice_debug_taps import debug_takes, transport_taps, vad_segment_taps
 from tests.conformance._voice_interruption import (
     INTERRUPTION_OPEN_ARGUMENTS,
     interruption,
@@ -387,6 +387,7 @@ VOICE_CALLS = {
     "voice.reset_pipeline": reset_pipeline,
     "voice.debug_takes": debug_takes,
     "voice.transport_taps": transport_taps,
+    "voice.vad_segment_taps": vad_segment_taps,
     "voice.aec_lifecycle": aec_lifecycle,
     "voice.recording_lifecycle": recording_lifecycle,
     "voice.process_inbound": process_inbound,
@@ -409,6 +410,7 @@ VOICE_ARGUMENTS = {
     "voice.reset_pipeline": {"streams"},
     "voice.debug_takes": {"takes"},
     "voice.transport_taps": {"blocks"},
+    "voice.vad_segment_taps": {"vad"},
     "voice.recording_lifecycle": {"hold_start", "actions"},
     "voice.aec_lifecycle": {"provider", "actions", "include_frames"},
     "voice.process_inbound": {

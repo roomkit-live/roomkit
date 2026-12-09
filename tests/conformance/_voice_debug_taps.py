@@ -12,6 +12,7 @@ from unittest import TestCase
 from roomkit.voice import AudioFrame, VoiceSession
 from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
 from roomkit.voice.pipeline.debug_taps import PipelineDebugTaps
+from tests.conformance._voice_capture_speech import scripted_vad
 
 if TYPE_CHECKING:
     from collections.abc import Mapping
@@ -75,22 +76,47 @@ async def transport_taps(
             pipeline.debug_tap(session.id, "aec_reference", marker)
         finally:
             pipeline.close()
-        paths = sorted(root.iterdir())
-        tracks = {}
-        rates = []
-        for path in paths:
-            with wave.open(str(path), "rb") as wav:
-                rates.append(wav.getframerate())
-                tracks[path.stem.removeprefix("call_")] = [
-                    sample
-                    for (sample,) in struct.iter_unpack("<h", wav.readframes(wav.getnframes()))
-                ]
-        return {
-            "files_before_audio": before,
-            "files": [p.name for p in paths],
-            "tracks": tracks,
-            "rates_hz": rates,
-        }
+        return _tracks(root, before)
+
+
+async def vad_segment_taps(
+    _kit: RoomKit, _harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        taps = PipelineDebugTaps(output_dir=directory, stages=["post_vad_speech"])
+        pipeline = AudioPipeline(
+            AudioPipelineConfig(vad=scripted_vad(spec["vad"]), debug_taps=taps)
+        )
+        session = VoiceSession(
+            id="call", room_id="room", participant_id="caller", channel_id="voice"
+        )
+        try:
+            pipeline.on_session_active(session)
+            before = sorted(p.name for p in root.iterdir())
+            for _ in spec["vad"]:
+                pipeline.process_inbound_stream(session.id, _pcm(999))
+            return _tracks(root, before)
+        finally:
+            pipeline.close()
+
+
+def _tracks(root: Path, before: list[str]) -> dict[str, Any]:
+    paths = sorted(root.iterdir())
+    tracks = {}
+    rates = []
+    for path in paths:
+        with wave.open(str(path), "rb") as wav:
+            rates.append(wav.getframerate())
+            tracks[path.stem.removeprefix("call_")] = [
+                sample for (sample,) in struct.iter_unpack("<h", wav.readframes(wav.getnframes()))
+            ]
+    return {
+        "files_before_audio": before,
+        "files": [p.name for p in paths],
+        "tracks": tracks,
+        "rates_hz": rates,
+    }
 
 
 def _pcm(sample: int) -> AudioFrame:
