@@ -7,13 +7,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- Diagnostic WAV files encode signed 8-bit audio with silence at 128, preserving microphone, VAD and playback levels.
-
-- Native echo diagnostics now respect the voice channel's microphone permissions and mute setting.
-
-## [0.120.0] — 2026-12-08
+## [0.120.0] — 2026-12-09
 
 ### Added
 
@@ -37,13 +31,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **`LocalAudioBackend(output_latency_ms=...)` is the audio kept in the speaker's buffer, 85 ms at least** (RMK-973), where it was the latency asked of PortAudio: a smaller value changes nothing. With the default, a cut is heard 83 ms after it is asked, against 26 ms, measured on a MacBook.
 
+- **A debug tap never overwrites a WAV already at its path**: with `PipelineDebugTaps(session_scoped=False)`, a second take into the same `output_dir` replaced the first one's files, and a frame arriving after `close()` could cut a finished file short. The first file is now kept, the later take records nothing for that stage, and a warning names the file. Remove the old files, or keep the default `session_scoped=True`, to record again.
+
 ### Fixed
 
 - **`LocalAudioBackend` keeps its echo cancelled while something holds Python** (RFC §12.3.4, RMK-973): the microphone and the speaker were served by Python callbacks. While a garbage collection or a C call held the GIL (an image decoded, 30 ms), the device dropped what it captured and played a hole, and told neither. The AEC's reference then no longer matched the echo: an agent on loudspeakers heard itself, cut its own reply and answered it. Both devices now go through PortAudio's buffers, served by threads, and each captured frame is cancelled against what played while it was captured, placed by counting samples.
   - `LocalMicSource` reads its microphone the same way. The microphone adds about 15 ms of delay.
   - An AEC given to the audio pipeline gets the buffers, not the paired reference.
-
-- Audio pipeline debug taps preserve an existing WAV and log a warning if another take uses its path.
 
 - An explicit `AudioPipeline.reset()` delivers each finalized recording to its stop observers, including its file locations.
 
@@ -62,6 +56,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The first voice session a wake phrase opens no longer waits about a second for patterns compiled once per process: `WakeWordListener.listen()` compiles them while it waits.
 
 - The `sherpa-onnx` extra refuses sherpa-onnx 1.13.4: on Macs with Apple silicon, `SherpaOnnxWakeWordDetector` and the French Kroko model heard nothing with it, without an error.
+
+- Diagnostic WAV files encode signed 8-bit audio with silence at 128, preserving microphone, VAD and playback levels.
+
+- Native echo diagnostics now respect the voice channel's microphone permissions and mute setting.
+
+- `TwilioWebSocketBackend` creates its sessions `active`, as the other backends do and as RFC §12.2 asks of a connected transport: they stayed `connecting` for the whole call, and `SessionEnding`'s silence and unanswered delays never ended one.
 
 ## [0.119.0] — 2026-12-08
 
@@ -20913,7 +20913,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.119.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.120.0...HEAD
+[0.120.0]: https://github.com/roomkit-live/roomkit/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/roomkit-live/roomkit/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/roomkit-live/roomkit/compare/v0.117.1...v0.118.0
 [0.117.1]: https://github.com/roomkit-live/roomkit/compare/v0.117.0...v0.117.1
