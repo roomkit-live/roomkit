@@ -131,3 +131,16 @@ async def test_closing_the_source_ends_the_wait(monkeypatch):
 def test_the_pre_roll_cannot_be_negative():
     with pytest.raises(ValueError, match="pre_roll_ms"):
         WakeWordListener(MockCaptureSource(), Scripted(trigger=1), pre_roll_ms=-1)
+
+
+async def test_the_first_session_of_the_process_is_prepared_while_it_waits(monkeypatch):
+    compiled = asyncio.Event()
+
+    async def compile_patterns() -> None:
+        compiled.set()
+
+    monkeypatch.setattr("roomkit.channels._mark_copies.compile_mark_patterns", compile_patterns)
+    wait = await armed(WakeWordListener(MockCaptureSource(), Scripted(trigger=20)))
+    await asyncio.wait_for(compiled.wait(), 5)
+    assert not wait.done()
+    wait.cancel()

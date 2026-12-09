@@ -87,16 +87,23 @@ class WakeWordListener:
 
         The detector is detached when this returns, and when it is cancelled.
         Call it again after the conversation to listen with fresh state.
+        Meanwhile, what the first voice session of the process would compile
+        before it connects (about a second) is compiled in a thread.
 
         Raises:
             RuntimeError: The source was closed.
             Exception: What the detector raised, if it failed.
         """
+        # Imported here: the channels import roomkit.voice.
+        from roomkit.channels._mark_copies import compile_mark_patterns
+
         wait = _Wait(self._source, self._detector, self._pre_roll_ms, self._name)
+        warming = asyncio.create_task(compile_mark_patterns(), name="roomkit-wake-warm")
         try:
             return await wait.heard
         finally:
             wait.stop()
+            warming.cancel()  # a compilation begun goes on in its thread
 
 
 class _Wait:
