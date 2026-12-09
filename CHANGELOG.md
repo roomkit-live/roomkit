@@ -51,6 +51,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - **What was said before a voice session reaches the model whole with `inbound_dsp_threads`** (RFC §12.12): the thread pool's queue keeps 64 frames of late audio, 1.3 s, and a replay from a capture source came to it at once. A wake phrase and the request that followed it were dropped, and the silence after them kept.
 
+- `OpenAILiveProvider` calls GPT-Live at once: it loaded its tokenizer's table first, fetched over the network on its first use. The table now loads while the session opens.
+
 - The first voice session a wake phrase opens no longer waits about a second for patterns compiled once per process: `WakeWordListener.listen()` compiles them while it waits.
 
 - The `sherpa-onnx` extra refuses sherpa-onnx 1.13.4: on Macs with Apple silicon, `SherpaOnnxWakeWordDetector` and the French Kroko model heard nothing with it, without an error.

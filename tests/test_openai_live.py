@@ -1613,6 +1613,22 @@ class TestHelpers:
         assert all(token_count(c, tok) <= MAX_APPEND_TOKENS for c in chunks)
         assert "".join(chunks) == text.strip()
 
+    async def test_a_session_opens_while_the_table_is_fetched(self, monkeypatch: Any) -> None:
+        """Its first use fetches it, about a second, before the API was even called."""
+        asked = asyncio.Event()
+
+        async def never_fetched() -> Any:
+            asked.set()
+            await asyncio.Event().wait()
+
+        monkeypatch.setattr(live, "tokenizer", never_fetched)
+        provider = _provider()
+        session = VoiceSession(id="s1", room_id="r1", participant_id="p1", channel_id="v1")
+        await asyncio.wait_for(_connect(provider, session), 5)
+        assert session.state == VoiceSessionState.ACTIVE
+        assert asked.is_set()
+        await asyncio.wait_for(provider.close(), 5)
+
     async def test_without_tiktoken_the_byte_bound_holds(self, monkeypatch: Any) -> None:
         import sys
 

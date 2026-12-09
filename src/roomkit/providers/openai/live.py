@@ -176,6 +176,7 @@ class OpenAILiveProvider(
         # Sockets whose protocol is already over, still finishing their TCP
         # close on their own. See :meth:`_release_socket`.
         self._deferred_closes: set[asyncio.Task[None]] = set()
+        self._tokenizer_loading: asyncio.Task[Any] | None = None
 
     @property
     def name(self) -> str:
@@ -332,9 +333,9 @@ class OpenAILiveProvider(
         with self._connecting_session_id(session):
             codec = await asyncio.to_thread(_get_codec, law) if law is not None else None
             # Appends are measured with the model's tokenizer, whose table is
-            # fetched on first use: load it here so the session's first append
-            # does not wait for it.
-            await tokenizer()
+            # fetched on first use: load it while the session opens, so that
+            # neither the caller nor the first append waits for it.
+            self._tokenizer_loading = self._session_task(tokenizer(), name="openai_live_tokenizer")
 
             logger.info(
                 "[%s →] session.start model=%s format=%s/%s delegation=%s (session %s)",
@@ -580,6 +581,8 @@ class OpenAILiveProvider(
     async def close(self) -> None:
         for state in list(self._states.values()):
             await self.disconnect(state.session)
+        if self._tokenizer_loading is not None:
+            self._tokenizer_loading.cancel()  # its thread keeps what it loads
         # ``disconnect`` hands an acknowledged socket to a task, closed without
         # waiting for the peer. The provider-wide teardown is where that task
         # is finally somebody's: ``close()`` releases every resource, so it is
