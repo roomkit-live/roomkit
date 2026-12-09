@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.120.0] — 2026-12-08
+
 ### Added
 
 - **A wake phrase opens a voice session, and the session hears it from its start** (RFC §12.12): `WakeWordListener(mic, detector).listen()` waits on a shared `LocalMicSource` and returns a `WakeWord`, whose `session_metadata()` goes to `start_session(metadata=...)`. The detector hears the microphone during `listen()` alone, never the assistant. `WakeWordDetector` is the interface of a detector of your own (`examples/wake_word.py`).
@@ -31,18 +33,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- **`LocalAudioBackend` keeps its echo cancelled while something holds Python** (RFC §12.3.4, RMK-973): the microphone and the speaker were served by Python callbacks. While a garbage collection or a C call held the GIL (an image decoded, 30 ms), the device dropped what it captured and played a hole, and told neither. The AEC's reference then no longer matched the echo: an agent on loudspeakers heard itself, cut its own reply and answered it. Both devices now go through PortAudio's buffers, served by threads, and each captured frame is cancelled against what played while it was captured, placed by counting samples.
+  - `LocalMicSource` reads its microphone the same way. The microphone adds about 15 ms of delay.
+  - An AEC given to the audio pipeline gets the buffers, not the paired reference.
+
 - Audio pipeline debug taps preserve an existing WAV and log a warning if another take uses its path.
 
 - An explicit `AudioPipeline.reset()` delivers each finalized recording to its stop observers, including its file locations.
 
 - Standalone audio pipelines finish reporting a recording's start before reporting its stop, even when the session closes before it captures any audio.
 
-- **`LocalAudioBackend` keeps its echo cancelled while something holds Python** (RFC §12.3.4, RMK-973): the microphone and the speaker were served by Python callbacks. While a garbage collection or a C call held the GIL (an image decoded, 30 ms), the device dropped what it captured and played a hole, and told neither. The AEC's reference then no longer matched the echo: an agent on loudspeakers heard itself, cut its own reply and answered it. Both devices now go through PortAudio's buffers, served by threads, and each captured frame is cancelled against what played while it was captured, placed by counting samples.
-  - `LocalMicSource` reads its microphone the same way. The microphone adds about 15 ms of delay.
-  - An AEC given to the audio pipeline gets the buffers, not the paired reference.
 - A diarization result from a closed voice session can no longer suppress the first speaker notification when the same session ID reopens.
 
 - Queued microphone callbacks expire when their voice session ends, including when the same session ID reopens before the event loop delivers them.
+
 - Voice pipelines reset frame stages before a stream’s first captured or rendered audio, including lanes opened implicitly. Echo cancellers can declare per-stream playback activity.
 
 ## [0.119.0] — 2026-12-08
