@@ -38,6 +38,7 @@ from tests.conformance._voice_bridge import (
 from tests.conformance._voice_capture import process_inbound
 from tests.conformance._voice_debug_taps import (
     debug_takes,
+    diagnostic_pcm8,
     outbound_taps,
     transport_taps,
     vad_segment_taps,
@@ -394,6 +395,7 @@ VOICE_CALLS = {
     "voice.transport_taps": transport_taps,
     "voice.vad_segment_taps": vad_segment_taps,
     "voice.outbound_taps": outbound_taps,
+    "voice.diagnostic_pcm8": diagnostic_pcm8,
     "voice.aec_lifecycle": aec_lifecycle,
     "voice.recording_lifecycle": recording_lifecycle,
     "voice.process_inbound": process_inbound,
@@ -418,6 +420,7 @@ VOICE_ARGUMENTS = {
     "voice.transport_taps": {"blocks"},
     "voice.vad_segment_taps": {"vad"},
     "voice.outbound_taps": {"samples"},
+    "voice.diagnostic_pcm8": {"audio_bytes"},
     "voice.recording_lifecycle": {"hold_start", "actions"},
     "voice.aec_lifecycle": {"provider", "actions", "include_frames"},
     "voice.process_inbound": {

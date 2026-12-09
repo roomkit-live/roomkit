@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import base64
 import struct
 import wave
 from dataclasses import replace
@@ -171,3 +172,46 @@ async def outbound_taps(
             return {**_tracks(root, before), "returned_rate_hz": output.sample_rate}
         finally:
             pipeline.close()
+
+
+async def diagnostic_pcm8(
+    _kit: RoomKit, _harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    encoded = spec["audio_bytes"]
+    frame = AudioFrame(
+        data=base64.b64decode(encoded, validate=True),
+        sample_rate=8000,
+        channels=2,
+        sample_width=1,
+    )
+    with TemporaryDirectory() as directory:
+        pipeline = AudioPipeline(
+            AudioPipelineConfig(
+                debug_taps=PipelineDebugTaps(
+                    output_dir=directory, stages=["raw", "post_vad_speech", "outbound_final"]
+                ),
+                vad=scripted_vad([{"type": "speech_end", "audio_bytes": encoded}]),
+            )
+        )
+        session = VoiceSession(
+            id="call", room_id="room", participant_id="caller", channel_id="voice"
+        )
+        try:
+            pipeline.on_session_active(session)
+            microphone = pipeline.process_inbound_stream(session.id, frame).frame
+            playback = pipeline.process_outbound(session, frame)
+            pipeline.on_session_ended(session)
+        finally:
+            pipeline.close()
+        wavs = {}
+        for path in Path(directory).glob("*.wav"):
+            with wave.open(str(path), "rb") as wav:
+                wavs[path.stem.removeprefix("call_")] = {
+                    "bits_per_sample": wav.getsampwidth() * 8,
+                    "audio_bytes": base64.b64encode(wav.readframes(wav.getnframes())).decode(),
+                }
+        return {
+            "microphone": base64.b64encode(microphone.data).decode(),
+            "playback": base64.b64encode(playback.data).decode(),
+            "wavs": wavs,
+        }

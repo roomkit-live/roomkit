@@ -1,0 +1,42 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/diagnostic-wavs-preserve-signed-pcm-samples",
+  "title": "Diagnostic microphone, VAD and playback WAVs encode signed 8-bit PCM with silence at 128",
+  "rules": [
+    "§12.3.15"
+  ],
+  "requirements": [
+    "RK-12.3.15-026"
+  ],
+  "requires_features": [
+    "voice_pipeline_debug_taps"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.diagnostic_pcm8",
+      "audio_bytes": "gP8AAX8A",
+      "expect": {
+        "result": {
+          "microphone": "gP8AAX8A",
+          "playback": "gP8AAX8A",
+          "wavs": {
+            "01_raw": {
+              "bits_per_sample": 8,
+              "audio_bytes": "AH+Agf+A"
+            },
+            "05_post_vad_speech_001": {
+              "bits_per_sample": 8,
+              "audio_bytes": "AH+Agf+A"
+            },
+            "07_outbound_final": {
+              "bits_per_sample": 8,
+              "audio_bytes": "AH+Agf+A"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

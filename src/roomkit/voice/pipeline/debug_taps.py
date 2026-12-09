@@ -42,6 +42,9 @@ if TYPE_CHECKING:
 
 logger = logging.getLogger("roomkit.voice.pipeline.debug_taps")
 
+# WAV stores 8-bit PCM as offset binary; AudioFrame stores signed PCM.
+_WAV_PCM8 = bytes(sample ^ 0x80 for sample in range(256))
+
 # Stage name → (numeric prefix, label)
 _STAGE_ORDER: dict[str, tuple[str, str]] = {
     "transport_raw": ("00", "transport_raw"),
@@ -137,7 +140,7 @@ class _DebugWavWriter:
             if self._writer is None:
                 self._writer = self._open(sample_rate, channels, sample_width)
             if self._writer is not None:
-                self._writer.writeframes(data)
+                self._writer.writeframes(data.translate(_WAV_PCM8) if sample_width == 1 else data)
                 self._bytes_written += len(data)
                 return
             self._occupied = True
