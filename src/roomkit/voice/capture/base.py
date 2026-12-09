@@ -22,7 +22,7 @@ import threading
 from abc import ABC, abstractmethod
 from collections import deque
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from time import monotonic
 
 from roomkit.voice.audio_frame import AudioFrame
@@ -34,6 +34,11 @@ CaptureFrameCallback = Callable[[AudioFrame], None]
 
 DEFAULT_BACKLOG_SECONDS = 10.0
 """How much audio a source retains for replay, unless configured otherwise."""
+
+REPLAYED = "replayed"
+"""``AudioFrame.metadata`` key: true on a frame delivered by a replay, so later than
+it was captured and at once with the others. A queue that drops late live audio
+keeps it."""
 
 _SLOW_CALLBACK_RATIO = 0.5
 """Fraction of a block a subscriber callback may take before it is flagged."""
@@ -56,6 +61,11 @@ class CaptureMark:
 
     source_id: int
     """Identity of the issuing source, so a foreign mark is rejected."""
+
+
+def _replayed(frame: AudioFrame) -> AudioFrame:
+    """A copy of *frame* marked as delivered by a replay."""
+    return replace(frame, metadata={**frame.metadata, REPLAYED: True})
 
 
 class CaptureSubscription:
@@ -348,13 +358,14 @@ class AudioCaptureSource(ABC):
         it would stall the capture thread.  So live frames queue while this
         runs, and the switch to direct delivery happens under the lock once the
         queue is empty — the same shape as the realtime channel's pre-connect
-        flush.
+        flush.  Each frame is marked :data:`REPLAYED` on a copy: the ring's own
+        is shared with the other subscribers.
         """
         for frame in backlog:
             if not subscriber.active:
                 return
             subscription.replayed_bytes += len(frame.data)
-            self._invoke(subscriber, frame)
+            self._invoke(subscriber, _replayed(frame))
 
         while True:
             with self._lock:
@@ -371,7 +382,7 @@ class AudioCaptureSource(ABC):
             for frame in batch:
                 if not subscriber.active:
                     return
-                self._invoke(subscriber, frame)
+                self._invoke(subscriber, _replayed(frame))
 
     def _invoke(self, subscriber: _Subscriber, frame: AudioFrame) -> None:
         started = monotonic()

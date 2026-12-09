@@ -10,13 +10,16 @@ and is flushed in order when the handshake completes.
 from __future__ import annotations
 
 import asyncio
+import time
 from unittest.mock import MagicMock, patch
 
 import pytest
 
 from roomkit import RoomKit
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.capture import MockCaptureSource
+from roomkit.voice.pipeline import AudioPipelineConfig, MockDenoiserProvider
 from roomkit.voice.realtime.mock import MockRealtimeProvider
 
 
@@ -239,3 +242,40 @@ class TestSessionLifecycleAgainstTheSource:
         await _settle()
 
         assert len(provider.sent_audio) == before
+
+
+class TestALongBacklogThroughTheDspPool:
+    """A replay hands over seconds of audio at once: the DSP pool's queue holds
+    1.3 s, and dropped the request while keeping the silence after it."""
+
+    @pytest.mark.parametrize("stage_seconds", [0.0, 0.002])
+    async def test_nothing_of_the_request_is_dropped(
+        self, source: MockCaptureSource, provider: MockRealtimeProvider, stage_seconds: float
+    ) -> None:
+        class Denoiser(MockDenoiserProvider):
+            def process(self, frame: AudioFrame, stream: str = "default") -> AudioFrame:
+                time.sleep(stage_seconds)
+                return frame
+
+        channel = RealtimeVoiceChannel(
+            "rt-wake",
+            provider=provider,
+            transport=_backend(source),
+            pipeline=AudioPipelineConfig(denoiser=Denoiser(), inbound_dsp_threads=1),
+        )
+        kit = RoomKit()
+        kit.register_channel(channel)
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "rt-wake")
+        mark = source.mark()
+        said = [block for i in range(400) for block in source.feed_blocks(1, fill=i % 100 + 1)]
+
+        await channel.start_session(room.id, "user-1", "conn", metadata={"capture_since": mark})
+        said += source.feed_blocks(5, fill=120)  # still talking while it catches up
+        for _ in range(500):
+            if len(_audio_sent(provider)) >= len(b"".join(said)):
+                break
+            await asyncio.sleep(0.01)
+        await kit.close()
+
+        assert _audio_sent(provider) == b"".join(said)

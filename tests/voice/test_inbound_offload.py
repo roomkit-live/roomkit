@@ -183,6 +183,32 @@ class TestInboundFrameOffload:
         assert seen == [6, 7, 8, 9]
         assert offload.dropped("s1") == 5
 
+    def test_a_replay_is_kept_whole_and_the_bound_comes_back_after_it(self) -> None:
+        offload = InboundFrameOffload(1, max_queued_frames=4)
+        gate = threading.Event()
+        seen: list[int] = []
+
+        offload.submit("s1", gate.wait, 5.0)
+        for i in range(20):
+            offload.submit("s1", seen.append, i, replayed=True)
+        for i in range(20, 24):  # live, while the replay is still queued
+            offload.submit("s1", seen.append, i)
+        gate.set()
+        assert offload.wait_idle(timeout=5.0)
+        assert seen == list(range(24))
+
+        gate.clear()
+        seen.clear()
+        held = threading.Event()
+        offload.submit("s1", lambda: (held.set(), gate.wait(5.0)))
+        assert held.wait(5.0)
+        for i in range(10):
+            offload.submit("s1", seen.append, i)
+        gate.set()
+        assert offload.wait_idle(timeout=5.0)
+        offload.shutdown()
+        assert seen == [6, 7, 8, 9]
+
     def test_release_drops_a_gone_streams_queue(self) -> None:
         offload = InboundFrameOffload(1)
         gate = threading.Event()

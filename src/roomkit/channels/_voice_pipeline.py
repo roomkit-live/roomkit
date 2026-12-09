@@ -19,6 +19,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.models.enums import Access
 from roomkit.voice.base import VoiceCapability
+from roomkit.voice.capture.base import REPLAYED
 from roomkit.voice.pipeline.engine import AudioPipeline
 from roomkit.voice.pipeline.offload import InboundFrameOffload
 
@@ -186,7 +187,13 @@ class VoicePipelineMixin:
         if offload is None:
             pipeline.process_inbound(session, frame)
         else:
-            offload.submit(session.id, pipeline.process_inbound, session, frame)
+            offload.submit(
+                session.id,
+                pipeline.process_inbound,
+                session,
+                frame,
+                replayed=bool(frame.metadata.get(REPLAYED)),
+            )
 
     def _pipeline_audio_rate(self, session: VoiceSession) -> int:
         """Sample rate of the audio the pipeline hands this channel.

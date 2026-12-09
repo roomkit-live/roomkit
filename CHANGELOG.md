@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Voice pipelines reset frame stages before a stream’s first captured or rendered audio, including lanes opened implicitly. Echo cancellers can declare per-stream playback activity.
 
+- **What was said before a voice session reaches the model whole with `inbound_dsp_threads`** (RFC §12.12): the thread pool's queue keeps 64 frames of late audio, 1.3 s, and a replay from a capture source came to it at once. A wake phrase and the request that followed it were dropped, and the silence after them kept.
+
 - The `sherpa-onnx` extra refuses sherpa-onnx 1.13.4: on Macs with Apple silicon, `SherpaOnnxWakeWordDetector` and the French Kroko model heard nothing with it, without an error.
 
 ## [0.119.0] — 2026-12-08

@@ -17,6 +17,10 @@ safe against the outbound path's ``feed_reference``.
 Backpressure is per stream and bounded: when a stream's queue is full
 the OLDEST frame is dropped and counted — late audio is worthless audio,
 and a stalled consumer must never grow memory or hold the pool hostage.
+A capture source's replay (RFC §12.12) is late by design and arrives at
+once: each replayed frame widens its stream's bound by one until the queue
+has emptied, so what was said before the session is processed whole, and
+what is said while it catches up too.
 """
 
 from __future__ import annotations
@@ -54,16 +58,25 @@ class InboundFrameOffload:
         self._pending: dict[str, deque[tuple[Callable[..., Any], tuple[Any, ...]]]] = {}
         self._active: set[str] = set()
         self._dropped: dict[str, int] = {}
+        self._replayed: dict[str, int] = {}
         self._max_queued = max_queued_frames
         self._closed = False
 
-    def submit(self, stream: str, fn: Callable[..., Any], *args: Any) -> None:
-        """Queue ``fn(*args)`` for *stream*; safe from any thread."""
+    def submit(
+        self, stream: str, fn: Callable[..., Any], *args: Any, replayed: bool = False
+    ) -> None:
+        """Queue ``fn(*args)`` for *stream*; safe from any thread.
+
+        A *replayed* frame comes from a source's backlog, not live: the stream
+        may hold one more until its queue has emptied.
+        """
         with self._lock:
             if self._closed:
                 return
             dq = self._pending.setdefault(stream, deque())
-            if len(dq) >= self._max_queued:
+            if replayed:
+                self._replayed[stream] = self._replayed.get(stream, 0) + 1
+            if len(dq) >= self._max_queued + self._replayed.get(stream, 0):
                 dq.popleft()
                 drops = self._dropped.get(stream, 0) + 1
                 self._dropped[stream] = drops
@@ -88,6 +101,7 @@ class InboundFrameOffload:
                 if not dq:
                     self._active.discard(stream)
                     self._pending.pop(stream, None)
+                    self._replayed.pop(stream, None)
                     return
                 fn, args = dq.popleft()
             try:
@@ -100,6 +114,7 @@ class InboundFrameOffload:
         with self._lock:
             self._pending.pop(stream, None)
             self._dropped.pop(stream, None)
+            self._replayed.pop(stream, None)
 
     def dropped(self, stream: str) -> int:
         """Frames dropped for *stream* since it appeared."""
