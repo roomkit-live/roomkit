@@ -49,6 +49,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - Voice pipelines reset frame stages before a stream’s first captured or rendered audio, including lanes opened implicitly. Echo cancellers can declare per-stream playback activity.
 
+- The `sherpa-onnx` extra refuses sherpa-onnx 1.13.4: on Macs with Apple silicon, `SherpaOnnxWakeWordDetector` and the French Kroko model heard nothing with it, without an error.
+
 ## [0.119.0] — 2026-12-08
 
 ### Added

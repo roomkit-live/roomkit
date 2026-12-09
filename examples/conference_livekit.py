@@ -69,8 +69,7 @@ French; the assistant answers in the language it is addressed in):
 
 The default energy-threshold VAD loses softly-spoken words and never closes an
 utterance over background noise. For real utterance boundaries, drop a neural
-VAD model next to this script (sherpa-onnx extra required; pin 1.13.3 — the
-1.13.4 macOS arm64 wheel is broken):
+VAD model next to this script (sherpa-onnx extra required):
 
     curl -sL https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/ten-vad.onnx \\
         -o examples/models/ten-vad.onnx

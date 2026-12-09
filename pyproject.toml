@@ -85,10 +85,12 @@ deepgram = ["deepgram-sdk>=6.0.0"]
 # all platforms, reads that one, and the lock would install no core anywhere.
 # Upgrade both together: sherpa-onnx pins the core to its own version. The
 # floor is 1.12.30: Moonshine calls OfflineRecognizer.from_moonshine_v2
-# (1.12.28) and a stream's language OnlineStream.set_option (1.12.30).
+# (1.12.28) and a stream's language OnlineStream.set_option (1.12.30). 1.13.4
+# is out: on macOS arm64 the wake word's Kroko model hears nothing with it,
+# without an error.
 sherpa-onnx = [
-    "sherpa-onnx>=1.12.30",
-    "sherpa-onnx-core>=1.12.30; platform_machine != 'armv7l'",
+    "sherpa-onnx>=1.12.30,!=1.13.4",
+    "sherpa-onnx-core>=1.12.30,!=1.13.4; platform_machine != 'armv7l'",
 ]
 # Capped below the next minor: providers/elevenlabs/sdk_patch.py relies on the
 # SDK's ClientTools dispatch, and its canaries say when the cap can move.
