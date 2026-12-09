@@ -9,7 +9,8 @@
     "RK-12.3.3-008"
   ],
   "requires_features": [
-    "voice"
+    "voice_pipeline_format",
+    "voice_pipeline_aec"
   ],
   "setup": {
     "rooms": [

@@ -16,7 +16,10 @@
   ],
   "notes": "The transport's 8 kHz frame is resampled to the 16 kHz internal format by the implementation's own resampler, and the recorder, the AEC and the DTMF detector are each handed that one resampled frame; the recorder's copy leaves the AEC's frame unchanged. The DTMF detector is read against the AGC only: its place beside the chain, not its order against the recorder or the AEC. The STT's input is not read (RK-12.3-007's last stage).",
   "requires_features": [
-    "voice"
+    "voice_pipeline_format",
+    "voice_pipeline_aec",
+    "voice_pipeline_dtmf",
+    "voice_session_recording"
   ],
   "setup": {
     "rooms": [

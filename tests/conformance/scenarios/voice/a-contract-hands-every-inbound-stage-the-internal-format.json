@@ -20,7 +20,10 @@
   ],
   "notes": "The implementation's own resampler converts; the converted samples are not compared. The recorder and the DTMF detector are each read against the main chain: their order between themselves is left open. Not shown of RK-12.3.1-014: the AEC reference converted under a contract, that no stage declares a format and none is validated at start, a stage refusing a setting at construction, and a frame stage passing a frame in another format on unchanged with a warning (each stage's own test).",
   "requires_features": [
-    "voice"
+    "voice_pipeline_format",
+    "voice_pipeline_aec",
+    "voice_pipeline_dtmf",
+    "voice_session_recording"
   ],
   "setup": {
     "rooms": [
