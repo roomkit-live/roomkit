@@ -1,0 +1,55 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-session-captures-speech-before-and-after-output-gain",
+  "title": "A reply is captured before and after half gain at its source rate, before transport conversion",
+  "rules": [
+    "§12.3.15"
+  ],
+  "requirements": [
+    "RK-12.3.15-011"
+  ],
+  "requires_features": [
+    "voice_pipeline_debug_taps"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.outbound_taps",
+      "samples": [
+        1000,
+        -1000,
+        0,
+        24000
+      ],
+      "expect": {
+        "result": {
+          "files_before_audio": [],
+          "files": [
+            "call_06_outbound_raw.wav",
+            "call_07_outbound_final.wav"
+          ],
+          "tracks": {
+            "06_outbound_raw": [
+              1000,
+              -1000,
+              0,
+              24000
+            ],
+            "07_outbound_final": [
+              500,
+              -500,
+              0,
+              12000
+            ]
+          },
+          "rates_hz": [
+            8000,
+            8000
+          ],
+          "returned_rate_hz": 16000
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

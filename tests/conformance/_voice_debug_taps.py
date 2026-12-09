@@ -1,16 +1,23 @@
-"""Capture two takes at the same diagnostic WAV path through the standalone pipeline."""
+"""Read diagnostic WAVs written by the standalone audio pipeline."""
 
 from __future__ import annotations
 
 import struct
 import wave
+from dataclasses import replace
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from typing import TYPE_CHECKING, Any
 from unittest import TestCase
 
 from roomkit.voice import AudioFrame, VoiceSession
-from roomkit.voice.pipeline import AudioPipeline, AudioPipelineConfig
+from roomkit.voice.pipeline import (
+    AudioFormat,
+    AudioPipeline,
+    AudioPipelineConfig,
+    AudioPipelineContract,
+    AudioPostProcessor,
+)
 from roomkit.voice.pipeline.debug_taps import PipelineDebugTaps
 from tests.conformance._voice_capture_speech import scripted_vad
 
@@ -122,3 +129,45 @@ def _tracks(root: Path, before: list[str]) -> dict[str, Any]:
 
 def _pcm(sample: int) -> AudioFrame:
     return AudioFrame(data=struct.pack("<h", sample), sample_rate=8000)
+
+
+class _HalfGain(AudioPostProcessor):
+    name = "half_gain"
+
+    def process(self, frame: AudioFrame, stream: str) -> AudioFrame:
+        return replace(
+            frame,
+            data=b"".join(
+                struct.pack("<h", int(sample / 2))
+                for (sample,) in struct.iter_unpack("<h", frame.data)
+            ),
+        )
+
+
+async def outbound_taps(
+    _kit: RoomKit, _harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    with TemporaryDirectory() as directory:
+        root = Path(directory)
+        config = AudioPipelineConfig(
+            debug_taps=PipelineDebugTaps(
+                output_dir=directory, stages=["outbound_raw", "outbound_final"]
+            ),
+            postprocessors=[_HalfGain()],
+            contract=AudioPipelineContract(
+                transport_outbound_format=AudioFormat(sample_rate=16000)
+            ),
+        )
+        pipeline = AudioPipeline(config)
+        session = VoiceSession(
+            id="call", room_id="room", participant_id="caller", channel_id="voice"
+        )
+        try:
+            pipeline.on_session_active(session)
+            before = sorted(p.name for p in root.iterdir())
+            for sample in spec["samples"]:
+                output = pipeline.process_outbound(session, _pcm(sample))
+            pipeline.on_session_ended(session)
+            return {**_tracks(root, before), "returned_rate_hz": output.sample_rate}
+        finally:
+            pipeline.close()
