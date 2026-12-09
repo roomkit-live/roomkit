@@ -29,6 +29,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Audio pipeline debug taps preserve an existing WAV and log a warning if another take uses its path.
+
 - An explicit `AudioPipeline.reset()` delivers each finalized recording to its stop observers, including its file locations.
 
 - Standalone audio pipelines finish reporting a recording's start before reporting its stop, even when the session closes before it captures any audio.

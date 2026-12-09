@@ -31,8 +31,10 @@ from __future__ import annotations
 import logging
 import re
 import wave
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from pathlib import Path, PurePath
+from threading import Lock
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
@@ -104,20 +106,19 @@ class _DebugWavWriter:
     def __init__(self, path: Path) -> None:
         self._path = path
         self._writer: wave.Wave_write | None = None
-        self._bytes_written: int = 0
+        self._resources = ExitStack()
+        self._lock = Lock()
+        self._occupied = False
+        self._bytes_written = 0
 
     def write(self, frame: AudioFrame) -> None:
         """Write audio frame data to the WAV file."""
-        if not frame.data:
-            return
-        if self._writer is None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._writer = wave.open(str(self._path), "wb")  # noqa: SIM115
-            self._writer.setnchannels(frame.channels)
-            self._writer.setsampwidth(frame.sample_width)
-            self._writer.setframerate(frame.sample_rate)
-        self._writer.writeframes(frame.data)
-        self._bytes_written += len(frame.data)
+        self.write_raw(
+            frame.data,
+            sample_rate=frame.sample_rate,
+            channels=frame.channels,
+            sample_width=frame.sample_width,
+        )
 
     def write_raw(
         self,
@@ -127,25 +128,44 @@ class _DebugWavWriter:
         channels: int = 1,
         sample_width: int = 2,
     ) -> None:
-        """Write raw PCM bytes (for VAD speech segments)."""
+        """Write raw PCM bytes using the first frame's format."""
         if not data:
             return
-        if self._writer is None:
-            self._path.parent.mkdir(parents=True, exist_ok=True)
-            self._writer = wave.open(str(self._path), "wb")  # noqa: SIM115
-            self._writer.setnchannels(channels)
-            self._writer.setsampwidth(sample_width)
-            self._writer.setframerate(sample_rate)
-        self._writer.writeframes(data)
-        self._bytes_written += len(data)
+        with self._lock:
+            if self._occupied:
+                return
+            if self._writer is None:
+                self._writer = self._open(sample_rate, channels, sample_width)
+            if self._writer is not None:
+                self._writer.writeframes(data)
+                self._bytes_written += len(data)
+                return
+            self._occupied = True
+        # A logging handler may close the tap.
+        logger.warning("Diagnostic WAV already exists, preserving %s", self._path)
+
+    def _open(self, sample_rate: int, channels: int, sample_width: int) -> wave.Wave_write | None:
+        self._path.parent.mkdir(parents=True, exist_ok=True)
+        with ExitStack() as resources:
+            try:
+                output = resources.enter_context(self._path.open("xb"))
+            except FileExistsError:
+                return None
+            # wave leaves caller-owned streams open. Close the WAV header before its file.
+            writer = resources.enter_context(wave.open(output, "wb"))
+            writer.setnchannels(channels)
+            writer.setsampwidth(sample_width)
+            writer.setframerate(sample_rate)
+            self._resources = resources.pop_all()
+            return writer
 
     @property
     def bytes_written(self) -> int:
         return self._bytes_written
 
     def close(self) -> None:
-        if self._writer is not None:
-            self._writer.close()
+        with self._lock:
+            self._resources.close()
             self._writer = None
 
 
@@ -189,7 +209,7 @@ class DebugTapSession:
                 filename = f"{self._session_id}_{prefix}_{label}.wav"
             else:
                 filename = f"{prefix}_{label}.wav"
-            self._writers[stage] = _DebugWavWriter(self._output_dir / filename)
+            return self._writers.setdefault(stage, _DebugWavWriter(self._output_dir / filename))
         return self._writers[stage]
 
     def tap(self, stage: str, frame: AudioFrame) -> None:

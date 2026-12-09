@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import logging
 import struct
 import wave
 from pathlib import Path
+from threading import Thread
 from unittest.mock import MagicMock
 
 import pytest
@@ -102,6 +104,31 @@ class TestDebugWavWriter:
             assert f.getsampwidth() == 2
             assert f.getframerate() == 16000
             assert f.getnframes() == 10
+
+    def test_collision_handler_can_close_the_writer(self, tmp_path: Path) -> None:
+        path = tmp_path / "existing.wav"
+        path.write_bytes(b"first take")
+        writer = _DebugWavWriter(path)
+
+        closed_during_warning = []
+
+        class CloseOnWarning(logging.Handler):
+            def emit(self, record: logging.LogRecord) -> None:
+                closer = Thread(target=writer.close)
+                closer.start()
+                closer.join(timeout=2)
+                closed_during_warning.append(not closer.is_alive())
+
+        handler = CloseOnWarning()
+        log = logging.getLogger("roomkit.voice.pipeline.debug_taps")
+        log.addHandler(handler)
+        try:
+            writer.write(_make_frame())
+            writer.write(_make_frame())
+            assert closed_during_warning == [True]
+            assert path.read_bytes() == b"first take"
+        finally:
+            log.removeHandler(handler)
 
     def test_creates_parent_dirs(self, tmp_path: Path) -> None:
         path = tmp_path / "sub" / "dir" / "test.wav"
@@ -208,6 +235,26 @@ class TestDebugTapSession:
             assert f.getnframes() == 100
         with wave.open(str(seg2), "rb") as f:
             assert f.getnframes() == 200
+
+    def test_an_occupied_segment_is_preserved_and_later_speech_is_captured(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        taps = PipelineDebugTaps(output_dir=str(tmp_path), stages=["post_vad_speech"])
+        first = DebugTapSession(taps, "call")
+        first.tap_vad_speech(b"\x01\x00")
+        first.close()
+        original = tmp_path / "call_05_post_vad_speech_001.wav"
+        contents = original.read_bytes()
+
+        second = DebugTapSession(taps, "call")
+        second.tap_vad_speech(b"\x02\x00")
+        second.tap_vad_speech(b"\x03\x00")
+        second.close()
+
+        assert original.read_bytes() == contents
+        assert any(str(original) in message for message in caplog.messages)
+        with wave.open(str(tmp_path / "call_05_post_vad_speech_002.wav"), "rb") as wav:
+            assert wav.readframes(1) == b"\x03\x00"
 
     def test_tap_vad_speech_disabled(self, tmp_path: Path) -> None:
         cfg = PipelineDebugTaps(
