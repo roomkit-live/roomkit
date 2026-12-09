@@ -209,6 +209,42 @@ class TestInboundFrameOffload:
         offload.shutdown()
         assert seen == [6, 7, 8, 9]
 
+    def test_the_bound_comes_back_after_a_replay_on_a_queue_that_never_empties(
+        self,
+    ) -> None:
+        """A pool slower than real time: the queue never empties, yet once the
+        replay is processed, live audio is bounded to ``max_queued_frames``."""
+        offload = InboundFrameOffload(1, max_queued_frames=4)
+        started = threading.Semaphore(0)
+        go = threading.Semaphore(0)
+        seen: list[tuple[str, int]] = []
+
+        def frame(tag: tuple[str, int]) -> None:
+            started.release()
+            go.acquire(timeout=5.0)
+            seen.append(tag)
+
+        def advance() -> None:
+            """Finish the frame in flight; wait until the next one has started."""
+            go.release()
+            assert started.acquire(timeout=5.0)
+
+        offload.submit("s1", frame, ("hold", 0))
+        assert started.acquire(timeout=5.0)
+        for i in range(6):
+            offload.submit("s1", frame, ("replay", i), replayed=True)
+        for i in range(20):  # one frame in, one out: the queue never empties
+            offload.submit("s1", frame, ("live", i))
+            advance()
+        for i in range(10):
+            offload.submit("s1", frame, ("tail", i))
+        go.release(100)
+        assert offload.wait_idle(timeout=5.0)
+        offload.shutdown()
+
+        assert [t for t in seen if t[0] == "replay"] == [("replay", i) for i in range(6)]
+        assert [t for t in seen if t[0] == "tail"] == [("tail", i) for i in range(6, 10)]
+
     def test_release_drops_a_gone_streams_queue(self) -> None:
         offload = InboundFrameOffload(1)
         gate = threading.Event()

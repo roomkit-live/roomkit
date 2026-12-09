@@ -18,9 +18,12 @@ Backpressure is per stream and bounded: when a stream's queue is full
 the OLDEST frame is dropped and counted — late audio is worthless audio,
 and a stalled consumer must never grow memory or hold the pool hostage.
 A capture source's replay (RFC §12.12) is late by design and arrives at
-once: each replayed frame widens its stream's bound by one until the queue
-has emptied, so what was said before the session is processed whole, and
-what is said while it catches up too.
+once: each replayed frame widens its stream's bound by one, so what was said
+before the session is processed whole, and what is said while it catches up
+too. Once the replay has been processed, each frame processed narrows the
+bound back by one, and the queue is trimmed to it: a pool slower than real
+time, whose queue never empties, returns to the live bound instead of keeping
+the replay's latency for the rest of the session.
 """
 
 from __future__ import annotations
@@ -41,6 +44,9 @@ _DEFAULT_MAX_QUEUED_FRAMES = 64
 # How many drops between WARNING lines, per stream.
 _DROP_LOG_INTERVAL = 50
 
+# A queued frame: the work, its arguments, and whether a replay delivered it.
+_Frame = tuple[Callable[..., Any], tuple[Any, ...], bool]
+
 
 class InboundFrameOffload:
     """Runs per-stream frame work on a thread pool, FIFO within a stream."""
@@ -55,10 +61,13 @@ class InboundFrameOffload:
             raise ValueError(f"threads must be >= 1, got {threads}")
         self._pool = ThreadPoolExecutor(max_workers=threads, thread_name_prefix="roomkit-dsp")
         self._lock = threading.Lock()
-        self._pending: dict[str, deque[tuple[Callable[..., Any], tuple[Any, ...]]]] = {}
+        self._pending: dict[str, deque[_Frame]] = {}
         self._active: set[str] = set()
         self._dropped: dict[str, int] = {}
+        # Replayed frames still queued, per stream.
         self._replayed: dict[str, int] = {}
+        # Frames the stream's bound is widened by, per stream.
+        self._widened: dict[str, int] = {}
         self._max_queued = max_queued_frames
         self._closed = False
 
@@ -68,7 +77,8 @@ class InboundFrameOffload:
         """Queue ``fn(*args)`` for *stream*; safe from any thread.
 
         A *replayed* frame comes from a source's backlog, not live: the stream
-        may hold one more until its queue has emptied.
+        may hold one more, until the replay has been processed and as many
+        frames after it.
         """
         with self._lock:
             if self._closed:
@@ -76,22 +86,40 @@ class InboundFrameOffload:
             dq = self._pending.setdefault(stream, deque())
             if replayed:
                 self._replayed[stream] = self._replayed.get(stream, 0) + 1
-            if len(dq) >= self._max_queued + self._replayed.get(stream, 0):
-                dq.popleft()
-                drops = self._dropped.get(stream, 0) + 1
-                self._dropped[stream] = drops
-                if drops % _DROP_LOG_INTERVAL == 1:
-                    logger.warning(
-                        "Inbound DSP queue full for stream %s: dropped %d frame(s) "
-                        "— the pool cannot keep up with this stream's frame rate",
-                        stream,
-                        drops,
-                    )
-            dq.append((fn, args))
+                self._widened[stream] = self._widened.get(stream, 0) + 1
+            while len(dq) >= self._max_queued + self._widened.get(stream, 0):
+                self._drop_oldest(stream, dq)
+            dq.append((fn, args, replayed))
             if stream in self._active:
                 return
             self._active.add(stream)
         self._pool.submit(self._drain, stream)
+
+    def _drop_oldest(self, stream: str, dq: deque[_Frame]) -> None:
+        """Drop *stream*'s oldest queued frame and count it. Lock held."""
+        _, _, replayed = dq.popleft()
+        if replayed:
+            self._replayed[stream] -= 1
+        drops = self._dropped.get(stream, 0) + 1
+        self._dropped[stream] = drops
+        if drops % _DROP_LOG_INTERVAL == 1:
+            logger.warning(
+                "Inbound DSP queue full for stream %s: dropped %d frame(s) "
+                "— the pool cannot keep up with this stream's frame rate",
+                stream,
+                drops,
+            )
+
+    def _account_processed(self, stream: str, replayed: bool) -> None:
+        """A frame of *stream* left the queue for processing. Lock held.
+
+        Once no replayed frame is queued, each frame processed narrows the
+        bound back by one, so the widening ends on a queue that never empties.
+        """
+        if replayed:
+            self._replayed[stream] -= 1
+        elif not self._replayed.get(stream) and self._widened.get(stream):
+            self._widened[stream] -= 1
 
     def _drain(self, stream: str) -> None:
         """Process *stream*'s queue to exhaustion. One drainer per stream."""
@@ -102,8 +130,10 @@ class InboundFrameOffload:
                     self._active.discard(stream)
                     self._pending.pop(stream, None)
                     self._replayed.pop(stream, None)
+                    self._widened.pop(stream, None)
                     return
-                fn, args = dq.popleft()
+                fn, args, replayed = dq.popleft()
+                self._account_processed(stream, replayed)
             try:
                 fn(*args)
             except Exception:
@@ -115,6 +145,7 @@ class InboundFrameOffload:
             self._pending.pop(stream, None)
             self._dropped.pop(stream, None)
             self._replayed.pop(stream, None)
+            self._widened.pop(stream, None)
 
     def dropped(self, stream: str) -> int:
         """Frames dropped for *stream* since it appeared."""
