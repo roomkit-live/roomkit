@@ -10,7 +10,7 @@
   ],
   "notes": "The scripted VAD keeps its position per stream key, and a reset of the key brings it back to its script's start; the trace shows the reset at the end of the first session and the one at the start of the second, before its first frame.",
   "requires_features": [
-    "voice"
+    "voice_session_stages"
   ],
   "setup": {
     "rooms": [
@@ -22,6 +22,11 @@
       {
         "name": "speech",
         "trigger": "on_speech_start",
+        "execution": "async"
+      },
+      {
+        "name": "tone",
+        "trigger": "on_dtmf",
         "execution": "async"
       }
     ]
@@ -42,6 +47,17 @@
           "type": "speech_start"
         },
         null
+      ],
+      "agc": {},
+      "tones": [
+        {
+          "digit": "1",
+          "duration_ms": 80
+        },
+        {
+          "digit": "2",
+          "duration_ms": 80
+        }
       ]
     },
     {
@@ -140,7 +156,23 @@
             "participant_id": "alice"
           }
         }
-      ]
+      ],
+      "tone": {
+        "$unordered": [
+          {
+            "voice": {
+              "participant_id": "alice",
+              "digit": "1"
+            }
+          },
+          {
+            "voice": {
+              "participant_id": "alice",
+              "digit": "1"
+            }
+          }
+        ]
+      }
     }
   }
 }

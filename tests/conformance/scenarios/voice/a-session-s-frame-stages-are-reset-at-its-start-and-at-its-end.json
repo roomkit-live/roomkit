@@ -16,7 +16,7 @@
   ],
   "notes": "The order in which the stages are reset is left open. The turn detector's and the recorder's own reset() is never called by the session's lifecycle; the backchannel detector is not configured here.",
   "requires_features": [
-    "voice"
+    "voice_session_stages"
   ],
   "setup": {
     "rooms": [
