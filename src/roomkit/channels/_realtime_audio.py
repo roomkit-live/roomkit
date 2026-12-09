@@ -704,6 +704,12 @@ class RealtimeAudioMixin:
             name=f"rt_client_audio:{session.id}",
         )
 
+    def _pipeline_retains(self, session: VoiceSession) -> bool:
+        """While its provider connects, a session's audio is retained whole
+        (RFC §12.4), a capture source's replay with it (§12.12)."""
+        with self._state_lock:
+            return session.id in self._preconnect_audio
+
     def _buffer_preconnect_audio(
         self,
         session: VoiceSession,

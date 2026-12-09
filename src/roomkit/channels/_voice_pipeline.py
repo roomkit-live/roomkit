@@ -199,8 +199,17 @@ class VoicePipelineMixin:
                 pipeline.process_inbound,
                 session,
                 frame,
-                replayed=bool(frame.metadata.get(REPLAYED)),
+                retained=self._pipeline_retains(session) or bool(frame.metadata.get(REPLAYED)),
             )
+
+    def _pipeline_retains(self, session: VoiceSession) -> bool:
+        """Whether *session*'s start retains its inbound audio (RFC §12.4).
+
+        A capture source's replay arrives then, and at once (§12.12): the DSP
+        pool must keep it whole, whatever the transport hands, bytes or frames.
+        None here: a channel with such a start says so.
+        """
+        return False
 
     def _pipeline_audio_rate(self, session: VoiceSession) -> int:
         """Sample rate of the audio the pipeline hands this channel.

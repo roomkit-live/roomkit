@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **A request said with the wake phrase reaches the provider whole through the inbound DSP pool, whatever the transport hands** (RFC §12.4, §12.12): with `AudioPipelineConfig(inbound_dsp_threads=...)`, a transport that hands bytes, as the WebSocket, SIP and FastRTC ones do, still had the pool's queue drop most of a replay. Audio the session's start retains is now never dropped by that queue.
+
 ## [0.120.0] — 2026-12-09
 
 ### Added

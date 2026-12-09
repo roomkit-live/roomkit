@@ -190,7 +190,7 @@ class TestInboundFrameOffload:
 
         offload.submit("s1", gate.wait, 5.0)
         for i in range(20):
-            offload.submit("s1", seen.append, i, replayed=True)
+            offload.submit("s1", seen.append, i, retained=True)
         for i in range(20, 24):  # live, while the replay is still queued
             offload.submit("s1", seen.append, i)
         gate.set()
@@ -232,7 +232,7 @@ class TestInboundFrameOffload:
         offload.submit("s1", frame, ("hold", 0))
         assert started.acquire(timeout=5.0)
         for i in range(6):
-            offload.submit("s1", frame, ("replay", i), replayed=True)
+            offload.submit("s1", frame, ("replay", i), retained=True)
         for i in range(20):  # one frame in, one out: the queue never empties
             offload.submit("s1", frame, ("live", i))
             advance()
