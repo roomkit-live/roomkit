@@ -1,0 +1,170 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/each-batch-keeps-its-processed-pcm-format",
+  "title": "The recognizer receives one PCM format per batch, starting fresh after a flush",
+  "rules": [
+    "§12.3.8"
+  ],
+  "requirements": [
+    "RK-12.3.8-009"
+  ],
+  "requires_features": [
+    "voice_channel_batch_stt"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "room_id": "r",
+      "participants": [
+        "alice"
+      ],
+      "channel_id": "mic",
+      "batch_mode": true,
+      "stt": {
+        "streams": [
+          {
+            "at_end": [
+              {
+                "text": "first"
+              }
+            ]
+          },
+          {
+            "at_end": [
+              {
+                "text": "second"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "frames": [
+        "AQIDBAUGBwg="
+      ],
+      "sample_rate": 24000,
+      "channels": 2,
+      "sample_width": 4
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "frames": [
+        "CQoL"
+      ],
+      "sample_rate": 8000,
+      "channels": 1,
+      "sample_width": 1
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "mic",
+      "expect": {
+        "result": {
+          "batch_inputs": []
+        }
+      }
+    },
+    {
+      "call": "voice.flush_stt",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "expect": {
+        "result": {
+          "text": "first"
+        }
+      }
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "frames": [
+        "AQIDBAUGBwg="
+      ],
+      "sample_rate": 24000,
+      "channels": 2,
+      "sample_width": 4
+    },
+    {
+      "call": "voice.clear_stt_buffer",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "expect": {
+        "result": {
+          "bytes": 8
+        }
+      }
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "frames": [
+        "CQoL"
+      ],
+      "sample_rate": 8000,
+      "channels": 1,
+      "sample_width": 1
+    },
+    {
+      "call": "voice.flush_stt",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "expect": {
+        "result": {
+          "text": "second"
+        }
+      }
+    },
+    {
+      "call": "voice.flush_stt",
+      "channel_id": "mic",
+      "participant_id": "alice",
+      "expect": {
+        "result": {
+          "text": ""
+        }
+      }
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "mic",
+      "expect": {
+        "result": {
+          "batch_inputs": [
+            {
+              "data": "AQIDBAUGBwg=",
+              "sample_rate": 24000,
+              "channels": 2,
+              "sample_width": 4
+            },
+            {
+              "data": "CQoL",
+              "sample_rate": 8000,
+              "channels": 1,
+              "sample_width": 1
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r": []
+    }
+  }
+}

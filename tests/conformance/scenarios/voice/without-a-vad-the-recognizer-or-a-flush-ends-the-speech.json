@@ -9,7 +9,7 @@
     "RK-12.3.8-005"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_batch_stt"
   ],
   "setup": {
     "rooms": [
