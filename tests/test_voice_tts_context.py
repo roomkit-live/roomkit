@@ -27,6 +27,7 @@ from roomkit import (
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelType
 from roomkit.models.event import EventSource, RoomEvent, TextContent
+from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, VoiceCapability, VoiceSession
 from roomkit.voice.events import TranscriptionEvent
@@ -297,7 +298,8 @@ class TestUserTurns:
         assert (second.text, second.audio) == ("second", None)
         await kit.close()
 
-    async def test_a_routed_batch_flush_is_recorded(self) -> None:
+    @pytest.mark.parametrize("channels", [1, 2])
+    async def test_a_routed_batch_flush_is_recorded(self, channels: int) -> None:
         tts = _PacedTTS(TTSContextLevel.AUDIO)
         stt = MockSTTProvider(transcripts=["dictated note"])
         backend = MockVoiceBackend()
@@ -315,7 +317,10 @@ class TestUserTurns:
         await kit.attach_channel("r1", "voice-1")
         session = await kit.connect_voice("r1", "user-0", "voice-1")
         recorded = b"\x03\x00" * 1600
-        channel._batch_audio_buffers[session.id].extend(recorded)
+        frame = AudioFrame(
+            recorded if channels == 1 else b"\x02\x00\x04\x00" * 1600, channels=channels
+        )
+        await backend.simulate_audio_received(session, frame)
 
         await channel.flush_stt(session, route=True)
 

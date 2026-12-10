@@ -16,6 +16,7 @@ from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
 from roomkit.channels._session_ending import SessionEndings
 from roomkit.channels._tts_sentence_budget import checked_budget
+from roomkit.channels._voice_batch import BatchBuffer
 from roomkit.channels._voice_hooks import VoiceHooksMixin
 from roomkit.channels._voice_pipeline import VoicePipelineMixin
 from roomkit.channels._voice_recording_hooks import VoiceRecordingHooksMixin
@@ -498,8 +499,7 @@ class VoiceChannel(
         if batch_mode and not streaming:
             raise ValueError("batch_mode=True requires streaming=True for STT")
         self._batch_mode = batch_mode
-        self._batch_audio_buffers: dict[str, bytearray] = {}
-        self._batch_audio_sample_rate: dict[str, int] = {}
+        self._batch_audio_buffers: dict[str, BatchBuffer] = {}
         # Throttle audio level hooks to ~10/sec per direction per session
         self._last_input_level_at: dict[str, float] = {}
         self._last_output_level_at: dict[str, float] = {}
@@ -1448,7 +1448,8 @@ class VoiceChannel(
             self._session_backends[session.id] = bridge_backend
         # Initialize batch buffer for this session
         if self._batch_mode:
-            self._batch_audio_buffers[session.id] = bytearray()
+            with self._state_lock:
+                self._batch_audio_buffers[session.id] = BatchBuffer(session)
         # Start continuous STT if enabled (no local VAD)
         if self._continuous_stt:
             self._start_continuous_stt(session)
@@ -1654,8 +1655,8 @@ class VoiceChannel(
         # Clear frame rate counter
         self._frame_counts.pop(session.id, None)
         # Clear batch buffers
-        self._batch_audio_buffers.pop(session.id, None)
-        self._batch_audio_sample_rate.pop(session.id, None)
+        with self._state_lock:
+            self._batch_audio_buffers.pop(session.id, None)
         # End VOICE_SESSION telemetry span
         voice_spans = getattr(self, "_voice_session_spans", {})
         span_id = voice_spans.pop(session.id, None)
@@ -2868,8 +2869,8 @@ class VoiceChannel(
         for session_id in list(self._playing_sessions):
             self._release_waiters(session_id)
         self._playing_sessions.clear()
-        self._batch_audio_buffers.clear()
-        self._batch_audio_sample_rate.clear()
+        with self._state_lock:
+            self._batch_audio_buffers.clear()
         self._frame_counts.clear()
         self._session_ready_pending.clear()
         self._delivered_tts_events.clear()

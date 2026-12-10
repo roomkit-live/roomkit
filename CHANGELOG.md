@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - A source's emit answers an `InboundResult` carrying the delivery's outcome (`delivery_outcome`), and a decision that raises is announced as the framework event `source_decision_failed` (channel id, source name, error).
   - `current_tool_report()` gives a tool the report of the event that opened its turn.
 
+### Fixed
+
+- Batch STT keeps the processed PCM sample rate, channel count and sample width. A flush or clear lets the next batch choose its own format. A change within a pending batch drops the incompatible frame with a warning.
+
 ## [0.121.0] — 2026-12-09
 
 ### Added

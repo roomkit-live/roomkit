@@ -200,6 +200,7 @@ def feed_frame(spec: Mapping[str, Any], encoded: str) -> AudioFrame:
     """One inbound frame of ``voice.feed``, in the format the step names."""
     return AudioFrame(
         data=base64.b64decode(encoded, validate=True),
+        sample_width=spec.get("sample_width", 2),
         sample_rate=spec.get("sample_rate", 16000),
         channels=spec.get("channels", 1),
         timestamp_ms=spec.get("timestamp_ms"),
@@ -285,4 +286,4 @@ TRANSPORT_OPEN_ARGUMENTS = {
     "session_ids",
     "sample_rates",
 }
-FEED_ARGUMENTS = {"sample_rate", "channels", "timestamp_ms"}
+FEED_ARGUMENTS = {"sample_width", "sample_rate", "channels", "timestamp_ms"}

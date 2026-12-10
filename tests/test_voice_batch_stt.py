@@ -318,3 +318,26 @@ class TestBatchRouting:
 
         assert len(hook_fired) == 0
         await kit.close()
+
+
+async def test_each_batch_preserves_its_pcm_format(caplog: pytest.LogCaptureFixture) -> None:
+    channel, backend, stt, kit = _make_channel_and_kit()
+    session, _ = await _bind_session(channel, kit)
+    first = AudioFrame(b"12345678", sample_rate=24000, channels=2, sample_width=4)
+    second = AudioFrame(b"abc", sample_rate=8000, channels=1, sample_width=1)
+    try:
+        await backend.simulate_audio_received(session, first)
+        await backend.simulate_audio_received(session, second)
+        assert "Batch STT format changed" in caplog.text
+        assert channel.stt_buffer_size(session) == len(first.data)
+        await channel.flush_stt(session)
+        await backend.simulate_audio_received(session, second)
+        await channel.flush_stt(session)
+        assert stt.calls == [first, second]
+        await backend.simulate_audio_received(session, first)
+        assert channel.clear_stt_buffer(session) == len(first.data)
+        await backend.simulate_audio_received(session, second)
+        await channel.flush_stt(session)
+        assert stt.calls[-1] == second
+    finally:
+        await kit.close()

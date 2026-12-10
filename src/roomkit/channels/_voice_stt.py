@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     import threading
     from concurrent.futures import Future
 
+    from roomkit.channels._voice_batch import BatchBuffer
     from roomkit.channels._voice_turn import DueTranscript
     from roomkit.core.framework import RoomKit
     from roomkit.models.channel import ChannelBinding
@@ -202,7 +203,6 @@ class STTHost(Protocol):
         _continuous_stt: Whether continuous STT mode is enabled.
         _batch_mode: Whether batch STT mode is enabled.
         _batch_audio_buffers: Accumulated audio per session for batch transcription.
-        _batch_audio_sample_rate: Sample rate of batch audio per session.
         _pending_turns: Accumulated turn entries per session, awaiting turn completion.
         _pending_audio: Accumulated raw audio per session for audio-native turn detectors.
         _debug_frame_count: Counter for RMS debug logging.
@@ -231,8 +231,7 @@ class STTHost(Protocol):
     _tts_context: TTSContextStore | None
     _continuous_stt: bool
     _batch_mode: bool
-    _batch_audio_buffers: dict[str, bytearray]
-    _batch_audio_sample_rate: dict[str, int]
+    _batch_audio_buffers: dict[str, BatchBuffer]
     _pending_turns: dict[str, list[TurnEntry]]
     _pending_audio: dict[str, bytearray]
     _debug_frame_count: int
@@ -290,8 +289,7 @@ class VoiceSTTMixin:
     _tts_context: TTSContextStore | None
     _continuous_stt: bool
     _batch_mode: bool
-    _batch_audio_buffers: dict[str, bytearray]
-    _batch_audio_sample_rate: dict[str, int]
+    _batch_audio_buffers: dict[str, BatchBuffer]
     _pending_turns: dict[str, list[TurnEntry]]
     _pending_audio: dict[str, bytearray]
     _debug_frame_count: int
@@ -2021,15 +2019,10 @@ class VoiceSTTMixin:
 
     def _on_processed_frame_for_batch(self, session: VoiceSession, frame: AudioFrame) -> None:
         """Accumulate processed frame into batch buffer."""
-        buf = self._batch_audio_buffers.get(session.id)
-        if buf is None:
-            return
-        if len(buf) + len(frame.data) > self._MAX_BATCH_BUFFER_BYTES:
-            logger.warning("Batch buffer full for %s, dropping frame", session.id)
-            return
-        buf.extend(frame.data)
-        if session.id not in self._batch_audio_sample_rate:
-            self._batch_audio_sample_rate[session.id] = frame.sample_rate
+        with self._state_lock:
+            buf = self._batch_audio_buffers.get(session.id)
+            if buf is not None and buf.session is session:
+                buf.append(frame, self._MAX_BATCH_BUFFER_BYTES)
 
     async def flush_stt(
         self,
@@ -2054,61 +2047,67 @@ class VoiceSTTMixin:
         if not self._batch_mode:
             raise RuntimeError("flush_stt() requires batch_mode=True")
 
-        buf = self._batch_audio_buffers.get(session.id)
-        sample_rate = self._batch_audio_sample_rate.get(session.id, 16000)
-
-        # Empty or missing buffer → empty result
-        if not buf:
+        with self._state_lock:
+            buf = self._batch_audio_buffers.get(session.id)
+            audio_frame = buf.take() if buf is not None and buf.session is session else None
+        if audio_frame is None:
             return TranscriptionResult(text="", is_final=True)
-
-        # Snapshot and clear buffer
-        audio_data = bytes(buf)
-        buf.clear()
         dtmf_seen = self._tts_context is not None and self._tts_context.take_dtmf(session.id)
-
         if self._stt is None:
             raise RuntimeError("STT provider not configured")
-        from roomkit.voice.audio_frame import AudioFrame
-
-        audio_frame = AudioFrame(
-            data=audio_data,
-            sample_rate=sample_rate,
-            channels=1,
-            sample_width=2,
-        )
         result = await self._stt.transcribe(audio_frame, **self._stt_call_kwargs(session.id))
+        with self._state_lock:
+            if self._batch_audio_buffers.get(session.id) is not buf:
+                return result
         self._observe_stt_language(session, result)
 
-        if route and result.text.strip() and self._framework:
-            with self._state_lock:
-                binding_info = self._session_bindings.get(session.id)
-            if binding_info:
-                room_id, _ = binding_info
-                hooks = RoomHooks(self._framework, room_id)
-                await self._announce_speech_end(session, hooks)
-
-                # Fire ON_TRANSCRIPTION hooks (sync, can modify/block)
-                tx_event = TranscriptionEvent(
-                    session=session, text=result.text, language=result.language
-                )
-                transcription_result = await hooks.run_sync(HookTrigger.ON_TRANSCRIPTION, tx_event)
-
-                if transcription_result.allowed:
-                    _note_unattributed(transcription_result.event)
-                    final_text = _extract_transcription_text(
-                        transcription_result.event, result.text
-                    )
-                    self._record_user_turn(
-                        session,
-                        result.text,
-                        final_text,
-                        audio=audio_data,
-                        sample_rate=sample_rate,
-                        dtmf_seen=dtmf_seen,
-                    )
-                    await self._route_text(session, final_text, room_id)
-
+        if route and result.text.strip() and buf is not None:
+            await self._route_batch(buf, result, audio_frame, dtmf_seen)
         return result
+
+    async def _route_batch(
+        self, buf: BatchBuffer, result: TranscriptionResult, frame: AudioFrame, dtmf_seen: bool
+    ) -> None:
+        session = buf.session
+        with self._state_lock:
+            binding = self._session_bindings.get(session.id)
+        if not binding or not self._framework:
+            return
+        room_id, _ = binding
+        hooks = RoomHooks(self._framework, room_id)
+        await self._announce_speech_end(session, hooks)
+        if self._batch_audio_buffers.get(session.id) is not buf:
+            return
+        event = TranscriptionEvent(session=session, text=result.text, language=result.language)
+        decision = await hooks.run_sync(HookTrigger.ON_TRANSCRIPTION, event)
+        if not decision.allowed or self._batch_audio_buffers.get(session.id) is not buf:
+            return
+        _note_unattributed(decision.event)
+        text = _extract_transcription_text(decision.event, result.text)
+        audio = None
+        if (
+            self._tts_context
+            and self._tts_context.keeps_audio
+            and not dtmf_seen
+            and text == result.text
+        ):
+            from roomkit.channels._voice_batch import context_pcm
+
+            audio = (
+                frame.data
+                if (frame.channels, frame.sample_width) == (1, 2)
+                else await asyncio.to_thread(context_pcm, frame, session.id)
+            )
+        if self._batch_audio_buffers.get(session.id) is buf:
+            self._record_user_turn(
+                session,
+                result.text,
+                text,
+                audio=audio,
+                sample_rate=frame.sample_rate,
+                dtmf_seen=dtmf_seen,
+            )
+            await self._route_text(session, text, room_id)
 
     def clear_stt_buffer(self, session: VoiceSession) -> int:
         """Discard the accumulated batch audio buffer.
@@ -2125,12 +2124,9 @@ class VoiceSTTMixin:
         if not self._batch_mode:
             raise RuntimeError("clear_stt_buffer() requires batch_mode=True")
 
-        buf = self._batch_audio_buffers.get(session.id)
-        if buf is None:
-            return 0
-        count = len(buf)
-        buf.clear()
-        return count
+        with self._state_lock:
+            buf = self._batch_audio_buffers.get(session.id)
+            return buf.clear() if buf is not None and buf.session is session else 0
 
     def stt_buffer_size(self, session: VoiceSession) -> int:
         """Return the current batch buffer size in bytes.
@@ -2138,5 +2134,6 @@ class VoiceSTTMixin:
         Returns 0 if the channel is not in batch mode or the session
         has no buffer.
         """
-        buf = self._batch_audio_buffers.get(session.id)
-        return len(buf) if buf is not None else 0
+        with self._state_lock:
+            buf = self._batch_audio_buffers.get(session.id)
+            return len(buf.data) if buf is not None and buf.session is session else 0

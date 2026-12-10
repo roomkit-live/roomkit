@@ -317,6 +317,7 @@ async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict
     read: dict[str, Any] = {}
     if fixture.recognizer is not None:
         read["stt_streams"] = fixture.recognizer.read()
+        read["batch_inputs"] = fixture.recognizer.batch_inputs
     return read | {
         "synthesized": [call["text"] for call in fixture.tts.calls] if fixture.tts else [],
         "synthesized_voices": list(fixture.tts.voices) if fixture.tts else [],

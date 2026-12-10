@@ -8,6 +8,7 @@ session's STT language and flush a batch-mode buffer.
 from __future__ import annotations
 
 import asyncio
+import base64
 from collections.abc import AsyncIterator, Mapping
 from typing import TYPE_CHECKING, Any
 
@@ -72,6 +73,7 @@ class ScriptedSTT(STTProvider):
         self._spec = spec
         self._gates = gates
         self.streams: list[dict[str, Any]] = []
+        self.batch_inputs: list[dict[str, Any]] = []
 
     @property
     def name(self) -> str:
@@ -131,8 +133,18 @@ class ScriptedSTT(STTProvider):
         # Audio given with no rate (a content's file) reads none.
         rate = getattr(audio, "sample_rate", None)
         record["sample_rate"] = rate
+        channels = getattr(audio, "channels", 1)
+        width = getattr(audio, "sample_width", 2)
+        self.batch_inputs.append(
+            {
+                "data": base64.b64encode(data).decode("ascii"),
+                "sample_rate": rate,
+                "channels": channels,
+                "sample_width": width,
+            }
+        )
         key = "sound_ms" if any(data) else "silence_ms"
-        record[key] += _milliseconds(data, rate or 16000, getattr(audio, "channels", 1))
+        record[key] += len(data) * 1000 / ((rate or 16000) * channels * width)
         await self._finish(script)
         for spec in [*script.get("results", []), *script.get("at_end", [])]:
             if spec.get("final", True):
@@ -276,8 +288,20 @@ async def _flush_stt(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) ->
     return {"text": result.text}
 
 
-STT_CALLS = {"voice.set_stt_language": _set_stt_language, "voice.flush_stt": _flush_stt}
+async def _clear_stt_buffer(
+    kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    fixture = harness.voice_fixtures[spec["channel_id"]]
+    return {"bytes": fixture.channel.clear_stt_buffer(fixture.sessions[spec["participant_id"]])}
+
+
+STT_CALLS = {
+    "voice.set_stt_language": _set_stt_language,
+    "voice.flush_stt": _flush_stt,
+    "voice.clear_stt_buffer": _clear_stt_buffer,
+}
 STT_ARGUMENTS = {
+    "voice.clear_stt_buffer": {"channel_id", "participant_id"},
     "voice.set_stt_language": {"channel_id", "participant_id", "language"},
     "voice.flush_stt": {"channel_id", "participant_id", "route"},
 }
