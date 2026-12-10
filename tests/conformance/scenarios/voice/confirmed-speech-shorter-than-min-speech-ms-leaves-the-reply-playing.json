@@ -84,6 +84,17 @@
       "channel_id": "phone"
     },
     {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 0
+          }
+        }
+      }
+    },
+    {
       "open": "playing"
     },
     {

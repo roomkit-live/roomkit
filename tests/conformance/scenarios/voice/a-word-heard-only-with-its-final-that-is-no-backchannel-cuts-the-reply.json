@@ -68,7 +68,8 @@
       "backchannels": [
         false
       ],
-      "playback_gate": "playing"
+      "playback_gate": "playing",
+      "cancel_audio_gate": "transport-cut"
     },
     {
       "call": "voice.say",
@@ -94,11 +95,42 @@
       "wait_for": "judged"
     },
     {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 0
+          }
+        }
+      }
+    },
+    {
       "open": "judged"
     },
     {
       "call": "voice.settle",
       "channel_id": "phone"
+    },
+    {
+      "wait_for": "transport-cut"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 1
+          },
+          "backchannel_contexts": [
+            {
+              "transcript": "stop",
+              "is_final": true
+            }
+          ]
+        }
+      }
     },
     {
       "open": "playing"

@@ -59,7 +59,8 @@
       ],
       "transcripts": [
         "Wait"
-      ]
+      ],
+      "cancel_audio_gate": "transport-cut"
     },
     {
       "call": "voice.say",
@@ -84,7 +85,32 @@
       "wait_for": "confirmed"
     },
     {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 0
+          }
+        }
+      }
+    },
+    {
       "open": "confirmed"
+    },
+    {
+      "wait_for": "transport-cut"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 1
+          }
+        }
+      }
     },
     {
       "open": "playing"
@@ -112,7 +138,9 @@
       "stopped": [
         {
           "voice": {
-            "participant_id": "alice"
+            "participant_id": "alice",
+            "reason": "barge_in",
+            "text": "Your table is ready."
           }
         }
       ]

@@ -106,6 +106,23 @@
       "channel_id": "phone"
     },
     {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 0
+          },
+          "backchannel_contexts": [
+            {
+              "transcript": "okay",
+              "is_final": true
+            }
+          ]
+        }
+      }
+    },
+    {
       "open": "playing"
     },
     {
