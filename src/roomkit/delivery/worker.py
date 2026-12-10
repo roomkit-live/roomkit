@@ -53,12 +53,16 @@ def build_delivery_hook_event(
 ) -> RoomEvent:
     """Build the observation shared by direct execution and queue workers: a
     report's delivery is a REPORT carrying its report and its silence in its
-    metadata (RFC §22.3), an instruction's an INSTRUCTION."""
-    metadata = report_metadata(
-        {**(extra_meta or {}), "channel_id": channel_id, "strategy": strategy_name},
-        report,
-        silent=silent,
-    )
+    metadata, stamped from the typed fields alone (RFC §22.3, §10.1.2), an
+    instruction's an INSTRUCTION. A delivery that reports nothing keeps the
+    caller's metadata as it is, those keys included."""
+    metadata: dict[str, object] = {
+        **(extra_meta or {}),
+        "channel_id": channel_id,
+        "strategy": strategy_name,
+    }
+    if report is not None:
+        metadata = report_metadata(metadata, report, silent=silent)
     return RoomEvent(
         room_id=room_id,
         source=EventSource(channel_id="system", channel_type="system"),

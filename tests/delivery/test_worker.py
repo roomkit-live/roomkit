@@ -144,7 +144,10 @@ class TestDeliveryHooks:
 
     async def test_fire_hooks_directly(self) -> None:
         kit = _mock_kit()
-        item = DeliveryItem(room_id="r1", content="test", channel_id="ch1")
+        # A delivery that reports nothing keeps the caller's own keys, the
+        # report's among them (RFC §10.1.2 stamps them on a report alone).
+        caller = {"silent": True, "report": "weekly"}
+        item = DeliveryItem(room_id="r1", content="test", channel_id="ch1", metadata=caller)
 
         await fire_delivery_hooks(kit, item, HookTrigger.BEFORE_DELIVER)
 
@@ -156,6 +159,7 @@ class TestDeliveryHooks:
         event = call_args[2]
         assert event.metadata["channel_id"] == "ch1"
         assert event.metadata["delivery_item_id"] == item.id
+        assert event.metadata.items() >= caller.items()
 
 
 class TestRunWorkerLoop:
