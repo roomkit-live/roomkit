@@ -28,11 +28,15 @@ class PendingResponse:
     # A response this client asked for (a continuation, an injection, the end
     # of the caller's turn) and the server has not begun yet
     requested: bool = False
+    # Results whose output went out and whose companion item (a result's
+    # images) is still going out: the model must have it before it answers
+    sending: int = 0
 
     @property
     def settled(self) -> bool:
-        """The response has ended and every call it emitted has its result."""
-        return self.finished and not self.call_ids
+        """The response has ended and every call it emitted has its result,
+        with what goes with it."""
+        return self.finished and not self.call_ids and not self.sending
 
     @property
     def ready_to_continue(self) -> bool:

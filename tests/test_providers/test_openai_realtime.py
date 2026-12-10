@@ -66,6 +66,16 @@ def _make_connected_provider(mod, session: VoiceSession | None = None):
     return provider, ws, session
 
 
+async def _end_response(provider, session: VoiceSession) -> None:
+    await provider._handle_server_event(
+        session, {"type": "response.done", "response": {"status": "completed", "usage": {}}}
+    )
+
+
+async def _answer_call_b(provider, session: VoiceSession) -> None:
+    await provider.submit_tool_result(session, "call-b", "ok")
+
+
 class TestOpenAIRealtimeProvider:
     def test_constructor_and_name(self):
         mod = _load_provider()
@@ -725,7 +735,7 @@ class TestOpenAIRealtimeProvider:
         second_msg = json.loads(ws.send.call_args_list[1][0][0])
         assert second_msg["type"] == "response.create"
 
-    async def _issue_call(self, provider, session, call_id: str) -> None:
+    async def _issue_call(self, provider, session, call_id: str, *, end: bool = True) -> None:
         await provider._handle_server_event(
             session,
             {
@@ -739,9 +749,8 @@ class TestOpenAIRealtimeProvider:
                 },
             },
         )
-        await provider._handle_server_event(
-            session, {"type": "response.done", "response": {"status": "completed", "usage": {}}}
-        )
+        if end:
+            await _end_response(provider, session)
 
     async def test_a_result_s_images_follow_its_output_before_the_response(self):
         """A function output takes a string only: the text goes there, its
@@ -779,6 +788,53 @@ class TestOpenAIRealtimeProvider:
         assert message["content"][1:] == [
             {"type": "input_image", "image_url": f"data:image/png;base64,{png}"}
         ]
+
+    @pytest.mark.parametrize(
+        ("before", "meanwhile", "wire"),
+        [
+            pytest.param(
+                _end_response,
+                _answer_call_b,
+                ["function_call_output", "function_call_output", "message", "response.create"],
+                id="another-result-lands",
+            ),
+            pytest.param(
+                _answer_call_b,
+                _end_response,
+                ["function_call_output", "message", "response.create"],
+                id="the-response-ends",
+            ),
+        ],
+    )
+    async def test_the_response_waits_for_images_whose_output_send_yields(
+        self, before, meanwhile, wire: list[str]
+    ):
+        """The output's send yields (a socket under backpressure): another
+        call's result, or the response's end, read meanwhile must not ask the
+        model to answer before the images are in (RFC §12.4)."""
+        mod = _load_provider()
+        provider, ws, session = _make_connected_provider(mod)
+        await self._issue_call(provider, session, "call-a", end=False)
+        await self._issue_call(provider, session, "call-b", end=False)
+        await before(provider, session)
+        sent: list[str] = []
+
+        async def send(payload: str) -> None:
+            event = json.loads(payload)
+            item = event.get("item", {})
+            sent.append(item.get("type", event["type"]))
+            if item.get("call_id") == "call-a":
+                await meanwhile(provider, session)
+
+        ws.send.side_effect = send
+        png = base64.b64encode(b"\x89PNG...").decode("ascii")
+        await provider.submit_tool_parts(
+            session,
+            "call-a",
+            [AITextPart(text="the screen"), AIImagePart(url=f"data:image/png;base64,{png}")],
+        )
+
+        assert sent == wire
 
     async def test_an_image_the_api_cannot_read_stays_its_mark(self, caplog):
         """PNG and JPEG data URIs only: anything else is left as the mark the

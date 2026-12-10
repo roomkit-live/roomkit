@@ -342,6 +342,16 @@ class OpenAIRealtimeProvider(OpenAIRealtimeBase):
         PNG or JPEG ``data:`` URI) stays the ``[image]`` mark the output
         already holds, and is logged.
         """
+        text = "\n".join(p.text if isinstance(p, AITextPart) else "[image]" for p in parts)
+        message = self._tool_images_message(session, call_id, parts)
+        if await self._send_function_output(session, call_id, text, follow_up=message):
+            await self._continue_after_function_output(session)
+
+    def _tool_images_message(
+        self, session: VoiceSession, call_id: str, parts: list[AITextPart | AIImagePart]
+    ) -> dict[str, Any] | None:
+        """The user message that carries *parts*' readable images to the
+        model after *call_id*'s output; ``None`` when none is readable."""
         images: list[dict[str, Any]] = []
         detail = self._validate_image_detail(
             self._provider_configs.get(session.id, {}).get("image_detail")
@@ -354,26 +364,15 @@ class OpenAIRealtimeProvider(OpenAIRealtimeBase):
                 if detail is not None:
                     image["detail"] = detail
                 images.append(image)
-        text = "\n".join(p.text if isinstance(p, AITextPart) else "[image]" for p in parts)
-        if not await self._send_function_output(session, call_id, text):
-            return
-        ws = self._connection_of(session)
-        if images and ws is not None:
-            logger.debug(
-                "[OpenAI →] conversation.item.create (%d tool image(s), call=%s)",
-                len(images),
-                call_id,
-            )
-            content = [{"type": "input_text", "text": _TOOL_IMAGES_LABEL}, *images]
-            await ws.send(
-                json.dumps(
-                    {
-                        "type": "conversation.item.create",
-                        "item": {"type": "message", "role": "user", "content": content},
-                    }
-                )
-            )
-        await self._continue_after_function_output(session)
+        if not images:
+            return None
+        logger.debug(
+            "[OpenAI] %d tool image(s) follow the output of call %s in a user message",
+            len(images),
+            call_id,
+        )
+        content = [{"type": "input_text", "text": _TOOL_IMAGES_LABEL}, *images]
+        return {"type": "message", "role": "user", "content": content}
 
     @staticmethod
     def _readable_image(part: AIImagePart) -> dict[str, Any] | None:

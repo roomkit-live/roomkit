@@ -16,6 +16,7 @@ import contextlib
 import json
 import logging
 from abc import abstractmethod
+from collections.abc import Generator
 from typing import Any
 
 from roomkit.core.task_utils import cancel_and_wait
@@ -344,10 +345,18 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
             await self._continue_after_function_output(session)
 
     async def _send_function_output(
-        self, session: VoiceSession, call_id: str, result: str
+        self,
+        session: VoiceSession,
+        call_id: str,
+        result: str,
+        *,
+        follow_up: dict[str, Any] | None = None,
     ) -> bool:
         """Send *call_id*'s output, releasing the call; whether it went out:
-        not for a call nobody waits for any more."""
+        not for a call nobody waits for any more. A *follow_up* item (a
+        result's images) goes right after it, the response held until it is
+        out: a send may yield, and whatever settles the response meanwhile
+        must not ask the model to answer without it (RFC §12.4)."""
         ws = self._connection_of(session)
         if ws is None:
             # Its calls, if any, are a newer session's under the id (RMK-2521).
@@ -363,19 +372,32 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         if current is not None:
             current.call_ids.discard(call_id)
 
-        await ws.send(
-            json.dumps(
-                {
-                    "type": "conversation.item.create",
-                    "item": {
-                        "type": "function_call_output",
-                        "call_id": call_id,
-                        "output": result,
-                    },
-                }
-            )
-        )
+        output = {"type": "function_call_output", "call_id": call_id, "output": result}
+        if follow_up is None:
+            await self._send_item(ws, output)
+            return True
+        with self._response_held(session):
+            await self._send_item(ws, output)
+            if self._connection_of(session) is ws:
+                await self._send_item(ws, follow_up)
         return True
+
+    @staticmethod
+    async def _send_item(ws: Any, item: dict[str, Any]) -> None:
+        await ws.send(json.dumps({"type": "conversation.item.create", "item": item}))
+
+    @contextlib.contextmanager
+    def _response_held(self, session: VoiceSession) -> Generator[None]:
+        """Hold *session*'s pending response unsettled for the block: no
+        continuation goes out before the block's sends are done. With none
+        pending (a result of a response the conversation has left), it holds
+        the one :meth:`_continue_after_function_output` would make."""
+        pending = self._pending_responses.setdefault(session.id, PendingResponse(finished=True))
+        pending.sending += 1
+        try:
+            yield
+        finally:
+            pending.sending -= 1
 
     async def _continue_after_function_output(self, session: VoiceSession) -> None:
         """Answer the call's output: a call of a response the conversation has
