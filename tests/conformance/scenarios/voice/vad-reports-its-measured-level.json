@@ -3,7 +3,9 @@
   "id": "voice/vad-reports-its-measured-level",
   "title": "VAD reports the level and speech classification it measured",
   "rules": [
-    "§9.2"
+    "§9.2",
+    "§12.3.8",
+    "§12.5"
   ],
   "requirements": [
     "RK-12.3.14-017",
@@ -14,7 +16,7 @@
     "RK-9.2-044"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_vad_hooks"
   ],
   "setup": {
     "rooms": [
@@ -43,6 +45,15 @@
           "type": "audio_level",
           "level_db": -14,
           "confidence": 0.9
+        },
+        {
+          "type": "audio_level",
+          "level_db": -14,
+          "confidence": 0.5
+        },
+        {
+          "type": "audio_level",
+          "level_db": -30
         }
       ]
     },
@@ -51,6 +62,8 @@
       "channel_id": "phone",
       "participant_id": "alice",
       "frames": [
+        "AQI=",
+        "AQI=",
         "AQI="
       ]
     },
@@ -67,6 +80,20 @@
             "participant_id": "alice",
             "level_db": -14,
             "is_speech": true
+          }
+        },
+        {
+          "voice": {
+            "participant_id": "alice",
+            "level_db": -14,
+            "is_speech": false
+          }
+        },
+        {
+          "voice": {
+            "participant_id": "alice",
+            "level_db": -30,
+            "is_speech": false
           }
         }
       ]
