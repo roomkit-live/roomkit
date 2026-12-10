@@ -11,7 +11,7 @@
   ],
   "notes": "voice/a-transport-barge-in-cancels-active-playback shows the same barge-in cutting with allow_during_first_ms 0.",
   "requires_features": [
-    "voice"
+    "voice_channel_transport_interruption"
   ],
   "setup": {
     "rooms": [
@@ -75,6 +75,17 @@
     },
     {
       "idle": true
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 0
+          }
+        }
+      }
     }
   ],
   "expect": {

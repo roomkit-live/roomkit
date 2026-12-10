@@ -11,7 +11,7 @@
   ],
   "notes": "The reply is one word, 199 ms of audio, all of it sent before the gate holds the playback: whatever the time, what it has played stays under 200 ms. The legacy threshold's default maps to allow_during_first_ms and holds the barge-in back; voice/with-no-interruption-config-a-legacy-threshold-of-zero-lets-a-barge-in-cut shows the same barge-in cutting under a threshold of 0. In part: the default's value, 200 ms, is not pinned, the barge-in landing a few milliseconds into the reply, and a barge-in past 200 ms of played audio, which is on real time, is not observed.",
   "requires_features": [
-    "voice"
+    "voice_channel_transport_interruption"
   ],
   "setup": {
     "rooms": [
@@ -76,6 +76,17 @@
     },
     {
       "idle": true
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 0
+          }
+        }
+      }
     }
   ],
   "expect": {

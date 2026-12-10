@@ -11,7 +11,7 @@
   ],
   "notes": "The reply is one word, 199 ms of audio, all of it sent before the gate holds the playback: whatever the time, what it has played stays under 200 ms. The threshold maps to allow_during_first_ms of the IMMEDIATE strategy, so a threshold of 0 holds no barge-in back.",
   "requires_features": [
-    "voice"
+    "voice_channel_transport_interruption"
   ],
   "setup": {
     "rooms": [
@@ -47,7 +47,8 @@
         "word_ms": 199
       },
       "interruption": null,
-      "barge_in_threshold_ms": 0
+      "barge_in_threshold_ms": 0,
+      "cancel_audio_gate": "transport-cut"
     },
     {
       "call": "voice.say",
@@ -66,6 +67,9 @@
       "participant_id": "alice"
     },
     {
+      "wait_for": "transport-cut"
+    },
+    {
       "open": "playing"
     },
     {
@@ -77,6 +81,17 @@
     },
     {
       "idle": true
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "cancel_audio": {
+            "alice": 1
+          }
+        }
+      }
     }
   ],
   "expect": {
