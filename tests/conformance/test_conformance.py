@@ -55,6 +55,7 @@ PROVIDED_FEATURES = {
     "voice_channel_vad_hooks",
     "voice_channel_batch_stt",
     "voice_channel_caller_interruption",
+    "voice_channel_transport_interruption",
     "voice_session_stages",
     "voice_pipeline_speaker_callbacks",
     "voice_pipeline_recording_callbacks",
