@@ -126,18 +126,26 @@ class DeliverMixin(HelpersMixin):
                 *addressed_to* and no *idempotency_key* (§10.1.1), or the
                 ``system`` intent in a realtime session (§12.4). The strategy
                 and the delivery hooks apply unchanged.
-            report: Deliver *content* as an event that happened, which the
-                agents judge, free to say nothing (RFC §22.1, Report
-                delivery): an instruction delivery whatever *instruction*
-                says, carrying this :class:`~roomkit.models.delivery.EventReport`
-                (its source, kind and priority, which roomkit acts on none
-                of). Its turn goes to the agent's speak policy, and its
-                text reaches the model as text from outside, never as the
-                application's direction (§10.1.1 step 9).
-            silent: With *report*, tell the agents without opening a turn:
-                they read it at their next turn, or a realtime session takes
-                it as silent context (§10.1.1 step 10). Without a report the
-                delivery is ``blocked``, ``silent_without_report``.
+            report: Deliver *content* as an event the application reports,
+                shown to the room, which the agents it addresses judge, free
+                to say nothing (RFC §22.1, Report delivery; §10.1.2): a
+                ``REPORT`` event carrying this
+                :class:`~roomkit.models.delivery.EventReport` (its source,
+                kind and priority, which roomkit acts on none of). Through
+                the text pipeline it needs *addressed_to* unless *silent*,
+                and is otherwise ``blocked``, ``report_unaddressed``; into a
+                realtime session it is committed to the room first, then
+                injected with the ``event`` intent (§12.4). Each turn it
+                opens goes to the agent's speak policy, and the model reads
+                its text marked as a reported event, never as a
+                participant's words nor as the application's direction. A
+                report is no instruction: with *instruction* the delivery is
+                ``blocked``, ``instruction_and_report``.
+            silent: With *report*, show it to the room and tell no agent
+                (§10.1.2 rule 4): no agent opens a turn on it nor reads it in
+                a later history, and nothing is injected into a realtime
+                session. Without a report the delivery is ``blocked``,
+                ``silent_without_report``.
             organization_id: The organization the caller acts for (RFC
                 §17.2): the room is read with it before any hook runs or
                 anything is queued. Unset, no room is read for the scope.

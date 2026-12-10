@@ -60,7 +60,8 @@ class SourceDelivery:
     room_id: str
     """The room whose agents are told."""
     addressed_to: list[str] | None = None
-    """The agents told (RFC §19.3): a text room's needs one."""
+    """The agents told (RFC §19.3): a text room's report needs one unless it
+    is silent."""
     channel_id: str | None = None
     """The transport that carries it (RFC §22.1); the room's own when absent."""
     session_id: str | None = None
@@ -68,7 +69,8 @@ class SourceDelivery:
     strategy: Any = None
     """When (RFC §22.2): a ``DeliveryStrategy`` or its name, the kit's when absent."""
     silent: bool = False
-    """Told without opening a turn (RFC §10.1.1 step 10)."""
+    """Shown to the room and told to no agent (RFC §10.1.2 rule 4): no agent
+    reads it, and nothing is injected into a realtime session."""
 
 
 SourceDecision = Callable[

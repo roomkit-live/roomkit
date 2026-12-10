@@ -258,7 +258,7 @@ class _ToolLoopContext:
     # speak or take part (RFC §6.4), ``None`` in a one-to-one conversation:
     # who a task delegated in this turn names as having asked for it (RFC §19.7).
     requester: str | None = None
-    # The report of the event that opened the turn (RFC §10.1.1 step 9), so
+    # The report of the event that opened the turn (RFC §10.1.2), so
     # that a gate can tell a turn an event opened from one a person did.
     report: EventReport | None = None
     # A thinker's context (RFC §6.4): every speaker is named, the one person of a
@@ -553,7 +553,7 @@ def current_tool_requester() -> str | None:
 
 def current_tool_report() -> EventReport | None:
     """The report of the event that opened the turn the caller executes
-    under (RFC §10.1.1 step 9, §21.4): its source, kind and priority, so that
+    under (RFC §10.1.2, §21.4): its source, kind and priority, so that
     a gate can ask the user before a tool runs in a turn an event opened
     rather than a person. ``None`` for any other turn, outside a turn, and on
     a realtime tool call, which runs no turn: a host that gates a realtime

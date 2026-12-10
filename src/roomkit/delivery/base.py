@@ -53,9 +53,12 @@ class DeliveryItem(BaseModel):
     instruction: bool = False
     report: EventReport | None = None
     """What happened, when the delivery reports an event (RFC §22.1, Report
-    delivery): an instruction delivery whatever ``instruction`` says."""
+    delivery): a ``REPORT`` the agents it addresses judge. A report is no
+    instruction: with ``instruction`` set too the delivery is ``blocked``,
+    ``instruction_and_report``."""
     silent: bool = False
-    """A report told without opening a turn (RFC §10.1.1 step 10)."""
+    """A report shown to the room and told to no agent (RFC §10.1.2 rule 4):
+    no agent reads it, and nothing is injected into a realtime session."""
     strategy: dict[str, Any] = Field(default_factory=lambda: {"type": "immediate", "params": {}})
     metadata: dict[str, Any] = Field(default_factory=dict)
     runtime_record: str | None = None
