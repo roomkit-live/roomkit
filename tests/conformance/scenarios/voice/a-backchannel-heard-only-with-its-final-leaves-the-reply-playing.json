@@ -12,7 +12,7 @@
     "RK-12.6-019"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [
@@ -24,7 +24,12 @@
       {
         "name": "ack",
         "trigger": "on_backchannel",
-        "execution": "async"
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "judged"
+          }
+        ]
       },
       {
         "name": "cut",
@@ -89,6 +94,12 @@
         "AQI=",
         "AQI="
       ]
+    },
+    {
+      "wait_for": "judged"
+    },
+    {
+      "open": "judged"
     },
     {
       "call": "voice.settle",

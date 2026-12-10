@@ -11,7 +11,7 @@
   ],
   "notes": "voice.open without backchannels runs IMMEDIATE, and its recognizer gives its words only at the speech's end: the cut is heard after the speech-start frame alone, while the echo guard is open (the session has played nothing), and the echo's words, said over the reply, are the turn.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

@@ -11,7 +11,7 @@
   ],
   "notes": "The speech starts and never ends: its first 20 ms are heard, and it is sustained when its 1 ms minimum is looked at again. A segment lasts the audio of its frames from its onset.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [
