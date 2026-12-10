@@ -121,7 +121,7 @@ class InboundFrameOffload:
                     raise
 
         with self._lock:
-            if stream in self._active:
+            if stream in self._pending:
                 self._boundaries.setdefault(stream, deque()).append((next(self._sequence), post))
             else:
                 # Processed-frame callbacks may already be queued on the loop.
@@ -188,6 +188,7 @@ class InboundFrameOffload:
         """Drop everything still queued for a stream that went away."""
         with self._lock:
             self._pending.pop(stream, None)
+            self._post_boundaries(stream, None)
             self._dropped.pop(stream, None)
             self._retained.pop(stream, None)
             self._widened.pop(stream, None)
@@ -218,5 +219,11 @@ class InboundFrameOffload:
         """
         with self._lock:
             self._closed = True
-        self.wait_idle(timeout=timeout)
-        self._pool.shutdown(wait=False, cancel_futures=True)
+        if not self.wait_idle(timeout=timeout):
+            # Pending frames can no longer make the deadline. Release their snapshots
+            # even if every worker is still occupied with a different microphone.
+            with self._lock:
+                self._pending.clear()
+                for stream in tuple(self._boundaries):
+                    self._post_boundaries(stream, None)
+        self._pool.shutdown(wait=False)

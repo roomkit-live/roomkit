@@ -2032,6 +2032,8 @@ class VoiceSTTMixin:
             if self._batch_audio_buffers.get(buf.session.id) is not buf:
                 return None, False
             frame = buf.take()
+            if frame is None:
+                return None, False
             dtmf = self._tts_context is not None and self._tts_context.take_dtmf(buf.session.id)
             return frame, dtmf
 

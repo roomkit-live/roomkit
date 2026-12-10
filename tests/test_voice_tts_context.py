@@ -301,7 +301,7 @@ class TestUserTurns:
     @pytest.mark.parametrize("channels", [1, 2])
     async def test_a_routed_batch_flush_is_recorded(self, channels: int) -> None:
         tts = _PacedTTS(TTSContextLevel.AUDIO)
-        stt = MockSTTProvider(transcripts=["dictated note", "keypad"])
+        stt = MockSTTProvider(transcripts=["dictated note", "keypad", "keypad again"])
         backend = MockVoiceBackend()
         channel = VoiceChannel(
             "voice-1",
@@ -338,6 +338,11 @@ class TestUserTurns:
         assert keypad.text == "keypad" and keypad.audio is None
         assert turn.text == "dictated note"
         assert turn.audio is not None and turn.audio.data == recorded
+        channel._on_pipeline_dtmf(session, DTMFEvent(digit="6", duration_ms=100))
+        assert (await channel.flush_stt(session)).text == ""
+        await backend.simulate_audio_received(session, frame)
+        await channel.flush_stt(session, route=True)
+        assert channel._tts_context.turns(session.id)[-1].audio is None
         await kit.close()
 
 

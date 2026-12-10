@@ -593,3 +593,20 @@ class TestSessionEndWithAFrameInFlight:
         types = [message.get("type") for _, message in transport.sent_messages]
         assert "clear_audio" not in types, types
         await channel.close()
+
+
+async def test_shutdown_releases_a_batch_boundary_waiting_for_a_worker() -> None:
+    offload = InboundFrameOffload(1)
+    busy, resume = threading.Event(), threading.Event()
+    processed: list[str] = []
+    offload.submit("a", lambda: (busy.set(), resume.wait(5)))
+    try:
+        assert await asyncio.to_thread(busy.wait, 2)
+        offload.submit("b", processed.append, "too late")
+        boundary = asyncio.create_task(offload.at_boundary("b", processed.copy))
+        await asyncio.sleep(0)
+        await asyncio.to_thread(offload.shutdown, timeout=0)
+        assert await asyncio.wait_for(boundary, 1) == []
+    finally:
+        resume.set()
+        offload.shutdown()
