@@ -94,9 +94,9 @@
       "frames": [
         "AQIDBAUGBwg="
       ],
-      "sample_rate": 24000,
-      "channels": 2,
-      "sample_width": 4
+      "sample_rate": 32000,
+      "channels": 1,
+      "sample_width": 2
     },
     {
       "call": "voice.clear_stt_buffer",
