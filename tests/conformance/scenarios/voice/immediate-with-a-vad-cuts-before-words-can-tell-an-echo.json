@@ -41,6 +41,9 @@
         "execution": "async",
         "reactions": [
           {
+            "when": {
+              "text": "your table for two"
+            },
             "gate": "caller-turn-published"
           }
         ]

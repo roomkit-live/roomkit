@@ -42,6 +42,9 @@
         "execution": "async",
         "reactions": [
           {
+            "when": {
+              "text": "stop"
+            },
             "gate": "caller-turn-published"
           }
         ]
