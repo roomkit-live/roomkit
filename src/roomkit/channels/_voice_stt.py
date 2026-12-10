@@ -49,6 +49,7 @@ if TYPE_CHECKING:
     from roomkit.voice.base import VoiceSession
     from roomkit.voice.pipeline.config import AudioPipelineConfig
     from roomkit.voice.pipeline.engine import AudioPipeline
+    from roomkit.voice.pipeline.offload import InboundFrameOffload
     from roomkit.voice.pipeline.turn.base import TurnEntry
     from roomkit.voice.stt.base import DiarizationSession, STTProvider
     from roomkit.voice.stt.language import STTLanguageLock
@@ -231,6 +232,7 @@ class STTHost(Protocol):
     _tts_context: TTSContextStore | None
     _continuous_stt: bool
     _batch_mode: bool
+    _inbound_offload: InboundFrameOffload | None
     _batch_audio_buffers: dict[str, BatchBuffer]
     _pending_turns: dict[str, list[TurnEntry]]
     _pending_audio: dict[str, bytearray]
@@ -289,6 +291,7 @@ class VoiceSTTMixin:
     _tts_context: TTSContextStore | None
     _continuous_stt: bool
     _batch_mode: bool
+    _inbound_offload: InboundFrameOffload | None
     _batch_audio_buffers: dict[str, BatchBuffer]
     _pending_turns: dict[str, list[TurnEntry]]
     _pending_audio: dict[str, bytearray]
@@ -2024,6 +2027,14 @@ class VoiceSTTMixin:
             if buf is not None and buf.session is session:
                 buf.append(frame, self._MAX_BATCH_BUFFER_BYTES)
 
+    def _take_batch(self, buf: BatchBuffer) -> tuple[AudioFrame | None, bool]:
+        with self._state_lock:
+            if self._batch_audio_buffers.get(buf.session.id) is not buf:
+                return None, False
+            frame = buf.take()
+            dtmf = self._tts_context is not None and self._tts_context.take_dtmf(buf.session.id)
+            return frame, dtmf
+
     async def flush_stt(
         self,
         session: VoiceSession,
@@ -2049,10 +2060,16 @@ class VoiceSTTMixin:
 
         with self._state_lock:
             buf = self._batch_audio_buffers.get(session.id)
-            audio_frame = buf.take() if buf is not None and buf.session is session else None
+        if buf is None or buf.session is not session:
+            return TranscriptionResult(text="", is_final=True)
+        if self._inbound_offload is None:
+            audio_frame, dtmf_seen = self._take_batch(buf)
+        else:
+            audio_frame, dtmf_seen = await self._inbound_offload.at_boundary(
+                session.id, lambda: self._take_batch(buf)
+            )
         if audio_frame is None:
             return TranscriptionResult(text="", is_final=True)
-        dtmf_seen = self._tts_context is not None and self._tts_context.take_dtmf(session.id)
         if self._stt is None:
             raise RuntimeError("STT provider not configured")
         result = await self._stt.transcribe(audio_frame, **self._stt_call_kwargs(session.id))
@@ -2061,7 +2078,7 @@ class VoiceSTTMixin:
                 return result
         self._observe_stt_language(session, result)
 
-        if route and result.text.strip() and buf is not None:
+        if route and result.text.strip():
             await self._route_batch(buf, result, audio_frame, dtmf_seen)
         return result
 

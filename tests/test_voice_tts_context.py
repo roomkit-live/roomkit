@@ -32,7 +32,7 @@ from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, VoiceCapability, VoiceSession
 from roomkit.voice.events import TranscriptionEvent
 from roomkit.voice.pipeline import AudioPipelineConfig
-from roomkit.voice.pipeline.dtmf.base import DTMFRedaction
+from roomkit.voice.pipeline.dtmf.base import DTMFEvent, DTMFRedaction
 from roomkit.voice.pipeline.dtmf.mock import MockDTMFDetector
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.base import TTSProvider
@@ -301,7 +301,7 @@ class TestUserTurns:
     @pytest.mark.parametrize("channels", [1, 2])
     async def test_a_routed_batch_flush_is_recorded(self, channels: int) -> None:
         tts = _PacedTTS(TTSContextLevel.AUDIO)
-        stt = MockSTTProvider(transcripts=["dictated note"])
+        stt = MockSTTProvider(transcripts=["dictated note", "keypad"])
         backend = MockVoiceBackend()
         channel = VoiceChannel(
             "voice-1",
@@ -309,6 +309,11 @@ class TestUserTurns:
             tts=tts,
             backend=backend,
             batch_mode=True,
+            pipeline=AudioPipelineConfig(
+                inbound_dsp_threads=1,
+                dtmf=MockDTMFDetector(events=[None, DTMFEvent(digit="5", duration_ms=100)]),
+                dtmf_redaction=DTMFRedaction(),
+            ),
             tts_context=TTSContextConfig(include_audio=True),
         )
         kit = RoomKit(voice=backend)
@@ -322,9 +327,15 @@ class TestUserTurns:
         )
         await backend.simulate_audio_received(session, frame)
 
+        first = asyncio.create_task(channel.flush_stt(session, route=True))
+        await asyncio.sleep(0)  # Place the boundary before the next microphone frame.
+        await backend.simulate_audio_received(session, frame)
+        await first
         await channel.flush_stt(session, route=True)
 
-        [turn] = channel._tts_context.turns(session.id)  # type: ignore[union-attr]
+        turn, keypad = channel._tts_context.turns(session.id)  # type: ignore[union-attr]
+        assert [input_frame.data for input_frame in stt.calls] == [frame.data, frame.data]
+        assert keypad.text == "keypad" and keypad.audio is None
         assert turn.text == "dictated note"
         assert turn.audio is not None and turn.audio.data == recorded
         await kit.close()

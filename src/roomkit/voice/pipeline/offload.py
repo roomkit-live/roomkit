@@ -29,6 +29,8 @@ instead of keeping the start's latency for the rest of the session.
 
 from __future__ import annotations
 
+import asyncio
+import itertools
 import logging
 import threading
 import time
@@ -45,8 +47,8 @@ _DEFAULT_MAX_QUEUED_FRAMES = 64
 # How many drops between WARNING lines, per stream.
 _DROP_LOG_INTERVAL = 50
 
-# A queued frame: the work, its arguments, and whether the session start retained it.
-_Frame = tuple[Callable[..., Any], tuple[Any, ...], bool]
+# Queued work, arguments, retention flag and its position among frames and snapshots.
+_Frame = tuple[Callable[..., Any], tuple[Any, ...], bool, int]
 
 
 class InboundFrameOffload:
@@ -63,6 +65,8 @@ class InboundFrameOffload:
         self._pool = ThreadPoolExecutor(max_workers=threads, thread_name_prefix="roomkit-dsp")
         self._lock = threading.Lock()
         self._pending: dict[str, deque[_Frame]] = {}
+        self._sequence = itertools.count()
+        self._boundaries: dict[str, deque[tuple[int, Callable[[], None]]]] = {}
         self._active: set[str] = set()
         self._dropped: dict[str, int] = {}
         # Replayed frames still queued, per stream.
@@ -90,15 +94,54 @@ class InboundFrameOffload:
                 self._widened[stream] = self._widened.get(stream, 0) + 1
             while len(dq) >= self._max_queued + self._widened.get(stream, 0):
                 self._drop_oldest(stream, dq)
-            dq.append((fn, args, retained))
+            dq.append((fn, args, retained, next(self._sequence)))
             if stream in self._active:
                 return
             self._active.add(stream)
         self._pool.submit(self._drain, stream)
 
+    async def at_boundary[T](self, stream: str, snapshot: Callable[[], T]) -> T:
+        """Run a snapshot on the caller's loop between past and future frames of this stream."""
+        loop = asyncio.get_running_loop()
+        result: asyncio.Future[T] = loop.create_future()
+
+        def finish() -> None:
+            if result.done():
+                return
+            try:
+                result.set_result(snapshot())
+            except Exception as exc:
+                result.set_exception(exc)
+
+        def post() -> None:
+            try:
+                loop.call_soon_threadsafe(finish)
+            except RuntimeError:
+                if not loop.is_closed():
+                    raise
+
+        with self._lock:
+            if stream in self._active:
+                self._boundaries.setdefault(stream, deque()).append((next(self._sequence), post))
+            else:
+                # Processed-frame callbacks may already be queued on the loop.
+                post()
+        return await result
+
+    def _post_boundaries(self, stream: str, frames: deque[_Frame] | None) -> None:
+        """Schedule snapshots after earlier frame callbacks, including after queue drops."""
+        cuts = self._boundaries.get(stream)
+        if cuts is None:
+            return
+        while cuts and (not frames or cuts[0][0] < frames[0][3]):
+            _, post = cuts.popleft()
+            post()
+        if not cuts:
+            del self._boundaries[stream]
+
     def _drop_oldest(self, stream: str, dq: deque[_Frame]) -> None:
         """Drop *stream*'s oldest queued frame and count it. Lock held."""
-        _, _, retained = dq.popleft()
+        _, _, retained, _ = dq.popleft()
         if retained:
             self._retained[stream] -= 1
         drops = self._dropped.get(stream, 0) + 1
@@ -127,13 +170,14 @@ class InboundFrameOffload:
         while True:
             with self._lock:
                 dq = self._pending.get(stream)
+                self._post_boundaries(stream, dq)
                 if not dq:
                     self._active.discard(stream)
                     self._pending.pop(stream, None)
                     self._retained.pop(stream, None)
                     self._widened.pop(stream, None)
                     return
-                fn, args, retained = dq.popleft()
+                fn, args, retained, _ = dq.popleft()
                 self._account_processed(stream, retained)
             try:
                 fn(*args)

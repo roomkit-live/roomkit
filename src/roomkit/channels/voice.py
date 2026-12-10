@@ -1605,6 +1605,10 @@ class VoiceChannel(
 
     def unbind_session(self, session: VoiceSession) -> None:
         """Remove session binding."""
+        with self._state_lock:
+            batch = self._batch_audio_buffers.get(session.id)
+            if batch is not None and batch.session is not session:
+                return
         current = self._passage_sessions.get(session.id)
         if current is not None and current.session is not session:
             return

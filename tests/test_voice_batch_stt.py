@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from dataclasses import replace
 
 import pytest
 
@@ -340,4 +341,23 @@ async def test_each_batch_preserves_its_pcm_format(caplog: pytest.LogCaptureFixt
         await channel.flush_stt(session)
         assert stt.calls[-1] == second
     finally:
+        await kit.close()
+
+
+async def test_late_unbind_preserves_the_replacement_microphone() -> None:
+    channel, backend, stt, kit = _make_channel_and_kit()
+    session, room = await _bind_session(channel, kit)
+    replacement = replace(session)
+    try:
+        binding = await kit.get_binding(room, "voice-1")
+        channel.unbind_session(session)
+        channel.bind_session(replacement, room, binding)
+        frame = AudioFrame(b"ab")
+        await backend.simulate_audio_received(replacement, frame)
+        channel.unbind_session(session)
+        assert channel.stt_buffer_size(replacement) == len(frame.data)
+        await channel.flush_stt(replacement)
+        assert stt.calls == [frame]
+    finally:
+        channel.unbind_session(replacement)
         await kit.close()
