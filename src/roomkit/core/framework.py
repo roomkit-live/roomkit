@@ -770,6 +770,15 @@ class RoomKit(
         thinker (RFC §10.6.1)."""
         return await self._turns.run(event, binding, context, strategy_turn=True)
 
+    async def _agent_turn(
+        self, event: RoomEvent, binding: ChannelBinding, context: RoomContext
+    ) -> ChannelOutput:
+        """The agent's own turn on an event a strategy's runner does not take:
+        through the turn backend as the room's delivery runs one, its speak
+        policy and its thinker consulted. A reported event is one: the agent
+        it addresses judges it, and no worker is asked (RFC §10.1.2 rule 3)."""
+        return await self._turns.run(event, binding, context)
+
     async def steer(
         self,
         room_id: str,

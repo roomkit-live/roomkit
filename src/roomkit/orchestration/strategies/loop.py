@@ -23,7 +23,7 @@ from roomkit.core.mixins._child_execution import _takes_owner_tools
 from roomkit.core.task_utils import gather_or_cut
 from roomkit.models.channel import ChannelBinding, ChannelOutput
 from roomkit.models.context import RoomContext
-from roomkit.models.enums import ChannelType, TaskStatus
+from roomkit.models.enums import ChannelType, EventType, TaskStatus
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 from roomkit.models.response_metadata import TURNS_KEY, ResponseMetadata
 from roomkit.orchestration._agents import held
@@ -257,6 +257,10 @@ class _LoopTurns:
         from_agents = event.source.channel_type in (ChannelType.AI, ChannelType.SYSTEM)
         if from_agents or opens_no_turn(event):
             return await self._kit._strategy_turn(event, binding, context)
+        if event.type == EventType.REPORT:
+            # A reported event is no task (RFC §10.1.2 rules 2 and 3): the
+            # producer judges it marked, its speak policy consulted.
+            return await self._kit._agent_turn(event, binding, context)
         task = task_input(event)
         if not task:
             # A message the loop's tasks cannot carry: the producer's own

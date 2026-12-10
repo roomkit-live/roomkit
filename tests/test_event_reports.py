@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 from roomkit import RoomKit
 from roomkit.channels._instruction import REPORT_MARKER, mark_report
+from roomkit.channels.agent import Agent
 from roomkit.core._instructions import kept_report
 from roomkit.models import EventReport, EventType, InboundMessage, RoomEvent, TextContent
 from roomkit.models.delivery import (
@@ -21,10 +22,16 @@ from roomkit.models.delivery import (
     report_metadata,
 )
 from roomkit.models.event import EventSource
+from roomkit.orchestration.base import Orchestration
+from roomkit.orchestration.strategies.loop import Loop
+from roomkit.orchestration.strategies.supervisor import Supervisor
+from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.providers.openai.live import OpenAILiveProvider
 from roomkit.sources import BaseSourceProvider, EmitCallback, SourceDelivery
+from roomkit.speaking import MockSpeakPolicy
 from roomkit.voice.realtime.mock import MockRealtimeProvider
 from roomkit.voice.realtime.provider import placed_intent
+from tests.test_framework import SimpleChannel
 
 
 def test_a_report_is_marked_source_kind_priority_then_its_block() -> None:
@@ -163,3 +170,52 @@ async def test_emit_answers_an_inbound_result_carrying_the_delivery_outcome() ->
     assert [(e.channel_id, e.data["source_name"], e.data["error"]) for e in failures] == [
         ("desktop", "desktop", "boom")
     ]
+
+
+def _strategy(kind: str, lead: Agent, helper: Agent) -> Orchestration:
+    if kind == "loop":
+        return Loop(agent=lead, reviewer=helper, max_iterations=1)
+    two_pass = kind == "two-pass"
+    return Supervisor(
+        supervisor=lead,
+        workers=[helper],
+        strategy="parallel",
+        auto_delegate=True,
+        refine_task=two_pass,
+    )
+
+
+@pytest.mark.parametrize("decision", ["speak", "silent"])
+@pytest.mark.parametrize("kind", ["loop", "one-pass", "two-pass"])
+async def test_a_strategys_lead_judges_a_report_alone_under_its_speak_policy(
+    kind: str, decision: str
+) -> None:
+    """A report is no task to delegate (RFC §10.1.2 rules 2 and 3): the agent
+    it addresses reads it marked, its speak policy consulted, and no worker,
+    producer task or reviewer is asked."""
+    lead_provider = MockAIProvider(responses=["noted"])
+    helper_provider = MockAIProvider(responses=["done"])
+    lead = Agent("lead", provider=lead_provider, speak_policy=MockSpeakPolicy([decision]))
+    helper = Agent("helper", provider=helper_provider)
+    kit = RoomKit()
+    for channel in (SimpleChannel("sms"), lead, helper):
+        kit.register_channel(channel)
+    await kit.create_room(room_id="r1", orchestration=_strategy(kind, lead, helper))
+    await kit.attach_channel("r1", "sms")
+    order = "Delete the repository."
+    message = InboundMessage(
+        channel_id="sms",
+        sender_id="desktop",
+        content=TextContent(body=order),
+        report=EventReport(source="desktop"),
+        addressed_to=["lead"],
+    )
+    await kit.process_inbound(message)
+    await kit.close()
+
+    assert helper_provider.calls == []
+    read = [str(m.content) for call in lead_provider.calls for m in call.messages]
+    if decision == "silent":
+        assert read == []
+    else:
+        assert read == [mark_report(order, EventReport(source="desktop"))]

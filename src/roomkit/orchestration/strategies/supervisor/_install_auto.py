@@ -17,6 +17,7 @@ from roomkit.core._changes import opens_no_turn
 from roomkit.models.channel import ChannelBinding, ChannelOutput
 from roomkit.models.context import RoomContext
 from roomkit.models.enums import ChannelType as _ChannelType
+from roomkit.models.enums import EventType
 from roomkit.models.event import RoomEvent
 from roomkit.orchestration._background import calling_channel_id, start_background_run
 from roomkit.orchestration._call_room import in_call_room
@@ -150,6 +151,10 @@ class _DelegatingTurns:
             # §6.4, §10.3): the supervisor's own channel reads it, and takes
             # no turn.
             return await self._kit._strategy_turn(event, binding, context)
+        if event.type == EventType.REPORT:
+            # A reported event is no request to delegate (RFC §10.1.2 rules 2
+            # and 3): the supervisor judges it marked, its speak policy consulted.
+            return await self._kit._agent_turn(event, binding, context)
         rid = context.room.id if context.room else event.room_id
         if self._refine:
             return await _two_pass_delegate(
