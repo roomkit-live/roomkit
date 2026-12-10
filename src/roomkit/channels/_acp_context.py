@@ -27,13 +27,14 @@ import logging
 from collections.abc import Awaitable, Callable, Sequence
 
 from roomkit._media import content_text
-from roomkit._text import fence, quoted
+from roomkit._text import bounded_text, fence, quoted
 from roomkit.channels._acp_marks import (
     INSTRUCTIONS_MARKER,
     ROOM_CONTEXT_CLOSING,
     ROOM_CONTEXT_END,
     ROOM_CONTEXT_OPENING,
 )
+from roomkit.channels._instruction import mark_report
 from roomkit.channels._mark_copies import without_mark_copies
 from roomkit.channels._runtime_record import written_by_runtime
 from roomkit.channels._speaker import (
@@ -51,6 +52,7 @@ from roomkit.channels._turn_notes import without_header_copies
 from roomkit.channels.base import Channel
 from roomkit.core.visibility import visible_events
 from roomkit.models.context import RoomContext
+from roomkit.models.delivery import EventReport, event_report
 from roomkit.models.enums import EventType
 from roomkit.models.event import RoomEvent
 
@@ -74,14 +76,30 @@ def acp_event_text(event: RoomEvent) -> str:
     string, and a session that received the markup would answer about it.
     That is where it differs from ``extract_event_text``, which reads a rich
     event's markup body. A copy of a runtime mark in it is replaced, so it
-    cannot pass for the runtime's (RFC §6.4). A host building an ACP prompt of
-    its own reads an event's text as the channel does through this; the
-    channel also opens a request with its sender's label when several people
-    speak, which such a host does itself.
+    cannot pass for the runtime's (RFC §6.4). An event the application
+    reports reads marked as one, what it says in a block it cannot close
+    (RFC §10.1.2 rule 2), as the AI channel reads it. A host building an ACP
+    prompt of its own reads an event's text as the channel does through this;
+    the channel also opens a request with its sender's label when several
+    people speak, which such a host does itself.
     """
+    report = event_report(event)
+    if report is not None:
+        return _marked_report(event, report)
     text = _plain_text(event)
     # The runtime's own record (a handoff's) keeps its marks (RFC §6.4).
     return text if written_by_runtime(event.metadata) else without_mark_copies(text)
+
+
+def _marked_report(event: RoomEvent, report: EventReport, limit: int | None = None) -> str:
+    """*event*, which reports *report*, as the agent reads it (RFC §10.1.2
+    rule 2): marked, then what it says, cut at *limit* characters when given,
+    its copies of the runtime's marks replaced first (RFC §6.4); empty when it
+    says nothing, as the AI channel omits it."""
+    text = without_mark_copies(_plain_text(event))
+    if not text:
+        return ""
+    return mark_report(text if limit is None else bounded_text(text, limit), report)
 
 
 def _plain_text(event: RoomEvent) -> str:
@@ -166,15 +184,25 @@ def room_context_block(
     shown = missed[-limit:]
     if labels is None:
         labels = turn_labels(shown, context)
-    # Each message quoted on its line: it cannot end the block nor start a
-    # line of its own (RFC §6.4).
     lines = [
-        f"[{position}] {_label(event, labels, channel_id)}: "
-        f"{quoted(acp_event_text(event), ENTRY_LIMIT)}"
+        _entry(position, event, labels, channel_id)
         for position, event in enumerate(shown, start=1)
     ]
     header = _header(len(shown), len(missed), unloaded)
     return "\n".join([header, *lines, ROOM_CONTEXT_END])
+
+
+def _entry(position: int, event: RoomEvent, labels: dict[str, str | None], channel_id: str) -> str:
+    """*event* as the room context shows it, at *position*: under its
+    speaker's label, quoted on its line, which it can neither end the block
+    from nor start a line of its own in (RFC §6.4); an event the application
+    reports, which nobody in the conversation said, under no label, marked,
+    what it says in its own block (RFC §10.1.2 rule 2)."""
+    report = event_report(event)
+    if report is not None:
+        return f"[{position}] {_marked_report(event, report, ENTRY_LIMIT)}"
+    label = _label(event, labels, channel_id)
+    return f"[{position}] {label}: {quoted(acp_event_text(event), ENTRY_LIMIT)}"
 
 
 def _from_standalone_turn(event: RoomEvent) -> bool:
