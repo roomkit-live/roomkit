@@ -2793,6 +2793,10 @@ class VoiceChannel(
         # never be spoken aloud via TTS.
         if event.type == EventType.SYSTEM or event.visibility == Visibility.INTERNAL:
             return ChannelOutputModel.empty()
+        # Nor is a reported event: text from outside, for the agents to judge,
+        # whose answer would be heard after it (RFC §10.1.2 rule 6).
+        if event.type == EventType.REPORT:
+            return ChannelOutputModel.empty()
 
         if self._streaming and not self._backend:
             return ChannelOutputModel.empty()

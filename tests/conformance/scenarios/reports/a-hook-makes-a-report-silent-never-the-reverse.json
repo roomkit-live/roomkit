@@ -1,0 +1,321 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/a-hook-makes-a-report-silent-never-the-reverse",
+  "title": "BEFORE_BROADCAST and BEFORE_DELIVER may make a report silent, and no agent reads it then; a hook cannot make a silent report heard nor change what is reported, and a report a hook blocks is stored blocked and shown to nobody",
+  "rules": [
+    "§10.1.2 rule 1",
+    "§10.1.2 rule 5",
+    "§22.3"
+  ],
+  "requirements": [
+    "RK-10.1.2-005",
+    "RK-10.1.2-010"
+  ],
+  "notes": "A modify's metadata replaces the event's whole: the first reaction also names another report, which is put back; the second sets silent false on a silent report, which stays silent. The delivery's publication is written on ws, the room's transport.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "screen",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "unused"
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "screen"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "quiet",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "Slack, Marc: are you coming to the 3 pm meeting?"
+            },
+            "result": {
+              "action": "modify",
+              "event": {
+                "metadata": {
+                  "report": {
+                    "source": "forged"
+                  },
+                  "silent": true
+                }
+              }
+            }
+          },
+          {
+            "when": {
+              "text": "The main build failed: 3 tests in test_session_ending.py."
+            },
+            "result": {
+              "action": "modify",
+              "event": {
+                "metadata": {
+                  "report": {
+                    "source": "ci",
+                    "kind": "build_failed",
+                    "priority": "high"
+                  },
+                  "silent": false
+                }
+              }
+            }
+          },
+          {
+            "when": {
+              "text": "Blocked."
+            },
+            "result": {
+              "action": "block",
+              "reason": "not shown"
+            }
+          }
+        ]
+      },
+      {
+        "name": "deliver_quiet",
+        "trigger": "before_deliver",
+        "reactions": [
+          {
+            "when": {
+              "text": "Spotify 1.2.48 was installed."
+            },
+            "result": {
+              "action": "modify",
+              "event": {
+                "metadata": {
+                  "silent": true
+                }
+              }
+            }
+          }
+        ]
+      },
+      {
+        "name": "generated",
+        "trigger": "before_ai_generation"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+        },
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "desktop",
+          "kind": "notification",
+          "priority": "high"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "The main build failed: 3 tests in test_session_ending.py."
+        },
+        "report": {
+          "source": "ci",
+          "kind": "build_failed",
+          "priority": "high"
+        },
+        "silent": true
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Blocked."
+        },
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "desktop",
+          "kind": "notification",
+          "priority": "high"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": true,
+          "reason": "not shown"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "Spotify 1.2.48 was installed.",
+      "addressed_to": [
+        "agent"
+      ],
+      "report": {
+        "source": "desktop",
+        "kind": "update",
+        "priority": "low"
+      },
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "generated": []
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "content": {
+            "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "notification",
+              "priority": "high"
+            },
+            "silent": true
+          }
+        },
+        {
+          "type": "report",
+          "content": {
+            "body": "The main build failed: 3 tests in test_session_ending.py."
+          },
+          "metadata": {
+            "report": {
+              "source": "ci",
+              "kind": "build_failed",
+              "priority": "high"
+            },
+            "silent": true
+          }
+        },
+        {
+          "type": "report",
+          "status": "blocked",
+          "content": {
+            "body": "Blocked."
+          }
+        },
+        {
+          "type": "report",
+          "content": {
+            "body": "Spotify 1.2.48 was installed."
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "update",
+              "priority": "low"
+            },
+            "silent": true
+          }
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "screen": [
+          {
+            "type": "report",
+            "content": {
+              "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+            }
+          },
+          {
+            "type": "report",
+            "content": {
+              "body": "The main build failed: 3 tests in test_session_ending.py."
+            }
+          },
+          {
+            "type": "report",
+            "content": {
+              "body": "Spotify 1.2.48 was installed."
+            }
+          }
+        ]
+      }
+    }
+  }
+}

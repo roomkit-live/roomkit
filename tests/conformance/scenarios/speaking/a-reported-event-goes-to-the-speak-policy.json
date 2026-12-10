@@ -1,0 +1,207 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "speaking/a-reported-event-goes-to-the-speak-policy",
+  "title": "A reported event is submitted to the speak policy: its silence ends the turn with nothing generated or said, and the agent's next turn reads the stored report in its history",
+  "rules": [
+    "§6.4",
+    "§10.1.2 rule 3"
+  ],
+  "requirements": [
+    "RK-10.1.2-006",
+    "RK-10.1.2-007",
+    "RK-6.4-552"
+  ],
+  "notes": "Python: an instruction still bypasses the policy (speaking/an-instruction-bypasses-the-policy-*). The policy's first decision is silence, its second speech.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "speak_policy": {
+          "decisions": [
+            {
+              "decision": {
+                "mode": "silent",
+                "reason": "not for now",
+                "judgments": {
+                  "addressed": 0.1
+                },
+                "notes": [],
+                "final": false
+              }
+            },
+            {
+              "decision": {
+                "mode": "speak",
+                "reason": "asked",
+                "judgments": {
+                  "addressed": 0.9
+                },
+                "notes": [],
+                "final": false
+              }
+            }
+          ]
+        },
+        "model": {
+          "rounds": [
+            {
+              "text": "Yes: Marc asked about the 3 pm meeting.",
+              "finish_reason": "stop"
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "generated",
+        "trigger": "before_ai_generation"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+        },
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "desktop",
+          "kind": "notification",
+          "priority": "high"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Anything new?"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "speak_turns": {
+      "agent": [
+        {},
+        {}
+      ]
+    },
+    "hooks": {
+      "generated": [
+        {}
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "content": {
+            "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "notification",
+              "priority": "high"
+            }
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "body": "Anything new?"
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "body": "Yes: Marc asked about the 3 pm meeting."
+          }
+        }
+      ]
+    },
+    "models": {
+      "agent": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": {
+                "$contains": [
+                  "desktop",
+                  "notification",
+                  "high",
+                  "<reported_event>",
+                  "Slack, Marc: are you coming to the 3 pm meeting?",
+                  "</reported_event>"
+                ]
+              }
+            },
+            {
+              "role": "user",
+              "text": "Anything new?"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

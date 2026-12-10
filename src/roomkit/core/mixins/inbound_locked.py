@@ -55,7 +55,7 @@ from roomkit.core.visibility import (
     with_committed_visibility,
 )
 from roomkit.models.context import RoomContext
-from roomkit.models.delivery import InboundResult
+from roomkit.models.delivery import InboundResult, is_silent_report
 from roomkit.models.enums import (
     ChannelCategory,
     EventStatus,
@@ -895,7 +895,10 @@ class InboundLockedMixin(HelpersMixin):
         router = self._get_router()
 
         def plan_factory(committed: RoomEvent) -> Any:
-            cascade.unavailable_targets = list(committed.addressed_to or [])
+            # A silent report asks no agent, whatever it addresses (RFC
+            # §10.1.2 rule 4): none it names is unavailable.
+            addressed = [] if is_silent_report(committed) else list(committed.addressed_to or [])
+            cascade.unavailable_targets = addressed
             if source_binding is None:
                 # No source binding: no broadcast, but the RFC §10.3 mutation
                 # trigger must still fire once the commit is visible, with
@@ -920,7 +923,7 @@ class InboundLockedMixin(HelpersMixin):
                 and self._channels.get(target.channel_id) is not None
             }
             cascade.unavailable_targets = [
-                target for target in committed.addressed_to or [] if target not in reachable
+                target for target in addressed if target not in reachable
             ]
             plan.mutation_hook = mutation_hook
             plan.change_target = ready.edit_delete_target

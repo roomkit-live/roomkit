@@ -8,6 +8,8 @@ from roomkit._lazy import lazy_exports
 from roomkit.sources.base import (
     BaseSourceProvider,
     EmitCallback,
+    SourceDecision,
+    SourceDelivery,
     SourceHealth,
     SourceProvider,
     SourceStatus,
@@ -43,6 +45,8 @@ else:
 __all__ = [
     "BaseSourceProvider",
     "EmitCallback",
+    "SourceDecision",
+    "SourceDelivery",
     "SourceHealth",
     "SourceProvider",
     "SourceStatus",

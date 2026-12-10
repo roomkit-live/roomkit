@@ -1,0 +1,177 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery-strategy/queued-never-batches-two-reports",
+  "title": "The kit's Queued strategy keeps reports apart and never batches two: two reports waiting side by side are each delivered alone",
+  "rules": [
+    "§22.2",
+    "§22.1"
+  ],
+  "requirements": [
+    "RK-22.2-034"
+  ],
+  "notes": "As delivery-strategy/queued-keeps-an-instruction-and-other-metadata-apart: the first request drains at once and is held at its BEFORE_BROADCAST gate while the two reports wait in the queue. Two messages alike would be batched.",
+  "setup": {
+    "kit": {
+      "delivery_strategy": {
+        "kind": "queued"
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "a",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "first"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "first",
+      "addressed_to": [
+        "a"
+      ],
+      "background": true,
+      "as": "one"
+    },
+    {
+      "wait_for": "first"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "Marc wrote.",
+      "addressed_to": [
+        "a"
+      ],
+      "report": {
+        "source": "desktop",
+        "kind": "notification",
+        "priority": "high"
+      },
+      "background": true,
+      "as": "marc"
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "Ada wrote.",
+      "addressed_to": [
+        "a"
+      ],
+      "report": {
+        "source": "desktop",
+        "kind": "notification",
+        "priority": "high"
+      },
+      "background": true,
+      "as": "ada"
+    },
+    {
+      "open": "first"
+    },
+    {
+      "await": "one",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "await": "marc",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "await": "ada",
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "turns": {
+      "room-1": {
+        "a": {
+          "$unordered": [
+            {
+              "type": "message",
+              "content": {
+                "type": "text",
+                "body": "first"
+              }
+            },
+            {
+              "type": "report",
+              "content": {
+                "type": "text",
+                "body": "Marc wrote."
+              },
+              "metadata": {
+                "report": {
+                  "source": "desktop",
+                  "kind": "notification",
+                  "priority": "high"
+                }
+              }
+            },
+            {
+              "type": "report",
+              "content": {
+                "type": "text",
+                "body": "Ada wrote."
+              },
+              "metadata": {
+                "report": {
+                  "source": "desktop",
+                  "kind": "notification",
+                  "priority": "high"
+                }
+              }
+            }
+          ]
+        }
+      }
+    }
+  }
+}

@@ -26,7 +26,7 @@ from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
-from roomkit.voice.realtime.provider import RealtimeVoiceProvider
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider, placed_intent
 
 logger = logging.getLogger("roomkit.providers.openai.live")
 
@@ -37,6 +37,11 @@ class OpenAILiveClientMixin(RealtimeVoiceProvider):
     Mixed into ``OpenAILiveProvider``, which owns the connection state
     (``_states``) and the input resampler.
     """
+
+    # An event the application reports is information, which the wire takes
+    # as a commentary append the model relays in its own words, or a thinking
+    # append when silent (RFC §12.4.1): never the instructions, which last.
+    event_role = "user"
 
     # Owned by OpenAILiveProvider.__init__; declared for typing.
     _states: dict[str, _LiveSession]
@@ -72,6 +77,7 @@ class OpenAILiveClientMixin(RealtimeVoiceProvider):
         role: str = "user",
         silent: bool = False,
     ) -> VoiceInjectionResult:
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         state = self._state_of(session)
         if state is None or not state.started.is_set():
             return VoiceInjectionResult(

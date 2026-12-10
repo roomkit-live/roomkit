@@ -1,0 +1,228 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-attached-with-a-delivery-reports-each-event",
+  "title": "A source attached with a delivery delivers each event it emits as a reported event to the agents the delivery names, its report's source the source's name, through the delivery hooks; no channel is registered under the source's id, and each report is stored on the room's transport",
+  "rules": [
+    "§6.5",
+    "§22.1",
+    "§22.3",
+    "§10.1.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-10.1.2-001",
+    "RK-22.3-013",
+    "RK-6.5-007",
+    "RK-6.5-008",
+    "RK-6.5-009",
+    "RK-6.5-011"
+  ],
+  "notes": "The scripted source is named by its channel id, desktop, which no channel of the setup has. The first message carries no report: it is delivered with one of the source, an empty kind and a normal priority. The second's report names another source, which the source's name replaces. The delivery names no channel: ws, the room's transport, carries both.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "seen",
+        "trigger": "before_deliver"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "desktop",
+        "delivery": {
+          "room_id": "room-1",
+          "addressed_to": [
+            "agent"
+          ]
+        },
+        "start": [
+          {
+            "emit": [
+              {
+                "channel_id": "desktop",
+                "sender_id": "desktop",
+                "content": {
+                  "type": "text",
+                  "body": "A new file appeared: report.pdf"
+                }
+              },
+              {
+                "channel_id": "desktop",
+                "sender_id": "desktop",
+                "content": {
+                  "type": "text",
+                  "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+                },
+                "report": {
+                  "source": "slack",
+                  "kind": "notification",
+                  "priority": "high"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "source_emits": {
+      "desktop": [
+        {
+          "blocked": false,
+          "event": null,
+          "delivery_outcome": {
+            "status": "sent"
+          }
+        },
+        {
+          "blocked": false,
+          "event": null,
+          "delivery_outcome": {
+            "status": "sent"
+          }
+        }
+      ]
+    },
+    "sources": {
+      "desktop": [
+        "start"
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "body": "A new file appeared: report.pdf"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "",
+              "priority": "normal"
+            }
+          }
+        },
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "notification",
+              "priority": "high"
+            }
+          }
+        }
+      ]
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "type": "report",
+            "content": {
+              "type": "text",
+              "body": "A new file appeared: report.pdf"
+            },
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "",
+                "priority": "normal"
+              }
+            }
+          },
+          {
+            "type": "report",
+            "content": {
+              "type": "text",
+              "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+            },
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "notification",
+                "priority": "high"
+              }
+            }
+          }
+        ]
+      }
+    },
+    "hooks": {
+      "seen": [
+        {
+          "trigger": "before_deliver",
+          "room_id": "room-1",
+          "event": {
+            "type": "report",
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "",
+                "priority": "normal"
+              }
+            }
+          }
+        },
+        {
+          "trigger": "before_deliver",
+          "room_id": "room-1",
+          "event": {
+            "type": "report",
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "notification",
+                "priority": "high"
+              }
+            }
+          }
+        }
+      ]
+    }
+  }
+}

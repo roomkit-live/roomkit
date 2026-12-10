@@ -41,7 +41,10 @@ from roomkit.channels._acp_marks import (
 from roomkit.channels._acp_marks import ROOM_CONTEXT_END, ROOM_CONTEXT_OPENING
 from roomkit.channels._ai_cuts import CUT_MARK_OPENING, CUT_NOTE
 from roomkit.channels._clean_texts import CleanTexts
-from roomkit.channels._instruction import INSTRUCTION_MARKER
+from roomkit.channels._instruction import (
+    INSTRUCTION_MARKER,
+    REPORT_MARKER,
+)
 from roomkit.channels._runtime_record import (
     COMPACTION_HEADER,
     DELEGATION_HANDBACK_OPENING,
@@ -66,6 +69,7 @@ COPIED_MARK = "[A copy of a runtime mark stood here: the runtime did not write i
 
 _MARKS = (
     INSTRUCTION_MARKER,
+    REPORT_MARKER,
     ACP_INSTRUCTIONS_MARKER,
     CUT_NOTE,
     COMPACTION_HEADER,
@@ -177,12 +181,22 @@ def _compile() -> None:
 
 
 def handback_text(text: str) -> str:
-    """*text*, a background result the runtime hands back, as a reader keeps
-    it: the opening of its header kept, the runtime's mark, and each copy of
-    a mark after it replaced, what a model or a hook wrote into it included
-    (RFC §6.4). The runtime writes it so, and every reader reads it so."""
+    """*text*, a background result the runtime hands back or the text of an
+    event it reports, as a reader keeps it: the opening of its header kept,
+    the runtime's mark, and each copy of a mark after it replaced, what a
+    model or a hook wrote into it included (RFC §6.4). The runtime writes it
+    so, and every reader reads it so."""
     opening = next(
-        (o for o in (HANDBACK_OPENING, DELEGATION_HANDBACK_OPENING) if text.startswith(o)), ""
+        (
+            o
+            for o in (
+                HANDBACK_OPENING,
+                DELEGATION_HANDBACK_OPENING,
+                REPORT_MARKER,
+            )
+            if text.startswith(o)
+        ),
+        "",
     )
     return opening + without_mark_copies(text[len(opening) :])
 

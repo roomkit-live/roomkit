@@ -196,18 +196,28 @@ async def deliver_to_channel(ctx: DeliveryContext, channel_id: str) -> DeliveryO
     return _text_outcome(result)
 
 
+def _publication_type(ctx: DeliveryContext) -> EventType:
+    """What the publication is (RFC §22.1): a report, the application's
+    instruction, or a message."""
+    if ctx.report is not None:
+        return EventType.REPORT
+    return EventType.INSTRUCTION if ctx.instruction else EventType.MESSAGE
+
+
 def _publication(ctx: DeliveryContext, channel_id: str) -> InboundMessage:
     """The message that publishes *ctx* into its room through *channel_id*,
     from the framework's own sender, its key in the publication namespace."""
     key = ctx.idempotency_key
     return framework_message(
         channel_id=channel_id,
-        event_type=EventType.INSTRUCTION if ctx.instruction else EventType.MESSAGE,
+        event_type=_publication_type(ctx),
         content=TextContent(body=ctx.content),
         metadata=ctx.metadata or {},
         addressed_to=ctx.addressed_to,
         idempotency_key=publication_key(key) if key and not ctx.instruction else key,
         chain_depth=ctx.chain_depth,
+        report=ctx.report,
+        silent=ctx.silent,
     )
 
 

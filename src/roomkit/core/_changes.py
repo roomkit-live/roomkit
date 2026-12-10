@@ -49,8 +49,9 @@ CHANGE_REFUSALS = frozenset(
 """Every reason step 8a refuses a change with (RFC §10.1)."""
 
 _CHANGE_TYPES = frozenset({EventType.EDIT, EventType.DELETE})
-# The events an agent takes a turn on (RFC §6.4).
-_TURN_TYPES = frozenset({EventType.MESSAGE, EventType.INSTRUCTION})
+# The events an agent takes a turn on (RFC §6.4): a reported event too
+# (§10.1.2), which its speak policy judges.
+_TURN_TYPES = frozenset({EventType.MESSAGE, EventType.INSTRUCTION, EventType.REPORT})
 _ADMINISTRATORS = frozenset({ParticipantRole.OWNER, ParticipantRole.AGENT})
 _GONE = frozenset({ParticipantStatus.LEFT, ParticipantStatus.BANNED})
 # RFC §10.3 fixes ``edit_source`` at "sender" | "system" | null, which

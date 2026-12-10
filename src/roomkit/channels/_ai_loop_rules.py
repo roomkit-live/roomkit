@@ -251,6 +251,9 @@ class _ToolLoopState:
     budget: TurnBudget | None = None
     billed_tokens: int = 0
     spent: float = 0.0
+    reports: bool = False
+    """The turn answers an event the application reports (RFC §10.1.2 rule
+    3): an empty answer is the agent saying nothing, never tried again."""
     empty_retries: int = 0
     force_stop_nudged: bool = False
 

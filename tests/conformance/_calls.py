@@ -264,6 +264,7 @@ def dump(value: Any) -> Any:
             "unavailable_targets": list(value.unavailable_targets or ()),
             "delivery_results": {k: dump(v) for k, v in (value.delivery_results or {}).items()},
             "cancellation_reason": value.cancellation_reason,
+            "delivery_outcome": dump(value.delivery_outcome),
         }
     if isinstance(value, DelegatedTask):
         return {
@@ -779,6 +780,8 @@ _DELIVER_ARGS = (
     "session_id",
     "chain_depth",
     "instruction",
+    "report",
+    "silent",
 )
 
 

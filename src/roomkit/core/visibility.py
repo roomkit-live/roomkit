@@ -16,6 +16,7 @@ from roomkit.core._changes import withheld
 from roomkit.models._visibility import KEYWORDS
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
+from roomkit.models.delivery import is_silent_report
 from roomkit.models.enums import ChannelCategory, Visibility
 from roomkit.models.event import RoomEvent
 from roomkit.models.store_filter import received_events
@@ -123,8 +124,17 @@ def with_committed_visibility(
     event: RoomEvent, source_binding: ChannelBinding | None, bindings: Iterable[ChannelBinding]
 ) -> RoomEvent:
     """*event* carrying the visibility it is committed with
-    (:func:`committed_visibility`), whichever path commits it."""
+    (:func:`committed_visibility`), whichever path commits it. A silent
+    report, one its hooks made silent included, is committed for the room's
+    transports alone (RFC §10.1.2 rule 4): no agent is delivered it, nor
+    reads it in a history rebuilt for it."""
+    bindings = tuple(bindings)
     stamped = committed_visibility(event.visibility, source_binding, bindings)
+    if is_silent_report(event):
+        categories = {binding.channel_id: binding.category for binding in bindings}
+        if source_binding is not None:
+            categories[source_binding.channel_id] = source_binding.category
+        stamped = intersect_visibility(stamped, Visibility.TRANSPORT, categories.get)
     if stamped == event.visibility:
         return event
     return event.model_copy(update={"visibility": stamped})

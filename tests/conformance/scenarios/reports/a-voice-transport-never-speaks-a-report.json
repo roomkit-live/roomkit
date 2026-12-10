@@ -1,0 +1,108 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/a-voice-transport-never-speaks-a-report",
+  "title": "A voice channel the room shows a report to never synthesizes it, while it speaks the message that follows",
+  "rules": [
+    "§10.1.2 rule 6"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "requirements": [
+    "RK-10.1.2-011"
+  ],
+  "notes": "The report is silent, so no agent answers it; the message after it shows the voice channel speaks what the room delivers to it.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "room_id": "r1",
+      "channel_id": "voice",
+      "participants": [
+        "alice"
+      ]
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "The main build failed: 3 tests in test_session_ending.py."
+        },
+        "report": {
+          "source": "ci",
+          "kind": "build_failed",
+          "priority": "high"
+        },
+        "silent": true
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "u1",
+        "content": {
+          "type": "text",
+          "body": "Hi"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "voice"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "voice",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "Hi"
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

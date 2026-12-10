@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **An event source reports what happens outside the conversation to a room and its agents** (RFC §6.5, §10.1.2, RMK-2642): `kit.attach_source(channel_id, source, delivery=...)` takes a `SourceDelivery` (room, `addressed_to`, `channel_id`, `session_id`, `strategy`, `silent`) or a function deciding one per message (`None` delivers nothing). Each event the source emits is then delivered as a report: `kit.deliver(..., report=EventReport(source, kind, priority), silent=...)`, which an application can also call itself.
+  - A report is a room event of the new type `EventType.REPORT`, stored and attributed to its source, never to a participant, and shown to the room's transports. The agents it addresses read it marked as an event nobody in the conversation said (its source, kind and priority, then its text in a `<reported_event>` block), through their speak policy, and an empty answer completes the turn. Later turns read it the same way in their history.
+  - A `silent` report is stored with transport visibility: shown to the room, read by no agent. A `BEFORE_BROADCAST` or `BEFORE_DELIVER` hook may block a report or make it silent, never the reverse.
+  - A realtime session takes a delivered report with the new `event` intent of `inject_text`, which each provider places where its wire takes information: `OpenAILiveProvider` as commentary (thinking when silent), the others as `system`. A silent report is never injected, and no voice transport speaks a report.
+  - Only the application reports: `send_event` refuses a `REPORT`, and a hook-injected one or a channel response typed `REPORT` is dropped with a warning.
+  - A source's emit answers an `InboundResult` carrying the delivery's outcome (`delivery_outcome`), and a decision that raises is announced as the framework event `source_decision_failed` (channel id, source name, error).
+  - `current_tool_report()` gives a tool the report of the event that opened its turn.
+
 ## [0.121.0] — 2026-12-09
 
 ### Added

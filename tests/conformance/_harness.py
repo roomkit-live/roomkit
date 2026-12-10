@@ -1084,6 +1084,12 @@ class Harness:
         if self._recording and not self._torn_down:
             self.observed.sources.setdefault(channel_id, []).append(call)
 
+    def record_source_emit(self, channel_id: str, outcome: Any) -> None:
+        """What an emit of a scripted source attached with a delivery
+        answered (README, ``source_emits``)."""
+        if self._recording and not self._torn_down:
+            self.observed.source_emits.setdefault(channel_id, []).append(outcome)
+
     def record_channel_close(self, channel_id: str) -> None:
         """A scripted channel's close ran (README, ``channel_closes``)."""
         if self._recording and not self._torn_down:

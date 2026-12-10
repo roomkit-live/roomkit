@@ -16,7 +16,7 @@ from collections.abc import Iterable, Mapping
 from typing import TYPE_CHECKING, Any
 
 from roomkit._media import text_form
-from roomkit.models.delivery import STANDALONE
+from roomkit.models.delivery import REPORT, SILENT, STANDALONE
 from roomkit.models.enums import ChannelCategory, EventType
 from roomkit.models.event import RoomEvent
 from roomkit.models.response_metadata import TURNS_KEY
@@ -73,4 +73,19 @@ def kept_metadata(original: RoomEvent, metadata: Mapping[str, Any]) -> dict[str,
     owned = (FINGERPRINT, STANDALONE) if original.type == EventType.INSTRUCTION else (FINGERPRINT,)
     kept = {key: value for key, value in metadata.items() if key not in owned}
     kept.update({key: original.metadata[key] for key in owned if key in original.metadata})
+    if original.type == EventType.REPORT:
+        return kept_report(original.metadata, kept)
+    return kept
+
+
+def kept_report(original: Mapping[str, Any], metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """*metadata*, a hook's replacement of a report's *original* metadata,
+    with what is reported put back (RFC §10.1.2 rule 5): a hook may make the
+    report silent, never heard again, and changes nothing of its report."""
+    silenced = original.get(SILENT) is True or metadata.get(SILENT) is True
+    kept = {key: value for key, value in metadata.items() if key not in (REPORT, SILENT)}
+    if REPORT in original:
+        kept[REPORT] = original[REPORT]
+    if silenced:
+        kept[SILENT] = True
     return kept

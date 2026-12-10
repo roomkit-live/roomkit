@@ -33,6 +33,7 @@ from functools import partial
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from roomkit.models.delivery import EventReport
 from roomkit.models.response_metadata import ResponseMetadata
 from roomkit.models.room import Room
 from roomkit.tools._generation_wait import GenerationWait
@@ -257,6 +258,9 @@ class _ToolLoopContext:
     # speak or take part (RFC §6.4), ``None`` in a one-to-one conversation:
     # who a task delegated in this turn names as having asked for it (RFC §19.7).
     requester: str | None = None
+    # The report of the event that opened the turn (RFC §10.1.1 step 9), so
+    # that a gate can tell a turn an event opened from one a person did.
+    report: EventReport | None = None
     # A thinker's context (RFC §6.4): every speaker is named, the one person of a
     # one-to-one conversation too, whom an answer's context leaves unlabelled.
     names_every_speaker: bool = False
@@ -430,6 +434,7 @@ class _ToolLoopContext:
             ctx.actor_id = parent.actor_id
             ctx.image_source_event = parent.image_source_event
             ctx.requester = parent.requester
+            ctx.report = parent.report
             # What the turn's authors' images became: the images its request
             # carries, which a provider error not retried marks refused.
             ctx.author_images = parent.author_images
@@ -544,6 +549,17 @@ def current_tool_requester() -> str | None:
     """
     ctx = _current_loop_ctx.get()
     return ctx.requester if ctx is not None else None
+
+
+def current_tool_report() -> EventReport | None:
+    """The report of the event that opened the turn the caller executes
+    under (RFC §10.1.1 step 9, §21.4): its source, kind and priority, so that
+    a gate can ask the user before a tool runs in a turn an event opened
+    rather than a person. ``None`` for any other turn, outside a turn, and on
+    a realtime tool call, which runs no turn: a host that gates a realtime
+    session's tools keeps what it delivered there itself."""
+    ctx = _current_loop_ctx.get()
+    return ctx.report if ctx is not None else None
 
 
 def current_tool_actor_id() -> str | None:

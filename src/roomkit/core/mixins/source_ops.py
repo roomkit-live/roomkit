@@ -4,17 +4,20 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import inspect
 import logging
 from collections.abc import Awaitable, Callable
-from typing import TYPE_CHECKING, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
+from roomkit._media import text_form
 from roomkit.core.exceptions import SourceAlreadyAttachedError, SourceNotFoundError
 from roomkit.core.mixins.helpers import HelpersMixin
 from roomkit.core.task_utils import Callers, cancel_and_wait, spared_by_close, start_named
-from roomkit.sources.base import BaseSourceProvider, SourceStatus
+from roomkit.models.delivery import DeliveryError, DeliveryOutcome, EventReport, InboundResult
+from roomkit.sources.base import BaseSourceProvider, SourceDecision, SourceDelivery, SourceStatus
 
 if TYPE_CHECKING:
-    from roomkit.models.delivery import InboundMessage, InboundResult
+    from roomkit.models.delivery import InboundMessage
     from roomkit.sources.base import SourceHealth, SourceProvider
 
 
@@ -68,6 +71,9 @@ class SourceOpsMixin(HelpersMixin):
     _shutdown_callers: Callers
     _closed: bool
 
+    # Cross-mixin method — attribute annotation avoids MRO shadowing.
+    deliver: Any  # DeliverMixin
+
     # Stub for cross-mixin call — implemented by InboundMixin in the MRO.
     async def process_inbound(
         self,
@@ -88,6 +94,7 @@ class SourceOpsMixin(HelpersMixin):
         max_restart_delay: float = 300.0,
         max_restart_attempts: int | None = None,
         max_concurrent_emits: int | None = 10,
+        delivery: SourceDelivery | SourceDecision | None = None,
     ) -> None:
         """Attach an event-driven source to a channel.
 
@@ -138,6 +145,23 @@ class SourceOpsMixin(HelpersMixin):
             max_concurrent_emits: Maximum number of concurrent ``emit()`` calls
                 to prevent backpressure buildup. Defaults to 10. Set to None
                 for unlimited concurrency (not recommended for high-volume sources).
+            delivery: For a source that carries nobody's words (a desktop
+                notification, an alert, a status): each event it emits is
+                delivered (:meth:`deliver`) as a reported event to the room's
+                agents, never committed as a participant's message (RFC §6.5,
+                A source that delivers). A
+                :class:`~roomkit.sources.SourceDelivery` delivers every
+                event alike; a function is called with each message and
+                returns the delivery for it, or ``None`` to deliver nothing.
+                The message's report is delivered, its ``source`` the
+                source's ``name`` (a message with none: that source, no kind,
+                ``normal``), its metadata with it. ``emit`` answers an
+                ``InboundResult`` as for any source, ``blocked`` unless the
+                delivery was sent or queued, the outcome under
+                ``delivery_outcome``: ``blocked`` (``not_delivered``) when
+                nothing was delivered, ``failed`` when the decision raised,
+                neither ending the source. *channel_id* then names the source
+                alone: no channel need be registered under it.
 
         Raises:
             SourceAlreadyAttachedError: If a source is already attached to
@@ -159,17 +183,20 @@ class SourceOpsMixin(HelpersMixin):
 
         logger = logging.getLogger("roomkit.sources")
 
+        async def enter(msg: InboundMessage) -> InboundResult:
+            if delivery is None:
+                return await self.process_inbound(msg)
+            return await self._deliver_from_source(channel_id, source, msg, delivery)
+
         # Create emit callback with optional backpressure control
         if max_concurrent_emits is not None:
             semaphore = asyncio.Semaphore(max_concurrent_emits)
 
             async def emit(msg: InboundMessage) -> InboundResult:
                 async with semaphore:
-                    return await self.process_inbound(msg)
+                    return await enter(msg)
         else:
-
-            async def emit(msg: InboundMessage) -> InboundResult:
-                return await self.process_inbound(msg)
+            emit = enter
 
         before = self._source_announcers.get(channel_id)
         # A run of this same source a detach from its own code took back may
@@ -197,6 +224,68 @@ class SourceOpsMixin(HelpersMixin):
         announcer.told_from(telling)
         telling.add_done_callback(self._pending_hook_tasks.discard)
         self._pending_hook_tasks.add(telling)
+
+    async def _deliver_from_source(
+        self,
+        channel_id: str,
+        source: SourceProvider,
+        message: InboundMessage,
+        delivery: SourceDelivery | SourceDecision,
+    ) -> InboundResult:
+        """Deliver *message*, an event *source* emitted, as the integrator's
+        *delivery* decides (RFC §6.5, A source that delivers): a reported
+        event, its report's source the source's name, or nothing; answered as
+        any emit is, the delivery's outcome in it."""
+        outcome = await self._source_outcome(channel_id, source, message, delivery)
+        sent = outcome.status in ("sent", "queued")
+        return InboundResult(
+            blocked=not sent,
+            reason=None if sent else outcome.reason,
+            delivery_outcome=outcome,
+        )
+
+    async def _source_outcome(
+        self,
+        channel_id: str,
+        source: SourceProvider,
+        message: InboundMessage,
+        delivery: SourceDelivery | SourceDecision,
+    ) -> DeliveryOutcome:
+        """The outcome of delivering *message* as *delivery* decides. A
+        decision that raises is announced ``source_decision_failed`` (RFC
+        §8.2): no room is known yet to tell, and the source runs on."""
+        try:
+            decided = delivery if isinstance(delivery, SourceDelivery) else delivery(message)
+            if inspect.isawaitable(decided):
+                decided = await decided
+        except Exception as exc:
+            logging.getLogger("roomkit.sources").warning(
+                "Source %s: the delivery decision failed", source.name, exc_info=True
+            )
+            await self._emit_framework_event(
+                "source_decision_failed",
+                channel_id=channel_id,
+                data={"source_name": source.name, "error": str(exc)},
+            )
+            return DeliveryOutcome(
+                status="failed",
+                reason="source_decision_failed",
+                error=DeliveryError(code=type(exc).__name__, message=str(exc)),
+            )
+        if decided is None:
+            return DeliveryOutcome(status="blocked", reason="not_delivered")
+        report = message.report or EventReport(source=source.name)
+        return await self.deliver(
+            decided.room_id,
+            text_form(message.content),
+            channel_id=decided.channel_id,
+            strategy=decided.strategy,
+            metadata=dict(message.metadata),
+            addressed_to=decided.addressed_to,
+            session_id=decided.session_id,
+            report=report.model_copy(update={"source": source.name}),
+            silent=decided.silent,
+        )
 
     async def _tell_attached(
         self,

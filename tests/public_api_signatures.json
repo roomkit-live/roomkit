@@ -830,7 +830,7 @@
     "start": ["async def", "kit"]
   },
   "roomkit.DeliveryContext": {
-    "__init__": ["def", "kit", "room_id", "content", "channel_id=None", "metadata=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "runtime_record=None", "_voice_sessions=None", "_voice_channel=None", "_wait_for_turn=True"],
+    "__init__": ["def", "kit", "room_id", "content", "channel_id=None", "metadata=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "runtime_record=None", "_voice_sessions=None", "_voice_channel=None", "_wait_for_turn=True", "report=None", "silent=False"],
     "find_transport_channel_id": ["async def"],
     "resolve_channel_id": ["async def"]
   },
@@ -844,7 +844,7 @@
     "wait": ["async def"]
   },
   "roomkit.DeliveryItem": {
-    "__init__": ["def", "*", "id=<factory>", "room_id", "content", "channel_id=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "strategy=<factory>", "metadata=<factory>", "runtime_record=None", "retry_count=0", "max_retries=3", "created_at=<factory>", "status=<DeliveryItemStatus.PENDING: 'pending'>", "worker_id=None", "error=None", "outcome=None"]
+    "__init__": ["def", "*", "id=<factory>", "room_id", "content", "channel_id=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "report=None", "silent=False", "strategy=<factory>", "metadata=<factory>", "runtime_record=None", "retry_count=0", "max_retries=3", "created_at=<factory>", "status=<DeliveryItemStatus.PENDING: 'pending'>", "worker_id=None", "error=None", "outcome=None"]
   },
   "roomkit.DeliveryItemStatus": {
     "BLOCKED": ["member", "'blocked'"],
@@ -930,6 +930,9 @@
   },
   "roomkit.EventIndexTakenError": {},
   "roomkit.EventNotFoundError": {},
+  "roomkit.EventReport": {
+    "__init__": ["def", "*", "source", "kind=''", "priority='normal'"]
+  },
   "roomkit.EventSource": {
     "__init__": ["def", "*", "channel_id", "channel_type", "direction=<EventDirection.INBOUND: 'inbound'>", "participant_id=None", "external_id=None", "provider=None", "raw_payload=<factory>", "provider_message_id=None", "verification=None"]
   },
@@ -963,6 +966,7 @@
     "READ_RECEIPT": ["member", "'read_receipt'"],
     "RECORDING_STARTED": ["member", "'recording_started'"],
     "RECORDING_STOPPED": ["member", "'recording_stopped'"],
+    "REPORT": ["member", "'report'"],
     "SYSTEM": ["member", "'system'"],
     "TASK_COMPLETED": ["member", "'task_completed'"],
     "TASK_CREATED": ["member", "'task_created'"],
@@ -1401,10 +1405,10 @@
     "view": ["async def", "forget_after_ms"]
   },
   "roomkit.InboundMessage": {
-    "__init__": ["def", "*", "channel_id", "sender_id", "content", "event_type=<EventType.MESSAGE: 'message'>", "external_id=None", "thread_id=None", "parent_event_id=None", "idempotency_key=None", "raw_payload=<factory>", "provider_message_id=None", "metadata=<factory>", "session=None", "visibility=<Visibility.ALL: 'all'>", "addressed_to=None", "response_visibility=None", "chain_depth=0", "standalone=False", "delivery_key=None"]
+    "__init__": ["def", "*", "channel_id", "sender_id", "content", "event_type=<EventType.MESSAGE: 'message'>", "external_id=None", "thread_id=None", "parent_event_id=None", "idempotency_key=None", "raw_payload=<factory>", "provider_message_id=None", "metadata=<factory>", "session=None", "visibility=<Visibility.ALL: 'all'>", "addressed_to=None", "response_visibility=None", "chain_depth=0", "standalone=False", "report=None", "silent=False", "delivery_key=None"]
   },
   "roomkit.InboundResult": {
-    "__init__": ["def", "*", "event=None", "duplicate=False", "unavailable_targets=None", "blocked=False", "reason=None", "error=None", "cancellation_reason=None", "response_metadata=<factory>", "response_events=<factory>", "delivery_results=<factory>", "delivery=None"],
+    "__init__": ["def", "*", "event=None", "duplicate=False", "unavailable_targets=None", "blocked=False", "reason=None", "error=None", "cancellation_reason=None", "response_metadata=<factory>", "response_events=<factory>", "delivery_results=<factory>", "delivery=None", "delivery_outcome=None"],
     "report_cascade": ["def", "cascade"]
   },
   "roomkit.InboundRoomRouter": {
@@ -1929,7 +1933,7 @@
     "answer_input": ["async def", "request_id", "value"],
     "archive_room": ["async def", "room_id", "*", "organization_id=None"],
     "attach_channel": ["async def", "room_id", "channel_id", "category=None", "access=<Access.READ_WRITE: 'read_write'>", "visibility=<Visibility.ALL: 'all'>", "organization_id=None", "**kwargs"],
-    "attach_source": ["async def", "channel_id", "source", "*", "auto_restart=True", "restart_delay=5.0", "max_restart_delay=300.0", "max_restart_attempts=None", "max_concurrent_emits=10"],
+    "attach_source": ["async def", "channel_id", "source", "*", "auto_restart=True", "restart_delay=5.0", "max_restart_delay=300.0", "max_restart_attempts=None", "max_concurrent_emits=10", "delivery=None"],
     "bind_voice_session": ["async def", "session", "room_id", "channel_id"],
     "cancel_delivery": ["async def", "key", "*", "reason='caller_cancelled'", "organization_id=None"],
     "cancel_task": ["async def", "task_id", "*", "organization_id=None"],
@@ -1950,7 +1954,7 @@
     "declare_host_verb": ["def", "name", "verb", "*", "between_turns=False"],
     "delegate": ["async def", "room_id", "agent_id", "task", "*", "wait=False", "context=None", "share_channels=None", "notify=None", "on_complete=None", "require_structured_result=False", "max_result_retries=3", "result_tool=None", "post_status=True", "brief=None", "conversation=0", "hand_back='relay'", "max_result_chars=4000", "organization_id=None"],
     "delete_event": ["async def", "room_id", "event_id", "*", "cascade_replies=True", "organization_id=None"],
-    "deliver": ["async def", "room_id", "content", "*", "channel_id=None", "strategy=None", "metadata=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "organization_id=None"],
+    "deliver": ["async def", "room_id", "content", "*", "channel_id=None", "strategy=None", "metadata=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "report=None", "silent=False", "organization_id=None"],
     "delivery_backend": ["property"],
     "detach_channel": ["async def", "room_id", "channel_id", "*", "organization_id=None"],
     "detach_source": ["async def", "channel_id"],
@@ -2973,7 +2977,7 @@
     "submit_feedback": ["async def", "room_id", "rating", "*", "event_id=None", "channel_id=None", "comment=''", "dimension='overall'", "metadata=None", "organization_id=None"]
   },
   "roomkit.core.mixins.DeliverMixin": {
-    "deliver": ["async def", "room_id", "content", "*", "channel_id=None", "strategy=None", "metadata=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "organization_id=None"],
+    "deliver": ["async def", "room_id", "content", "*", "channel_id=None", "strategy=None", "metadata=None", "addressed_to=None", "idempotency_key=None", "session_id=None", "chain_depth=0", "instruction=False", "report=None", "silent=False", "organization_id=None"],
     "submit_feedback": ["async def", "room_id", "rating", "*", "event_id=None", "channel_id=None", "comment=''", "dimension='overall'", "metadata=None", "organization_id=None"]
   },
   "roomkit.core.mixins.DiscussionMixin": {
@@ -3078,7 +3082,7 @@
     "submit_feedback": ["async def", "room_id", "rating", "*", "event_id=None", "channel_id=None", "comment=''", "dimension='overall'", "metadata=None", "organization_id=None"]
   },
   "roomkit.core.mixins.SourceOpsMixin": {
-    "attach_source": ["async def", "channel_id", "source", "*", "auto_restart=True", "restart_delay=5.0", "max_restart_delay=300.0", "max_restart_attempts=None", "max_concurrent_emits=10"],
+    "attach_source": ["async def", "channel_id", "source", "*", "auto_restart=True", "restart_delay=5.0", "max_restart_delay=300.0", "max_restart_attempts=None", "max_concurrent_emits=10", "delivery=None"],
     "detach_source": ["async def", "channel_id"],
     "list_sources": ["def"],
     "process_inbound": ["async def", "message", "*", "room_id=None", "defer_delivery=False", "organization_id=None"],
@@ -5381,6 +5385,9 @@
     "status": ["property"],
     "stop": ["async def"]
   },
+  "roomkit.sources.SourceDelivery": {
+    "__init__": ["def", "room_id", "addressed_to=None", "channel_id=None", "session_id=None", "strategy=None", "silent=False"]
+  },
   "roomkit.sources.SourceHealth": {
     "__init__": ["def", "*", "status=<SourceStatus.STOPPED: 'stopped'>", "connected_at=None", "last_message_at=None", "messages_received=0", "error=None", "metadata=<factory>"]
   },
@@ -5868,6 +5875,9 @@
   "roomkit.tools.current_tool_chain_depth": {
     "__call__": ["def"]
   },
+  "roomkit.tools.current_tool_report": {
+    "__call__": ["def"]
+  },
   "roomkit.tools.current_tool_requester": {
     "__call__": ["def"]
   },
@@ -5884,7 +5894,7 @@
     "__call__": ["def", "tag", "text"]
   },
   "roomkit.tools.named_blocks": {
-    "__call__": ["def", "text", "tags=('tool_result', 'worker_output', 'knowledge', 'conversation_summary', 'context', 'task', 'vision', 'conversation', 'task_context', 'previous_tasks')"]
+    "__call__": ["def", "text", "tags=('tool_result', 'worker_output', 'knowledge', 'conversation_summary', 'context', 'task', 'vision', 'conversation', 'task_context', 'previous_tasks', 'reported_event')"]
   },
   "roomkit.tools.tool_turn_context": {
     "__call__": ["def", "*", "room_id=None", "room=None", "actor_id=None", "tools=None", "chain_depth=0", "call=None", "requester=None"]

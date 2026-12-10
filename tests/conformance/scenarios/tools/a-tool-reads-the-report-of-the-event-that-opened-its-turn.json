@@ -1,0 +1,158 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/a-tool-reads-the-report-of-the-event-that-opened-its-turn",
+  "title": "A tool called in a turn a report opened reads that report through current_tool_report(); in a turn a person's message opened it reads nothing",
+  "rules": [
+    "§21.4",
+    "§10.1.2"
+  ],
+  "requirements": [
+    "RK-21.4-044"
+  ],
+  "notes": "The handler returns current_tool_report() as JSON, its keys sorted and no space, or null.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "check",
+            "description": "What opened this turn",
+            "parameters": {
+              "type": "object"
+            },
+            "returns_report": true
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "check",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Marc wrote to you."
+            },
+            {
+              "calls": [
+                {
+                  "id": "c2",
+                  "name": "check",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Nothing new."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+        },
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "desktop",
+          "kind": "notification",
+          "priority": "high"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Check again."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "content": "{\"kind\":\"notification\",\"priority\":\"high\",\"source\":\"desktop\"}"
+            }
+          ]
+        },
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "content": "{\"kind\":\"notification\",\"priority\":\"high\",\"source\":\"desktop\"}"
+            },
+            {
+              "tool_call_id": "c2",
+              "content": "null"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -159,17 +159,19 @@ def _answering(
 def _dropped_as_instruction(
     resp: RoomEvent, trigger: RoomEvent, responder: ChannelBinding
 ) -> bool:
-    """Whether *resp* is dropped for being typed INSTRUCTION, which a response
-    may not be (RFC §8.5), with a warning: only the application issues
-    instructions (§10.1.1), and one agent's answer would otherwise direct
-    another in the application's name. An agent that wants another to act
-    addresses its answer (§19.3.1)."""
-    if resp.type != EventType.INSTRUCTION:
+    """Whether *resp* is dropped for being typed INSTRUCTION or REPORT, which
+    a response may not be (RFC §8.5, §10.1.2 rule 7), with a warning: only
+    the application issues instructions (§10.1.1) and reports events, and one
+    agent's answer would otherwise direct another, or report an event, in the
+    application's name. An agent that wants another to act addresses its
+    answer (§19.3.1)."""
+    if resp.type not in (EventType.INSTRUCTION, EventType.REPORT):
         return False
     logger.warning(
-        "Channel %s returned a response typed INSTRUCTION: dropped, since only the "
-        "application issues instructions; its other responses re-enter",
+        "Channel %s returned a response typed %s: dropped, since only the "
+        "application issues one; its other responses re-enter",
         responder.channel_id,
+        resp.type.value.upper(),
         extra={"room_id": trigger.room_id, "channel_id": responder.channel_id},
     )
     return True

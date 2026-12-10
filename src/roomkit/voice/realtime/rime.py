@@ -19,7 +19,7 @@ from roomkit.providers.ai.tool_declaration import declared_parameters
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime._rime_session import PrismSession
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
-from roomkit.voice.realtime.provider import RealtimeVoiceProvider
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider, placed_intent
 from roomkit.voice.voices import VoiceInfo
 
 _VOICES = ("astra", "aurora", "brando", "wawona")
@@ -188,6 +188,7 @@ class RimeRealtimeProvider(RealtimeVoiceProvider):
         silent: bool = False,
     ) -> VoiceInjectionResult:
         """Add history silently, or request a typed turn / application instruction."""
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         state = self._sessions.get(session.id)
         if state is None or state.closed or state.session is not session:
             return VoiceInjectionResult(status="not_sent", reason="disconnected")

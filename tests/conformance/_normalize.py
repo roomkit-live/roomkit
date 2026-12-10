@@ -58,6 +58,8 @@ class Observed:
     hook_order: list[str] = field(default_factory=list)
     channel_closes: list[str] = field(default_factory=list)
     sources: dict[str, list[str]] = field(default_factory=dict)
+    # Per scripted source attached with a delivery, the outcome each emit answered.
+    source_emits: dict[str, list[Any]] = field(default_factory=dict)
     deliveries: dict[str, dict[str, list[Any]]] = field(default_factory=dict)
     # Per room and platform channel, each send its mock provider was handed.
     provider_sends: dict[str, dict[str, list[Any]]] = field(default_factory=dict)

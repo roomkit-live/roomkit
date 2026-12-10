@@ -249,8 +249,10 @@ def steered_message(
     delete: RFC §10.3), whose own turn the agent does not take, nor for an
     instruction (RFC §6.4, §10.1.1 rule 6): the application's, marked and
     never attributed, it would read in a running turn as a speaker's words,
-    so it waits the turn that reads it as an instruction (RMK-2146)."""
-    if opens_no_turn(event) or event.type == EventType.INSTRUCTION:
+    so it waits the turn that reads it as an instruction (RMK-2146); nor
+    for a reported event, marked and nobody's words (§10.1.2), which waits
+    the turn that reads it as one."""
+    if opens_no_turn(event) or event.type in (EventType.INSTRUCTION, EventType.REPORT):
         return None
     text = text_form(event.content)
     if not text:

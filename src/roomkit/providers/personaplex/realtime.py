@@ -28,7 +28,7 @@ from roomkit.providers._url_refusal import masking_url_refusal_async
 from roomkit.providers.personaplex.voices import VOICES as _VOICES
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
-from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo, placed_intent
 
 # Optional dependency, enforced at connect time by _check_dependencies. The type
 # checker reads the real module so the conversion paths below are not typed as
@@ -276,6 +276,7 @@ class PersonaPlexRealtimeProvider(RealtimeVoiceProvider):
     async def inject_text(
         self, session: VoiceSession, text: str, *, role: str = "user", silent: bool = False
     ) -> VoiceInjectionResult:
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         logger.warning(
             "PersonaPlex does not support text injection; ignored (session %s)", session.id
         )

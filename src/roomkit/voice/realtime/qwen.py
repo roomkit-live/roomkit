@@ -16,7 +16,7 @@ from roomkit.providers.openai.live_events import format_backend_tools
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime._qwen_session import QwenSession
 from roomkit.voice.realtime.injection import VoiceInjectionResult
-from roomkit.voice.realtime.provider import RealtimeVoiceProvider
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider, placed_intent
 from roomkit.voice.voices import VoiceInfo
 
 _FRONTEND = "qwen-audio-4.0-realtime-preview"
@@ -213,6 +213,7 @@ class QwenLiveProvider(RealtimeVoiceProvider):
         self, session: VoiceSession, text: str, *, role: str = "user", silent: bool = False
     ) -> VoiceInjectionResult:
         """A non-silent user turn gets an answer. Other intents need context append support."""
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         if role != "user" or silent:
             return VoiceInjectionResult(
                 status="not_sent", reason="qwen_live_injection_unsupported"

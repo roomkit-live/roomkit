@@ -1,0 +1,198 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery/a-delivery-reports-an-event",
+  "title": "A delivery that reports an event publishes a REPORT event on the transport, read by the agent it addresses; a silent one is published and opens no turn; silent without a report, a report that addresses nobody and a report that is also an instruction are refused",
+  "rules": [
+    "§22.1",
+    "§10.1.2"
+  ],
+  "requirements": [
+    "RK-10.1.2-003",
+    "RK-10.1.2-007",
+    "RK-10.1.2-009",
+    "RK-22.1-106",
+    "RK-22.1-107"
+  ],
+  "notes": "The first delivery's metadata names another report, which the typed field replaces.",
+  "setup": {
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "human"
+          },
+          {
+            "channel_id": "a",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "Slack, Marc: are you coming to the 3 pm meeting?",
+      "addressed_to": [
+        "a"
+      ],
+      "report": {
+        "source": "desktop",
+        "kind": "notification",
+        "priority": "high"
+      },
+      "metadata": {
+        "report": {
+          "source": "forged"
+        }
+      },
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "The main build failed: 3 tests in test_session_ending.py.",
+      "report": {
+        "source": "ci",
+        "kind": "build_failed",
+        "priority": "high"
+      },
+      "silent": true,
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "Note it.",
+      "addressed_to": [
+        "a"
+      ],
+      "silent": true,
+      "expect": {
+        "result": {
+          "status": "blocked",
+          "reason": "silent_without_report"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "Marc wrote again.",
+      "report": {
+        "source": "desktop"
+      },
+      "expect": {
+        "result": {
+          "status": "blocked",
+          "reason": "report_unaddressed"
+        }
+      }
+    },
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "Marc wrote again.",
+      "addressed_to": [
+        "a"
+      ],
+      "instruction": true,
+      "report": {
+        "source": "desktop"
+      },
+      "expect": {
+        "result": {
+          "status": "blocked",
+          "reason": "instruction_and_report"
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "human"
+          },
+          "content": {
+            "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+          },
+          "addressed_to": [
+            "a"
+          ],
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "notification",
+              "priority": "high"
+            }
+          }
+        },
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "human"
+          },
+          "content": {
+            "body": "The main build failed: 3 tests in test_session_ending.py."
+          },
+          "metadata": {
+            "report": {
+              "source": "ci",
+              "kind": "build_failed",
+              "priority": "high"
+            },
+            "silent": true
+          }
+        }
+      ]
+    },
+    "turns": {
+      "room-1": {
+        "a": [
+          {
+            "type": "report",
+            "content": {
+              "type": "text",
+              "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+            },
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "notification",
+                "priority": "high"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}

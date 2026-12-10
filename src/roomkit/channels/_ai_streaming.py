@@ -786,6 +786,9 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             rules = self._new_loop_state(
                 "Streaming tool loop", turn.timeout_seconds, loop_ctx.turn_budget
             )
+            # An empty answer to a reported event is the agent saying nothing
+            # (RFC §10.1.2 rule 3): not tried again, the turn completed.
+            rules.reports = loop_ctx.report is not None
 
             for index in range(self._max_tool_rounds + 1):
                 if loop_ctx.cancel_event.is_set():
@@ -936,18 +939,20 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             return "truncated" if is_truncation(state.finish_reason) else "completed"
         if not state.tool_calls:
             warn_refused(rules.log_label, state.finish_reason, state.refusal)
+            # A report's turn may end with no text, its tool rounds or not.
+            answered_calls = turn.saw_tool_call and not rules.reports
             again = self._try_round_again(
                 context,
                 loop_ctx,
                 rules,
-                had_tool_round=turn.saw_tool_call,
+                had_tool_round=answered_calls,
                 final_text=state.text,
                 finish_reason=state.finish_reason,
             )
             if again == "retry":
                 return "retry"
             return final_round_reason(
-                had_tool_round=turn.saw_tool_call,
+                had_tool_round=answered_calls,
                 final_text=state.text,
                 finish_reason=state.finish_reason,
                 limit=rules.limit_passed(),

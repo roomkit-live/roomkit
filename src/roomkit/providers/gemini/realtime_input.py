@@ -19,7 +19,7 @@ from roomkit.providers.gemini.realtime_state import _GeminiSessionState
 from roomkit.telemetry.redaction import redact
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
-from roomkit.voice.realtime.provider import RealtimeVoiceProvider
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider, placed_intent
 
 logger = logging.getLogger("roomkit.providers.gemini.realtime")
 
@@ -160,6 +160,7 @@ class GeminiLiveInputMixin(RealtimeVoiceProvider):
         it goes through ``realtimeInput``, which carries no role, and
         ``silent`` becomes a best-effort "do not respond" marker.
         """
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         if (state := self._get_active_state(session)) is None:
             return VoiceInjectionResult(
                 status="not_sent", reason="voice_not_connected", retryable=True

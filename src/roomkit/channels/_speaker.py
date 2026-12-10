@@ -31,7 +31,7 @@ from roomkit.core._authors import author_name as _author_name
 from roomkit.core.visibility import visibility_allows
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
-from roomkit.models.enums import ChannelType, ParticipantRole, ParticipantStatus
+from roomkit.models.enums import ChannelType, EventType, ParticipantRole, ParticipantStatus
 from roomkit.models.event import RoomEvent
 from roomkit.models.participant import Participant
 
@@ -322,7 +322,9 @@ def turn_speakers(
 
 
 def _speaker(event: RoomEvent, unrecorded: _Unrecorded) -> TurnSpeaker | None:
-    if event.source.channel_type == ChannelType.SYSTEM:
+    if event.source.channel_type == ChannelType.SYSTEM or event.type == EventType.REPORT:
+        # The runtime's events, and an event the application reports, which
+        # nobody in the conversation said (RFC §10.1.2): no participant's turn.
         return None
     people, salt = unrecorded.people, unrecorded.salt
     source = digest(salt, source_of(event, people))

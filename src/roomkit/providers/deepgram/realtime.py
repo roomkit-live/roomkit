@@ -35,7 +35,7 @@ from roomkit.providers.deepgram.settings import build_settings, patch_speak, pat
 from roomkit.providers.deepgram.voices import VOICES as _VOICES
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
-from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo, placed_intent
 
 logger = logging.getLogger("roomkit.providers.deepgram.realtime")
 
@@ -673,6 +673,7 @@ class DeepgramAgentProvider(RealtimeVoiceProvider):
         instruction ("speak more slowly from now on") is ``role="system",
         silent=True``.
         """
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         state = self._state_of(session)
         if state is None:
             return VoiceInjectionResult(

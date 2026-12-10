@@ -24,6 +24,7 @@ from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.provider import (
     RealtimeAudioVideoProvider,
     RealtimeVideoCallback,
+    placed_intent,
 )
 
 logger = logging.getLogger("roomkit.providers.anam.realtime")
@@ -259,6 +260,7 @@ class AnamRealtimeProvider(RealtimeAudioVideoProvider):
         (RFC §12.4). Nothing adds context without output, so ``silent`` is
         refused.
         """
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         if silent:
             # send_message simulates user speech and can trigger avatar output.
             return VoiceInjectionResult(

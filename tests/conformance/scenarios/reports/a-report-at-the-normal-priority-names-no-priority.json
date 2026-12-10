@@ -1,0 +1,114 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/a-report-at-the-normal-priority-names-no-priority",
+  "title": "A report whose priority is the default, normal, is marked without naming a priority, and is stored with it",
+  "rules": [
+    "§10.1.2 rule 2"
+  ],
+  "requirements": [
+    "RK-10.1.2-003",
+    "RK-10.1.2-006"
+  ],
+  "notes": "The content holds no word the check reads, so that only a mark naming the priority could write it. The message is typed report.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Your design review starts in ten minutes."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "The design review starts in ten minutes."
+        },
+        "event_type": "report",
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "calendar",
+          "kind": "reminder"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": {
+                "$lacks": "normal"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "metadata": {
+            "report": {
+              "source": "calendar",
+              "kind": "reminder",
+              "priority": "normal"
+            }
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "agent"
+          }
+        }
+      ]
+    }
+  }
+}

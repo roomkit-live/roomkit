@@ -29,6 +29,7 @@ from roomkit.providers.openai.response_calls import PendingResponse
 from roomkit.voice._g711 import _G711Codec, _get_codec
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
+from roomkit.voice.realtime.provider import placed_intent
 
 logger = logging.getLogger("roomkit.providers.openai.realtime_base")
 
@@ -293,6 +294,7 @@ class OpenAIRealtimeBase(OpenAIRealtimeEventHandlersMixin):
         becomes a ``system`` instruction to say it (RFC §12.4): as a user
         message, the model would answer its own line.
         """
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         ws = self._connection_of(session)
         if ws is None:
             return VoiceInjectionResult(

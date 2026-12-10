@@ -112,6 +112,7 @@ from roomkit.models.enums import (
     ChannelDirection,
     ChannelMediaType,
     ChannelType,
+    EventType,
     HookTrigger,
 )
 from roomkit.models.event import EventSource, RoomEvent
@@ -2290,6 +2291,10 @@ class RealtimeVoiceChannel(
         """
         # Self-loop prevention: skip our own events
         if event.source.channel_id == self.channel_id:
+            return ChannelOutput.empty()
+        if event.type == EventType.REPORT:
+            # A report reaches a session by a delivery alone (RFC §10.1.2
+            # rule 6): the room shows it here, the model is not told twice.
             return ChannelOutput.empty()
 
         await compile_mark_patterns()

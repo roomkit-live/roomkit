@@ -43,8 +43,9 @@ def asking_label(event: RoomEvent, context: RoomContext, channel_id: str) -> str
 
 def _a_turn(event: RoomEvent) -> bool:
     """Whether *event* is a turn the conversation counts: it has text, and is
-    neither a tool call's record nor the application's instruction."""
-    if event.type in _NOT_TURNS or event.type == EventType.INSTRUCTION:
+    neither a tool call's record, the application's instruction nor an event
+    it reports (RFC §10.1.2), which nobody in the conversation said."""
+    if event.type in _NOT_TURNS or event.type in (EventType.INSTRUCTION, EventType.REPORT):
         return False
     return bool(extract_event_text(event).strip())
 

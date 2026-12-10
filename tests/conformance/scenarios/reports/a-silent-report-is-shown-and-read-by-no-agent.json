@@ -1,0 +1,199 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/a-silent-report-is-shown-and-read-by-no-agent",
+  "title": "A silent report is stored and shown to the room's transports, and no agent reads it: no turn, no generation, and the agent's later turn does not find it in its history",
+  "rules": [
+    "§10.1.2 rule 4"
+  ],
+  "requirements": [
+    "RK-10.1.2-003",
+    "RK-10.1.2-009"
+  ],
+  "notes": "The report addresses nobody: silent needs no address. One generation only, the turn the person's message opened, whose input is that message alone.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "screen",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Nothing I know of."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "screen"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "generated",
+        "trigger": "before_ai_generation"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "The main build failed: 3 tests in test_session_ending.py."
+        },
+        "report": {
+          "source": "ci",
+          "kind": "build_failed",
+          "priority": "high"
+        },
+        "silent": true
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Anything I should know?"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "generated": [
+        {}
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "body": "The main build failed: 3 tests in test_session_ending.py."
+          },
+          "metadata": {
+            "report": {
+              "source": "ci",
+              "kind": "build_failed",
+              "priority": "high"
+            },
+            "silent": true
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "body": "Anything I should know?"
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "body": "Nothing I know of."
+          }
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "screen": [
+          {
+            "type": "report",
+            "content": {
+              "body": "The main build failed: 3 tests in test_session_ending.py."
+            },
+            "metadata": {
+              "report": {
+                "source": "ci",
+                "kind": "build_failed",
+                "priority": "high"
+              },
+              "silent": true
+            }
+          },
+          {
+            "content": {
+              "body": "Anything I should know?"
+            }
+          },
+          {
+            "content": {
+              "body": "Nothing I know of."
+            }
+          }
+        ]
+      }
+    },
+    "models": {
+      "agent": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "Anything I should know?"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

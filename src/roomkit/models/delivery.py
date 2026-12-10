@@ -74,6 +74,23 @@ def framework_message(**fields: Any) -> InboundMessage:
     return message
 
 
+def injection_record(**fields: Any) -> InboundMessage:
+    """The record of a report a delivery injects into a realtime session (RFC
+    §22.1, Report delivery): a framework message the session is the agent
+    told of, so it needs no ``addressed_to`` (RFC §10.1.2 rule 3). Marked out
+    of band, as :func:`framework_message` is."""
+    message = framework_message(**fields)
+    message._injection_record = True
+    return message
+
+
+def is_injection_record(message: InboundMessage) -> bool:
+    """Whether *message* is the record of a report injected into a realtime
+    session (:func:`injection_record`)."""
+    private = message.__pydantic_private__ or {}
+    return private.get("_injection_record") is True
+
+
 def is_framework_message(message: InboundMessage) -> bool:
     """Whether the framework itself wrote *message* (:func:`framework_message`):
     the mark alone, whatever a channel's address form made of its sender. A
@@ -81,6 +98,38 @@ def is_framework_message(message: InboundMessage) -> bool:
     release) carries none."""
     private = message.__pydantic_private__ or {}
     return private.get("_framework_own") is True
+
+
+ReportPriority = Literal["low", "normal", "high", "critical"]
+"""How urgent the source rated an event it reports (RFC §10.1.2), as a
+desktop notification's urgency is: the integrator's to read, never the
+framework's."""
+
+
+_REPORTABLE = frozenset({EventType.MESSAGE, EventType.REPORT})
+"""The event types a message carrying a report may name (RFC §10.1.2)."""
+
+
+class EventReport(BaseModel):
+    """What happened outside the conversation (RFC §10.1.2): a message
+    carrying it is committed as a REPORT event, stored and shown to the room,
+    which the agents it addresses judge, free to say nothing.
+
+    The framework acts on neither ``kind`` nor ``priority``: a source's
+    decision, a hook or a tool's gate reads them, in the same fields
+    whatever the source.
+    """
+
+    model_config = ConfigDict(frozen=True, extra="forbid")
+
+    source: str
+    """Where it comes from: the name of the source that emitted it, else the
+    application's choice."""
+    kind: str = ""
+    """What happened, in the source's words (``"notification"``,
+    ``"file_created"``)."""
+    priority: ReportPriority = "normal"
+    """How urgent the source rated it."""
 
 
 class InboundMessage(BaseModel):
@@ -151,9 +200,18 @@ class InboundMessage(BaseModel):
     # pass that must start from a blank page — a summary re-run that would
     # otherwise read, and copy, its previous answer. Instructions only.
     standalone: bool = False
+    # What happened outside the conversation (RFC §10.1.2): the message is
+    # committed as a REPORT event, shown to the room, which the agents it
+    # addresses judge, their speak policy consulted. A MESSAGE or a REPORT.
+    report: EventReport | None = None
+    # A report shown to the room and read by no agent (RFC §10.1.2 rule 4):
+    # committed for the transports alone. Reports only.
+    silent: bool = False
     # Set by :func:`framework_message`: the framework wrote the message
     # itself. Private, so no payload sets it and no field of a message does.
     _framework_own: bool = PrivateAttr(default=False)
+    # Set by :func:`injection_record`. Private, as ``_framework_own`` is.
+    _injection_record: bool = PrivateAttr(default=False)
     # A key the caller chooses that names this message's delivery from the
     # start of ``process_inbound`` until the delivery is over (RFC §10.1):
     # ``kit.cancel_delivery(key)`` cancels it from anywhere in the process,
@@ -170,6 +228,12 @@ class InboundMessage(BaseModel):
     def _standalone_is_an_instruction(self) -> InboundMessage:
         if self.standalone and self.event_type != EventType.INSTRUCTION:
             raise ValueError("standalone applies to an INSTRUCTION only")
+        if self.report is not None and self.event_type not in _REPORTABLE:
+            raise ValueError("report applies to a MESSAGE or a REPORT only")
+        if self.event_type == EventType.REPORT and self.report is None:
+            raise ValueError("A REPORT carries the report it makes")
+        if self.silent and self.report is None:
+            raise ValueError("silent applies to a report only")
         return self
 
     @field_validator("visibility")
@@ -191,6 +255,50 @@ STANDALONE = "standalone"
 """Metadata key the pipeline stamps on a standalone instruction (RFC §10.1.1
 step 7). The instruction is never stored, so the key never reaches the
 timeline; the intelligence channel reads it to skip the room's history."""
+
+
+REPORT = "report"
+"""Metadata key under which a REPORT event carries its report (RFC §10.1.2),
+stamped from the typed field alone: the key a caller's metadata or a parser
+set is dropped."""
+
+SILENT = "silent"
+"""Metadata key the pipeline stamps on a silent report (RFC §10.1.2 rule 4)."""
+
+
+def event_report(event: RoomEvent) -> EventReport | None:
+    """The report *event* carries: a REPORT's, read from its metadata (RFC
+    §10.1.2); ``None`` for any other event."""
+    if event.type != EventType.REPORT:
+        return None
+    raw = event.metadata.get(REPORT)
+    if isinstance(raw, EventReport):
+        return raw
+    if not isinstance(raw, dict):
+        return None
+    try:
+        return EventReport.model_validate(raw)
+    except ValueError:
+        return None
+
+
+def is_silent_report(event: RoomEvent) -> bool:
+    """Whether *event* is a report shown to the room and read by no agent
+    (RFC §10.1.2 rule 4)."""
+    return event.type == EventType.REPORT and event.metadata.get(SILENT) is True
+
+
+def report_metadata(
+    metadata: dict[str, Any], report: EventReport | None, *, silent: bool = False
+) -> dict[str, Any]:
+    """*metadata* with the report keys stamped from the typed fields alone:
+    the ones it held dropped, never honoured (RFC §10.1.2)."""
+    kept = {k: v for k, v in metadata.items() if k not in (REPORT, SILENT)}
+    if report is not None:
+        kept[REPORT] = report.model_dump(mode="json")
+        if silent:
+            kept[SILENT] = True
+    return kept
 
 
 SUPERSEDED = "superseded"
@@ -372,6 +480,12 @@ class InboundResult(BaseModel):
     Whenever ``blocked`` is ``False`` the handle is there; a hook refusal,
     decided inside the locked region, gets one too (its near-empty cascade
     resolves at once)."""
+
+    delivery_outcome: DeliveryOutcome | None = None
+    """For a message a source attached with a delivery emitted (RFC §6.5, A
+    source that delivers): the outcome of its delivery, ``blocked`` unless
+    it was sent or queued, ``reason`` then its reason and ``event`` none.
+    ``None`` for any other result."""
 
     def report_cascade(self, cascade: _CascadeLike) -> None:
         """Report what the caller's completed *cascade* delivered (RFC §10.1

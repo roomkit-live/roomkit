@@ -17,7 +17,7 @@ from roomkit.core._delivery_targets import (
     prepare_delivery,
 )
 from roomkit.core.locks import _holds_a_room_lock
-from roomkit.models.delivery import DeliveryError, DeliveryOutcome
+from roomkit.models.delivery import DeliveryError, DeliveryOutcome, EventReport
 from roomkit.models.enums import ChannelCategory, ChannelType
 
 if TYPE_CHECKING:
@@ -48,6 +48,11 @@ class DeliveryContext:
     _voice_sessions: list[Any] | None = field(default=None, repr=False)
     _voice_channel: Any = field(default=None, repr=False)
     _wait_for_turn: bool = field(default=True, repr=False)
+    report: EventReport | None = None
+    """What happened, when the delivery reports an event (RFC §22.1, Report
+    delivery): a REPORT the room stores and shows, never an instruction."""
+    silent: bool = False
+    """A report shown to the room and read by no agent (RFC §10.1.2 rule 4)."""
 
     async def find_transport_channel_id(self) -> str | None:
         """Prefer voice, then the first other transport bound to the room.
@@ -151,6 +156,9 @@ class _QueuedRequest:
             and left.addressed_to == right.addressed_to
             and left.chain_depth == right.chain_depth
             and left.instruction == right.instruction
+            # Each report tells its own event: never batched (RFC §22.2).
+            and left.report is None
+            and right.report is None
             and left.runtime_record == right.runtime_record
             and left.session_id == right.session_id
             and left._voice_sessions == right._voice_sessions

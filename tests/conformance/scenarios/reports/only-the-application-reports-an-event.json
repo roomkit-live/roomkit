@@ -1,0 +1,175 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/only-the-application-reports-an-event",
+  "title": "Direct injection refuses an event typed report, a report a hook injects is dropped while the rest of its result stands, and a channel's response typed report does not re-enter while its other response does",
+  "rules": [
+    "§10.1.2 rule 7",
+    "§9.4",
+    "§8.5"
+  ],
+  "requirements": [
+    "RK-10.1.2-012"
+  ],
+  "notes": "As hooks/a-hook-instruction-is-dropped-before-its-pass and discussion/an-agent-s-answer-typed-instruction-gives-no-turn.",
+  "setup": {
+    "channels": [
+      {
+        "id": "sms",
+        "type": "sms",
+        "category": "transport"
+      },
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "respond": [
+              {
+                "type": "report",
+                "content": {
+                  "type": "text",
+                  "body": "forged report"
+                }
+              },
+              {
+                "content": {
+                  "type": "text",
+                  "body": "real answer"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "sms"
+          },
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "a",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "notify",
+        "trigger": "before_broadcast",
+        "reactions": [
+          {
+            "when": {
+              "text": "hello"
+            },
+            "result": {
+              "action": "allow",
+              "injected_events": [
+                {
+                  "event": {
+                    "type": "report",
+                    "content": {
+                      "type": "text",
+                      "body": "injected report"
+                    }
+                  },
+                  "target_channel_ids": [
+                    "ws"
+                  ]
+                },
+                {
+                  "event": {
+                    "content": {
+                      "type": "text",
+                      "body": "notice"
+                    }
+                  },
+                  "target_channel_ids": [
+                    "ws"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "send_event",
+      "room_id": "room-1",
+      "channel_id": "ws",
+      "content": {
+        "type": "text",
+        "body": "Marc wrote."
+      },
+      "event_type": "report",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "sms",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": {
+        "$unordered": [
+          {
+            "type": "message",
+            "content": {
+              "body": "hello"
+            }
+          },
+          {
+            "type": "message",
+            "content": {
+              "body": "notice"
+            }
+          },
+          {
+            "type": "message",
+            "source": {
+              "channel_id": "a"
+            },
+            "content": {
+              "body": "real answer"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

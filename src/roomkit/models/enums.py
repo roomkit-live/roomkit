@@ -104,6 +104,9 @@ class EventType(StrEnum):
     # The application directs an agent (RFC §10.1.1): delivered to the
     # intelligence channels it addresses, never stored.
     INSTRUCTION = "instruction"
+    # An event the application reports (RFC §10.1.2): what happened outside
+    # the conversation, stored and shown, for the agents to judge.
+    REPORT = "report"
     TYPING = "typing"
     READ_RECEIPT = "read_receipt"
     DELIVERY_RECEIPT = "delivery_receipt"

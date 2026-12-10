@@ -1260,6 +1260,10 @@ class ConferenceChannel(
         """
         if event.type is EventType.SYSTEM:
             return ChannelOutput.empty()
+        if event.type is EventType.REPORT:
+            # Never spoken, nor injected into the realtime model: a report
+            # reaches a session by a delivery alone (RFC §10.1.2 rule 6).
+            return ChannelOutput.empty()
         if not isinstance(event.content, TextContent):
             return ChannelOutput.empty()
         if not self._speak_text_events and event.source.channel_type is not ChannelType.AI:

@@ -35,7 +35,7 @@ from roomkit.providers.elevenlabs.config import ElevenLabsRealtimeConfig
 from roomkit.providers.elevenlabs.voices import VOICES as _VOICES
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult, say_line_instruction
-from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo
+from roomkit.voice.realtime.provider import RealtimeVoiceProvider, VoiceInfo, placed_intent
 
 logger = logging.getLogger("roomkit.providers.elevenlabs.realtime")
 
@@ -366,6 +366,7 @@ class ElevenLabsRealtimeProvider(RealtimeVoiceProvider):
         travel as one. No client event makes the agent speak a given text, so
         an ``assistant`` line is sent as an instruction to say it (RFC §12.4).
         """
+        role = placed_intent(self, role)  # An event's place (RFC §12.4).
         conversation = self._conversations.get(session.id)
         if conversation is None or self._held_by_another(session):
             return VoiceInjectionResult(

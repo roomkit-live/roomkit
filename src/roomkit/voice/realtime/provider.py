@@ -79,6 +79,17 @@ class _SessionIdInUseError(RoomKitError, RuntimeError, ValueError):
         self.session_id = session_id
 
 
+EVENT_INTENT = "event"
+"""The intent of an event the application reports (RFC §12.4)."""
+
+
+def placed_intent(provider: RealtimeVoiceProvider, role: str) -> str:
+    """The intent *provider* takes *role* as: the ``"event"`` intent where
+    its wire takes information (:attr:`RealtimeVoiceProvider.event_role`),
+    any other intent as it is (RFC §12.4)."""
+    return provider.event_role if role == EVENT_INTENT else role
+
+
 class RealtimeVoiceProvider(ABC):
     """Abstract base class for speech-to-speech AI providers.
 
@@ -102,6 +113,13 @@ class RealtimeVoiceProvider(ABC):
     Subclasses **must** call ``super().__init__()`` to initialise
     the callback lists.
     """
+
+    event_role: str = "system"
+    """Where the provider places the ``"event"`` intent (RFC §12.4), an event
+    the application reports: the intent its wire takes information as rather
+    than an instruction, read by :func:`placed_intent` at the top of its
+    ``inject_text``. ``"system"`` for a wire with no such place, the marking
+    of the event's text saying what it is."""
 
     def __init__(self) -> None:
         self._audio_callbacks: list[RealtimeAudioCallback] = []
@@ -388,15 +406,19 @@ class RealtimeVoiceProvider(ABC):
         offers (RFC §12.4): ``"system"`` is an instruction from the
         application — how to behave, or what to do now — and ``"user"`` is
         content for the conversation: a user turn the model answers on a
-        turn-based provider, or words to relay on GPT-Live. A provider can
-        report an unsupported intent as ``not_sent``. Text that directs the
-        model, an opening greeting included, always has the ``"system"`` intent.
+        turn-based provider, or words to relay on GPT-Live. ``"event"`` is
+        an event the application reports, information the model judges,
+        placed where :attr:`event_role` says (:func:`placed_intent`). A
+        provider can report an unsupported intent as ``not_sent``. Text that
+        directs the model, an opening greeting included, always has the
+        ``"system"`` intent.
 
         Args:
             session: The active session.
             text: Text to inject.
-            role: The intent — ``"system"`` (instruction) or ``"user"``
-                (content). A provider may document further ones.
+            role: The intent — ``"system"`` (instruction), ``"user"``
+                (content) or ``"event"`` (a reported event). A provider may
+                document further ones.
             silent: If True, add to conversation context without
                 requesting a response.  The agent sees the text on
                 its next turn but does not react immediately.

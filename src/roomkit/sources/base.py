@@ -6,9 +6,10 @@ import asyncio
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from enum import StrEnum, unique
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from pydantic import BaseModel, Field
 
@@ -40,8 +41,42 @@ class SourceHealth(BaseModel):
     metadata: dict[str, str] = Field(default_factory=dict)
 
 
-# Type alias for the emit callback
+# Type alias for the emit callback: an InboundResult whichever way the source
+# is attached, the delivery's outcome in it for one attached with a delivery.
 EmitCallback = Callable[["InboundMessage"], Awaitable["InboundResult"]]
+
+
+@dataclass(frozen=True, slots=True)
+class SourceDelivery:
+    """Where and how an event a source emits is delivered (RFC §6.5, A source
+    that delivers): to the agents of *room_id* as a reported event, never as
+    anybody's words. The decision is the integrator's.
+
+    Attach a source with one (``kit.attach_source(..., delivery=...)``) to
+    deliver every event it emits alike, or with a :data:`SourceDecision`
+    that answers each message with one, or with ``None`` to deliver nothing.
+    """
+
+    room_id: str
+    """The room whose agents are told."""
+    addressed_to: list[str] | None = None
+    """The agents told (RFC §19.3): a text room's needs one."""
+    channel_id: str | None = None
+    """The transport that carries it (RFC §22.1); the room's own when absent."""
+    session_id: str | None = None
+    """The exact realtime session on that transport (RFC §22.1)."""
+    strategy: Any = None
+    """When (RFC §22.2): a ``DeliveryStrategy`` or its name, the kit's when absent."""
+    silent: bool = False
+    """Told without opening a turn (RFC §10.1.1 step 10)."""
+
+
+SourceDecision = Callable[
+    ["InboundMessage"], "SourceDelivery | None | Awaitable[SourceDelivery | None]"
+]
+"""The integrator's decision for each message a source emits: the delivery
+for it, or ``None`` to deliver nothing (RFC §6.5). It reads what the message
+carries (its report's kind and priority, its metadata, its content)."""
 
 
 class SourceProvider(ABC):

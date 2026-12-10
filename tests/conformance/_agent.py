@@ -71,6 +71,7 @@ from roomkit.tools import (
     current_tool_actor_id,
     current_tool_allowed_names,
     current_tool_call,
+    current_tool_report,
     current_tool_requester,
 )
 from roomkit.tools.compose import compose_tool_handlers
@@ -689,6 +690,14 @@ def _tool_handler(tools: list[Mapping[str, Any]], gates: Gates, kit: RoomKit | N
             return await call_from_tool(tool["host_calls"], gates)
         if tool.get("returns_requester"):
             return json.dumps(current_tool_requester(), ensure_ascii=False)
+        if tool.get("returns_report"):
+            report = current_tool_report()
+            return json.dumps(
+                None if report is None else report.model_dump(mode="json"),
+                sort_keys=True,
+                separators=(",", ":"),
+                ensure_ascii=False,
+            )
         if tool.get("returns_actor"):
             return json.dumps(current_tool_actor_id(), ensure_ascii=False)
         if "returns" in tool:

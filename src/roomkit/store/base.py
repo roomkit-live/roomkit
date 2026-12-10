@@ -288,6 +288,11 @@ def _with_recorded_results(target: RoomEvent, stored: RoomEvent) -> RoomEvent:
     return target.model_copy(update={"delivery_results": stored.delivery_results})
 
 
+_CONVERSATION_TYPES = [EventType.MESSAGE, EventType.REPORT]
+"""The events a conversation read returns (:meth:`ConversationStore.get_conversation`):
+the messages, and the events the application reported (RFC §10.1.2)."""
+
+
 class ConversationStore(ABC):
     """Persistent storage for rooms, events, bindings, and participants.
 
@@ -1202,12 +1207,14 @@ class ConversationStore(ABC):
         limit: int = 50,
         after_index: int | None = None,
     ) -> list[RoomEvent]:
-        """Return message events only — suitable for AI context rebuilding.
+        """Return the conversation's events — suitable for AI context rebuilding.
 
-        Filters to ``MESSAGE`` events, excluding tool calls, lifecycle,
-        and system noise. Tool call history is not included because AI
-        providers track their own tool call context internally via the
-        message history passed to each generation call.
+        Filters to ``MESSAGE`` events and the ``REPORT`` events the
+        application reported to the room (RFC §10.1.2), which the agents read
+        in their history, excluding tool calls, lifecycle, and system noise.
+        Tool call history is not included because AI providers track their
+        own tool call context internally via the message history passed to
+        each generation call.
 
         Use :meth:`get_timeline` to retrieve the full activity log
         including tool calls.
@@ -1243,7 +1250,7 @@ class ConversationStore(ABC):
             room_id,
             limit=limit,
             after_index=after_index,
-            event_filter=EventFilter(event_types=[EventType.MESSAGE], include_blocked=True),
+            event_filter=EventFilter(event_types=_CONVERSATION_TYPES, include_blocked=True),
             # Ignored when a cursor is supplied; spelled out so the no-cursor
             # read is unambiguously the tail of the room, not its head.
             newest_first=after_index is None,

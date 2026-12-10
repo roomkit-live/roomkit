@@ -1,0 +1,143 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/an-empty-answer-to-a-report-is-not-tried-again",
+  "title": "A turn a report opened may end with no text after its tool round: the agent said nothing, the round is not tried again, and the turn ends completed; the report's low priority changes nothing of the turn",
+  "rules": [
+    "§10.1.2",
+    "§10.1.2 rule 3",
+    "Appendix A.9"
+  ],
+  "requirements": [
+    "RK-10.1.2-002",
+    "RK-10.1.2-008"
+  ],
+  "notes": "max_empty_retries keeps its default, one: a turn a message opened would be asked again after a tool round that ended with no text, and end empty_response.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Look an update up",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "Spotify 1.2.48: a routine update, nothing to do."
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "lookup",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": ""
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "answer",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Spotify 1.2.48 was installed."
+        },
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "desktop",
+          "kind": "update",
+          "priority": "low"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {}
+      ]
+    },
+    "hooks": {
+      "answer": [
+        {
+          "response": {
+            "loop_end_reason": "completed"
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "update",
+              "priority": "low"
+            }
+          }
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "tool_call_end"
+        }
+      ]
+    }
+  }
+}

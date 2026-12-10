@@ -1,0 +1,300 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/a-report-is-stored-shown-and-read-by-the-agent-it-addresses",
+  "title": "A message carrying a report is committed as a REPORT event: stored, run through the broadcast hooks, shown to the room's other transport, and read by the agent it addresses marked as an event the application reports, its source, kind and priority named before the content's own block; a later turn reads it so in its history",
+  "rules": [
+    "§10.1.2",
+    "§10.1.2 rule 1",
+    "§10.1.2 rule 2",
+    "§10.1.2 rule 3",
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-10.1.2-001",
+    "RK-10.1.2-003",
+    "RK-10.1.2-005",
+    "RK-10.1.2-006",
+    "RK-10.1.2-007",
+    "RK-6.4-351"
+  ],
+  "notes": "The mark's words are the implementation's: the scenario reads its order alone (source, kind, priority, then the block). The message names no event_type: report makes it a REPORT. ws carries it, so screen is the transport shown it (§7.5).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "screen",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Marc asks whether you are coming to the 3 pm meeting."
+            },
+            {
+              "text": "It was Marc, about the 3 pm meeting."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "screen"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "seen",
+        "trigger": "before_broadcast"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+        },
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "desktop",
+          "kind": "notification",
+          "priority": "high"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Who was that?"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "type": "text",
+            "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+          },
+          "addressed_to": [
+            "agent"
+          ],
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "notification",
+              "priority": "high"
+            },
+            "silent": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "body": "Marc asks whether you are coming to the 3 pm meeting."
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "ws"
+          },
+          "content": {
+            "body": "Who was that?"
+          }
+        },
+        {
+          "type": "message",
+          "source": {
+            "channel_id": "agent"
+          },
+          "content": {
+            "body": "It was Marc, about the 3 pm meeting."
+          }
+        }
+      ]
+    },
+    "deliveries": {
+      "room-1": {
+        "screen": [
+          {
+            "type": "report",
+            "content": {
+              "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+            },
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "notification",
+                "priority": "high"
+              }
+            }
+          },
+          {
+            "content": {
+              "body": "Marc asks whether you are coming to the 3 pm meeting."
+            }
+          },
+          {
+            "content": {
+              "body": "Who was that?"
+            }
+          },
+          {
+            "content": {
+              "body": "It was Marc, about the 3 pm meeting."
+            }
+          }
+        ]
+      }
+    },
+    "hooks": {
+      "seen": [
+        {
+          "event": {
+            "type": "report",
+            "content": {
+              "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+            },
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "notification",
+                "priority": "high"
+              }
+            }
+          }
+        },
+        {
+          "event": {
+            "content": {
+              "body": "Marc asks whether you are coming to the 3 pm meeting."
+            }
+          }
+        },
+        {
+          "event": {
+            "content": {
+              "body": "Who was that?"
+            }
+          }
+        },
+        {
+          "event": {
+            "content": {
+              "body": "It was Marc, about the 3 pm meeting."
+            }
+          }
+        }
+      ]
+    },
+    "models": {
+      "agent": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": {
+                "$contains": [
+                  "desktop",
+                  "notification",
+                  "high",
+                  "<reported_event>",
+                  "Slack, Marc: are you coming to the 3 pm meeting?",
+                  "</reported_event>"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": {
+                "$contains": [
+                  "desktop",
+                  "notification",
+                  "high",
+                  "<reported_event>",
+                  "Slack, Marc: are you coming to the 3 pm meeting?",
+                  "</reported_event>"
+                ]
+              }
+            },
+            {
+              "role": "assistant",
+              "text": "Marc asks whether you are coming to the 3 pm meeting."
+            },
+            {
+              "role": "user",
+              "text": "Who was that?"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -10,7 +10,7 @@
     "RK-1.4-007",
     "RK-5.2-002"
   ],
-  "notes": "One event of each EventType a room stores, committed through the store and read back in index order. INSTRUCTION is never stored (§10.1.1), nor are TASK_DELEGATED and TASK_COMPLETED, the payloads of their hooks (§23.5), nor TYPING and PRESENCE, published without being stored (§8.4): their behaviours are their own units'. An INSTRUCTION_READ is visible to its agent alone (§10.1.1), so it is written with that visibility; the store reads every row back whatever its visibility.",
+  "notes": "One event of each EventType a room stores, committed through the store and read back in index order, a REPORT (§10.1.2) among them. INSTRUCTION is never stored (§10.1.1), nor are TASK_DELEGATED and TASK_COMPLETED, the payloads of their hooks (§23.5), nor TYPING and PRESENCE, published without being stored (§8.4): their behaviours are their own units'. An INSTRUCTION_READ is visible to its agent alone (§10.1.1), so it is written with that visibility; the store reads every row back whatever its visibility.",
   "steps": [
     {
       "call": "store.create_room",
@@ -26,6 +26,24 @@
         "content": {
           "type": "text",
           "body": "message"
+        }
+      }
+    },
+    {
+      "call": "store.commit_event",
+      "room_id": "room-1",
+      "event": {
+        "type": "report",
+        "content": {
+          "type": "text",
+          "body": "report"
+        },
+        "metadata": {
+          "report": {
+            "source": "desktop",
+            "kind": "",
+            "priority": "normal"
+          }
         }
       }
     },
@@ -297,6 +315,19 @@
           "type": "message",
           "content": {
             "type": "text"
+          }
+        },
+        {
+          "type": "report",
+          "content": {
+            "type": "text"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "",
+              "priority": "normal"
+            }
           }
         },
         {

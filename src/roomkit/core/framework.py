@@ -1848,6 +1848,12 @@ class RoomKit(
             metadata = {k: v for k, v in (metadata or {}).items() if k != STANDALONE}
             if standalone:
                 metadata[STANDALONE] = True
+        elif event_type == EventType.REPORT:
+            # A report is stamped from an inbound message's typed fields, which
+            # direct injection has none of (RFC §10.1.2 rule 7).
+            raise ValueError(
+                "A REPORT enters by process_inbound() or deliver() alone, which stamp its report"
+            )
         elif standalone:
             raise ValueError("standalone applies to an INSTRUCTION only")
         refuse_reserved(idempotency_key)

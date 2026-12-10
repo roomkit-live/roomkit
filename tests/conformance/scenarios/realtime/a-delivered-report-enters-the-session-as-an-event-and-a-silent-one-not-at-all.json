@@ -1,0 +1,202 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/a-delivered-report-enters-the-session-as-an-event-and-a-silent-one-not-at-all",
+  "title": "A report delivered into a realtime session is recorded in the room, then injected with the event intent, marked as a report; a silent one is recorded and never injected, and a report the room delivers to the channel is not injected as text from another channel",
+  "rules": [
+    "§12.4",
+    "§22.1",
+    "§10.1.2 rule 6"
+  ],
+  "requires_features": [
+    "realtime"
+  ],
+  "requirements": [
+    "RK-10.1.2-011",
+    "RK-12.4-136",
+    "RK-12.4-137",
+    "RK-22.1-106",
+    "RK-22.1-107"
+  ],
+  "notes": "No speak policy runs in a realtime session: the model decides from the marking. The third report enters on src and is silent, so it needs no address; the realtime channel is a transport the room shows it to.",
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {}
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Slack, Marc: are you coming to the 3 pm meeting?",
+      "report": {
+        "source": "desktop",
+        "kind": "notification",
+        "priority": "high"
+      },
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "deliver",
+      "room_id": "r1",
+      "content": "Spotify 1.2.48 was installed.",
+      "report": {
+        "source": "desktop",
+        "kind": "update",
+        "priority": "low"
+      },
+      "silent": true,
+      "expect": {
+        "result": {
+          "status": "sent"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "r1",
+      "message": {
+        "channel_id": "src",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "The main build failed: 3 tests in test_session_ending.py."
+        },
+        "report": {
+          "source": "ci",
+          "kind": "build_failed",
+          "priority": "high"
+        },
+        "silent": true
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "realtime.read",
+      "channel_id": "rt",
+      "expect": {
+        "result": {
+          "injections": [
+            {
+              "text": {
+                "$contains": [
+                  "desktop",
+                  "notification",
+                  "high",
+                  "<reported_event>",
+                  "Slack, Marc: are you coming to the 3 pm meeting?",
+                  "</reported_event>"
+                ]
+              },
+              "role": "event",
+              "silent": false
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "rt"
+          },
+          "content": {
+            "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "notification",
+              "priority": "high"
+            },
+            "silent": {
+              "$absent": true
+            }
+          }
+        },
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "rt"
+          },
+          "content": {
+            "body": "Spotify 1.2.48 was installed."
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "update",
+              "priority": "low"
+            },
+            "silent": true
+          }
+        },
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "src"
+          },
+          "content": {
+            "body": "The main build failed: 3 tests in test_session_ending.py."
+          },
+          "metadata": {
+            "report": {
+              "source": "ci",
+              "kind": "build_failed",
+              "priority": "high"
+            },
+            "silent": true
+          }
+        }
+      ]
+    }
+  }
+}

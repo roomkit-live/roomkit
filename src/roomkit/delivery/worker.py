@@ -6,11 +6,18 @@ import asyncio
 import logging
 from typing import TYPE_CHECKING
 
+from roomkit.core._instructions import kept_report
 from roomkit.core._publication_keys import application_key
 from roomkit.core.delivery import DeliveryContext, DeliveryStrategy
 from roomkit.delivery.base import DeliveryItem
 from roomkit.delivery.serialization import deserialize_strategy
-from roomkit.models.delivery import DeliveryError, DeliveryOutcome
+from roomkit.models.delivery import (
+    SILENT,
+    DeliveryError,
+    DeliveryOutcome,
+    EventReport,
+    report_metadata,
+)
 from roomkit.models.enums import EventStatus, EventType, HookTrigger, Visibility
 from roomkit.models.event import EventSource, RoomEvent, TextContent
 
@@ -41,18 +48,27 @@ def build_delivery_hook_event(
     addressed_to: list[str] | None = None,
     idempotency_key: str | None = None,
     instruction: bool = False,
+    report: EventReport | None = None,
+    silent: bool = False,
 ) -> RoomEvent:
-    """Build the observation shared by direct execution and queue workers."""
+    """Build the observation shared by direct execution and queue workers: a
+    report's delivery is a REPORT carrying its report and its silence in its
+    metadata (RFC §22.3), an instruction's an INSTRUCTION."""
+    metadata = report_metadata(
+        {**(extra_meta or {}), "channel_id": channel_id, "strategy": strategy_name},
+        report,
+        silent=silent,
+    )
     return RoomEvent(
         room_id=room_id,
         source=EventSource(channel_id="system", channel_type="system"),
         content=TextContent(body=content),
-        type=EventType.INSTRUCTION if instruction else EventType.MESSAGE,
+        type=_hook_event_type(instruction, report),
         status=status,
         visibility=Visibility.INTERNAL,
         addressed_to=addressed_to,
         idempotency_key=idempotency_key,
-        metadata={**(extra_meta or {}), "channel_id": channel_id, "strategy": strategy_name},
+        metadata=metadata,
     )
 
 
@@ -104,6 +120,8 @@ async def fire_delivery_hooks(
         if published is not None
         else item.idempotency_key,
         instruction=item.instruction,
+        report=item.report,
+        silent=item.silent,
     )
     if trigger == HookTrigger.AFTER_DELIVER:
         try:
@@ -126,9 +144,24 @@ async def fire_delivery_hooks(
             delivery_item_id=item.id,
         )
         return None
+    if (
+        isinstance(result.event, RoomEvent)
+        and item.report is not None
+        and kept_report(event.metadata, result.event.metadata).get(SILENT) is True
+    ):
+        # A hook may make a report silent, never heard again (RFC §10.1.2
+        # rule 5): the delivery goes on silent.
+        item.silent = True
     if isinstance(result.event, RoomEvent) and isinstance(result.event.content, TextContent):
         return result.event.content.body
     return item.content
+
+
+def _hook_event_type(instruction: bool, report: EventReport | None) -> EventType:
+    """The type the delivery hooks see a delivery as (RFC §22.3)."""
+    if report is not None:
+        return EventType.REPORT
+    return EventType.INSTRUCTION if instruction else EventType.MESSAGE
 
 
 async def reject_invalid_delivery(
@@ -145,6 +178,12 @@ async def reject_invalid_delivery(
         # A blank key names no publication (RFC §13.4): a request asking for
         # idempotency with one is refused, not delivered unkeyed.
         reason = "empty_idempotency_key"
+    elif item.silent and item.report is None:
+        # Shown and read by no agent is a report's alone (RFC §22.1).
+        reason = "silent_without_report"
+    elif item.instruction and item.report is not None:
+        # A report is no instruction (RFC §22.1, Report delivery).
+        reason = "instruction_and_report"
     if reason is None:
         return None
     item.outcome = DeliveryOutcome(status="blocked", reason=reason, delivery_item_id=item.id)
@@ -183,6 +222,8 @@ async def execute_delivery(
                     session_id=item.session_id,
                     chain_depth=item.chain_depth,
                     instruction=item.instruction,
+                    report=item.report,
+                    silent=item.silent,
                     runtime_record=item.runtime_record,
                 )
             )

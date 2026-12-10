@@ -19,7 +19,7 @@ from uuid import uuid4
 from pydantic import BaseModel, Field
 
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.models.delivery import DeliveryOutcome
+from roomkit.models.delivery import DeliveryOutcome, EventReport
 
 if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
@@ -51,6 +51,11 @@ class DeliveryItem(BaseModel):
     session_id: str | None = None
     chain_depth: int = Field(default=0, ge=0)
     instruction: bool = False
+    report: EventReport | None = None
+    """What happened, when the delivery reports an event (RFC §22.1, Report
+    delivery): an instruction delivery whatever ``instruction`` says."""
+    silent: bool = False
+    """A report told without opening a turn (RFC §10.1.1 step 10)."""
     strategy: dict[str, Any] = Field(default_factory=lambda: {"type": "immediate", "params": {}})
     metadata: dict[str, Any] = Field(default_factory=dict)
     runtime_record: str | None = None

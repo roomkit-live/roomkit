@@ -1,0 +1,153 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "delivery/a-queued-report-keeps-its-report-when-the-worker-retries-it",
+  "title": "A report a delivery backend queues keeps its report and its silent flag in its item and across a retry: both attempts are seen as a REPORT carrying them, and the report is published silent",
+  "rules": [
+    "§22.2",
+    "§22.1",
+    "§22.3",
+    "§10.1.2"
+  ],
+  "requirements": [
+    "RK-22.2-035",
+    "RK-22.3-013"
+  ],
+  "notes": "As delivery/a-queued-instruction-is-still-an-instruction-when-the-worker-retries-it: the first attempt finds no transport and is given back to retry; its retry is held at a BEFORE_DELIVER gate while the scenario attaches the transport.",
+  "setup": {
+    "kit": {
+      "delivery_backend": {
+        "retry_delay_ms": 200,
+        "max_retry_delay_ms": 1000
+      }
+    },
+    "channels": [
+      {
+        "id": "human",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "a",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "a",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "hold",
+        "trigger": "before_deliver",
+        "reactions": [
+          {
+            "result": {
+              "action": "allow"
+            }
+          },
+          {
+            "gate": "retry",
+            "result": {
+              "action": "allow"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "deliver",
+      "room_id": "room-1",
+      "content": "The main build failed.",
+      "report": {
+        "source": "ci",
+        "kind": "build_failed",
+        "priority": "high"
+      },
+      "silent": true,
+      "expect": {
+        "result": {
+          "status": "queued"
+        }
+      }
+    },
+    {
+      "wait_for": "retry"
+    },
+    {
+      "call": "attach_channel",
+      "room_id": "room-1",
+      "channel_id": "human"
+    },
+    {
+      "open": "retry"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "source": {
+            "channel_id": "human"
+          },
+          "metadata": {
+            "report": {
+              "source": "ci",
+              "kind": "build_failed",
+              "priority": "high"
+            },
+            "silent": true
+          }
+        }
+      ]
+    },
+    "turns": {
+      "room-1": {
+        "a": []
+      }
+    },
+    "hooks": {
+      "hold": [
+        {
+          "event": {
+            "type": "report",
+            "metadata": {
+              "report": {
+                "source": "ci",
+                "kind": "build_failed",
+                "priority": "high"
+              },
+              "silent": true
+            }
+          }
+        },
+        {
+          "event": {
+            "type": "report",
+            "metadata": {
+              "report": {
+                "source": "ci",
+                "kind": "build_failed",
+                "priority": "high"
+              },
+              "silent": true
+            }
+          }
+        }
+      ]
+    }
+  }
+}

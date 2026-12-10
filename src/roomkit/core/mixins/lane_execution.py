@@ -60,7 +60,7 @@ from roomkit.core.visibility import (
     with_committed_visibility,
     without_framework_mark,
 )
-from roomkit.models.delivery import DeliveryError, DeliveryResult
+from roomkit.models.delivery import DeliveryError, DeliveryResult, is_silent_report
 from roomkit.models.enums import ChannelCategory, EventStatus, EventType, HookTrigger, Visibility
 from roomkit.models.event import EventSource, RoomEvent
 from roomkit.models.response_metadata import (
@@ -168,7 +168,10 @@ def scoped(
 
 def _unavailable_targets(plan: DeliveryPlan, result: BroadcastResult) -> list[str]:
     """The targets the event addressed that no intelligence of the set
-    reached (RFC §10.1 step 18)."""
+    reached (RFC §10.1 step 18); none for a silent report, which asks no
+    agent (§10.1.2 rule 4)."""
+    if is_silent_report(plan.event):
+        return []
     intelligence = {
         target.channel_id
         for target in plan.targets

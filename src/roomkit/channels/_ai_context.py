@@ -26,7 +26,7 @@ from roomkit.channels._discussion_turn import (
     discussion_notes,
     discussion_turn,
 )
-from roomkit.channels._instruction import is_standalone, mark_instruction
+from roomkit.channels._instruction import is_standalone, mark_instruction, mark_report
 from roomkit.channels._mark_copies import (
     compile_mark_patterns,
     content_without_mark_copies,
@@ -89,7 +89,7 @@ from roomkit.memory.token_estimator import (
     estimate_tool_tokens,
 )
 from roomkit.models.channel import ChannelCapabilities
-from roomkit.models.delivery import SUPERSEDED
+from roomkit.models.delivery import SUPERSEDED, event_report
 from roomkit.models.enums import ChannelCategory, ChannelMediaType, EventType
 from roomkit.models.event import (
     CompositeContent,
@@ -437,6 +437,8 @@ class AIContextMixin(_AIChannelContract):
         )
         # Who a task this turn delegates names as having asked (RFC §19.7).
         loop_ctx.requester = requester
+        # What a gate reads of a turn a reported event opened (RFC §21.4).
+        loop_ctx.report = event_report(event)
         messages = conversation_without_header_copies(messages)
         notes = self._turn_notes(
             own_notes,
@@ -1207,7 +1209,12 @@ class AIContextMixin(_AIChannelContract):
         its content, or, when that extracts to nothing, what the channel's
         ``describe_empty_event`` says of it. Empty omits the event. A copy of a
         runtime mark in it is replaced here, before the runtime places its own
-        marks (an instruction's, a cut answer's) after it (RFC §6.4)."""
+        marks (an instruction's, a cut answer's) after it (RFC §6.4). An event
+        the application reports reads marked as one (RFC §10.1.2 rule 2)."""
+        report = event_report(event)
+        if report is not None:
+            text = text_form(event.content)
+            return mark_report(without_mark_copies(text), report) if text else ""
         content = self._extract_content(event, images)
         if not content and self._describe_empty_event is not None:
             content = self._describe_empty_event(event) or ""

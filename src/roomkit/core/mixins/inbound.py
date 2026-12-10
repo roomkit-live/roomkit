@@ -53,6 +53,8 @@ from roomkit.models.delivery import (
     DeliveryHandle,
     InboundMessage,
     InboundResult,
+    is_injection_record,
+    report_metadata,
 )
 from roomkit.models.enums import (
     ChannelType,
@@ -544,7 +546,11 @@ class InboundMixin(HelpersMixin):
         """RFC §10.1 steps 2-18 for *message*, whose delivery *named* names,
         by the call's *deadline* (§13.6); *charged* the entry of a call
         naming its room, drawn as it started."""
-        refused = self._refused_instruction(message) or _reserved_name(room_id, message, channel)
+        refused = (
+            self._refused_instruction(message)
+            or _refused_report(message)
+            or _reserved_name(room_id, message, channel)
+        )
         if refused is not None:
             return refused
 
@@ -1778,6 +1784,10 @@ def _apply_message_fields(event: RoomEvent, message: InboundMessage) -> RoomEven
         event = _as_instruction(event, message)
     elif event.type == EventType.INSTRUCTION:
         event = _not_an_instruction(event, message)
+    if message.report is not None:
+        event = _as_report(event, message)
+    elif event.type == EventType.REPORT:
+        event = _not_a_report(event, message)
 
     # Caller-requested visibility (e.g. ``"transport"`` for a proactive
     # notification that must not wake the room's intelligence channel).
@@ -1930,6 +1940,50 @@ def _not_an_instruction(event: RoomEvent, message: InboundMessage) -> RoomEvent:
     )
     metadata = {k: v for k, v in event.metadata.items() if k != STANDALONE}
     return event.model_copy(update={"type": message.event_type, "metadata": metadata})
+
+
+def _as_report(event: RoomEvent, message: InboundMessage) -> RoomEvent:
+    """The event as the report the caller made (RFC §10.1.2): a REPORT, its
+    address the caller's, its report and its silence stamped from the typed
+    fields alone, the same keys the caller's metadata or the parser set
+    dropped, so that nothing but an application's report reads as one. The
+    caller's metadata rides it, as an instruction's does (§10.1.1 step 4)."""
+    merged = {**message.metadata, **event.metadata}
+    metadata = report_metadata(merged, message.report, silent=message.silent)
+    return event.model_copy(
+        update={
+            "type": EventType.REPORT,
+            "addressed_to": None if message.addressed_to is None else list(message.addressed_to),
+            "metadata": metadata,
+        }
+    )
+
+
+def _not_a_report(event: RoomEvent, message: InboundMessage) -> RoomEvent:
+    """*event*, which its channel's parser typed REPORT, as the message the
+    caller sent: a report is the caller's word alone (RFC §10.1.2)."""
+    logger.warning(
+        "Channel %s parsed a %s as a REPORT: only the caller makes one, it stays a %s",
+        message.channel_id,
+        message.event_type,
+        message.event_type,
+        extra={"channel_id": message.channel_id},
+    )
+    metadata = report_metadata(event.metadata, None)
+    return event.model_copy(update={"type": message.event_type, "metadata": metadata})
+
+
+def _refused_report(message: InboundMessage) -> InboundResult | None:
+    """The refusal of a report that is not silent and addresses nobody,
+    before anything is read or written (RFC §10.1.2 rule 3): an event nobody
+    is asked about is one the application meant to show, which ``silent``
+    says. The record of a report injected into a realtime session needs no
+    address: the session is the agent told (§22.1)."""
+    if message.report is None or message.silent or message.addressed_to:
+        return None
+    if is_injection_record(message):
+        return None
+    return InboundResult(blocked=True, reason="report_unaddressed")
 
 
 def _conversation(message: InboundMessage, channel: Channel) -> str:

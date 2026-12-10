@@ -1,0 +1,134 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "reports/report-and-silent-are-refused-where-they-do-not-belong",
+  "title": "report on an event typed neither message nor report, a report event with no report and silent on a message that reports nothing are refused before anything is written, and a report that is not silent and addresses nobody is refused report_unaddressed",
+  "rules": [
+    "§10.1.2",
+    "§10.1.2 rule 3"
+  ],
+  "requirements": [
+    "RK-10.1.2-004",
+    "RK-10.1.2-007"
+  ],
+  "notes": "Python: InboundMessage's validators refuse the first three (a pydantic value_error).",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Marc wrote to you."
+        },
+        "event_type": "instruction",
+        "addressed_to": [
+          "agent"
+        ],
+        "report": {
+          "source": "desktop"
+        }
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Marc wrote to you."
+        },
+        "event_type": "report",
+        "addressed_to": [
+          "agent"
+        ]
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Note it."
+        },
+        "silent": true
+      },
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "app",
+        "content": {
+          "type": "text",
+          "body": "Marc wrote again."
+        },
+        "report": {
+          "source": "desktop",
+          "kind": "notification",
+          "priority": "high"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": true,
+          "reason": "report_unaddressed"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": []
+    },
+    "turns": {
+      "room-1": {
+        "agent": []
+      }
+    }
+  }
+}

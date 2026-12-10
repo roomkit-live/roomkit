@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit.core._reentrance import chain_floor
@@ -11,7 +12,7 @@ from roomkit.core.mixins.helpers import HelpersMixin
 from roomkit.delivery.base import DeliveryItem
 from roomkit.delivery.serialization import serialize_strategy
 from roomkit.delivery.worker import execute_delivery, reject_invalid_delivery
-from roomkit.models.delivery import DeliveryError, DeliveryOutcome
+from roomkit.models.delivery import DeliveryError, DeliveryOutcome, EventReport
 
 if TYPE_CHECKING:
     from roomkit.core.hooks import HookEngine
@@ -67,6 +68,8 @@ class DeliverMixin(HelpersMixin):
         session_id: str | None = None,
         chain_depth: int = 0,
         instruction: bool = False,
+        report: EventReport | Mapping[str, Any] | None = None,
+        silent: bool = False,
         organization_id: str | None = None,
     ) -> DeliveryOutcome:
         """Bring *content* into a room from outside it, for the room's agents.
@@ -123,6 +126,18 @@ class DeliverMixin(HelpersMixin):
                 *addressed_to* and no *idempotency_key* (§10.1.1), or the
                 ``system`` intent in a realtime session (§12.4). The strategy
                 and the delivery hooks apply unchanged.
+            report: Deliver *content* as an event that happened, which the
+                agents judge, free to say nothing (RFC §22.1, Report
+                delivery): an instruction delivery whatever *instruction*
+                says, carrying this :class:`~roomkit.models.delivery.EventReport`
+                (its source, kind and priority, which roomkit acts on none
+                of). Its turn goes to the agent's speak policy, and its
+                text reaches the model as text from outside, never as the
+                application's direction (§10.1.1 step 9).
+            silent: With *report*, tell the agents without opening a turn:
+                they read it at their next turn, or a realtime session takes
+                it as silent context (§10.1.1 step 10). Without a report the
+                delivery is ``blocked``, ``silent_without_report``.
             organization_id: The organization the caller acts for (RFC
                 §17.2): the room is read with it before any hook runs or
                 anything is queued. Unset, no room is read for the scope.
@@ -147,6 +162,8 @@ class DeliverMixin(HelpersMixin):
             session_id=session_id,
             chain_depth=chain_depth,
             instruction=instruction,
+            report=report,
+            silent=silent,
             organization_id=organization_id,
         )
 
@@ -163,6 +180,8 @@ class DeliverMixin(HelpersMixin):
         session_id: str | None = None,
         chain_depth: int = 0,
         instruction: bool = False,
+        report: EventReport | Mapping[str, Any] | None = None,
+        silent: bool = False,
         organization_id: str | None = None,
         runtime_record: str | None = None,
     ) -> DeliveryOutcome:
@@ -194,6 +213,8 @@ class DeliverMixin(HelpersMixin):
             session_id=session_id,
             chain_depth=chain_depth,
             instruction=instruction,
+            report=EventReport.model_validate(report) if report is not None else None,
+            silent=silent,
             runtime_record=runtime_record,
         )
         if self._delivery_backend is not None:

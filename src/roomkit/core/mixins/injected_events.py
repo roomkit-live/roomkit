@@ -86,18 +86,22 @@ def _as_injected(event: RoomEvent, cause: RoomEvent) -> RoomEvent:
 def _without_instructions(
     injected_events: list[InjectedEvent], cause: RoomEvent
 ) -> list[InjectedEvent]:
-    """*injected_events* without the instructions among them (RFC §9.4,
-    §10.1.1): only the application issues an instruction, which a hook sends
-    with ``send_event()``. Each one dropped is logged, before any pass: no
-    hook runs on it, and nothing of it is stored or delivered."""
+    """*injected_events* without the instructions and the reports among them
+    (RFC §9.4, §10.1.1, §10.1.2 rule 7): only the application issues an
+    instruction, which a hook sends with ``send_event()``, and only it
+    reports an event, through ``process_inbound()`` or ``deliver()``. Each one
+    dropped is logged, before any pass: no hook runs on it, and nothing of it
+    is stored or delivered."""
     kept: list[InjectedEvent] = []
     for injected in injected_events:
-        if injected.event.type != EventType.INSTRUCTION:
+        kind = injected.event.type
+        if kind not in (EventType.INSTRUCTION, EventType.REPORT):
             kept.append(injected)
             continue
         logger.warning(
-            "A hook injected an INSTRUCTION while deciding on event %s: dropped, since only "
-            "the application issues instructions (send_event); the rest of its result stands",
+            "A hook injected an %s while deciding on event %s: dropped, since only the "
+            "application issues one; the rest of its result stands",
+            kind.value.upper(),
             cause.id,
             extra={"room_id": cause.room_id, "event_id": cause.id},
         )

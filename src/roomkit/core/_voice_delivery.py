@@ -10,11 +10,20 @@ from collections.abc import Callable, Generator
 from contextlib import contextmanager, nullcontext
 from typing import TYPE_CHECKING, Any
 
+from roomkit.channels._instruction import REPORT_RECORD, mark_report
+from roomkit.channels._mark_copies import compile_mark_patterns, without_mark_copies
 from roomkit.channels._runtime_record import delivering
+from roomkit.core._publication_keys import publication_key, publishing
 from roomkit.core._reentrance import answers_past_limit, chain_floor
 from roomkit.models.channel import ChannelBinding
-from roomkit.models.delivery import DeliveryError, DeliveryOutcome
-from roomkit.models.enums import Access, RoomStatus
+from roomkit.models.delivery import (
+    DeliveryError,
+    DeliveryOutcome,
+    injection_record,
+    is_silent_report,
+)
+from roomkit.models.enums import Access, EventType, RoomStatus, Visibility
+from roomkit.models.event import TextContent
 from roomkit.models.voice_delivery import VoiceDeliveryRecord
 from roomkit.voice.base import VoiceSessionState
 from roomkit.voice.realtime.injection import VoiceInjectionResult
@@ -251,18 +260,28 @@ async def _submit(
         if refusal is not None:
             return await _persist(ctx, record, refusal)
         started = True
-        # An instruction directs the model; content is what someone said (§12.4).
+        # An instruction directs the model; content is what someone said; a
+        # report is an event the model judges, the event intent (§12.4).
         role = "system" if ctx.instruction else "user"
+        text, written_by = ctx.content, ctx.runtime_record
+        if ctx.report is not None:
+            # A reported event: marked as one, what it says in a block of its
+            # own, its copies of the runtime's marks replaced as it is
+            # written (RFC §12.4, A reported event).
+            await compile_mark_patterns()
+            role = "event"
+            text = mark_report(without_mark_copies(ctx.content), ctx.report)
+            written_by = REPORT_RECORD
         token = _DEPTH_TAKEN.set(True)
         try:
-            # The runtime's own text (a hand-back) was cleaned as it was
-            # written: the injection keeps its marks (RFC §6.4).
-            with delivering(ctx.runtime_record):
+            # The runtime's own text (a hand-back, a report's mark) was cleaned
+            # as it was written: the injection keeps its marks (RFC §6.4).
+            with delivering(written_by):
                 result = (
-                    await channel.inject_text(session, ctx.content, role=role, silent=True)
+                    await channel.inject_text(session, text, role=role, silent=True)
                     if silent
                     else await channel.inject_text(
-                        session, ctx.content, role=role, chain_depth=ctx.chain_depth
+                        session, text, role=role, chain_depth=ctx.chain_depth
                     )
                 )
         finally:
@@ -316,13 +335,51 @@ async def _deliver_session(channel: Any, session: Any, ctx: DeliveryContext) -> 
 
 
 async def deliver_to_realtime_voice(channel: Any, ctx: DeliveryContext) -> DeliveryOutcome:
-    """Inject selected sessions once per key, retaining every target's outcome."""
+    """Inject selected sessions once per key, retaining every target's outcome.
+    A report is first recorded in the room, and injected unless its hooks
+    blocked it or made it silent (RFC §22.1, Report delivery)."""
     sessions = ctx._voice_sessions
     if sessions is None:
         sessions = active_sessions(channel, ctx.room_id)
     if not sessions:
         return DeliveryOutcome(status="unavailable", reason="voice_session_unavailable")
+    if ctx.report is not None:
+        recorded = await _record_report(channel, ctx)
+        if recorded is not None:
+            return recorded
     outcomes = {}
     for session in sessions:
         outcomes[session.id] = await _deliver_session(channel, session, ctx)
     return _aggregate(outcomes)
+
+
+async def _record_report(channel: Any, ctx: DeliveryContext) -> DeliveryOutcome | None:
+    """Commit the report a realtime delivery injects to the room, before the
+    injection (RFC §22.1, Report delivery): a REPORT the framework writes on
+    *channel*, shown to the room's transports alone, the session being the
+    agent told. The outcome that ends the delivery there, a refusal or a
+    silent report's, which is shown and never injected; ``None`` to inject.
+    A keyed delivery records under its publication key, so a replay records
+    nothing twice and goes on to its sessions' own replay."""
+    key = ctx.idempotency_key
+    stored = publication_key(key) if key else None
+    message = injection_record(
+        channel_id=channel.channel_id,
+        event_type=EventType.REPORT,
+        content=TextContent(body=ctx.content),
+        metadata=ctx.metadata or {},
+        report=ctx.report,
+        silent=ctx.silent,
+        visibility=Visibility.TRANSPORT,
+        idempotency_key=stored,
+        chain_depth=ctx.chain_depth,
+    )
+    with publishing(stored):
+        result = await ctx.kit.process_inbound(message, room_id=ctx.room_id)
+    if result.blocked:
+        if result.duplicate:
+            return None
+        return DeliveryOutcome(status="blocked", reason=result.reason or "report_blocked")
+    if result.event is not None and is_silent_report(result.event):
+        return DeliveryOutcome(status="sent")
+    return None

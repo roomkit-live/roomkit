@@ -77,13 +77,14 @@ FENCED_TAGS = (
     "conversation",
     "task_context",
     "previous_tasks",
+    "reported_event",
 )
 """The tags of the blocks a cut can reach, which :func:`named_blocks` and
 :func:`open_frame` know: a tool's result, a worker's output, a knowledge
 passage, a memory's summary of the conversation, content a realtime provider
 adds to its prompt, the goal or task an orchestration strategy copies into
 another model's prompt, what a vision provider saw, and what a worker's
-description hands it. A prompt's own blocks,
+description hands it, and what an event an application reports says. A prompt's own blocks,
 which no cut reaches (``agent``, ``instructions``, a speech model's
 ``transcript``, the content of a skill an MCP server serves, ``skill``, what an
 MCP server publishes on using its tools, ``server_instructions``), are fenced

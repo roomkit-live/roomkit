@@ -1,0 +1,280 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-source-s-decision-delivers-each-event-or-none",
+  "title": "A source's decision answers each event: a delivery delivers it, a silent one shows it to the room alone, null delivers nothing (blocked, not_delivered), a decision that raises fails that event alone and is announced source_decision_failed, and the source goes on delivering",
+  "rules": [
+    "§6.5",
+    "§22.1",
+    "§8.2"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-6.5-008",
+    "RK-6.5-010",
+    "RK-8.2-067"
+  ],
+  "notes": "The scripted decision answers the five messages in order: a delivery, a silent delivery addressing nobody, null, a raise, a delivery.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "desktop",
+        "decide": [
+          {
+            "room_id": "room-1",
+            "addressed_to": [
+              "agent"
+            ]
+          },
+          {
+            "room_id": "room-1",
+            "silent": true
+          },
+          null,
+          {
+            "raises": "the decision failed"
+          },
+          {
+            "room_id": "room-1",
+            "addressed_to": [
+              "agent"
+            ]
+          }
+        ],
+        "start": [
+          {
+            "emit": [
+              {
+                "channel_id": "desktop",
+                "sender_id": "desktop",
+                "content": {
+                  "type": "text",
+                  "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+                },
+                "report": {
+                  "source": "desktop",
+                  "kind": "notification",
+                  "priority": "high"
+                }
+              },
+              {
+                "channel_id": "desktop",
+                "sender_id": "desktop",
+                "content": {
+                  "type": "text",
+                  "body": "Spotify 1.2.48 was installed."
+                },
+                "report": {
+                  "source": "desktop",
+                  "kind": "update",
+                  "priority": "low"
+                }
+              },
+              {
+                "channel_id": "desktop",
+                "sender_id": "desktop",
+                "content": {
+                  "type": "text",
+                  "body": "A new file appeared: draft.txt"
+                }
+              },
+              {
+                "channel_id": "desktop",
+                "sender_id": "desktop",
+                "content": {
+                  "type": "text",
+                  "body": "A new file appeared: notes.txt"
+                }
+              },
+              {
+                "channel_id": "desktop",
+                "sender_id": "desktop",
+                "content": {
+                  "type": "text",
+                  "body": "The main build failed."
+                },
+                "report": {
+                  "source": "ci",
+                  "kind": "build_failed",
+                  "priority": "high"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "source_emits": {
+      "desktop": [
+        {
+          "blocked": false,
+          "delivery_outcome": {
+            "status": "sent"
+          }
+        },
+        {
+          "blocked": false,
+          "delivery_outcome": {
+            "status": "sent"
+          }
+        },
+        {
+          "blocked": true,
+          "reason": "not_delivered",
+          "delivery_outcome": {
+            "status": "blocked",
+            "reason": "not_delivered"
+          }
+        },
+        {
+          "blocked": true,
+          "delivery_outcome": {
+            "status": "failed",
+            "error": {
+              "$present": true
+            }
+          }
+        },
+        {
+          "blocked": false,
+          "delivery_outcome": {
+            "status": "sent"
+          }
+        }
+      ]
+    },
+    "sources": {
+      "desktop": [
+        "start"
+      ]
+    },
+    "framework_events": {
+      "*": [
+        {
+          "event": "source_attached",
+          "channel_id": "desktop",
+          "source_name": "desktop"
+        },
+        {
+          "event": "source_decision_failed",
+          "channel_id": "desktop",
+          "source_name": "desktop",
+          "error": {
+            "$contains": "the decision failed"
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "content": {
+            "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "notification",
+              "priority": "high"
+            }
+          }
+        },
+        {
+          "type": "report",
+          "content": {
+            "body": "Spotify 1.2.48 was installed."
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "update",
+              "priority": "low"
+            },
+            "silent": true
+          }
+        },
+        {
+          "type": "report",
+          "content": {
+            "body": "The main build failed."
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop",
+              "kind": "build_failed",
+              "priority": "high"
+            }
+          }
+        }
+      ]
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "type": "report",
+            "content": {
+              "body": "Slack, Marc: are you coming to the 3 pm meeting?"
+            },
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "notification",
+                "priority": "high"
+              }
+            }
+          },
+          {
+            "type": "report",
+            "content": {
+              "body": "The main build failed."
+            },
+            "metadata": {
+              "report": {
+                "source": "desktop",
+                "kind": "build_failed",
+                "priority": "high"
+              }
+            }
+          }
+        ]
+      }
+    }
+  }
+}
