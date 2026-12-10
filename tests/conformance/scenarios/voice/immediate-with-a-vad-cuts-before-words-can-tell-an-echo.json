@@ -34,6 +34,16 @@
         "name": "stopped",
         "trigger": "on_tts_cancelled",
         "execution": "async"
+      },
+      {
+        "name": "caller-turn",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "caller-turn-published"
+          }
+        ]
       }
     ]
   },
@@ -104,8 +114,7 @@
       ]
     },
     {
-      "call": "voice.settle",
-      "channel_id": "phone"
+      "open": "caller-turn-published"
     },
     {
       "wait_for": "transport-cut"
@@ -126,6 +135,9 @@
     },
     {
       "await": "reply"
+    },
+    {
+      "wait_for": "caller-turn-published"
     },
     {
       "call": "voice.settle",
