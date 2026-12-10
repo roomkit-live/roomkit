@@ -127,6 +127,7 @@ CONSOLE=1 uv run python examples/<example>.py
 | `anthropic_ai.py` | Anthropic | AI-powered assistant using Anthropic Claude |
 | `openai_ai.py` | OpenAI | AI-powered assistant using OpenAI GPT |
 | `openai_outbound_policy.py` | OpenAI | An outbound policy through `transport=`: a private endpoint refused before a byte leaves, to an AI and an image provider (mock endpoint, no API key) |
+| `openai_responses_token_source.py` | OpenAI | The Responses API, stateless and streamed, its bearer token from a host's renewable source: a tool round, a failure without the token, a signed-out source refused before the request (mock endpoint, no API key) |
 | `cerebras_ai.py` | Cerebras | Assistant with Cerebras reasoning and model selection |
 | `mistral_ai.py` | Mistral | AI-powered assistant using Mistral AI |
 | `openrouter_ai.py` | OpenRouter | Interactive CLI for any of 300+ models behind one key |

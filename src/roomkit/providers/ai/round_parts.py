@@ -10,8 +10,9 @@ the calls.
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
+from typing import Any
 
 from roomkit.providers.ai.base import (
     AITextPart,
@@ -41,6 +42,20 @@ class _Text:
 @dataclass(frozen=True)
 class _Call:
     id: str
+
+
+_SAID_OF_ITSELF = ("model", "refusal")
+"""What a response's metadata says of itself (``answered_by``), which its
+round's message never carries."""
+
+
+def replayed(metadata: Mapping[str, Any]) -> dict[str, Any]:
+    """What a generation's done *metadata* keeps for its round's replay: the
+    provider's own data (the output items a stateless Responses request sends
+    back), without the model that answered and a refusal. The round's
+    assistant message carries it, so the provider reads it on the loop's next
+    request (RFC §6.4)."""
+    return {key: value for key, value in metadata.items() if key not in _SAID_OF_ITSELF}
 
 
 def call_part(call: RoundCall) -> AIToolCallPart:

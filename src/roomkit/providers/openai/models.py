@@ -59,7 +59,8 @@ _TOOLS_REASONING_EFFORT_MINIMAL = ["tools_reasoning_effort", "reasoning_floor_mi
 _TOOLS_REASONING_EFFORT_LOW = ["tools_reasoning_effort", "reasoning_floor_low"]
 _TOOLS_REASONING_NONE = ["tools_reasoning_none", "reasoning_floor_none"]
 # What Chat Completions refuses a model (RFC §6.7), read by
-# ``OpenAIAIProvider._check_model_serves`` before the request. GPT-6 Astra and
+# ``OpenAIAIProvider._check_model_serves`` before a Chat Completions request;
+# the Responses API (``OpenAIConfig(api="responses")``) serves them. GPT-6 Astra and
 # GPT-6.1 Sol refuse function tools there whatever the effort (400, checked on
 # the wire 2026-10-02: ``none`` and ``minimal`` are not values they take, and
 # any other is refused with tools); the ``-pro`` models are served by the

@@ -2271,6 +2271,37 @@ Provider notes:
   and omits temperature for current Claude reasoning ids. Explicit flags take
   precedence, and a custom `base_url` keeps conservative legacy behavior.
 
+- **OpenAI's Responses API** (`OpenAIConfig(api="responses")`) — the provider
+  posts to `<base_url>/responses` instead of `/chat/completions`
+  (`"chat_completions"`, the default, is unchanged). The choice is explicit: no
+  failure makes it try the other API, nor ask again for a generation that
+  failed. Each request is stateless and streamed (`store: false`,
+  `stream: true`, no response id); the system prompt goes as `instructions`, the
+  conversation as `input`, the reasoning effort as `reasoning.effort` (floored
+  for the model, sent on tool turns as stated), a response schema as
+  `text.format`. A call reaches the tool loop only with the answer's terminal
+  event, so an answer that ends before it or fails runs no tool. Within one
+  tool loop the answer's output items (encrypted reasoning, asked with
+  `include: ["reasoning.encrypted_content"]`, message phases, call item ids) go
+  back on the next request as they came; what cannot go back is refused before
+  the request. Nothing of it is stored in the room, and a later turn is rebuilt
+  from the room's conversation. No output cap or temperature is sent:
+  `extra_body={"max_output_tokens": ...}` adds one. `tool_namespace=(name,
+  description)` declares the function tools under one namespace, and a call
+  the server makes in another fails the answer before any tool runs.
+- **A host's renewable bearer tokens** (`OpenAIConfig(token_source=...)`) —
+  an async callable returning the token sent in place of `api_key` (then
+  optional; a config needs one or the other). It is asked before each request
+  and each try of one (`max_retries`), on either API and for `list_models()`.
+  A source that raises or gives no token fails the request before anything is
+  sent: final, `before_request`, in the words of a `ProviderError` it raised
+  (`"the provider account must sign in again"`), else "the token source gave
+  no token"; the key is never a fallback. A failure the provider raises
+  replaces any token it repeats with `[***]`, and the source is neither
+  serialized nor shown in the config's repr. An `Authorization` among
+  `default_headers` replaces the token, and the source is then not asked. See
+  `examples/openai_responses_token_source.py`.
+
 - **Gemini on Vertex AI** (`roomkit.providers.gemini.vertex`) — subclass of `GeminiAIProvider` serving the same Gemini models through a Google Cloud project with a pinned region (`GeminiVertexConfig` requires `project` and `location`, e.g. `"northamerica-northeast1"`; no API key — the identity is `impersonate_service_account`, else `service_account_json`, else ADC). Use it when data residency matters (Québec Law 25 / PIPEDA). Generation, streaming, thinking, and the model catalog are inherited; the one addition is billing labels: `GeminiVertexConfig.labels` (`{"tenant": "acme"}`) rides every request as `GenerateContentConfig.labels`, so Cloud Billing splits one project's spend per tenant or partner: metadata only, 24 to 48 h behind in the report, never a source of truth; Google's label rules (64 labels, 63 characters, lowercase letters, digits, `_`, `-`, a key starts with a letter) are enforced when the config is built, and the field is Vertex-only because the Developer API refuses it.
 - **OpenRouter** (`roomkit.providers.openrouter`) — subclass of `OpenAIAIProvider` pointed at `https://openrouter.ai/api/v1`; `OpenRouterConfig` subclasses `OpenAIConfig` (adds `site_url`/`app_name` attribution headers) and `model` is a required slug like `"anthropic/claude-sonnet-5"`. Reasoning is forwarded to any upstream model via OpenRouter's unified `reasoning` object. Model-listing nuance: OpenRouter's `/models` items omit the `object`/`owned_by` fields the OpenAI SDK expects, so `list_models()` reads the raw JSON instead.
 - **LiteLLM proxy** (`roomkit.providers.litellm`) — subclass of `OpenAIAIProvider` pointed at a self-hosted LiteLLM gateway (default `http://localhost:4000`); the extra installs the `openai` SDK, deliberately **not** the `litellm` package (the gateway keeps keys/budgets/routing server-side). `model` is the deployment's public alias and `api_key` a virtual or master key, both required. Reasoning rides LiteLLM's cross-provider normalisation: `reasoning_effort` passes through, `thinking_budget>0` maps to a `thinking` token budget, and the trace comes back in `reasoning_content`; `thinking_budget=0` sends no reasoning params at all (LiteLLM has no disable token every upstream translator accepts — force-off belongs in the proxy's per-model config or `extra_body`). `available_models()` is empty (the model list is the operator's config); `list_models()` reads the proxy's `/model/info` — context window, vision flag, and per-token costs per alias, with a load-balanced group merged into the one entry every deployment can honour (smallest window, vision and price only when unanimous) and LiteLLM's `0`-for-unknown costs mapped to "unpriced" rather than free.

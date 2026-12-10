@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import AIContext, ModelInfo
 from roomkit.providers.ai.reasoning import thinking_switch, turn_setting
+from roomkit.providers.openai._bearer import sdk_credential
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openrouter.config import OpenRouterConfig
 from roomkit.providers.openrouter.models import MODELS
@@ -40,13 +41,15 @@ class OpenRouterAIProvider(OpenAIAIProvider):
         self._config = config
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = _openai.APIConnectionError
+        headers = self._merged_headers(config)
+        credential, self._bearer = sdk_credential(config, headers, provider=self._provider_name)
         self._client = masking_url_refusal(
             lambda: _openai.AsyncOpenAI(
-                api_key=config.api_key.get_secret_value(),
+                api_key=credential,
                 base_url=config.base_url,
                 timeout=openai_timeout(_openai, config),
                 max_retries=config.max_retries,
-                default_headers=self._merged_headers(config),
+                default_headers=headers,
                 http_client=openai_http_client(_openai, transport),
             )
         )

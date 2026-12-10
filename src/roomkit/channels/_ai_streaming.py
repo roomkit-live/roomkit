@@ -549,6 +549,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             AIMessage(
                 role="assistant",
                 content=state.transcript.parts([*state.provider_calls, *calls]),
+                metadata=dict(state.replay),
             )
         )
         markers = [
@@ -849,7 +850,9 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         if loop_ctx.steering_queue.empty() or state.provider_calls:
             loop_ctx.steering_closed = True
             return context, False
-        answer = AIMessage(role="assistant", content=state.transcript.parts([]))
+        answer = AIMessage(
+            role="assistant", content=state.transcript.parts([]), metadata=dict(state.replay)
+        )
         answered = [*context.messages, answer]
         steered, cancelled = self._drain_steering_queue(
             context.model_copy(update={"messages": answered}), loop_ctx

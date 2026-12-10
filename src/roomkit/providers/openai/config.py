@@ -2,15 +2,20 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar
+import re
+from collections.abc import Awaitable, Callable
+from typing import Any, ClassVar, Literal
 
-from pydantic import BaseModel, SecretStr, field_validator
+from pydantic import BaseModel, Field, SecretStr, field_validator, model_validator
+from pydantic.json_schema import SkipJsonSchema
 
 from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 from roomkit.providers.vendor_endpoint import OPENAI_BASE_URL, is_vendor_endpoint
 
 _MAX_COMPLETION_TOKEN_MODEL_PREFIXES = ("gpt-4.1", "gpt-5", "gpt-6", "o1", "o3", "o4")
 _FIXED_TEMPERATURE_MODEL_PREFIXES = ("gpt-5", "gpt-6", "o1", "o3", "o4")
+_NAMESPACE_NAME = re.compile(r"[A-Za-z0-9_-]{1,64}")
+"""The names a Responses tool namespace takes."""
 
 
 def refuses_max_tokens(model: str, base_url: str | None) -> bool:
@@ -34,7 +39,9 @@ class OpenAIConfig(BaseModel):
     """OpenAI AI provider configuration.
 
     Attributes:
-        api_key: API key for authentication.
+        api_key: API key for authentication, sent as the request's bearer
+            token. ``None`` only beside a ``token_source``: a config with
+            neither is refused.
         base_url: Custom base URL for OpenAI-compatible APIs (e.g., Ollama, LM Studio,
             Azure OpenAI, or other providers). If None, uses the default OpenAI API.
         model: Model identifier to use.
@@ -56,7 +63,7 @@ class OpenAIConfig(BaseModel):
     its vendor reads it: a derivative that does sets it true and refuses
     ``thinking_field`` rather than be told otherwise (RFC §6.4)."""
 
-    api_key: SecretStr
+    api_key: SecretStr | None = None
     base_url: str | None = None
     model: str
     """Model identifier. Required so upgrading RoomKit cannot silently change
@@ -141,6 +148,68 @@ class OpenAIConfig(BaseModel):
     know, so it is never guessed. The configs of the derivatives that send
     reasoning where their vendor reads it (DeepSeek, MiniMax, Kimi, Cerebras)
     refuse it."""
+    api: Literal["chat_completions", "responses"] = "chat_completions"
+    """The HTTP API the provider speaks: ``"chat_completions"`` (``POST
+    <base_url>/chat/completions``), or ``"responses"`` (``POST
+    <base_url>/responses``). The choice is explicit: no failure makes the
+    provider try the other API, nor ask again for a generation that failed.
+
+    A Responses request is stateless and always streamed: ``store`` is false,
+    no response id is sent, the system prompt goes as ``instructions`` and the
+    conversation as ``input``; ``generate()`` reads the stream to its end. A
+    call is handed to the tool loop only by the answer's terminal event, so an
+    answer that ends before it, or fails, runs no tool. Inside one tool loop
+    an answer's output items, its encrypted reasoning among them (asked with
+    ``include: ["reasoning.encrypted_content"]``), go back as they came, with
+    the ids and arguments the loop gave the calls; what cannot go back is
+    refused before any request. The reasoning effort goes as
+    ``reasoning.effort``, as the turn or this config states it. No output cap
+    and no temperature are sent (``max_tokens``, ``use_max_completion_tokens``,
+    ``supports_custom_temperature``, ``include_stream_usage`` and
+    ``thinking_field`` are Chat Completions settings); ``extra_body`` adds any
+    member the endpoint takes, ``{"max_output_tokens": 4096}`` say. A
+    derivative's own Chat Completions rules do not apply to this API."""
+    token_source: SkipJsonSchema[Callable[[], Awaitable[str]] | None] = Field(
+        default=None, exclude=True, repr=False
+    )
+    """A host's source of renewable bearer tokens: an async callable returning
+    the token a request sends in place of ``api_key``. It is asked before each
+    request and before each try of one (``max_retries``), on either API and
+    for ``list_models()``. A source that raises, or returns no token (an empty
+    string), fails the request before anything is sent, as a final
+    :class:`~roomkit.providers.ai.ProviderError` with ``before_request`` set:
+    in the words of a ``ProviderError`` the source raised itself, else as "the
+    token source gave no token"; the key is never sent in a token's place. A
+    token is never repeated in a failure the provider raises, and the source
+    is neither serialized nor shown in the config's repr. An
+    ``Authorization`` among ``default_headers`` replaces the token as it
+    replaces the key, and the source is then not asked. The source bounds its
+    own I/O: cancelling a generation may cancel it."""
+    tool_namespace: tuple[str, str] | None = None
+    """On the Responses API, the namespace the tools are declared under, as
+    ``(name, description)``: one ``namespace`` tool holding the function tools,
+    each call sent back with the namespace, and a call the server makes in
+    another namespace fails the answer before any tool runs. The name is 1 to
+    64 letters, digits, ``_`` or ``-``. ``None`` declares the function tools
+    flat. Chat Completions has no namespaces: the config refuses one there."""
+
+    @field_validator("tool_namespace")
+    @classmethod
+    def _a_namespace_name(cls, value: tuple[str, str] | None) -> tuple[str, str] | None:
+        """Refuse a namespace name the Responses API does not take."""
+        if value is not None and not _NAMESPACE_NAME.fullmatch(value[0]):
+            raise ValueError("tool_namespace name must be 1 to 64 letters, digits, '_' or '-'")
+        return value
+
+    @model_validator(mode="after")
+    def _a_credential_and_an_api_for_each_setting(self) -> OpenAIConfig:
+        """Refuse a config with neither a key nor a token source, and a tool
+        namespace on Chat Completions, which would ignore it."""
+        if self.api_key is None and self.token_source is None:
+            raise ValueError(f"{type(self).__name__} needs an api_key or a token_source")
+        if self.tool_namespace is not None and self.api != "responses":
+            raise ValueError('tool_namespace is a Responses setting: set api="responses"')
+        return self
 
     @field_validator("thinking_field")
     @classmethod

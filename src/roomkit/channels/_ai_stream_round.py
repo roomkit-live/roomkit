@@ -32,7 +32,7 @@ from roomkit.providers.ai.base import (
     StreamUsage,
 )
 from roomkit.providers.ai.finish_reason import FinishReason
-from roomkit.providers.ai.round_parts import RoundTranscript
+from roomkit.providers.ai.round_parts import RoundTranscript, replayed
 from roomkit.providers.utils import _aclose_stream
 from roomkit.realtime.base import EphemeralEventType
 from roomkit.tools._generation_wait import CUT, GenerationWait, _Cut
@@ -58,6 +58,10 @@ class _StreamRoundState:
     provider_results: list[AIToolResultPart] = field(default_factory=list)
     finish_reason: FinishReason | None = None
     refusal: str | None = None  # the provider's reason, when it refused
+    # What the provider's done event kept of its own for the round's replay,
+    # the model that answered and a refusal aside (RFC §6.4): the round's
+    # message hands it back to the provider within the loop.
+    replay: dict[str, Any] = field(default_factory=dict)
     cancelled: bool = False
     # Whether the provider handed any event, a call the loop serves or text
     # a response schema holds included: its answer began, so it took the
@@ -325,6 +329,7 @@ class _StreamRound:
                 elif isinstance(event, StreamDone):
                     state.finish_reason = event.finish_reason
                     state.refusal = event.metadata.get("refusal")
+                    state.replay = replayed(event.metadata)
                     if event.usage:
                         state.usage = event.usage
                         state.usage_whole = True

@@ -1,4 +1,5 @@
-"""OpenAI AI provider — generates responses via the OpenAI Chat Completions API.
+"""OpenAI AI provider — generates responses via the OpenAI Chat Completions API,
+or the Responses API (``OpenAIConfig.api``, the wire in ``responses.py``).
 
 Reading what the endpoint sends back — reasoning conventions, tool-call
 fragments, the overflow fact — lives in ``providers/ai/openai_dialect.py``,
@@ -14,11 +15,12 @@ assembly, error mapping and result reading for the SDK's two response shapes.
 
 from __future__ import annotations
 
+import json
 import logging
 import time
 from collections.abc import AsyncIterator
 from dataclasses import replace
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, NoReturn
 
 from roomkit.providers._url_refusal import masking_url_refusal
 from roomkit.providers.ai.base import (
@@ -35,11 +37,13 @@ from roomkit.providers.ai.base import (
     StreamEvent,
     StreamTextDelta,
     StreamThinkingDelta,
+    StreamToolCall,
     answered_by,
     error_body_failure,
     nonempty_stream,
     provider_error,
     stream_done,
+    tool_call_of,
     unreadable_response,
 )
 from roomkit.providers.ai.chat_request import OPENAI_CHAT, ChatDialect, chat_messages
@@ -64,6 +68,8 @@ from roomkit.providers.ai.response_schema import (
     schema_for_generate,
 )
 from roomkit.providers.ai.tool_declaration import ToolNameRule, chat_tool_declarations
+from roomkit.providers.openai import responses
+from roomkit.providers.openai._bearer import BearerTokens, sdk_credential
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openai.models import MODELS
 from roomkit.providers.utils import (
@@ -137,6 +143,10 @@ class OpenAIAIProvider(AIProvider):
     reasoning setting the config did not say the server takes: once per
     provider, set on the instance by the first warning."""
 
+    _bearer: BearerTokens | None = None
+    """The host's token source the SDK asks before each try, when the config
+    gives one; ``None`` for a key. Kept to remove its tokens from failures."""
+
     def __init__(
         self, config: OpenAIConfig, *, transport: httpx2.AsyncBaseTransport | None = None
     ) -> None:
@@ -153,9 +163,12 @@ class OpenAIAIProvider(AIProvider):
         self._config = config
         self._api_status_error = _openai.APIStatusError
         self._api_connection_error = _openai.APIConnectionError
+        credential, self._bearer = sdk_credential(
+            config, config.default_headers, provider=self._provider_name
+        )
         self._client = masking_url_refusal(
             lambda: _openai.AsyncOpenAI(
-                api_key=config.api_key.get_secret_value(),
+                api_key=credential,
                 base_url=config.base_url,
                 timeout=openai_timeout(_openai, config),
                 max_retries=config.max_retries,
@@ -257,9 +270,24 @@ class OpenAIAIProvider(AIProvider):
         list also includes non-chat models (embeddings, audio); they pass
         through unfiltered since the endpoint reports no capability field.
         """
-        page = await self._client.models.list()
+        try:
+            page = await self._client.models.list()
+        except Exception as exc:
+            if self._bearer is None:
+                raise
+            # A token the endpoint echoed goes no further than here: the
+            # failure as a provider error, without it.
+            error = self._wrap_error(exc)
+            if not (self._bearer.kept_out_of(error) or self._bearer.held_in(exc)):
+                raise
+            raise error from None
         live = [ModelInfo(id=m.id) for m in page.data]
         return self._listing(live)
+
+    @property
+    def _speaks_responses(self) -> bool:
+        """Whether the config asks for the Responses API (``OpenAIConfig.api``)."""
+        return getattr(self._config, "api", "chat_completions") == "responses"
 
     def _build_messages(
         self,
@@ -321,17 +349,21 @@ class OpenAIAIProvider(AIProvider):
         return floored_effort(context, self._config.reasoning_effort, floor)
 
     def _check_model_serves(self, context: AIContext) -> None:
-        """Refuse, before the request, a turn OpenAI's endpoint refuses its
-        model (RFC §6.7), as the catalogue states it: a model Chat Completions
-        does not serve, or function tools for one that takes none there.
-        Behind a ``base_url`` the server decides."""
+        """Refuse, before a Chat Completions request, a turn OpenAI's endpoint
+        refuses its model (RFC §6.7), as the catalogue states it: a model Chat
+        Completions does not serve, which the Responses API does, or function
+        tools for one that takes none there. Behind a ``base_url`` the server
+        decides."""
         if not self._is_openai_endpoint:
             return
         info = self.catalog_entry()
         capabilities = info.capabilities if info is not None else []
         model = self._config.model
         if "responses_only" in capabilities:
-            refused = f"{model} is served by OpenAI's Responses API only, not Chat Completions"
+            refused = (
+                f"{model} is served by OpenAI's Responses API only, not Chat Completions: "
+                'set api="responses" on the config'
+            )
         elif context.tools and "chat_tools_refused" in capabilities:
             refused = f"{model} takes no function tools on Chat Completions"
         else:
@@ -479,6 +511,8 @@ class OpenAIAIProvider(AIProvider):
     # -- Non-streaming ---------------------------------------------------------
 
     async def generate(self, context: AIContext) -> AIResponse:
+        if self._speaks_responses:
+            return await self._responses_generate(context)
         self._check_model_serves(context)
         messages = self._build_messages(context.messages, context.system_prompt)
 
@@ -540,8 +574,13 @@ class OpenAIAIProvider(AIProvider):
         chunks and yielded as :class:`StreamToolCall`. A response schema is
         checked before the done event (RFC §6.7).
         """
+        events = (
+            self._responses_events(context)
+            if self._speaks_responses
+            else self._stream_events(context)
+        )
         stream = checked_stream(
-            self._stream_events(context),
+            events,
             context,
             provider=self._provider_name,
             refusal=_streamed_refusal,
@@ -639,7 +678,123 @@ class OpenAIAIProvider(AIProvider):
             yield stream_done(ended, usage, model, self._config.model, "".join(refusal_parts))
 
         except Exception as exc:
-            raise self._wrap_error(exc) from exc
+            self._raise_failure(exc)
+
+    # -- Responses -------------------------------------------------------------
+
+    def _responses_body(self, context: AIContext) -> dict[str, Any]:
+        """The body of a Responses request for *context*.
+
+        What is refused before any request, in order: a response schema the
+        server does not take, an image that cannot be sent, an earlier
+        answer's output that cannot go back as it came, a tool name the
+        vendor refuses. The effort goes as the turn or the config states it:
+        what a turn with tools takes was measured on Chat Completions.
+        """
+        schema = schema_for_generate(
+            context,
+            supported=self.supports_response_schema,
+            with_tools=self.supports_response_schema_with_tools,
+            provider=self._provider_name,
+        )
+        items = responses.responses_input(context.messages, provider=self._provider_name)
+        tools = context.tools or []
+        rule = self._tool_name_rule
+        if rule is not None:
+            rule.check(tool.name for tool in tools)
+        return responses.request_body(
+            model=self._config.model,
+            items=items,
+            tools=tools,
+            namespace=getattr(self._config, "tool_namespace", None),
+            schema=schema,
+            instructions=context.system_prompt,
+            effort=self._turn_effort(context),
+            extra_body=self._config.extra_body,
+        )
+
+    async def _responses_events(self, context: AIContext) -> AsyncIterator[StreamEvent]:
+        """One Responses answer as the provider's stream: its text and
+        reasoning as they come, then, at its terminal event alone, its calls
+        and its end. An answer that ends before its terminal event fails
+        after what it gave, and its calls are never handed on.
+
+        The request goes through the SDK's client (its credential, retries
+        and timeouts) and its events are read raw: the SDK's typed events
+        would only be turned back into the JSON they came as.
+        """
+        body = self._responses_body(context)
+        namespace = getattr(self._config, "tool_namespace", None)
+        fold = responses.ResponsesFold(
+            namespace=namespace[0] if namespace else None,
+            asked=self._config.model,
+            provider=self._provider_name,
+        )
+        _openai = import_openai(type(self).__name__, type(self)._install_extra)
+        first_token = FirstToken(self)
+        try:
+            stream = await self._client.post(
+                "/responses",
+                body=body,
+                cast_to=object,
+                stream=True,
+                stream_cls=_openai.AsyncStream[object],
+                options={"security": {"bearer_auth": True}},
+            )
+            try:
+                # A server that answers JSON in place of its stream gave the
+                # whole response, read as a terminal event's is.
+                if "json" in stream.response.headers.get("content-type", "").lower():
+                    for event in fold.whole(json.loads(await stream.response.aread())):
+                        if isinstance(event, StreamTextDelta | StreamThinkingDelta):
+                            first_token.seen()
+                        yield event
+                    return
+                async for data in stream:
+                    events, ended = fold.take(data)
+                    for event in events:
+                        if isinstance(event, StreamTextDelta | StreamThinkingDelta):
+                            first_token.seen()
+                        yield event
+                    if ended:
+                        return
+            finally:
+                await stream.close()
+            raise responses.malformed(
+                "Responses stream ended before its terminal event", provider=self._provider_name
+            )
+        except Exception as exc:
+            self._raise_failure(exc)
+
+    async def _responses_generate(self, context: AIContext) -> AIResponse:
+        """A Responses answer read whole: its stream read to its end, its
+        constrained answer checked (RFC §6.7)."""
+        text: list[str] = []
+        thinking: list[str] = []
+        calls = []
+        stream = self.generate_structured_stream(context)
+        try:
+            async for event in stream:
+                if isinstance(event, StreamTextDelta):
+                    text.append(event.text)
+                elif isinstance(event, StreamThinkingDelta):
+                    thinking.append(event.thinking)
+                elif isinstance(event, StreamToolCall):
+                    calls.append(tool_call_of(event))
+                elif isinstance(event, StreamDone):
+                    return AIResponse(
+                        content="".join(text),
+                        thinking="".join(thinking) or None,
+                        finish_reason=event.finish_reason,
+                        usage=event.usage,
+                        metadata=event.metadata,
+                        tool_calls=calls,
+                    )
+        finally:
+            await _aclose_stream(stream)
+        raise responses.malformed(
+            "Responses stream ended before its terminal event", provider=self._provider_name
+        )
 
     async def _complete(self, kwargs: dict[str, Any]) -> Any:
         """One completion request, not streamed: its response as a chat
@@ -650,9 +805,15 @@ class OpenAIAIProvider(AIProvider):
         except ProviderError:
             raise
         except Exception as exc:
-            raise self._wrap_error(exc) from exc
+            self._raise_failure(exc)
         self._record_ttfb(t0)
-        return self._completion_of(response)
+        try:
+            return self._completion_of(response)
+        except ProviderError as error:
+            # An error object the server answered with may repeat the token.
+            if self._bearer is not None and self._bearer.kept_out_of(error):
+                raise error from None
+            raise
 
     def _completion_of(self, response: Any) -> Any:
         """*response* as a chat completion, or the failure it stands for (RFC
@@ -665,6 +826,15 @@ class OpenAIAIProvider(AIProvider):
         if not hasattr(response, "choices"):
             raise unreadable_response(self._provider_name, "not a chat completion")
         return response
+
+    def _raise_failure(self, exc: Exception) -> NoReturn:
+        """Raise the provider error *exc* reads as (:meth:`_wrap_error`), from
+        it. With a token source, a token the failure repeats is replaced by
+        ``[***]``, and the SDK's exception that held it is not chained."""
+        error = self._wrap_error(exc)
+        if self._bearer is not None and self._bearer.kept_out_of(error):
+            raise error from None
+        raise error from exc
 
     def _wrap_error(self, exc: Exception) -> ProviderError:
         """The provider error an SDK failure reads as, on both modes

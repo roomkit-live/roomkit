@@ -12,9 +12,10 @@ from roomkit.providers.utils import KEEP_SECRETS_OUT_OF_ERRORS
 MetaImageTool = Literal["web_search", "image_search", "shell"]
 
 
-def _header_safe(key: SecretStr) -> SecretStr:
-    """The key, if an HTTP header can carry it: a ``Bearer`` value is ASCII."""
-    if not key.get_secret_value().isascii():
+def _header_safe[Key: SecretStr | None](key: Key) -> Key:
+    """The key, if an HTTP header can carry it: a ``Bearer`` value is ASCII;
+    none, beside a token source."""
+    if key is not None and not key.get_secret_value().isascii():
         raise ValueError(
             "api_key holds a non-ASCII character (a placeholder such as '…' copied "
             "as is?): an HTTP Authorization header cannot carry it"
