@@ -3,7 +3,9 @@
   "id": "voice/speech-edges-bracket-an-utterance",
   "title": "The voice channel reports the speech edges of an utterance",
   "rules": [
-    "§9.2"
+    "§9.2",
+    "§12.3.8",
+    "§12.5"
   ],
   "requirements": [
     "RK-12.2-018",
@@ -16,7 +18,7 @@
     "RK-9.2-036"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_vad_hooks"
   ],
   "setup": {
     "rooms": [
