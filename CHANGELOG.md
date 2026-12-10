@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.121.0] — 2026-12-10
+
 ### Added
+
+- **A realtime model that reads images reads the screenshot a tool returns** (RFC §12.4, §21.5): a tool's result of text and images (`AITextPart`, `AIImagePart`) reached every realtime provider as its text, each image an `[image]` mark, so an agent asked what the screen said could not tell. A provider now declares `supports_tool_result_images` and takes the parts through `submit_tool_parts(session, call_id, parts)`. The text is bounded by `tool_result_max_length` and the images are kept. `ON_TOOL_CALL` hooks receive the same parts.
+  - `OpenAILiveProvider` with `HostedReasoning` sends the images in the backend's function output, where the backend reads them.
+  - `OpenAIRealtimeProvider`, for `gpt-realtime-2.1` and its mini model, sends the text as the function output and the images in a message after it, before the model answers. Only PNG and JPEG data URIs go; any other image stays its mark.
+  - `GeminiLiveProvider`, for the 3.8 models, sends each image as a part of the `FunctionResponse`. Only data URIs go.
+  - A provider that declares nothing is unchanged: by default `submit_tool_parts` sends the text with its marks through `submit_tool_result`. `MockRealtimeProvider(tool_result_images=True)` records the parts in `tool_parts`.
 
 - **An event source reports what happens outside the conversation to a room and its agents** (RFC §6.5, §10.1.2, RMK-2642): `kit.attach_source(channel_id, source, delivery=...)` takes a `SourceDelivery` (room, `addressed_to`, `channel_id`, `session_id`, `strategy`, `silent`) or a function deciding one per message (`None` delivers nothing). Each event the source emits is then delivered as a report: `kit.deliver(..., report=EventReport(source, kind, priority), silent=...)`, which an application can also call itself.
   - A report is a room event of the new type `EventType.REPORT`, stored and attributed to its source, never to a participant, and shown to the room's transports. The agents it addresses read it marked as an event nobody in the conversation said (its source, kind and priority, then its text in a `<reported_event>` block), through their speak policy, and an empty answer completes the turn. Later turns read it the same way in their history.
@@ -31,21 +39,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
-- Batch STT keeps the processed PCM sample rate, channel count and sample width. A flush or clear lets the next batch choose its own format. A change within a pending batch drops the incompatible frame with a warning.
-
-## [0.121.0] — 2026-12-09
-
-### Added
-
-- **A realtime model that reads images reads the screenshot a tool returns** (RFC §12.4, §21.5): a tool's result of text and images (`AITextPart`, `AIImagePart`) reached every realtime provider as its text, each image an `[image]` mark, so an agent asked what the screen said could not tell. A provider now declares `supports_tool_result_images` and takes the parts through `submit_tool_parts(session, call_id, parts)`. The text is bounded by `tool_result_max_length` and the images are kept. `ON_TOOL_CALL` hooks receive the same parts.
-  - `OpenAILiveProvider` with `HostedReasoning` sends the images in the backend's function output, where the backend reads them.
-  - `OpenAIRealtimeProvider`, for `gpt-realtime-2.1` and its mini model, sends the text as the function output and the images in a message after it, before the model answers. Only PNG and JPEG data URIs go; any other image stays its mark.
-  - `GeminiLiveProvider`, for the 3.8 models, sends each image as a part of the `FunctionResponse`. Only data URIs go.
-  - A provider that declares nothing is unchanged: by default `submit_tool_parts` sends the text with its marks through `submit_tool_result`. `MockRealtimeProvider(tool_result_images=True)` records the parts in `tool_parts`.
-
-### Fixed
-
 - **A request said with the wake phrase reaches the provider whole through the inbound DSP pool, whatever the transport hands** (RFC §12.4, §12.12): with `AudioPipelineConfig(inbound_dsp_threads=...)`, a transport that hands bytes, as the WebSocket, SIP and FastRTC ones do, still had the pool's queue drop most of a replay. Audio the session's start retains is now never dropped by that queue.
+
+- Batch STT keeps the processed PCM sample rate, channel count and sample width. A flush or clear lets the next batch choose its own format. A change within a pending batch drops the incompatible frame with a warning.
 
 ## [0.120.0] — 2026-12-09
 
