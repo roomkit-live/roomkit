@@ -18,6 +18,7 @@ from roomkit.channels._compaction import (
     with_compacted_history,
     with_results_stored,
 )
+from roomkit.channels._tool_search import max_tools_refusal, past_max_tools
 from roomkit.channels._turn_budget import warn_if_priced_otherwise
 from roomkit.channels._user_text import with_leading_text
 from roomkit.core.retry import _is_retryable
@@ -109,6 +110,12 @@ class _Shown:
         if not (self._composition or abandoned):
             return None
         return _StreamRetryBoundary(abandoned=abandoned)
+
+
+async def _refused(error: ProviderError) -> AsyncIterator[StreamEvent]:
+    """A stream that fails with *error* before any request is made."""
+    raise error
+    yield  # pragma: no cover - makes this an async generator
 
 
 async def _noted(
@@ -298,7 +305,23 @@ class AIResilienceMixin(_AIChannelContract):
         it, its text held back until checked when the turn is constrained to a
         response schema: the room must never receive an answer the check then
         refuses (RFC §6.7). *received* is told of each event the provider
-        hands, held or not: its answer began (RFC §6.4)."""
+        hands, held or not: its answer began (RFC §6.4).
+
+        A request declaring more tools than *provider* accepts in one, a tool
+        held unseen counted, is never made: the stream fails before it, with
+        an error not worth another try (RFC §6.4)."""
+        limit = provider.max_tools
+        if past_max_tools(len(context.tools), limit):
+            assert limit is not None  # past_max_tools reads None as no maximum
+            return _refused(
+                ProviderError(
+                    max_tools_refusal(provider.name, limit, len(context.tools)),
+                    retryable=False,
+                    provider=provider.name,
+                    context_overflow=False,
+                    before_request=True,
+                )
+            )
         stream = provider.generate_structured_stream(self._shown_to_model(context))
         if received is not None:
             stream = _noted(stream, received)

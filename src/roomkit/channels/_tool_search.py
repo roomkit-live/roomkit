@@ -448,3 +448,33 @@ def should_activate_tool_search(
     if window:
         return tokens > window * threshold_pct / 100
     return len(catalogue) > threshold_count
+
+
+def past_max_tools(declared: int, max_tools: int | None) -> bool:
+    """Whether *declared* tools pass a provider's *max_tools*, the most it
+    accepts in one request (RFC §6.4): ``None`` states none, never passed.
+
+    Past it Tool Search is on for the turn, whatever its mode and thresholds,
+    and a request that would still declare more is never made.
+    """
+    return max_tools is not None and declared > max_tools
+
+
+def max_tools_refusal(provider: str, max_tools: int, declared: int) -> str:
+    """Why a request that would declare *declared* tools is not made on a
+    *provider* that accepts at most *max_tools* (RFC §6.4)."""
+    return (
+        f"{provider} accepts at most {max_tools} tools in one request; "
+        f"the request declares {declared}"
+    )
+
+
+def discovery_names_taken(provider: str, max_tools: int, declared: int, taken: list[str]) -> str:
+    """Why a turn of *declared* tools past *provider*'s *max_tools* cannot run
+    under Tool Search: its own tools hold the discovery tools' names *taken*,
+    which only a channel whose ``tool_search`` is off admits (RFC §6.4)."""
+    names = ", ".join(f"'{name}'" for name in taken)
+    return (
+        f"{provider} accepts at most {max_tools} tools in one request, and the turn's "
+        f"{declared} need Tool Search, whose {names} a tool of the turn already names"
+    )

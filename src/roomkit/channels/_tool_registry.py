@@ -21,6 +21,11 @@ channel declares and calls the ones the request lists instead
 (:class:`TurnOwnerTools`), so a channel an executor built elsewhere, whose
 registry holds none of them, runs the same turn.
 
+A channel may also serve tools for one turn alone (``turn_tools``): the
+discovery tools of Tool Search on a channel whose ``tool_search`` is off, for a
+turn whose tools pass its provider's maximum (RFC §6.4). They are read only
+while that turn runs, and leave the names any tool's for every other turn.
+
 One more thing orchestration installs lives here rather than on the channel
 object: the source a realtime channel reads a new session's configuration from
 (a pipeline's active agent). Nothing is ever written onto the shared channel
@@ -242,10 +247,17 @@ class ChannelRegistry:
     """The tools a channel serves, for all its rooms or one, and what
     orchestration installs on it per room."""
 
-    def __init__(self, channel_id: str, host_names: Callable[[], Iterable[str]]) -> None:
+    def __init__(
+        self,
+        channel_id: str,
+        host_names: Callable[[], Iterable[str]],
+        turn_tools: Callable[[], Mapping[str, ToolEntry]] | None = None,
+    ) -> None:
         self._channel_id = channel_id
         # The names the host's own tools carry, read at each registration.
         self._host_names = host_names
+        # The channel's tools of the turn running here, for that turn alone.
+        self._turn_tools = turn_tools
         self._channel: dict[str, _Held] = {}
         self._rooms: dict[str, dict[str, _Held]] = {}
         self._session_source: _Slot[SessionSource] | None = None
@@ -360,24 +372,28 @@ class ChannelRegistry:
 
     def lookup(self, name: str, room_id: str | None) -> ToolEntry | None:
         """The entry serving *name* in *room_id* (the channel's, outside any
-        room); in a turn the backend runs, the owner's tools are the turn's."""
+        room); in a turn the backend runs, the owner's tools are the turn's;
+        then the channel's tools of the turn running here (``turn_tools``)."""
         turn = self._turn_owner_tools(room_id)
-        if turn is None:
-            return self._held_entry(name, room_id)
         entry = self._held_entry(name, room_id)
-        if entry is not None and entry.source is not ToolOrigin.ORCHESTRATION:
-            return entry
-        return turn.entries.get(name)
+        if turn is not None and (entry is None or entry.source is ToolOrigin.ORCHESTRATION):
+            entry = turn.entries.get(name)
+        if entry is None and self._turn_tools is not None:
+            entry = self._turn_tools().get(name)
+        return entry
 
     def entries(self, room_id: str | None, *, source: ToolOrigin | None = None) -> list[ToolEntry]:
         """The entries declared in *room_id*: the channel's, then the room's,
         each in the order they were registered; in a turn the backend runs,
-        the owner's tools are the turn's, after the channel's own."""
+        the owner's tools are the turn's, after the channel's own; then the
+        channel's tools of the turn running here (``turn_tools``)."""
         found = self._held_entries(room_id)
         turn = self._turn_owner_tools(room_id)
         if turn is not None:
             found = [e for e in found if e.source is not ToolOrigin.ORCHESTRATION]
             found.extend(turn.entries.values())
+        if self._turn_tools is not None:
+            found.extend(self._turn_tools().values())
         return [e for e in found if source is None or e.source is source]
 
     def owner_entries(self, room_id: str) -> list[ToolEntry]:

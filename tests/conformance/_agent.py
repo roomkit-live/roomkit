@@ -168,6 +168,7 @@ class ScriptedModel(AIProvider):
         labelled: Callable[[Any], Any] | None = None,
         pricing: Mapping[str, Any] | None = None,
         context_window: int | None = None,
+        max_tools: int | None = None,
         name: str = "scripted",
         provider: str = "scripted",
         chat_dialect: Mapping[str, Any] | None = None,
@@ -187,6 +188,7 @@ class ScriptedModel(AIProvider):
         self._streaming = streaming
         self._response_schema_with_tools = response_schema_with_tools
         self._context_window = context_window
+        self._max_tools = max_tools
         self._name = name
         self._provider = provider
         self._rounds = list(rounds)
@@ -212,6 +214,10 @@ class ScriptedModel(AIProvider):
     @property
     def supports_deferred_tools(self) -> bool:
         return self._deferred_tools
+
+    @property
+    def max_tools(self) -> int | None:
+        return self._max_tools
 
     @property
     def supports_structured_streaming(self) -> bool:
@@ -787,6 +793,7 @@ def _scripted_model(
         labelled=labelled,
         pricing=spec.get("pricing"),
         context_window=spec.get("context_window"),
+        max_tools=spec.get("max_tools"),
         name=spec.get("name", "scripted"),
         provider=spec.get("provider", "scripted"),
         chat_dialect=spec.get("chat_dialect"),

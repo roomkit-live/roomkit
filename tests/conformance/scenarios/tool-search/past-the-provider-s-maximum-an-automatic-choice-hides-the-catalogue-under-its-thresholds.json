@@ -1,0 +1,142 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tool-search/past-the-provider-s-maximum-an-automatic-choice-hides-the-catalogue-under-its-thresholds",
+  "title": "Left automatic, a catalogue under every threshold of Tool Search is still hidden behind find_tools and list_tools when the turn's tools pass the provider's maximum",
+  "rules": [
+    "§6.4",
+    "§6.7"
+  ],
+  "requirements": [
+    "RK-6.4-553",
+    "RK-6.7-118"
+  ],
+  "notes": "The window is unknown and the tool count is 100, so the thresholds alone would declare the five tools; with the re-read of stored results they make six, past the maximum of five. Python: tests/test_tool_search_text.py::TestProviderMaxTools.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "text": "Done."
+            }
+          ],
+          "max_tools": 5
+        },
+        "tools": [
+          {
+            "name": "widget_0",
+            "description": "Operate widget number 0.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "{\"ok\": true}"
+          },
+          {
+            "name": "widget_1",
+            "description": "Operate widget number 1.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "{\"ok\": true}"
+          },
+          {
+            "name": "widget_2",
+            "description": "Operate widget number 2.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "{\"ok\": true}"
+          },
+          {
+            "name": "widget_3",
+            "description": "Operate widget number 3.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "{\"ok\": true}"
+          },
+          {
+            "name": "widget_4",
+            "description": "Operate widget number 4.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "{\"ok\": true}"
+          }
+        ],
+        "tool_search_threshold": 100
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Go 1."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tools": {
+            "find_tools": 0,
+            "list_tools": 1,
+            "widget_0": {
+              "$absent": true
+            },
+            "widget_1": {
+              "$absent": true
+            },
+            "widget_2": {
+              "$absent": true
+            },
+            "widget_3": {
+              "$absent": true
+            },
+            "widget_4": {
+              "$absent": true
+            }
+          }
+        }
+      ]
+    }
+  }
+}

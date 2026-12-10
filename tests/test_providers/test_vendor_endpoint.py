@@ -89,6 +89,10 @@ OWN = {
         lambda url: _openai(url)._is_openai_endpoint,
         [None, "https://api.openai.com/v1"],
     ),
+    "openai-max-tools": (
+        lambda url: _openai(url).max_tools == 128,
+        [None, "https://api.openai.com/v1/"],
+    ),
     "anthropic-names": (
         _anthropic_names_checked,
         [None, "https://api.anthropic.com", "https://api.anthropic.com/v1/messages"],

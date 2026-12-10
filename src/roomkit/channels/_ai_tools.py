@@ -32,6 +32,7 @@ from roomkit.channels._task_planner import TaskPlanner
 from roomkit.channels._tool_eviction import ToolEviction, kept_whole
 from roomkit.channels._tool_registry import (
     ChannelRegistry,
+    ToolEntry,
     ToolOrigin,
     channel_tool,
     schema_tool,
@@ -71,7 +72,7 @@ from roomkit.telemetry.base import SpanKind, TelemetryProvider, span_error
 from roomkit.telemetry.redaction import redact
 from roomkit.tools._outcome import OutcomeKind, ToolOutcome, kept_in_tool_memory, read_outcome
 from roomkit.tools._turn_calls import AnnouncedCall, reporting
-from roomkit.tools.context import ToolCallContext, _current_tool_call
+from roomkit.tools.context import ToolCallContext, _current_loop_ctx, _current_tool_call
 from roomkit.tools.result import (
     CHANNEL_CLOSED,
     TURN_ENDED,
@@ -96,7 +97,7 @@ from roomkit.tools.validation import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Awaitable, Callable
+    from collections.abc import Awaitable, Callable, Mapping
 
     from roomkit.channels._skill_activation import SkillActivationMemory
     from roomkit.channels._task_planner import PlanUpdatedCallback
@@ -199,6 +200,7 @@ class AIToolsMixin(_AIChannelContract):
     _human_input: ChannelHumanInput
     _collisions: CollisionLog
     _registry: ChannelRegistry
+    _latent_search_tools: dict[str, ToolEntry]
     _tool_timeouts: ToolTimeouts
     _realtime: RealtimeBackend | None
     _plan_updated_hook: PlanUpdatedCallback | None
@@ -897,11 +899,33 @@ class AIToolsMixin(_AIChannelContract):
         # Tool Search discovery tools are channel-managed (they reshape the
         # visible tool surface, not the world). Registered unless explicitly
         # disabled; they are only ever injected into context when active.
+        # Disabled, they are still served for a turn its provider's maximum
+        # puts under Tool Search (``_turn_search_tools``), and only for it: the
+        # names stay any tool's for every other turn (RFC §6.4).
+        find, inventory = search_tool_defs()
+        search = [(find, self._handle_find_tools), (inventory, self._handle_list_tools)]
+        self._latent_search_tools = {}
         if self._tool_search is not False:
-            find, inventory = search_tool_defs()
-            served += [(find, self._handle_find_tools), (inventory, self._handle_list_tools)]
+            served += search
+        else:
+            self._latent_search_tools = {d.name: channel_tool(d, serve) for d, serve in search}
         for definition, serve in served:
             self._registry.register(channel_tool(definition, serve), owner=self)
+
+    def _turn_search_tools(self) -> Mapping[str, ToolEntry]:
+        """The discovery tools a channel whose ``tool_search`` is off serves
+        for the turn running here, when its provider's maximum put that turn
+        under Tool Search (RFC §6.4); none for any other turn, another
+        channel's running here included."""
+        loop_ctx = _current_loop_ctx.get()
+        if (
+            not self._latent_search_tools
+            or loop_ctx is None
+            or not loop_ctx.tool_search_active
+            or loop_ctx.provider_of != self.channel_id
+        ):
+            return {}
+        return self._latent_search_tools
 
     # Identical-call ceiling for regular tools: the 3rd repeat short-circuits.
     # Two identical executions can be legitimate (retry after a transient

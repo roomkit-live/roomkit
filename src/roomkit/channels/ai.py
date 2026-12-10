@@ -461,7 +461,9 @@ class AIChannel(
         self._user_tools: list[AITool] = extracted_defs
         # What the channel serves itself and what orchestration sets up on it,
         # each tool with its traits, for every room or one (RFC §19.7, §21.1).
-        self._registry = ChannelRegistry(self.channel_id, self._host_tool_names)
+        self._registry = ChannelRegistry(
+            self.channel_id, self._host_tool_names, self._turn_search_tools
+        )
         self._register_channel_tools()
 
         # Host tools that collide with the channel's own (RFC §21.1), each

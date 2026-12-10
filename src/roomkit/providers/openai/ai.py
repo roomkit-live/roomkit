@@ -88,6 +88,11 @@ logger = logging.getLogger("roomkit.providers.openai.ai")
 OPENAI_TOOL_NAMES = ToolNameRule("openai", r"[A-Za-z0-9_-]{1,128}")
 """The tool names OpenAI's endpoint accepts (measured 2026-10-02)."""
 
+OPENAI_MAX_TOOLS = 128
+"""The most tools OpenAI's endpoint accepts in one request, on the Chat
+Completions and the Responses APIs alike, whatever the model: OpenAI documents
+128, and answers more with a 400 ("array too long")."""
+
 # Fallback only, for ids the catalog does not carry on OpenAI's endpoint (a
 # snapshot newer than this release), and for subclasses that keep OpenAI's
 # names. A model in the catalog is answered from there, and a server behind
@@ -195,6 +200,13 @@ class OpenAIAIProvider(AIProvider):
         """The tool names this endpoint accepts, checked before the request;
         ``None`` where the server decides (RFC §6.7)."""
         return OPENAI_TOOL_NAMES if self._is_openai_endpoint else None
+
+    @property
+    def max_tools(self) -> int | None:
+        """OpenAI's maximum on its own endpoint, for both APIs; ``None`` where
+        another server decides (a derivative's service, a server behind
+        ``base_url``), as for its tool names (RFC §6.7)."""
+        return OPENAI_MAX_TOOLS if self._is_openai_endpoint else None
 
     def _declare_tools(self, tools: list[AITool]) -> list[dict[str, Any]]:
         """The turn's tools as this endpoint declares them, their names checked."""

@@ -339,6 +339,7 @@ MODEL = {
     "vision",
     "pricing",
     "context_window",
+    "max_tools",
     "name",
     "provider",
     "chat_dialect",

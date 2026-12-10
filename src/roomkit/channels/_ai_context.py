@@ -69,8 +69,16 @@ from roomkit.channels._tool_history import (
     tool_rounds,
     with_tool_rounds,
 )
-from roomkit.channels._tool_search import search_tool_defs, should_activate_tool_search
-from roomkit.channels._tool_search_constants import TOOL_SEARCH_PREAMBLE
+from roomkit.channels._tool_search import (
+    discovery_names_taken,
+    past_max_tools,
+    search_tool_defs,
+    should_activate_tool_search,
+)
+from roomkit.channels._tool_search_constants import (
+    TOOL_SEARCH_INFRA_TOOL_NAMES,
+    TOOL_SEARCH_PREAMBLE,
+)
 from roomkit.channels._turn_budget import TurnBudget, turn_budget
 from roomkit.channels._turn_notes import (
     TURN_IMAGES_HEADER,
@@ -105,6 +113,7 @@ from roomkit.providers.ai.base import (
     AIMessage,
     AITextPart,
     AITool,
+    ProviderError,
 )
 from roomkit.sandbox.tools import SANDBOX_PREAMBLE as _SANDBOX_PREAMBLE
 from roomkit.sandbox.tools import SANDBOX_TOOL_PREFIX as _SANDBOX_TOOL_PREFIX
@@ -943,10 +952,14 @@ class AIContextMixin(_AIChannelContract):
         added) and recorded on the loop ctx so every round's re-filter agrees.
         Unlike realtime, no provider.reconfigure is needed: the tool loop
         re-sends its (re-filtered) tool list every round.
+
+        Past the most tools the turn's provider accepts in one request, it is
+        on whatever the channel's mode and thresholds say (RFC §6.4,
+        ``_past_provider_max_tools``).
         """
         window = self._turn_provider().context_window
         never = self._never_hidden(binding.room_id)
-        loop_ctx.tool_search_active = should_activate_tool_search(
+        by_settings = should_activate_tool_search(
             mode=self._tool_search,
             catalogue=[t for t in tools if t.name not in never],
             pinned=self._tool_search_pinned,
@@ -955,6 +968,8 @@ class AIContextMixin(_AIChannelContract):
             threshold_count=self._tool_search_threshold,
             threshold_tokens=self._tool_search_threshold_tokens,
         )
+        past_limit = self._past_provider_max_tools(tools, by_settings=by_settings)
+        loop_ctx.tool_search_active = by_settings or past_limit
         if loop_ctx.tool_search_active:
             catalogue_names = {t.name for t in tools}
             # Parity with the realtime channel's Tool Search log: make the
@@ -981,6 +996,44 @@ class AIContextMixin(_AIChannelContract):
                     self._tool_usage.tool_names(event.room_id) & catalogue_names
                 )
         return system_prompt
+
+    def _past_provider_max_tools(self, tools: list[AITool], *, by_settings: bool) -> bool:
+        """Whether the turn's *tools* pass the most its provider accepts in one
+        request, which turns Tool Search on whatever the channel says (RFC
+        §6.4). Counted are the tools the turn may declare: those the policy
+        admits, a skill-gated one included (activating its skill declares it),
+        and the re-read of stored results; the discovery tools are not among
+        *tools* yet. Warns when nothing else would have turned it on.
+
+        A channel whose ``tool_search`` is off serves its discovery tools for
+        such a turn; one of its tools under their names, which only such a
+        channel admits, leaves it unable to: :class:`ProviderError` then, no
+        request made.
+        """
+        provider = self._turn_provider()
+        limit = provider.max_tools
+        admitted = [t for t in tools if self._policy_allows(t.name)]
+        declared = len(self._eviction.with_reread_tool(admitted))
+        if limit is None or not past_max_tools(declared, limit):
+            return False
+        if not by_settings:
+            logger.warning(
+                "Tool Search on for this turn: its %d tools pass the %d that %s accepts "
+                "in one request",
+                declared,
+                limit,
+                provider.name,
+            )
+        if self._tool_search is False:
+            taken = sorted({t.name for t in tools} & TOOL_SEARCH_INFRA_TOOL_NAMES)
+            if taken:
+                raise ProviderError(
+                    discovery_names_taken(provider.name, limit, declared, taken),
+                    provider=provider.name,
+                    context_overflow=False,
+                    before_request=True,
+                )
+        return True
 
     async def _resolve_turn(
         self, binding: ChannelBinding, context: RoomContext

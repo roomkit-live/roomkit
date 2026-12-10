@@ -1170,6 +1170,19 @@ class AIProvider(ABC):
         return False
 
     @property
+    def max_tools(self) -> int | None:
+        """The most tools the active model's vendor accepts in one request.
+
+        A vendor refuses a request that declares more, whatever it asks (RFC
+        §6.7). Past it, an AI channel runs the turn under Tool Search whatever
+        its ``tool_search`` says, and never makes a request that would declare
+        more: the generation fails before it (RFC §6.4). ``None`` by default:
+        no maximum known, none enforced. A provider whose maximum differs per
+        model reads its catalogue here, as :attr:`context_window` does.
+        """
+        return None
+
+    @property
     def supports_response_schema_with_tools(self) -> bool:
         """Whether a response schema may ride a turn that also carries tools.
 

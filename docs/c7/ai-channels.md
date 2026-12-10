@@ -989,6 +989,16 @@ Notes:
   Search; 73 % less on `gpt-4.1-mini`). When the window is unknown (custom / local model ids absent from the
   provider catalog) the cap or the `tool_search_threshold` tool count decides.
   Below the thresholds Tool Search is a no-op and every tool is sent.
+- **A provider's maximum overrides the mode.** A provider may state the most
+  tools it accepts in one request (`AIProvider.max_tools`; OpenAI's endpoint
+  128, on Chat Completions and Responses alike; `None`, no maximum, by
+  default). A turn whose tools pass it (those the tool policy admits plus
+  `read_stored_result`) runs under Tool Search whatever `tool_search` says,
+  `False` included, and a warning names the count and the maximum. A request
+  that would still declare more (pinned tools, tools a hook added, the
+  discovery tools) is never sent: the turn fails before it with a
+  `ProviderError` (`before_request=True`, not retryable) naming the provider,
+  the maximum and the count (RFC §6.4).
 - **Pinned tools** stay visible without a search. The discovery tools always
   pass tool-policy and skill gating, so they work even under a restrictive
   `tool_policy`.
