@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.121.0] — 2026-12-09
+
 ### Added
 
 - **A realtime model that reads images reads the screenshot a tool returns** (RFC §12.4, §21.5): a tool's result of text and images (`AITextPart`, `AIImagePart`) reached every realtime provider as its text, each image an `[image]` mark, so an agent asked what the screen said could not tell. A provider now declares `supports_tool_result_images` and takes the parts through `submit_tool_parts(session, call_id, parts)`. The text is bounded by `tool_result_max_length` and the images are kept. `ON_TOOL_CALL` hooks receive the same parts.
@@ -20925,7 +20927,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.120.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.121.0...HEAD
+[0.121.0]: https://github.com/roomkit-live/roomkit/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/roomkit-live/roomkit/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/roomkit-live/roomkit/compare/v0.118.0...v0.119.0
 [0.118.0]: https://github.com/roomkit-live/roomkit/compare/v0.117.1...v0.118.0
