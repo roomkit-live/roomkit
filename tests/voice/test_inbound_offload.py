@@ -460,6 +460,78 @@ class TestRealtimeVoiceChannelBehindThePool:
         await channel.close()
 
 
+class _NeverConnects(MockRealtimeProvider):
+    """A provider whose handshake hangs until released: a dead handshake."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.connecting = asyncio.Event()
+        self.release = asyncio.Event()
+        self.session: Any = None
+
+    async def connect(self, session: Any, **kwargs: Any) -> None:
+        self.session = session
+        self.connecting.set()
+        await self.release.wait()
+        await super().connect(session, **kwargs)
+
+
+class _GatedDenoiser(MockDenoiserProvider):
+    """A stage that holds each frame while its gate is closed, as a stalled model would."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.gate = threading.Event()
+        self.gate.set()
+        self.held = threading.Event()
+
+    def process(self, frame: AudioFrame, stream: str) -> AudioFrame:
+        if not self.gate.is_set():
+            self.held.set()
+            self.gate.wait(5.0)
+        return super().process(frame, stream)
+
+
+class TestADeadHandshakeBehindThePool:
+    """While the provider connects, the pool keeps what the start retains whole,
+    but only what the pre-connect buffer keeps: past its cap, a handshake that
+    never completes on a stalled pool grew the queue by every frame."""
+
+    async def test_audio_past_the_preconnect_cap_is_bounded(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setattr(
+            "roomkit.channels._realtime_audio._MAX_PRECONNECT_AUDIO_BYTES", len(_FRAME)
+        )
+        provider, transport, denoiser = _NeverConnects(), MockRealtimeTransport(), _GatedDenoiser()
+        channel = RealtimeVoiceChannel(
+            "rt-1",
+            provider=provider,
+            transport=transport,
+            pipeline=AudioPipelineConfig(denoiser=denoiser, inbound_dsp_threads=1),
+        )
+        start = asyncio.create_task(channel.start_session("room-1", "user-1", "fake-ws"))
+        await provider.connecting.wait()
+        session = provider.session
+        for _ in range(2):  # the buffer keeps the first, the second is past its cap
+            await transport.simulate_client_audio(session, _FRAME)
+        await _frame_done(channel)
+
+        denoiser.gate.clear()
+        await transport.simulate_client_audio(session, _FRAME)
+        assert await asyncio.to_thread(denoiser.held.wait, 5.0)
+        for _ in range(200):
+            await transport.simulate_client_audio(session, _FRAME)
+        offload = channel._inbound_offload
+        assert offload is not None
+        assert offload.dropped(session.id) == 200 - 64
+
+        denoiser.gate.set()
+        provider.release.set()
+        await start
+        await channel.close()
+
+
 class TestCloseWithAFrameInFlight:
     """A frame still in the stages when the channel closes leaves nothing behind.
 

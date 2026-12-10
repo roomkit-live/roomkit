@@ -706,9 +706,17 @@ class RealtimeAudioMixin:
 
     def _pipeline_retains(self, session: VoiceSession) -> bool:
         """While its provider connects, a session's audio is retained whole
-        (RFC §12.4), a capture source's replay with it (§12.12)."""
+        (RFC §12.4), a capture source's replay with it (§12.12).
+
+        Only up to the pre-connect buffer's cap: past it the buffer drops the
+        audio anyway, and a handshake that never completes must not grow the
+        DSP pool's queue by every frame.
+        """
         with self._state_lock:
-            return session.id in self._preconnect_audio
+            return (
+                session.id in self._preconnect_audio
+                and session.id not in self._preconnect_audio_dropped
+            )
 
     def _buffer_preconnect_audio(
         self,
