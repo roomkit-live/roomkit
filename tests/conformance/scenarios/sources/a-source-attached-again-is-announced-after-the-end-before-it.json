@@ -13,7 +13,7 @@
     "RK-8.2-016",
     "RK-8.2-017"
   ],
-  "notes": "The first sms source connects; a source_connected handler holds at a gate, so the news of that connection is still being told when the source is detached and another sms source attached at once. The detach and the attach each return while the gate is shut: the first source's end, source_disconnected then source_detached, waits for that news (RK-8.2-017), and the second source's source_attached waits for that end (RK-8.2-016), then its source_connected follows. Both scripted sources are named sms. Python: core/mixins/source_ops.py attach_source, _ConnectionAnnouncer.after_end (RMK-2195). roomkit-rs has no sources, and skips the scenario.",
+  "notes": "The first sms source connects; a source_connected handler holds at a gate, so the news of that connection is still being told when the source is detached and another sms source attached at once. The detach and the attach each return while the gate is shut: the first source's end, source_disconnected then source_detached, waits for that news (RK-8.2-017), and the second source's source_attached waits for that end (RK-8.2-016), then its source_connected follows. Both scripted sources are named sms. Python: core/mixins/source_ops.py attach_source, _ConnectionAnnouncer.after_end (RMK-2195).",
   "setup": {
     "channels": [
       {

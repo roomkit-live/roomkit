@@ -13,7 +13,7 @@
     "RK-8.2-015",
     "RK-8.2-017"
   ],
-  "notes": "sms connects as its setup's start runs, before recording starts; ws never connects. detach_source stops each, then cuts its start. sms's end, source_disconnected then source_detached (RK-8.2-017), is told after the news of the source being told, and may follow the call's return: the scenario idles before ws's detach. ws, never announced connected, is announced detached alone (RMK-2195). The connection a source loses while it stays attached is announced in sources/a-source-that-connects-between-its-failures-is-never-given-up. Python: core/mixins/source_ops.py _detach_source. roomkit-rs has no sources, and skips the scenario.",
+  "notes": "sms connects as its setup's start runs, before recording starts; ws never connects. detach_source stops each, then cuts its start. sms's end, source_disconnected then source_detached (RK-8.2-017), is told after the news of the source being told, and may follow the call's return: the scenario idles before ws's detach. ws, never announced connected, is announced detached alone (RMK-2195). The connection a source loses while it stays attached is announced in sources/a-source-that-connects-between-its-failures-is-never-given-up. Python: core/mixins/source_ops.py _detach_source.",
   "setup": {
     "channels": [
       {

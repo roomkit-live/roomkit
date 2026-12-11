@@ -12,7 +12,7 @@
   "requirements": [
     "RK-6.5-005"
   ],
-  "notes": "The source's start emits one message through the callback the kit handed it, and the kit's scripted router answers room-1. Python: core/mixins/source_ops.py attach_source, whose emit callback is process_inbound. roomkit-rs has no sources, and skips the scenario.",
+  "notes": "The source's start emits one message through the callback the kit handed it, and the kit's scripted router answers room-1. Python: core/mixins/source_ops.py attach_source, whose emit callback is process_inbound.",
   "setup": {
     "kit": {
       "router": {

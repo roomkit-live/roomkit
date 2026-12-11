@@ -13,7 +13,7 @@
     "RK-8.2-018",
     "RK-8.2-019"
   ],
-  "notes": "max_restart_attempts is 2, the implementation's: the failed runs the source is given, the first counted. The first run fails once a step opens its gate, the kit restarts the source after 1 ms, the second run fails once a step opens its own, and the source is given up, its start never run again. A handler of source_exhausted tells the steps it was emitted. Python: core/mixins/source_ops.py _run_source. roomkit-rs has no sources, and skips the scenario.",
+  "notes": "max_restart_attempts is 2, the implementation's: the failed runs the source is given, the first counted. The first run fails once a step opens its gate, the kit restarts the source after 1 ms, the second run fails once a step opens its own, and the source is given up, its start never run again. A handler of source_exhausted tells the steps it was emitted. Python: core/mixins/source_ops.py _run_source.",
   "setup": {
     "channels": [
       {

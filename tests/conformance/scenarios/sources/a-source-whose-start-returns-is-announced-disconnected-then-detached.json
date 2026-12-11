@@ -13,7 +13,7 @@
     "RK-8.2-015",
     "RK-8.2-017"
   ],
-  "notes": "sms reports itself connected, then its start returns, once a step opens its gate; ws's start returns without its having connected once a step opens its own. Each is let go, out of the kit's sources: its health reads null. A source never announced connected is announced detached alone. Python: core/mixins/source_ops.py _let_ended_source_go (RMK-2395). roomkit-rs has no sources, and skips the scenario.",
+  "notes": "sms reports itself connected, then its start returns, once a step opens its gate; ws's start returns without its having connected once a step opens its own. Each is let go, out of the kit's sources: its health reads null. A source never announced connected is announced detached alone. Python: core/mixins/source_ops.py _let_ended_source_go (RMK-2395).",
   "setup": {
     "channels": [
       {

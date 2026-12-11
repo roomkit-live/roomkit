@@ -1,0 +1,112 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "sources/a-detached-source-cannot-send-another-report",
+  "title": "A detached source's retained callback refuses a new report and leaves the room unchanged",
+  "rules": [
+    "§6.5"
+  ],
+  "requires_features": [
+    "source_provider"
+  ],
+  "requirements": [
+    "RK-6.5-010",
+    "RK-6.5-012"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "attach_source",
+      "source": {
+        "channel_id": "desktop",
+        "delivery": {
+          "room_id": "room-1",
+          "silent": true
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "source.emit",
+      "channel_id": "desktop",
+      "message": {
+        "channel_id": "desktop",
+        "sender_id": "filesystem",
+        "content": {
+          "type": "text",
+          "body": "first edit"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "delivery_outcome": {
+            "status": "sent"
+          }
+        }
+      }
+    },
+    {
+      "call": "detach_source",
+      "channel_id": "desktop"
+    },
+    {
+      "call": "source.emit",
+      "channel_id": "desktop",
+      "message": {
+        "channel_id": "desktop",
+        "sender_id": "filesystem",
+        "content": {
+          "type": "text",
+          "body": "later edit"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": true,
+          "reason": "source_detached",
+          "delivery_outcome": {
+            "status": "blocked",
+            "reason": "source_detached"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "type": "report",
+          "content": {
+            "body": "first edit"
+          },
+          "metadata": {
+            "report": {
+              "source": "desktop"
+            }
+          }
+        }
+      ]
+    }
+  }
+}

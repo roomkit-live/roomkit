@@ -15,7 +15,7 @@
     "RK-8.2-018",
     "RK-8.2-019"
   ],
-  "notes": "max_restart_attempts is 2, the implementation's. Each of the first two runs reports itself connected once a step opens its gate, then fails, its status left connected: the kit announces the connection over, then the run's source_error, whose attempt is 1 each time since the run connected, and restarts the source after 1 ms. The third run connects and reads until it is cut: the source was never given up, and its connection after a failed run is announced again. Python: core/mixins/source_ops.py _run_source, _Restarts and _ConnectionAnnouncer (RMK-2195). roomkit-rs has no sources, and skips the scenario.",
+  "notes": "max_restart_attempts is 2, the implementation's. Each of the first two runs reports itself connected once a step opens its gate, then fails, its status left connected: the kit announces the connection over, then the run's source_error, whose attempt is 1 each time since the run connected, and restarts the source after 1 ms. The third run connects and reads until it is cut: the source was never given up, and its connection after a failed run is announced again. Python: core/mixins/source_ops.py _run_source, _Restarts and _ConnectionAnnouncer (RMK-2195).",
   "setup": {
     "channels": [
       {

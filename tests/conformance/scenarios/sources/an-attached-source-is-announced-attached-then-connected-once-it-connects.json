@@ -13,7 +13,7 @@
     "RK-8.2-014",
     "RK-8.2-016"
   ],
-  "notes": "sms connects once a step opens its start's gate; ws never connects, and is never announced connected. A scripted source's name is its channel id. Python: core/mixins/source_ops.py attach_source and _ConnectionAnnouncer, source_connected emitted as the source's status becomes CONNECTED (RMK-2190), after source_attached reached its handlers. roomkit-rs has no sources, and skips the scenario.",
+  "notes": "sms connects once a step opens its start's gate; ws never connects, and is never announced connected. A scripted source's name is its channel id. Python: core/mixins/source_ops.py attach_source and _ConnectionAnnouncer, source_connected emitted as the source's status becomes CONNECTED (RMK-2190), after source_attached reached its handlers.",
   "setup": {
     "channels": [
       {
