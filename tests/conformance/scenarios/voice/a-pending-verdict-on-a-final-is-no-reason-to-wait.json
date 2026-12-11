@@ -10,7 +10,7 @@
   ],
   "notes": "The recognizer gives its final, and no partial, with the speech's first frame: the detector answers pending for it, which a final cannot be, so its verdict reads as not a backchannel.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

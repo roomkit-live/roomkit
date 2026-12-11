@@ -11,7 +11,7 @@
   ],
   "notes": "The channel hands the held speech to the recognizer 200 ms at a time: it gives the partial on the first 200 ms and holds its final at a gate until the next came, so the partial was judged before the speech ends; the final follows the speech's end. A second look at the same words, which a pending verdict brings, reads as one context.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

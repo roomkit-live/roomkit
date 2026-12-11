@@ -1,0 +1,139 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-local-final-acknowledgement-can-end-on-part-of-the-reply-s-word",
+  "title": "A local STT final that matches only the start of a reply word is judged as complete words and acknowledged once",
+  "rules": [
+    "§12.3.13"
+  ],
+  "requirements": [
+    "RK-12.3.13-023",
+    "RK-12.3.13-029"
+  ],
+  "notes": "The recognizer finalizes “I see” while local VAD still hears speech. The reply starts with “I seek”. The hook must observe the acknowledgement before the VAD closes.",
+  "requires_features": [
+    "voice_channel_caller_interruption"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "ack",
+        "trigger": "on_backchannel",
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "acknowledged"
+          }
+        ]
+      },
+      {
+        "name": "cut",
+        "trigger": "on_barge_in",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "playback_gates": [
+        "playing"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "stt": {
+        "streams": [
+          {
+            "results": [
+              {
+                "text": "I see",
+                "final": true
+              }
+            ]
+          }
+        ]
+      },
+      "backchannels": [
+        true,
+        false
+      ]
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "I seek help.",
+      "background": true,
+      "as": "reply"
+    },
+    {
+      "wait_for": "playing"
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "wait_for": "acknowledged"
+    },
+    {
+      "open": "acknowledged"
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "open": "playing"
+    },
+    {
+      "await": "reply"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "ack": [
+        {
+          "voice": {
+            "text": "I see"
+          }
+        }
+      ],
+      "cut": []
+    },
+    "timeline": {
+      "r1": []
+    }
+  }
+}
