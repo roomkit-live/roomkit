@@ -1,0 +1,104 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/a-failed-restoring-fails-no-abandon",
+  "title": "A restoring that fails fails no abandon: the focus counts the others as back, says why, and the next request lowers them again",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-008"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "fails": {
+        "restore": [
+          1
+        ]
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.abandon",
+      "focus_id": "focus",
+      "holder": "session"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "error": {
+            "$present": true
+          },
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "restore",
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [
+            "session"
+          ],
+          "lowered": true,
+          "error": null,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "restore",
+              "fade_ms": 300
+            },
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

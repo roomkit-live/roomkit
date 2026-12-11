@@ -1,0 +1,115 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/a-second-holder-calls-nothing-and-the-last-abandon-restores",
+  "title": "A second holder calls the provider for nothing; the others come back only once the last holder has abandoned the focus",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-004",
+    "RK-12.13-005"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "level_db": -20,
+      "fade_ms": 150
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "wake-word",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [
+            "wake-word",
+            "session"
+          ],
+          "lowered": true,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -20,
+              "fade_ms": 150
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.abandon",
+      "focus_id": "focus",
+      "holder": "wake-word"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [
+            "session"
+          ],
+          "lowered": true,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -20,
+              "fade_ms": 150
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.abandon",
+      "focus_id": "focus",
+      "holder": "session"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "error": null,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -20,
+              "fade_ms": 150
+            },
+            {
+              "call": "restore",
+              "fade_ms": 150
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,113 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/close-brings-the-others-back-then-closes-the-provider",
+  "title": "close() drops every holder, brings the others back, then closes the provider; after it nothing is held and a second close does nothing",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-001",
+    "RK-12.13-010"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus"
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "a",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "b",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.close",
+      "focus_id": "focus"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "restore",
+              "fade_ms": 300
+            },
+            {
+              "call": "close"
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "c",
+      "expect": {
+        "result": {
+          "lowered": false
+        }
+      }
+    },
+    {
+      "call": "focus.abandon",
+      "focus_id": "focus",
+      "holder": "c"
+    },
+    {
+      "call": "focus.close",
+      "focus_id": "focus"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "restore",
+              "fade_ms": 300
+            },
+            {
+              "call": "close"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

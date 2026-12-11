@@ -1,0 +1,79 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/a-configuration-out-of-its-bounds-is-refused",
+  "title": "A level above 0 dB or below -60 dB, or a fade above 5000 ms, is refused as the focus is built; the bounds themselves are taken",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-003"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "notes": "Each refused creation builds no focus; the last one, at both lower bounds, is the focus the steps after it use. A fade below 0 or not whole is refused too (RK-12.13-003), where an implementation's types let a caller pass one.",
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "level_db": 1,
+      "expect": {
+        "error": {
+          "name": "invalid_argument"
+        }
+      }
+    },
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "level_db": -61,
+      "expect": {
+        "error": {
+          "name": "invalid_argument"
+        }
+      }
+    },
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "fade_ms": 5001,
+      "expect": {
+        "error": {
+          "name": "invalid_argument"
+        }
+      }
+    },
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "level_db": -60,
+      "fade_ms": 0
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -60,
+              "fade_ms": 0
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

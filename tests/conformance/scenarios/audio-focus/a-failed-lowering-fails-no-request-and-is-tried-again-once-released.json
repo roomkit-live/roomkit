@@ -1,0 +1,150 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/a-failed-lowering-fails-no-request-and-is-tried-again-once-released",
+  "title": "A lowering that fails fails no request: its holders hold the focus at the others' level, nothing is tried again or restored while it is held, and the next request after its release lowers",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-007"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "fails": {
+        "lower": [
+          1
+        ]
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": false
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [
+            "session"
+          ],
+          "lowered": false,
+          "error": {
+            "$present": true
+          },
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "wake-word",
+      "expect": {
+        "result": {
+          "lowered": false
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [
+            "session",
+            "wake-word"
+          ],
+          "lowered": false,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.abandon",
+      "focus_id": "focus",
+      "holder": "session"
+    },
+    {
+      "call": "focus.abandon",
+      "focus_id": "focus",
+      "holder": "wake-word"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [
+            "session"
+          ],
+          "lowered": true,
+          "error": null,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

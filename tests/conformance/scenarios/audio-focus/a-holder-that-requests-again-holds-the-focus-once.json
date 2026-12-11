@@ -1,0 +1,85 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/a-holder-that-requests-again-holds-the-focus-once",
+  "title": "A holder that requests the focus again holds it once, and one abandon brings the others back",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-004"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus"
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "expect": {
+        "result": {
+          "lowered": true
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [
+            "session"
+          ],
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.abandon",
+      "focus_id": "focus",
+      "holder": "session"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "restore",
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

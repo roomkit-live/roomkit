@@ -1,0 +1,88 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/a-cancelled-request-leaves-no-hold",
+  "title": "A request its caller cancels while the others are being lowered leaves no hold, and they come back once the lowering returned",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-009"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "notes": "focus.until_called 2 waits for the restoring the cancelled request left to the focus: nothing else calls the provider.",
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "holds": {
+        "lower": [
+          1
+        ]
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "background": true,
+      "as": "request"
+    },
+    {
+      "call": "focus.until_called",
+      "focus_id": "focus",
+      "calls": 1
+    },
+    {
+      "cancel": "request"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.release",
+      "focus_id": "focus"
+    },
+    {
+      "call": "focus.until_called",
+      "focus_id": "focus",
+      "calls": 2
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "restore",
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

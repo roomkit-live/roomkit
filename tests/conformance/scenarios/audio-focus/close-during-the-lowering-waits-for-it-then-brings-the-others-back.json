@@ -1,0 +1,103 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "audio-focus/close-during-the-lowering-waits-for-it-then-brings-the-others-back",
+  "title": "A close made while the others are being lowered waits for the lowering, brings them back, and only then closes the provider",
+  "rules": [
+    "§12.13"
+  ],
+  "requirements": [
+    "RK-12.13-006",
+    "RK-12.13-010"
+  ],
+  "requires_features": [
+    "audio_focus"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "focus.create",
+      "focus_id": "focus",
+      "holds": {
+        "lower": [
+          1
+        ]
+      }
+    },
+    {
+      "call": "focus.request",
+      "focus_id": "focus",
+      "holder": "session",
+      "background": true,
+      "as": "request"
+    },
+    {
+      "call": "focus.until_called",
+      "focus_id": "focus",
+      "calls": 1
+    },
+    {
+      "call": "focus.close",
+      "focus_id": "focus",
+      "background": true,
+      "as": "close"
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            }
+          ]
+        }
+      }
+    },
+    {
+      "call": "focus.release",
+      "focus_id": "focus"
+    },
+    {
+      "await": "close",
+      "expect": {
+        "result": null
+      }
+    },
+    {
+      "await": "request",
+      "expect": {
+        "result": {
+          "lowered": false
+        }
+      }
+    },
+    {
+      "call": "focus.read",
+      "focus_id": "focus",
+      "expect": {
+        "result": {
+          "holders": [],
+          "lowered": false,
+          "calls": [
+            {
+              "call": "lower",
+              "level_db": -15,
+              "fade_ms": 300
+            },
+            {
+              "call": "restore",
+              "fade_ms": 300
+            },
+            {
+              "call": "close"
+            }
+          ]
+        }
+      }
+    }
+  ]
+}
