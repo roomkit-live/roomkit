@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `LocalAudioBackend(audio_focus=...)` requests it under each session's id before capture starts, Voice Channel and realtime alike, and abandons it at disconnect, on a failed opening and at close. Without one nothing is lowered.
   - `DuckingProvider` (`lower(level_db, fade_ms)`, `restore(fade_ms)`, `close()`) is implemented per platform; `MockDuckingProvider` records its calls.
 
+### Fixed
+
+- A voice turn that is still being evaluated when resumed speech ends counts that silence toward the incomplete turn wait (RFC §12.3.12).
+
 ## [0.121.0] — 2026-12-10
 
 ### Added

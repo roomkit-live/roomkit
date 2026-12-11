@@ -207,6 +207,8 @@ class VoiceTurnMixin:
             audio_bytes=accumulated_audio,
             audio_sample_rate=sample_rate,
         )
+        with self._state_lock:
+            speech_before = self._turn_speech_state.get(session.id)
         decision = await asyncio.to_thread(turn_detector.evaluate, turn_ctx)
         if transcript is not None:
             transcript.settle()
@@ -222,7 +224,7 @@ class VoiceTurnMixin:
             # The user resumed while the turn was judged: it goes on, and the new
             # speech joins it (RFC §12). The wait still routes it after silence.
             logger.debug("Turn judged complete, but the user is speaking again: holding it")
-            self._arm_turn_wait(session, room_id, hooks, None)
+            self._arm_turn_wait(session, room_id, hooks, None, speech_before)
         elif decision.is_complete:
             await self._complete_turn(
                 session, room_id, hooks, decision.confidence, await_delivery=await_delivery
@@ -241,7 +243,7 @@ class VoiceTurnMixin:
                 await hooks.run_async(HookTrigger.ON_TURN_INCOMPLETE, incomplete_event)
             except Exception:
                 logger.exception("Error firing ON_TURN_INCOMPLETE hook")
-            self._arm_turn_wait(session, room_id, hooks, decision.suggested_wait_ms)
+            self._arm_turn_wait(session, room_id, hooks, decision.suggested_wait_ms, speech_before)
 
     async def _close_turn_of_another_speaker(
         self,
@@ -300,6 +302,7 @@ class VoiceTurnMixin:
         room_id: str,
         hooks: RoomHooks,
         suggested_wait_ms: float | None,
+        speech_before: tuple[bool, int] | None,
     ) -> None:
         """Wait for more speech on an incomplete turn, then route it (RFC §12).
 
@@ -311,8 +314,15 @@ class VoiceTurnMixin:
         previous = self._turn_wait_tasks.pop(session.id, None)
         if previous is not None:
             previous.cancel()
+        # Each VAD edge replaces the snapshot, even at the same clock tick.
+        # Count a new silence during judgment, never the original segment's.
+        with self._state_lock:
+            current = self._turn_speech_state.get(session.id)
+        resumed_end = (
+            current[1] if current and current is not speech_before and not current[0] else None
+        )
         task = asyncio.get_running_loop().create_task(
-            self._route_turn_after_wait(session, room_id, hooks, wait_ms),
+            self._route_turn_after_wait(session, room_id, hooks, wait_ms, resumed_end),
             name=f"turn_wait:{session.id}",
         )
         task.add_done_callback(self._task_done)
@@ -323,9 +333,14 @@ class VoiceTurnMixin:
             self._framework._hold_channel_turn(task)
 
     async def _route_turn_after_wait(
-        self, session: VoiceSession, room_id: str, hooks: RoomHooks, wait_ms: float
+        self,
+        session: VoiceSession,
+        room_id: str,
+        hooks: RoomHooks,
+        wait_ms: float,
+        resumed_end: int | None,
     ) -> None:
-        await self._wait_out_turn_silence(session.id, max(wait_ms, 0) / 1000)
+        await self._wait_out_turn_silence(session.id, max(wait_ms, 0) / 1000, resumed_end)
         if self._turn_wait_tasks.get(session.id) is asyncio.current_task():
             self._turn_wait_tasks.pop(session.id, None)
         if session.id not in self._session_bindings or session.id not in self._pending_turns:
@@ -342,7 +357,9 @@ class VoiceTurnMixin:
         except Exception:
             logger.exception("Error routing the turn after its wait")
 
-    async def _wait_out_turn_silence(self, session_id: str, wait_s: float) -> None:
+    async def _wait_out_turn_silence(
+        self, session_id: str, wait_s: float, resumed_end: int | None
+    ) -> None:
         """Return once the user has been silent *wait_s* and no transcript is due (RFC §12).
 
         A transcript still on its way when the silence is over holds the turn:
@@ -356,7 +373,7 @@ class VoiceTurnMixin:
         # lasted wait_s can come out an ulp above zero, and waiting that ulp
         # outlasts the wait (RMK-2411).
         wait_ns = round(wait_s * _NS_PER_S)
-        silence_since = _clock.monotonic_ns()
+        silence_since = _clock.monotonic_ns() if resumed_end is None else resumed_end
         while True:
             with self._state_lock:
                 speaking, changed_at = self._turn_speech_state.get(session_id, (False, 0))
