@@ -12,6 +12,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
+from roomkit.channels._voice_batch import BatchBuffer, context_pcm
 from roomkit.channels._voice_speakers import (
     PipelineSpeakerTally,
     SpeakerAttribution,
@@ -40,7 +41,6 @@ if TYPE_CHECKING:
     import threading
     from concurrent.futures import Future
 
-    from roomkit.channels._voice_batch import BatchBuffer
     from roomkit.channels._voice_turn import DueTranscript
     from roomkit.core.framework import RoomKit
     from roomkit.models.channel import ChannelBinding
@@ -2110,8 +2110,6 @@ class VoiceSTTMixin:
             and not dtmf_seen
             and text == result.text
         ):
-            from roomkit.channels._voice_batch import context_pcm
-
             audio = (
                 frame.data
                 if (frame.channels, frame.sample_width) == (1, 2)

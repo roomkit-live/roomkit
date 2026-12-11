@@ -7,6 +7,7 @@ from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 
 if TYPE_CHECKING:
     from roomkit.voice.base import VoiceSession
@@ -57,8 +58,6 @@ class BatchBuffer:
 
 def context_pcm(frame: AudioFrame, stream: str) -> bytes:
     """Convert a complete batch into the PCM16 mono format of TTS history."""
-    from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
-
     converter = LinearResamplerProvider()
     # Convert whole sample frames in blocks so a long dictation stays bounded.
     step = 8192 * frame.channels * frame.sample_width
