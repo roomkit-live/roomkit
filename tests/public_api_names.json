@@ -1531,6 +1531,8 @@
     "AudioBridgeConfig",
     "AudioCaptureSource",
     "AudioChunk",
+    "AudioFocus",
+    "AudioFocusConfig",
     "AudioFormat",
     "AudioFrame",
     "AudioPipeline",
@@ -1561,6 +1563,7 @@
     "DialogueTurn",
     "DiarizationProvider",
     "DiarizationResult",
+    "DuckingProvider",
     "EnergyVADProvider",
     "InterruptionConfig",
     "InterruptionDecision",
@@ -1577,6 +1580,7 @@
     "MockDTMFDetector",
     "MockDenoiserProvider",
     "MockDiarizationProvider",
+    "MockDuckingProvider",
     "MockResamplerProvider",
     "MockTurnDetector",
     "MockVADProvider",
@@ -1679,6 +1683,12 @@
     "DEFAULT_BACKLOG_SECONDS",
     "LocalMicSource",
     "MockCaptureSource"
+  ],
+  "roomkit.voice.focus": [
+    "AudioFocus",
+    "AudioFocusConfig",
+    "DuckingProvider",
+    "MockDuckingProvider"
   ],
   "roomkit.voice.pipeline": [
     "AECProvider",

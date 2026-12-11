@@ -69,6 +69,7 @@ if TYPE_CHECKING:
 
     from roomkit.voice.backends._local_speaker import SpeakerBlock
     from roomkit.voice.capture.base import AudioCaptureSource, CaptureSubscription
+    from roomkit.voice.focus import AudioFocus
     from roomkit.voice.pipeline.aec.base import AECProvider
 
 logger = logging.getLogger("roomkit.voice.local")
@@ -175,6 +176,13 @@ class LocalAudioBackend(VoiceBackend):
             hole, heard as a click.  It costs latency: each response starts
             later by as much, and each cut is heard later.  The echo delay is
             the same.
+        source: A shared capture source to subscribe to instead of opening
+            the input device (RFC §12.12).
+        audio_focus: The audio focus each session holds while it lasts
+            (RFC §12.13): requested under the session's id before its capture
+            starts, abandoned when it ends, so the other applications are
+            lowered for as long as the person talks with the agent.  ``None``
+            (the default) lowers nothing.
     """
 
     def __init__(
@@ -191,6 +199,7 @@ class LocalAudioBackend(VoiceBackend):
         rt_prebuffer_ms: int = 120,
         output_latency_ms: float | None = None,
         source: AudioCaptureSource | None = None,
+        audio_focus: AudioFocus | None = None,
     ) -> None:
         input_sample_rate, channels, block_duration_ms = _resolve_input_format(
             source, input_sample_rate, channels, block_duration_ms
@@ -215,6 +224,8 @@ class LocalAudioBackend(VoiceBackend):
         # Its lifecycle stays the caller's — close() here never stops it.
         self._source = source
         self._subscriptions: dict[str, CaptureSubscription] = {}
+        # Held by each session while it lasts (RFC §12.13).
+        self._focus = audio_focus
 
         self._input_sample_rate = input_sample_rate
         self._output_sample_rate = output_sample_rate
@@ -385,9 +396,27 @@ class LocalAudioBackend(VoiceBackend):
             room_id,
             participant_id,
         )
+        # The others lowered before the capture starts (start_listening).
+        await self._hold_focus(session)
         return session
 
+    async def _hold_focus(self, session: VoiceSession) -> None:
+        """Hold the audio focus for ``session`` (RFC §12.13): a failed lowering
+        fails nothing, the session goes on at the others' own level."""
+        if self._focus is not None:
+            await self._focus.request(session.id)
+
+    async def _release_focus(self, session: VoiceSession) -> None:
+        if self._focus is not None:
+            await self._focus.abandon(session.id)
+
     async def disconnect(self, session: VoiceSession) -> None:
+        try:
+            await self._end_session(session)
+        finally:
+            await self._release_focus(session)
+
+    async def _end_session(self, session: VoiceSession) -> None:
         self._rt_closing.set()
         # A streamed response still playing ends with its session.
         task = self._playback_tasks.pop(session.id, None)
@@ -825,16 +854,27 @@ class LocalAudioBackend(VoiceBackend):
         except RuntimeError:
             self._loop = None
 
-        # Re-arm after a prior disconnect() — _rt_closing persists across
-        # sessions and would silently drop every send_audio() that follows.
-        self._rt_closing.clear()
+        # The others lowered before the speaker and the capture open.  A
+        # session already holding the focus takes nothing more.
+        took = self._focus is not None and session.id not in self._focus.holders
+        await self._hold_focus(session)
+        try:
+            # Re-arm after a prior disconnect() — _rt_closing persists across
+            # sessions and would silently drop every send_audio() that follows.
+            self._rt_closing.clear()
 
-        # The persistent speaker stream.  Opening it starts from a clean queue,
-        # so a second accept() while another session is mid-playback never
-        # clobbers the live buffer.
-        self._open_speaker()
+            # The persistent speaker stream.  Opening it starts from a clean
+            # queue, so a second accept() while another session is
+            # mid-playback never clobbers the live buffer.
+            self._open_speaker()
 
-        await self.start_listening(session)
+            await self.start_listening(session)
+        except BaseException:
+            # Opening the session failed: it releases what it took, never a
+            # hold the same session took when it opened before.
+            if took:
+                await self._release_focus(session)
+            raise
 
     def interrupt(self, session: VoiceSession) -> None:
         """Flush outbound queue, stop playback (sync)."""

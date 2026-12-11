@@ -7,6 +7,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- **A local voice session lowers the other applications while it lasts** (RFC §12.13, RMK-2655): `AudioFocus(provider, config=AudioFocusConfig())` lowers every other application's output through a `DuckingProvider` while one holder at least holds it, and brings it back when the last one leaves.
+  - `request(holder)` holds it and returns whether the others are lowered; `abandon(holder)` stops holding it; `holders`, `lowered`, `error` and `close()`. A holder that requests again holds it once; an abandon by a stranger changes nothing.
+  - `AudioFocusConfig(level_db=-15.0, fade_ms=300)`: a level outside -60 to 0 dB or a fade outside 0 to 5000 ms raises `ValueError`.
+  - The focus calls its provider one call at a time; a request or an abandon made during a call takes effect once it returned, so the others come back even when their last holder left while they were being lowered. A cancelled request leaves no hold.
+  - A provider's failure fails no holder: a failed lowering returns `False`, sets `error` and is tried again once every holder left; a failed restoring leaves `lowered` false.
+  - `LocalAudioBackend(audio_focus=...)` requests it under each session's id before capture starts, Voice Channel and realtime alike, and abandons it at disconnect, on a failed opening and at close. Without one nothing is lowered.
+  - `DuckingProvider` (`lower(level_db, fade_ms)`, `restore(fade_ms)`, `close()`) is implemented per platform; `MockDuckingProvider` records its calls.
+
 ## [0.121.0] — 2026-12-10
 
 ### Added

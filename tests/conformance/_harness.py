@@ -63,6 +63,7 @@ from tests.conformance._acp_mcp import ScriptedMCPServers
 from tests.conformance._addressing import ADDRESSING_CALLS
 from tests.conformance._agent import ScriptedAIRouter, ScriptedModel, tool_call_record
 from tests.conformance._ai_hooks import generation_record, response_record, tool_round_record
+from tests.conformance._audio_focus import FOCUS_CALLS, AudioFocuses
 from tests.conformance._audits import AUDIT_CALLS, Auditors
 from tests.conformance._av import AV_CALLS
 from tests.conformance._below_kit import BELOW_KIT_CALLS
@@ -342,6 +343,8 @@ class Harness:
         # The setup's capture sources, made before the channels whose
         # transports capture from them (README, "Scripted capture sources").
         self.capture = CaptureSources(scenario.get("setup", {}).get("capture_sources", []))
+        # The audio focuses the steps build (README, "Scripted audio focus").
+        self.focus = AudioFocuses()
         self.conferences: dict[str, ConferenceFixture] = {}
         self.source_callbacks: dict[str, EmitCallback] = {}
         self.video_fixtures: dict[str, VideoFixture] = {}
@@ -863,6 +866,7 @@ class Harness:
                 self.fixtures.close()
             self.auditors.close()
             self.capture.close()
+            self.focus.close()
         return self._problems + compare(
             self.scenario.get("expect", {}), self.observed, self._checks
         )
@@ -1200,7 +1204,7 @@ class Harness:
         calls |= HOST_CALLS
         calls |= SUBSCRIPTION_CALLS | SOURCE_CALLS | LOCK_CALLS
         calls |= BELOW_KIT_CALLS | VOICE_CALLS | VIDEO_CALLS | RECORDING_CALLS
-        calls |= AV_CALLS | CAPTURE_CALLS | CLOCK_CALLS | TRACE_CALLS | AUDIT_CALLS
+        calls |= AV_CALLS | CAPTURE_CALLS | FOCUS_CALLS | CLOCK_CALLS | TRACE_CALLS | AUDIT_CALLS
         calls |= DELIVERY_CALLS | TOOL_CONTEXT_CALLS | WEBSOCKET_CALLS
         call = (calls | DELEGATE_TOOL_CALLS | EXECUTOR_CALLS | KIT_EXECUTOR_CALLS)[spec["call"]]
         try:

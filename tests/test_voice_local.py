@@ -1317,3 +1317,149 @@ class TestRealtimePipelineAecBetweenResponses:
         finally:
             await channel.close()
             await backend.close()
+
+
+# ---------------------------------------------------------------------------
+# Audio focus (RFC §12.13)
+# ---------------------------------------------------------------------------
+
+
+class _WatchedDucking:
+    """A ducking provider that notes what the backend had open when it was called."""
+
+    def __init__(self, backend_ref: list, *, fail_lower: bool = False) -> None:
+        from roomkit.voice.focus import MockDuckingProvider
+
+        open_at_lowering: list[tuple[bool, bool]] = []
+
+        class Provider(MockDuckingProvider):
+            async def lower(self, level_db: float, fade_ms: int) -> None:
+                backend = backend_ref[0]
+                open_at_lowering.append((bool(backend._input_streams), backend._speaker.is_open))
+                await super().lower(level_db, fade_ms)
+
+        self.open_at_lowering = open_at_lowering
+        self.provider = Provider(fail_lower=fail_lower)
+
+
+def _focused_backend(*, fail_lower: bool = False, **kwargs):
+    from roomkit.voice.focus import AudioFocus
+
+    ref: list = []
+    watched = _WatchedDucking(ref, fail_lower=fail_lower)
+    focus = AudioFocus(watched.provider)
+    backend, sd = _make_backend(audio_focus=focus, **kwargs)
+    ref.append(backend)
+    return backend, focus, watched
+
+
+class TestLocalAudioFocus:
+    async def test_a_session_holds_the_focus_from_connect_until_disconnect(self) -> None:
+        backend, focus, watched = _focused_backend()
+        session = await backend.connect("room-1", "user-1", "voice-1")
+        assert focus.holders == [session.id]
+        assert focus.lowered
+
+        await backend.start_listening(session)
+        await backend.disconnect(session)
+
+        assert focus.holders == []
+        assert not focus.lowered
+        assert [call[0] for call in watched.provider.calls] == ["lower", "restore"]
+
+    async def test_the_others_are_lowered_before_the_capture_starts(self) -> None:
+        backend, _, watched = _focused_backend()
+        session = await backend.connect("room-1", "user-1", "voice-1")
+        await backend.start_listening(session)
+        assert watched.open_at_lowering == [(False, False)]
+
+    async def test_a_realtime_session_is_lowered_before_its_speaker_and_capture_open(
+        self,
+    ) -> None:
+        from roomkit.voice.base import VoiceSession
+
+        backend, focus, watched = _focused_backend()
+        session = VoiceSession(
+            id="rt-1", room_id="room-1", participant_id="user-1", channel_id="voice-1"
+        )
+        await backend.accept(session, None)
+        assert focus.holders == ["rt-1"]
+        assert watched.open_at_lowering == [(False, False)]
+        await backend.disconnect(session)
+        assert focus.holders == []
+
+    async def test_a_realtime_session_that_fails_to_open_holds_nothing(self) -> None:
+        from roomkit.voice.base import VoiceSession
+
+        backend, focus, watched = _focused_backend()
+        backend._open_speaker = MagicMock(side_effect=OSError("no output device"))
+        session = VoiceSession(
+            id="rt-1", room_id="room-1", participant_id="user-1", channel_id="voice-1"
+        )
+        with pytest.raises(OSError, match="no output device"):
+            await backend.accept(session, None)
+        assert focus.holders == []
+        assert [call[0] for call in watched.provider.calls] == ["lower", "restore"]
+
+    async def test_a_failed_opening_keeps_the_others_lowered_for_the_wake_word(self) -> None:
+        from roomkit.voice.base import VoiceSession
+
+        backend, focus, watched = _focused_backend()
+        assert await focus.request("wake-word")
+        backend._open_speaker = MagicMock(side_effect=OSError("no output device"))
+        session = VoiceSession(
+            id="rt-1", room_id="room-1", participant_id="user-1", channel_id="voice-1"
+        )
+        with pytest.raises(OSError, match="no output device"):
+            await backend.accept(session, None)
+        assert focus.holders == ["wake-word"]
+        assert focus.lowered
+        await focus.abandon("wake-word")
+        assert [call[0] for call in watched.provider.calls] == ["lower", "restore"]
+
+    async def test_a_failed_second_opening_keeps_the_open_session_s_hold(self) -> None:
+        from roomkit.voice.base import VoiceSession
+
+        backend, focus, watched = _focused_backend()
+        session = VoiceSession(
+            id="rt-1", room_id="room-1", participant_id="user-1", channel_id="voice-1"
+        )
+        await backend.accept(session, None)
+        backend._open_speaker = MagicMock(side_effect=OSError("no output device"))
+        with pytest.raises(OSError, match="no output device"):
+            await backend.accept(session, None)
+        assert focus.holders == ["rt-1"]
+        assert [call[0] for call in watched.provider.calls] == ["lower"]
+        await backend.disconnect(session)
+        assert [call[0] for call in watched.provider.calls] == ["lower", "restore"]
+
+    async def test_close_releases_every_session_s_hold(self) -> None:
+        backend, focus, watched = _focused_backend()
+        await backend.connect("room-1", "user-1", "voice-1")
+        await backend.connect("room-1", "user-2", "voice-1")
+        assert len(focus.holders) == 2
+        await backend.close()
+        assert focus.holders == []
+        assert [call[0] for call in watched.provider.calls] == ["lower", "restore"]
+
+    async def test_a_failed_lowering_fails_no_session(self) -> None:
+        backend, focus, _ = _focused_backend(fail_lower=True)
+        session = await backend.connect("room-1", "user-1", "voice-1")
+        assert session.state == VoiceSessionState.ACTIVE
+        assert focus.holders == [session.id]
+        assert not focus.lowered
+        assert focus.error == "mock lowering refused"
+
+    async def test_a_disconnect_that_fails_still_releases_the_hold(self) -> None:
+        backend, focus, _ = _focused_backend()
+        session = await backend.connect("room-1", "user-1", "voice-1")
+        backend.stop_listening = MagicMock(side_effect=RuntimeError("stuck"))
+        with pytest.raises(RuntimeError, match="stuck"):
+            await backend.disconnect(session)
+        assert focus.holders == []
+
+    async def test_without_a_focus_nothing_is_lowered(self) -> None:
+        backend, _ = _make_backend()
+        session = await backend.connect("room-1", "user-1", "voice-1")
+        await backend.disconnect(session)
+        assert backend._focus is None

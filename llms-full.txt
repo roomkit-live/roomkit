@@ -5103,6 +5103,46 @@ after the call. For another engine or language, subclass `WakeWordDetector`:
 rejects a contradicting explicit argument; with no source its behaviour is
 unchanged.
 
+## Audio Focus
+
+A local transport shares the machine's speakers and microphone with every
+other application: music, a video, a notification. An `AudioFocus` lowers them
+while a voice session lasts and brings them back when it ends, the way a phone
+ducks other apps during a call (RFC §12.13). roomkit decides when; a
+`DuckingProvider` does it on its platform.
+
+```python
+from roomkit.voice import AudioFocus, AudioFocusConfig
+from roomkit.voice.backends import LocalAudioBackend
+
+focus = AudioFocus(MyDucking(), AudioFocusConfig(level_db=-15.0, fade_ms=300))
+backend = LocalAudioBackend(audio_focus=focus)     # each session holds it
+
+await focus.request("wake-word")                   # ahead of the session
+session = await channel.start_session(...)         # the transport requests it
+await focus.abandon("wake-word")                   # the session still holds it
+
+await focus.close()                                # at the application's end
+```
+
+The focus counts **holders**: the first request lowers the others, the last
+abandon brings them back, so a wake word can lower them as the phrase is heard
+and hand over to the session without the sound coming back in between. The
+transport requests it under the session's id before capture starts and abandons
+it at disconnect, on a failed opening and at its close. Without `audio_focus`
+nothing is lowered.
+
+A provider's failure fails nothing: `request()` returns `False`, `focus.error`
+says why, and the session goes on at the others' own level. A failed lowering
+is tried again once every holder has left. Leave the focus out for a session
+that joins a call the person is in: lowering the others would lower the call.
+
+A `DuckingProvider` implements `lower(level_db, fade_ms)`, `restore(fade_ms)`
+and optionally `close()`. It never lowers the process it runs in (the agent's
+voice), raises from `lower` before changing anything when it cannot, and what it
+lowered comes back when the process ends, even after a crash.
+`MockDuckingProvider` records its calls for tests.
+
 ## Interruption Handling
 
 Four strategies for handling user speech during TTS playback:

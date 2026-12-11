@@ -6785,6 +6785,20 @@
   "roomkit.voice.AudioChunk": {
     "__init__": ["def", "data", "sample_rate=16000", "channels=1", "format='pcm_s16le'", "timestamp_ms=None", "is_final=False"]
   },
+  "roomkit.voice.AudioFocus": {
+    "__init__": ["def", "provider", "config=None"],
+    "abandon": ["async def", "holder"],
+    "close": ["async def"],
+    "config": ["property"],
+    "error": ["property"],
+    "holders": ["property"],
+    "lowered": ["property"],
+    "provider": ["property"],
+    "request": ["async def", "holder"]
+  },
+  "roomkit.voice.AudioFocusConfig": {
+    "__init__": ["def", "level_db=-15.0", "fade_ms=300"]
+  },
   "roomkit.voice.AudioFormat": {
     "__init__": ["def", "sample_rate=16000", "channels=1", "sample_width=2", "codec='pcm_s16le'"]
   },
@@ -6898,6 +6912,12 @@
   },
   "roomkit.voice.DiarizationResult": {
     "__init__": ["def", "speaker_id", "confidence", "is_new_speaker"]
+  },
+  "roomkit.voice.DuckingProvider": {
+    "close": ["async def"],
+    "lower": ["async def", "level_db", "fade_ms"],
+    "name": ["property"],
+    "restore": ["async def", "fade_ms"]
   },
   "roomkit.voice.EnergyVADProvider": {
     "__init__": ["def", "*", "energy_threshold=300.0", "silence_threshold_ms=500", "min_speech_duration_ms=200", "speech_pad_ms=300", "max_speech_duration_ms=60000"],
@@ -7022,6 +7042,13 @@
     "name": ["property"],
     "process": ["def", "frame", "stream"],
     "reset": ["def", "stream"]
+  },
+  "roomkit.voice.MockDuckingProvider": {
+    "__init__": ["def", "*", "fail_lower=False", "fail_restore=False"],
+    "close": ["async def"],
+    "lower": ["async def", "level_db", "fade_ms"],
+    "name": ["property"],
+    "restore": ["async def", "fade_ms"]
   },
   "roomkit.voice.MockResamplerProvider": {
     "__init__": ["def"],
@@ -7459,7 +7486,7 @@
     "wait_playback": ["async def", "session"]
   },
   "roomkit.voice.backends.LocalAudioBackend": {
-    "__init__": ["def", "*", "input_sample_rate=None", "output_sample_rate=24000", "channels=None", "block_duration_ms=None", "input_device=None", "output_device=None", "aec=None", "mute_mic_during_playback=None", "rt_prebuffer_ms=120", "output_latency_ms=None", "source=None"],
+    "__init__": ["def", "*", "input_sample_rate=None", "output_sample_rate=24000", "channels=None", "block_duration_ms=None", "input_device=None", "output_device=None", "aec=None", "mute_mic_during_playback=None", "rt_prebuffer_ms=120", "output_latency_ms=None", "source=None", "audio_focus=None"],
     "accept": ["async def", "session", "connection"],
     "audio_received_callback": ["property"],
     "auto_connect": ["property"],

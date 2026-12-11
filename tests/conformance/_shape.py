@@ -24,6 +24,7 @@ from tests.conformance._acp_handler import handler_problems
 from tests.conformance._acp_mcp import mcp_problems
 from tests.conformance._acp_permissions import permission_problems
 from tests.conformance._addressing import ADDRESSING_ARGUMENTS
+from tests.conformance._audio_focus import FOCUS_ARGUMENTS
 from tests.conformance._audits import AUDIT_ARGUMENTS
 from tests.conformance._av import AV_ARGUMENTS
 from tests.conformance._below_kit import BELOW_KIT_ARGUMENTS
@@ -802,7 +803,7 @@ CALLS |= VIDEO_ARGUMENTS | RECORDING_ARGUMENTS | AV_ARGUMENTS | CLOCK_ARGUMENTS
 CALLS |= MCP_HOST_ARGUMENTS
 CALLS |= SKILL_REGISTRY_ARGUMENTS
 CALLS |= HOST_ARGUMENTS
-CALLS |= SOURCE_ARGUMENTS | CAPTURE_ARGUMENTS
+CALLS |= SOURCE_ARGUMENTS | CAPTURE_ARGUMENTS | FOCUS_ARGUMENTS
 CALLS |= TRACE_ARGUMENTS | AUDIT_ARGUMENTS
 CALLS |= DELIVERY_ARGUMENTS | TOOL_CONTEXT_ARGUMENTS
 CALLS |= WEBSOCKET_ARGUMENTS

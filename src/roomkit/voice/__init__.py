@@ -53,6 +53,12 @@ from roomkit.voice.events import (
     VADAudioLevelEvent,
     VADSilenceEvent,
 )
+from roomkit.voice.focus import (
+    AudioFocus,
+    AudioFocusConfig,
+    DuckingProvider,
+    MockDuckingProvider,
+)
 from roomkit.voice.inbound import parse_voice_session
 from roomkit.voice.interruption import (
     InterruptionConfig,
@@ -173,6 +179,11 @@ __all__ = [
     "CaptureSubscription",
     "LocalMicSource",
     "MockCaptureSource",
+    # Audio focus
+    "AudioFocus",
+    "AudioFocusConfig",
+    "DuckingProvider",
+    "MockDuckingProvider",
     # Wake words
     "SherpaOnnxWakeWordConfig",
     "SherpaOnnxWakeWordDetector",

@@ -30,6 +30,7 @@ SCENARIOS = HERE / "scenarios"
 PROVIDED_FEATURES = {
     "call_recovery",
     "capture_source",
+    "audio_focus",
     "stt_provider",
     "classifier_dispatch",
     "source_provider",
