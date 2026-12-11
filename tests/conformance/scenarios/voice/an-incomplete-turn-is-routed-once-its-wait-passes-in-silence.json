@@ -125,7 +125,7 @@
           "is_complete": false
         }
       ],
-      "turn_incomplete_wait_ms": 50
+      "turn_incomplete_wait_ms": 50.5
     },
     {
       "call": "voice.feed",
@@ -175,7 +175,7 @@
     },
     {
       "call": "clock.advance",
-      "ms": 49,
+      "ms": 50,
       "waiters": 1
     },
     {
