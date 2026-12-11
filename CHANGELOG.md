@@ -7,6 +7,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.122.0] — 2026-12-11
+
 ### Added
 
 - **A local voice session lowers the other applications while it lasts** (RFC §12.13, RMK-2655): `AudioFocus(provider, config=AudioFocusConfig())` lowers every other application's output through a `DuckingProvider` while one holder at least holds it, and brings it back when the last one leaves.
