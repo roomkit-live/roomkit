@@ -10,7 +10,7 @@
   ],
   "notes": "The first verdict is held at a gate while new speech starts; once applied, the turn is held: its wait is the clock's only one (clock.advance with waiters 1 and 0 ms), so the new speech ends only after the verdict. The second verdict, on both utterances, routes them as one message.",
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "virtual_clock": true,
@@ -18,9 +18,27 @@
       {
         "id": "r1"
       }
+    ],
+    "hooks": [
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "first more"
+            },
+            "gate": "published"
+          }
+        ]
+      }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -106,6 +124,9 @@
       "frames": [
         "AQI="
       ]
+    },
+    {
+      "wait_for": "published"
     },
     {
       "call": "voice.settle",

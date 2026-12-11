@@ -10,7 +10,7 @@
     "RK-12.3.12-015"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "rooms": [
@@ -26,10 +26,28 @@
         "name": "complete",
         "trigger": "on_turn_complete",
         "execution": "async"
+      },
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "published",
+            "repeat": true
+          }
+        ]
       }
-    ]
+    ],
+    "virtual_clock": true
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -119,6 +137,30 @@
       ]
     },
     {
+      "call": "clock.advance",
+      "ms": 49,
+      "waiters": 1
+    },
+    {
+      "call": "get_timeline",
+      "room_id": "r1",
+      "expect": {
+        "result": [
+          {
+            "type": "channel_attached"
+          }
+        ]
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 1
+    },
+    {
+      "wait_for": "published",
+      "times": 1
+    },
+    {
       "call": "voice.settle",
       "channel_id": "phone"
     },
@@ -130,6 +172,30 @@
         "AQI=",
         "AQI="
       ]
+    },
+    {
+      "call": "clock.advance",
+      "ms": 49,
+      "waiters": 1
+    },
+    {
+      "call": "get_timeline",
+      "room_id": "r2",
+      "expect": {
+        "result": [
+          {
+            "type": "channel_attached"
+          }
+        ]
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 1
+    },
+    {
+      "wait_for": "published",
+      "times": 2
     },
     {
       "call": "voice.settle",
