@@ -1,0 +1,199 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/a-resumption-ending-during-judgment-starts-the-silence-wait",
+  "title": "Silence after a resumption that ends during judgment counts toward the incomplete turn wait",
+  "rules": [
+    "§12.3.12"
+  ],
+  "requirements": [
+    "RK-12.3.12-011"
+  ],
+  "notes": "Resumed speech ends at 300 ms and yields no words. The verdict at 700 ms leaves 100 ms of the configured silence wait.",
+  "requires_features": [
+    "voice_channel_turn_detection"
+  ],
+  "setup": {
+    "virtual_clock": true,
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "published"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "open": "published"
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        },
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "stt": {
+        "streams": [
+          {
+            "at_end": [
+              {
+                "text": "first"
+              }
+            ]
+          },
+          {
+            "gate": "late"
+          }
+        ]
+      },
+      "turn_decisions": [
+        {
+          "is_complete": false,
+          "gate": "judging"
+        }
+      ],
+      "turn_incomplete_wait_ms": 500
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "wait_for": "judging"
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "call": "clock.advance",
+      "ms": 300
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI="
+      ]
+    },
+    {
+      "wait_for": "late"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 400
+    },
+    {
+      "open": "judging"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 0,
+      "waiters": 1
+    },
+    {
+      "open": "late"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "clock.advance",
+      "ms": 99
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "get_timeline",
+      "room_id": "r1",
+      "expect": {
+        "result": [
+          {
+            "type": "channel_attached"
+          }
+        ]
+      }
+    },
+    {
+      "call": "clock.advance",
+      "ms": 1
+    },
+    {
+      "wait_for": "published"
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "get_timeline",
+      "room_id": "r1",
+      "expect": {
+        "result": [
+          {
+            "type": "channel_attached"
+          },
+          {
+            "content": {
+              "body": "first"
+            }
+          }
+        ]
+      }
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "body": "first"
+          }
+        }
+      ]
+    }
+  }
+}

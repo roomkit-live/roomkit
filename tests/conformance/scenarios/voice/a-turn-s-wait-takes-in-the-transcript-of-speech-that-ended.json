@@ -9,7 +9,7 @@
     "RK-12.3.12-013"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "rooms": [
@@ -27,10 +27,26 @@
             "gate": "applied"
           }
         ]
+      },
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "first more"
+            },
+            "gate": "published"
+          }
+        ]
       }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -119,7 +135,21 @@
       "idle": true
     },
     {
+      "call": "get_timeline",
+      "room_id": "r1",
+      "expect": {
+        "result": [
+          {
+            "type": "channel_attached"
+          }
+        ]
+      }
+    },
+    {
       "open": "late"
+    },
+    {
+      "wait_for": "published"
     },
     {
       "call": "voice.settle",

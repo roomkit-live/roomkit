@@ -9,7 +9,7 @@
     "RK-12.3.12-011"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "rooms": [
@@ -37,10 +37,26 @@
             "gate": "level"
           }
         ]
+      },
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "first more"
+            },
+            "gate": "published"
+          }
+        ]
       }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -114,6 +130,17 @@
       "idle": true
     },
     {
+      "call": "get_timeline",
+      "room_id": "r1",
+      "expect": {
+        "result": [
+          {
+            "type": "channel_attached"
+          }
+        ]
+      }
+    },
+    {
       "call": "voice.feed",
       "channel_id": "phone",
       "participant_id": "alice",
@@ -134,6 +161,9 @@
       "frames": [
         "AQI="
       ]
+    },
+    {
+      "wait_for": "published"
     },
     {
       "call": "voice.settle",

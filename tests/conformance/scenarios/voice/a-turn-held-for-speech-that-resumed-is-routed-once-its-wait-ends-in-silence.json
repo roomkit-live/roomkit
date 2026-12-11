@@ -8,9 +8,9 @@
   "requirements": [
     "RK-12.3.12-016"
   ],
-  "notes": "As the previous scenario, but the new speech ends 300 ms after the verdict and gives no words: the held turn waits turn_incomplete_wait_ms (500 ms) of silence from the end of that speech, not from the verdict, and is routed then, alone.",
+  "notes": "As the previous scenario, but the new speech ends 300 ms after the verdict and gives no words: the held turn waits turn_incomplete_wait_ms (500 ms) of silence from the end of that speech, not from the verdict, and is routed then, alone. Only an incomplete verdict can suggest a different wait.",
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "virtual_clock": true,
@@ -18,9 +18,27 @@
       {
         "id": "r1"
       }
+    ],
+    "hooks": [
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "gate": "published"
+          }
+        ]
+      }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -57,7 +75,8 @@
       "turn_decisions": [
         {
           "is_complete": true,
-          "gate": "judging"
+          "gate": "judging",
+          "suggested_wait_ms": 0
         },
         {
           "is_complete": true
@@ -134,6 +153,9 @@
     {
       "call": "clock.advance",
       "ms": 200
+    },
+    {
+      "wait_for": "published"
     },
     {
       "call": "voice.settle",
