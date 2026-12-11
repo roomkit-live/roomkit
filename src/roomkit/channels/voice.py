@@ -732,8 +732,8 @@ class VoiceChannel(
 
     def _on_pipeline_speech_end(self, session: VoiceSession, audio: bytes) -> None:
         """Handle speech end from pipeline — fire hooks and transcribe."""
-        # Before the segment is judged, so speech seen then is new speech.
-        self._note_turn_speech(session.id, speaking=False)
+        # Some backends deliver the audio without a preceding VAD end.
+        self._note_turn_speech(session.id, speaking=False, fallback=True)
         self._unheard_turns.note_speech_end(session.id)
         # Claimed first: the next utterance's SPEECH_START would start a new
         # count, and a segment queued for after playback keeps its claim.

@@ -426,9 +426,15 @@ class VoiceTurnMixin:
             speaking, _ = self._turn_speech_state.get(session_id, (False, 0))
         return speaking
 
-    def _note_turn_speech(self, session_id: str, speaking: bool) -> None:
+    def _note_turn_speech(
+        self, session_id: str, speaking: bool, *, fallback: bool = False
+    ) -> None:
         """Record a VAD speech onset or end for the turn wait. Safe from the audio thread."""
         with self._state_lock:
+            # The audio callback may follow the VAD edge after a diagnostic tap.
+            previous = self._turn_speech_state.get(session_id)
+            if fallback and previous is not None and previous[0] == speaking:
+                return
             self._turn_speech_state[session_id] = (speaking, _clock.monotonic_ns())
         self._note_heard(session_id)
 

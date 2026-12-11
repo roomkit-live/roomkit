@@ -410,6 +410,40 @@ class _SlowTurnDetector(MockTurnDetector):
 class TestIncompleteTurnWait:
     """RFC §12: an incomplete turn is routed once its wait ends in silence (RMK-218)."""
 
+    @pytest.mark.parametrize("vad_end", [True, False])
+    async def test_audio_after_a_vad_end_does_not_restart_silence(self, vad_end):
+        clock = VirtualClock()
+        with _clock.installed(clock):
+            detector = _SlowTurnDetector(decisions=[_INCOMPLETE])
+            channel, backend, session, fw = _wired_channel(
+                detector,
+                [
+                    VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"audio1"),
+                    VADEvent(type=VADEventType.SPEECH_START),
+                ],
+                ["first", ""],
+                turn_incomplete_wait_ms=500,
+            )
+            await backend.simulate_audio(session, AudioFrame(data=b"aa"))
+            await detector.decides()
+            await backend.simulate_audio(session, AudioFrame(data=b"bb"))
+            await clock.advance(300)
+            if vad_end:
+                channel._on_pipeline_vad_event(
+                    session, VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"more")
+                )
+            # A diagnostic tap can write the segment between the two callbacks.
+            await clock.advance(200)
+            channel._on_pipeline_speech_end(session, b"more")
+            await clock.advance(200)
+            detector.release.set()
+            await _judged_incomplete(fw)
+            await _until(lambda: clock.pending() == 1)
+            await clock.advance(99 if vad_end else 299)
+            assert _routed_texts(fw) == []
+            await clock.advance(1)
+            await _routed(fw, ["first"])
+
     async def test_silence_after_an_incomplete_turn_routes_it(self):
         channel, backend, session, fw = _wired_channel(
             MockTurnDetector(decisions=[_INCOMPLETE]),
