@@ -25,6 +25,19 @@
         "name": "cut",
         "trigger": "on_barge_in",
         "execution": "async"
+      },
+      {
+        "name": "caller-turn",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "Wait"
+            },
+            "gate": "caller-turn-published"
+          }
+        ]
       }
     ]
   },
@@ -86,6 +99,9 @@
         "min_speech_ms": 300,
         "echo_guard_ms": 0
       }
+    },
+    {
+      "open": "caller-turn-published"
     },
     {
       "call": "voice.say",
@@ -222,6 +238,9 @@
     },
     {
       "await": "next_reply"
+    },
+    {
+      "wait_for": "caller-turn-published"
     },
     {
       "call": "voice.settle",

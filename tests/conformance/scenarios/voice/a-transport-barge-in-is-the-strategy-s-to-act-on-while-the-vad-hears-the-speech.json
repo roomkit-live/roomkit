@@ -49,6 +49,19 @@
         "name": "ended",
         "trigger": "on_speech_end",
         "execution": "async"
+      },
+      {
+        "name": "caller-turn",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "Hold on"
+            },
+            "gate": "caller-turn-published"
+          }
+        ]
       }
     ]
   },
@@ -79,6 +92,9 @@
       "transcripts": [
         "Hold on"
       ]
+    },
+    {
+      "open": "caller-turn-published"
     },
     {
       "call": "voice.say",
@@ -123,6 +139,9 @@
     },
     {
       "await": "reply"
+    },
+    {
+      "wait_for": "caller-turn-published"
     },
     {
       "call": "voice.settle",
