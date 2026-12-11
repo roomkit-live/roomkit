@@ -71,11 +71,13 @@ class TestBatchModeConstruction:
 
 def _make_channel_and_kit(
     transcripts: list[str] | None = None,
+    *,
+    inbound_dsp_threads: int | None = None,
 ) -> tuple[VoiceChannel, MockVoiceBackend, MockSTTProvider, RoomKit]:
     """Create a batch-mode VoiceChannel wired to a RoomKit instance."""
     stt = MockSTTProvider(transcripts=transcripts or ["hello world"])
     backend = MockVoiceBackend()
-    pipeline = AudioPipelineConfig()  # no VAD
+    pipeline = AudioPipelineConfig(inbound_dsp_threads=inbound_dsp_threads)  # no VAD
     ch = VoiceChannel("voice-1", stt=stt, backend=backend, pipeline=pipeline, batch_mode=True)
     kit = RoomKit(voice=backend)
     kit.register_channel(ch)
@@ -340,6 +342,26 @@ async def test_each_batch_preserves_its_pcm_format(caplog: pytest.LogCaptureFixt
         await backend.simulate_audio_received(session, second)
         await channel.flush_stt(session)
         assert stt.calls[-1] == second
+    finally:
+        await kit.close()
+
+
+@pytest.mark.parametrize("threads", [None, 1], ids=["inline", "dsp-pool"])
+async def test_a_clear_discards_the_audio_captured_before_it(
+    threads: int | None, caplog: pytest.LogCaptureFixture
+) -> None:
+    """A push-to-talk cancel drops what was said, even frames still in the DSP pool."""
+    channel, backend, stt, kit = _make_channel_and_kit(inbound_dsp_threads=threads)
+    session, _ = await _bind_session(channel, kit)
+    cancelled = AudioFrame(b"\x11\x11" * 160, sample_rate=16000)
+    spoken = AudioFrame(b"\x22\x22" * 80, sample_rate=8000)
+    try:
+        await backend.simulate_audio_received(session, cancelled)
+        channel.clear_stt_buffer(session)
+        await backend.simulate_audio_received(session, spoken)
+        await asyncio.wait_for(channel.flush_stt(session), 1)
+        assert stt.calls == [spoken]
+        assert "Batch STT format changed" not in caplog.text
     finally:
         await kit.close()
 

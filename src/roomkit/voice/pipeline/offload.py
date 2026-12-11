@@ -113,9 +113,17 @@ class InboundFrameOffload:
             except Exception as exc:
                 result.set_exception(exc)
 
+        self.call_at_boundary(stream, loop, finish)
+        return await result
+
+    def call_at_boundary(
+        self, stream: str, loop: asyncio.AbstractEventLoop, fn: Callable[[], None]
+    ) -> None:
+        """Call *fn* on *loop* between past and future frames of this stream."""
+
         def post() -> None:
             try:
-                loop.call_soon_threadsafe(finish)
+                loop.call_soon_threadsafe(fn)
             except RuntimeError:
                 if not loop.is_closed():
                     raise
@@ -126,7 +134,6 @@ class InboundFrameOffload:
             else:
                 # Processed-frame callbacks may already be queued on the loop.
                 post()
-        return await result
 
     def _post_boundaries(self, stream: str, frames: deque[_Frame] | None) -> None:
         """Schedule snapshots after earlier frame callbacks, including after queue drops."""

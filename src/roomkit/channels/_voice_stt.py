@@ -233,6 +233,7 @@ class STTHost(Protocol):
     _continuous_stt: bool
     _batch_mode: bool
     _inbound_offload: InboundFrameOffload | None
+    _event_loop: asyncio.AbstractEventLoop | None
     _batch_audio_buffers: dict[str, BatchBuffer]
     _pending_turns: dict[str, list[TurnEntry]]
     _pending_audio: dict[str, bytearray]
@@ -292,6 +293,7 @@ class VoiceSTTMixin:
     _continuous_stt: bool
     _batch_mode: bool
     _inbound_offload: InboundFrameOffload | None
+    _event_loop: asyncio.AbstractEventLoop | None
     _batch_audio_buffers: dict[str, BatchBuffer]
     _pending_turns: dict[str, list[TurnEntry]]
     _pending_audio: dict[str, bytearray]
@@ -2129,11 +2131,18 @@ class VoiceSTTMixin:
     def clear_stt_buffer(self, session: VoiceSession) -> int:
         """Discard the accumulated batch audio buffer.
 
+        Like :meth:`flush_stt`, the clear takes its place among the
+        microphone's frames: it discards every frame captured before the
+        call, including those the inbound DSP pool is still processing,
+        and none captured after it.
+
         Args:
             session: The voice session whose buffer to clear.
 
         Returns:
-            Number of bytes discarded.
+            Number of bytes buffered when called. With
+            ``inbound_dsp_threads``, frames still being processed are
+            discarded too but not counted.
 
         Raises:
             RuntimeError: If the channel is not in batch mode.
@@ -2141,9 +2150,29 @@ class VoiceSTTMixin:
         if not self._batch_mode:
             raise RuntimeError("clear_stt_buffer() requires batch_mode=True")
 
+        offload = self._inbound_offload
+        loop = self._frames_loop() if offload is not None else None
         with self._state_lock:
             buf = self._batch_audio_buffers.get(session.id)
-            return buf.clear() if buf is not None and buf.session is session else 0
+            if buf is None or buf.session is not session:
+                return 0
+            if offload is None or loop is None:
+                return buf.clear()
+            buffered = len(buf.data)
+        offload.call_at_boundary(session.id, loop, lambda: self._clear_batch(buf))
+        return buffered
+
+    def _frames_loop(self) -> asyncio.AbstractEventLoop | None:
+        """The loop processed frames reach: the running one, else the cached one."""
+        try:
+            return asyncio.get_running_loop()
+        except RuntimeError:
+            return self._event_loop
+
+    def _clear_batch(self, buf: BatchBuffer) -> None:
+        with self._state_lock:
+            if self._batch_audio_buffers.get(buf.session.id) is buf:
+                buf.clear()
 
     def stt_buffer_size(self, session: VoiceSession) -> int:
         """Return the current batch buffer size in bytes.
