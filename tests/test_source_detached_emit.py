@@ -24,7 +24,12 @@ async def test_detached_emit_never_waits_for_an_unavailable_permit(routed: bool)
             delivery=SourceDelivery("room", silent=True) if routed else None,
         )
         await asyncio.sleep(0)
+        waiting = [asyncio.create_task(source.emit_message(msg)) for _ in range(2)]
+        await asyncio.sleep(0)
+        assert all(not task.done() for task in waiting)
         await kit.detach_source("desktop")
+        queued = await asyncio.wait_for(asyncio.gather(*waiting), 1)
+        assert all(r.blocked and r.reason == "source_detached" for r in queued)
         result = await asyncio.wait_for(source.emit_message(msg), 1)
         assert result.blocked
         assert result.reason == "source_detached"

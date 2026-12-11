@@ -199,8 +199,10 @@ class SourceOpsMixin(HelpersMixin):
             return await self._deliver_from_source(channel_id, source, msg, delivery, announcer)
 
         # Create emit callback with optional backpressure control
-        if max_concurrent_emits is not None:
-            semaphore = asyncio.Semaphore(max_concurrent_emits)
+        semaphore = (
+            asyncio.Semaphore(max_concurrent_emits) if max_concurrent_emits is not None else None
+        )
+        if semaphore is not None:
 
             async def emit(msg: InboundMessage) -> InboundResult:
                 if announcer.removed:
@@ -216,7 +218,12 @@ class SourceOpsMixin(HelpersMixin):
         # and listens to the source from then on (RMK-2514).
         unwinding = self._unwinding_runs.get(id(source))
         self._sources[channel_id] = source
-        announcer = self._announce_connections(channel_id, source, listens=unwinding is None)
+        announcer = self._announce_connections(
+            channel_id,
+            source,
+            listens=unwinding is None,
+            on_remove=semaphore.release if semaphore is not None else None,
+        )
         restarts = _Restarts(restart_delay, max_restart_delay, max_restart_attempts)
         self._source_tasks[channel_id] = asyncio.create_task(
             self._run_source(
@@ -329,7 +336,12 @@ class SourceOpsMixin(HelpersMixin):
             announcer.attachment_told()
 
     def _announce_connections(
-        self, channel_id: str, source: SourceProvider, *, listens: bool = True
+        self,
+        channel_id: str,
+        source: SourceProvider,
+        *,
+        listens: bool = True,
+        on_remove: Callable[[], None] | None = None,
     ) -> _ConnectionAnnouncer:
         """The announcer of *source*, attached to *channel_id* by the
         current task: it emits ``source_connected`` and
@@ -340,7 +352,7 @@ class SourceOpsMixin(HelpersMixin):
         announced neither way; its end waits for its attachment all the
         same. Without *listens*, the source's run listens to it once it
         starts (:meth:`_after_its_last_run`)."""
-        announcer = _ConnectionAnnouncer(self, channel_id, source)
+        announcer = _ConnectionAnnouncer(self, channel_id, source, on_remove)
         self._source_announcers[channel_id] = announcer
         if listens and isinstance(source, BaseSourceProvider):
             source._watch_status(announcer)
@@ -351,7 +363,7 @@ class SourceOpsMixin(HelpersMixin):
         it was attached to since listens to it now; its announcer, which
         tells its end, and which the channel keeps until it did."""
         announcer = self._source_announcers[channel_id]
-        announcer.removed = True
+        announcer.retire()
         if isinstance(source, BaseSourceProvider) and source._status_listener is announcer:
             source._watch_status(None)
         return announcer
@@ -702,7 +714,14 @@ class _ConnectionAnnouncer:
     source on the bare interface tells no status: its runs' and its own
     ends wait for its attachment all the same."""
 
-    def __init__(self, kit: SourceOpsMixin, channel_id: str, source: SourceProvider) -> None:
+    def __init__(
+        self,
+        kit: SourceOpsMixin,
+        channel_id: str,
+        source: SourceProvider,
+        on_remove: Callable[[], None] | None,
+    ) -> None:
+        self._on_remove = on_remove
         self.kit = kit
         self._loop = asyncio.get_running_loop()
         self._attached: asyncio.Future[None] = self._loop.create_future()
@@ -762,6 +781,13 @@ class _ConnectionAnnouncer:
         self._telling.discard(end)
         if not self._ended.done():
             self._ended.set_result(None)
+
+    def retire(self) -> None:
+        self.removed = True
+        if self._on_remove is not None:
+            # Wake one emitter. Each refused waiter releases the permit for the next.
+            self._on_remove()
+            self._on_remove = None
 
     def end_to_follow(self) -> bool:
         """Whether a source attached to the channel now is announced after
