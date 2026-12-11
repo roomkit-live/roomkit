@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- A transport-reported interruption now honors the voice binding’s mute and write access, even during active playback.
+
 ## [0.121.0] — 2026-12-10
 
 ### Added

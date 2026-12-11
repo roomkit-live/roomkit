@@ -994,7 +994,7 @@ class TestBargeInIntegration:
         """Backend-detected barge-in triggers ON_BARGE_IN hook."""
         from roomkit.channels.voice import TTSPlaybackState
         from roomkit.models.channel import ChannelBinding
-        from roomkit.models.enums import ChannelType
+        from roomkit.models.enums import Access, ChannelType
         from roomkit.voice.base import VoiceCapability
         from roomkit.voice.events import BargeInEvent
 
@@ -1029,6 +1029,17 @@ class TestBargeInIntegration:
             text="Long response text",
             started_at=datetime.now(UTC) - timedelta(seconds=1),
         )
+
+        await kit.mute(room.id, "voice-1")
+        await backend.simulate_barge_in(session)
+        await _settled(channel)
+        assert not barge_in_events
+        await kit.unmute(room.id, "voice-1")
+        await kit.set_access(room.id, "voice-1", Access.READ_ONLY)
+        await backend.simulate_barge_in(session)
+        await _settled(channel)
+        assert not barge_in_events
+        await kit.set_access(room.id, "voice-1", Access.READ_WRITE)
 
         await backend.simulate_barge_in(session)
         await _settled(channel)

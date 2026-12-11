@@ -35,7 +35,6 @@ from roomkit.core.exceptions import KitClosedError
 from roomkit.core.task_utils import cancel_and_wait, spared_by_close
 from roomkit.models.channel import ChannelCapabilities
 from roomkit.models.enums import (
-    Access,
     ChannelCategory,
     ChannelDirection,
     ChannelMediaType,
@@ -688,10 +687,8 @@ class VoiceChannel(
         """
         with self._state_lock:
             binding_info = self._session_bindings.get(session.id)
-        if binding_info is not None:
-            binding = binding_info[1]
-            if binding.access in (Access.READ_ONLY, Access.NONE) or binding.muted:
-                return
+        if binding_info is not None and not binding_info[1].can_write:
+            return
 
         # Every session is counted, bound or not: the limit guards the pipeline.
         if self._over_frame_rate(session.id):
@@ -2703,7 +2700,9 @@ class VoiceChannel(
         if not binding_info or not self._framework:
             return
 
-        room_id, _ = binding_info
+        room_id, binding = binding_info
+        if not binding.can_write:
+            return
         if not playback:
             return
 
