@@ -7,10 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
-
-- A transport-reported interruption now honors the voice binding’s mute and write access, even during active playback.
-
 ## [0.121.0] — 2026-12-10
 
 ### Added
@@ -47,6 +43,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **A request said with the wake phrase reaches the provider whole through the inbound DSP pool, whatever the transport hands** (RFC §12.4, §12.12): with `AudioPipelineConfig(inbound_dsp_threads=...)`, a transport that hands bytes, as the WebSocket, SIP and FastRTC ones do, still had the pool's queue drop most of a replay. The queue now makes room for the audio the session's start retains instead of dropping it; only a pool slower than real time can still lose part of it, once live audio is more than 1.3 s behind.
 
 - Batch STT keeps the processed PCM sample rate, channel count and sample width. A flush or clear lets the next batch choose its own format. A change within a pending batch drops the incompatible frame with a warning. With `inbound_dsp_threads`, `clear_stt_buffer()` also discards the frames captured before it that the pool is still processing, where they reached the next batch; it returns the bytes buffered when called.
+
+- A transport-reported interruption now honors the voice binding’s mute and write access, even during active playback.
 
 ## [0.120.0] — 2026-12-09
 
