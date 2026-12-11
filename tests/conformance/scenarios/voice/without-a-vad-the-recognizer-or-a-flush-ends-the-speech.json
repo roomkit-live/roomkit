@@ -55,6 +55,12 @@
               {
                 "text": "goodbye"
               }
+            ],
+            "results": [
+              {
+                "text": "good",
+                "final": false
+              }
             ]
           }
         ]
