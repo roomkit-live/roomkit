@@ -48,6 +48,7 @@ from roomkit.orchestration.status_bus import StatusEntry
 from roomkit.realtime import EphemeralEvent, EphemeralEventType, InMemoryRealtime
 from roomkit.recorder.feed import RoomRecordingFeed
 from roomkit.recorder.mock import MockMediaRecorder
+from roomkit.sources import EmitCallback
 from roomkit.speaking import SpeakDecisionEvent, ThoughtEvent
 from roomkit.store.base import ConversationStore
 from roomkit.store.sqlite import SQLiteStore
@@ -342,6 +343,7 @@ class Harness:
         # transports capture from them (README, "Scripted capture sources").
         self.capture = CaptureSources(scenario.get("setup", {}).get("capture_sources", []))
         self.conferences: dict[str, ConferenceFixture] = {}
+        self.source_callbacks: dict[str, EmitCallback] = {}
         self.video_fixtures: dict[str, VideoFixture] = {}
         self.media_recorders: dict[str, MockMediaRecorder] = {}
         self.recording_feeds: dict[tuple[str, str], RoomRecordingFeed] = {}

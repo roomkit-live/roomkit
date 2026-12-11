@@ -183,16 +183,28 @@ class SourceOpsMixin(HelpersMixin):
 
         logger = logging.getLogger("roomkit.sources")
 
+        def detached() -> InboundResult:
+            outcome = (
+                DeliveryOutcome(status="blocked", reason="source_detached")
+                if delivery is not None
+                else None
+            )
+            return InboundResult(blocked=True, reason="source_detached", delivery_outcome=outcome)
+
         async def enter(msg: InboundMessage) -> InboundResult:
+            if announcer.removed:
+                return detached()
             if delivery is None:
                 return await self.process_inbound(msg)
-            return await self._deliver_from_source(channel_id, source, msg, delivery)
+            return await self._deliver_from_source(channel_id, source, msg, delivery, announcer)
 
         # Create emit callback with optional backpressure control
         if max_concurrent_emits is not None:
             semaphore = asyncio.Semaphore(max_concurrent_emits)
 
             async def emit(msg: InboundMessage) -> InboundResult:
+                if announcer.removed:
+                    return detached()
                 async with semaphore:
                     return await enter(msg)
         else:
@@ -231,12 +243,13 @@ class SourceOpsMixin(HelpersMixin):
         source: SourceProvider,
         message: InboundMessage,
         delivery: SourceDelivery | SourceDecision,
+        announcer: _ConnectionAnnouncer,
     ) -> InboundResult:
         """Deliver *message*, an event *source* emitted, as the integrator's
         *delivery* decides (RFC §6.5, A source that delivers): a reported
         event, its report's source the source's name, or nothing; answered as
         any emit is, the delivery's outcome in it."""
-        outcome = await self._source_outcome(channel_id, source, message, delivery)
+        outcome = await self._source_outcome(channel_id, source, message, delivery, announcer)
         sent = outcome.status in ("sent", "queued")
         return InboundResult(
             blocked=not sent,
@@ -250,6 +263,7 @@ class SourceOpsMixin(HelpersMixin):
         source: SourceProvider,
         message: InboundMessage,
         delivery: SourceDelivery | SourceDecision,
+        announcer: _ConnectionAnnouncer,
     ) -> DeliveryOutcome:
         """The outcome of delivering *message* as *delivery* decides. A
         decision that raises is announced ``source_decision_failed`` (RFC
@@ -274,6 +288,8 @@ class SourceOpsMixin(HelpersMixin):
             )
         if decided is None:
             return DeliveryOutcome(status="blocked", reason="not_delivered")
+        if announcer.removed:
+            return DeliveryOutcome(status="blocked", reason="source_detached")
         report = message.report or EventReport(source=source.name)
         return await self.deliver(
             decided.room_id,

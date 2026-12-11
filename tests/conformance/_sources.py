@@ -64,6 +64,7 @@ class ScriptedSource(BaseSourceProvider):
         return self._channel_id
 
     async def start(self, emit: EmitCallback) -> None:
+        self._harness.source_callbacks[self._channel_id] = emit
         self._harness.record_source(self._channel_id, "start")
         try:
             reaction = self._start.pick({})
@@ -182,12 +183,19 @@ async def _detach_source(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
     await kit.detach_source(spec["channel_id"])
 
 
+async def _source_emit(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Any:
+    emit = harness.source_callbacks[spec["channel_id"]]
+    return dump(await emit(read(lambda: InboundMessage.model_validate(spec["message"]))))
+
+
 SOURCE_CALLS = {
+    "source.emit": _source_emit,
     "source_health": _source_health,
     "attach_source": _attach_source,
     "detach_source": _detach_source,
 }
 SOURCE_ARGUMENTS = {
+    "source.emit": {"channel_id", "message"},
     "source_health": {"channel_id"},
     "attach_source": {"source"},
     "detach_source": {"channel_id"},
