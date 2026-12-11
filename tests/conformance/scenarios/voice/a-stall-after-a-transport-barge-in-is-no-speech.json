@@ -12,7 +12,7 @@
   ],
   "notes": "Continuous mode, CONFIRMED with min_speech_ms 300, the echo guard off, frames of 20 ms. The session's audio reaches the channel, then the transport reports speech over the reply. The loop stalls 400 ms: the second look falls due at 300 ms with no speech heard, and does not cut. The 400 ms said meanwhile then come at once, and once 300 ms of it is heard the reply is cut. The sustained speech is the audio the channel heard, never the time since the report.",
   "requires_features": [
-    "voice"
+    "voice_channel_transport_interruption"
   ],
   "setup": {
     "virtual_clock": true,

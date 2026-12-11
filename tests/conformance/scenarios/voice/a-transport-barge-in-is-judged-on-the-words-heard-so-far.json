@@ -9,7 +9,7 @@
     "RK-12.3.13-041"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_transport_interruption"
   ],
   "setup": {
     "rooms": [
