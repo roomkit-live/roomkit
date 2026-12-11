@@ -10,7 +10,7 @@
   ],
   "notes": "Each partial comes on its own frame; the reply plays on through the pending verdict, past which the second partial is judged.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

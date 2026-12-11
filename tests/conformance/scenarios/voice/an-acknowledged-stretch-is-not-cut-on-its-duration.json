@@ -9,7 +9,7 @@
     "RK-12.3.13-042"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

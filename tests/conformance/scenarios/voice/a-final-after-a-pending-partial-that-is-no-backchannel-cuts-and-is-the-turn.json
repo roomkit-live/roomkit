@@ -10,7 +10,7 @@
   ],
   "notes": "Only the branch where the final is no backchannel is shown, not a final that is one being discarded; \"past any minimum duration\" is not exercised (the speech is already past the default minimum).",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [
