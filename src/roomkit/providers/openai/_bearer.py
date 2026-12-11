@@ -3,9 +3,9 @@ host's source of renewable bearer tokens (``OpenAIConfig.token_source``).
 
 The SDK asks a callable ``api_key`` before each try of each request, retries
 included, and sends what it returns as the bearer token. ``BearerTokens`` is
-that callable: it asks the host's source, refuses what is no token before
-anything is sent, and keeps the tokens it handed out so a failure never
-repeats one.
+that callable: it asks the host's source, refuses what is no token, or no
+valid header value, before anything is sent, and keeps the tokens it handed
+out so a failure never repeats one.
 """
 
 from __future__ import annotations
@@ -37,6 +37,8 @@ header wins over it on every request."""
 
 _GAVE_NOTHING = "the token source gave no token"
 
+_NO_HEADER_VALUE = "the token source gave a token that is not a valid HTTP header value"
+
 
 class BearerTokens:
     """A host's token source as the SDK's ``api_key``: asked before each try.
@@ -44,8 +46,9 @@ class BearerTokens:
     A source that raises, or returns anything but a non-empty string, fails
     the request before it is sent, finally: a :class:`ProviderError` it raised
     keeps its words, any other failure reads as "the token source gave no
-    token". Each token handed out is kept (the latest few) for
-    :meth:`redacted`.
+    token". So does a token that is no valid header value (one read from a
+    file with its line break), its failure naming the fault, never the token.
+    Each token handed out is kept (the latest few) for :meth:`redacted`.
     """
 
     def __init__(self, source: Callable[[], Awaitable[str]], *, provider: str) -> None:
@@ -62,6 +65,9 @@ class BearerTokens:
             raise self._refusal(_GAVE_NOTHING) from exc
         if not isinstance(token, str) or not token:
             raise self._refusal(_GAVE_NOTHING)
+        fault = _header_fault(token)
+        if fault is not None:
+            raise self._refusal(f"{_NO_HEADER_VALUE}: {fault}")
         if token not in self._sent:
             self._sent.append(token)
         return token
@@ -84,9 +90,19 @@ class BearerTokens:
         return text
 
     def held_in(self, error: BaseException) -> bool:
-        """Whether *error*'s text repeats a token handed out."""
-        text = str(error)
-        return self.redacted(text) != text
+        """Whether *error*, or an exception its traceback shows (its causes,
+        its contexts, those of a group), repeats a token handed out."""
+        pending = [error]
+        seen: set[int] = set()
+        while pending:
+            current = pending.pop()
+            if id(current) in seen:
+                continue
+            seen.add(id(current))
+            if any(self.redacted(text) != text for text in _shown_of(current)):
+                return True
+            pending.extend(_linked(current))
+        return False
 
     def kept_out_of(self, error: ProviderError) -> bool:
         """Remove the tokens from *error*'s message, in place; whether there
@@ -98,6 +114,33 @@ class BearerTokens:
             return False
         error.args = (message, *error.args[1:])
         return True
+
+
+def _header_fault(token: str) -> str | None:
+    """What keeps *token* from being an HTTP header value, or ``None``: a
+    value is visible ASCII, with spaces only inside it (RFC 9110 §5.5)."""
+    if token != token.strip():
+        return "it starts or ends with whitespace"
+    if any(ord(char) < 0x20 or ord(char) == 0x7F for char in token):
+        return "it holds a control character"
+    if not token.isascii():
+        return "it holds a character outside visible ASCII"
+    return None
+
+
+def _shown_of(error: BaseException) -> list[str]:
+    """What a traceback or a log line shows of *error* itself."""
+    notes = getattr(error, "__notes__", None)
+    shown = [str(note) for note in notes] if isinstance(notes, list) else []
+    return [str(error), repr(error), *shown]
+
+
+def _linked(error: BaseException) -> list[BaseException]:
+    """The exceptions chained to *error*, and those it groups."""
+    linked = [link for link in (error.__cause__, error.__context__) if link is not None]
+    if isinstance(error, BaseExceptionGroup):
+        linked.extend(error.exceptions)
+    return linked
 
 
 def has_authorization(headers: Mapping[str, str] | None) -> bool:

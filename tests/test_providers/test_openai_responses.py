@@ -11,9 +11,10 @@ ended before its terminal event: no call runs.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import traceback
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from typing import Any
 from unittest.mock import AsyncMock
@@ -1096,6 +1097,115 @@ async def test_a_status_error_echoing_the_token_is_kept_out_of_the_failure_and_i
     assert raised.value.__cause__ is None
     assert token not in _shown(listed.value)
     assert listed.value.status_code == 401
+
+
+class _Dialled(httpx2.AsyncBaseTransport):
+    """The real network transport, keeping each request handed to it."""
+
+    def __init__(self) -> None:
+        self.requests: list[httpx2.Request] = []
+        self._real = httpx2.AsyncHTTPTransport()
+
+    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
+        self.requests.append(request)
+        return await self._real.handle_async_request(request)
+
+    async def aclose(self) -> None:
+        await self._real.aclose()
+
+
+@pytest.fixture
+async def loopback() -> AsyncIterator[str]:
+    """The base URL of a local server on the real network stack, which hangs
+    up on whoever connects."""
+
+    async def hang_up(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        writer.close()
+
+    server = await asyncio.start_server(hang_up, "127.0.0.1", 0)
+    port = server.sockets[0].getsockname()[1]
+    yield f"http://127.0.0.1:{port}/v1"
+    server.close()
+    await server.wait_closed()
+
+
+def _sourcing(
+    token: str, api: str, transport: httpx2.AsyncBaseTransport, base_url: str = PEER
+) -> OpenAIAIProvider:
+    """A provider on *api* whose token source always gives *token*."""
+
+    async def source() -> str:
+        return token
+
+    config = OpenAIConfig(
+        model="fake-model", base_url=base_url, api=api, max_retries=0, token_source=source
+    )
+    return OpenAIAIProvider(config, transport=transport)
+
+
+async def _raised(call: Awaitable[Any]) -> BaseException:
+    """The exception *call* fails with."""
+    try:
+        await call
+    except Exception as exc:
+        return exc
+    raise AssertionError("the call did not fail")
+
+
+SECRET = "tok-not-a-header-0123456789"
+
+
+@pytest.mark.parametrize("api", ["responses", "chat_completions"])
+@pytest.mark.parametrize(
+    ("token", "fault"),
+    [
+        (f"{SECRET}\n", "it starts or ends with whitespace"),
+        (f"{SECRET}\r\nX-Injected: 1", "it holds a control character"),
+        (f" {SECRET}", "it starts or ends with whitespace"),
+        (f"{SECRET}\tx", "it holds a control character"),
+        (f"{SECRET}-é", "it holds a character outside visible ASCII"),
+    ],
+    ids=["newline", "header-injection", "leading-space", "tab", "non-ascii"],
+)
+async def test_a_token_that_is_no_header_value_is_refused_before_any_request(
+    api: str, token: str, fault: str, loopback: str
+) -> None:
+    transport = _Dialled()
+    provider = _sourcing(token, api, transport, base_url=loopback)
+    whole = await _raised(provider.generate(_asked()))
+    _, streamed = await _drained(provider, _asked())
+    listed = await _raised(provider.list_models())
+    await provider.close()
+
+    assert transport.requests == []
+    for error in (whole, streamed, listed):
+        assert isinstance(error, ProviderError)
+        assert error.before_request and not error.retryable
+        assert str(error).endswith(f"a token that is not a valid HTTP header value: {fault}")
+        assert SECRET not in _shown(error)
+
+
+@pytest.mark.parametrize("api", ["responses", "chat_completions"])
+async def test_a_transport_failure_repeating_the_token_is_raised_without_its_chain(
+    api: str,
+) -> None:
+    token = "tok-repeated-0123456789"
+
+    def refuse(request: httpx2.Request) -> httpx2.Response:
+        # A transport whose failure repeats the request's header, as h11's does.
+        value = request.headers["authorization"].encode()
+        raise httpx2.LocalProtocolError(f"Illegal header value {value!r}")
+
+    provider = _sourcing(token, api, httpx2.MockTransport(refuse))
+    whole = await _raised(provider.generate(_asked()))
+    _, streamed = await _drained(provider, _asked())
+    listed = await _raised(provider.list_models())
+    await provider.close()
+
+    for error in (whole, streamed, listed):
+        assert isinstance(error, ProviderError) and error.retryable
+        assert error.__cause__ is None
+        assert token not in _shown(error)
 
 
 def test_a_config_needs_a_key_or_a_source_and_never_shows_the_source() -> None:

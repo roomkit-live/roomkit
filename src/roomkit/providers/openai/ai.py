@@ -287,8 +287,8 @@ class OpenAIAIProvider(AIProvider):
         except Exception as exc:
             if self._bearer is None:
                 raise
-            # A token the endpoint echoed goes no further than here: the
-            # failure as a provider error, without it.
+            # A token the failure or an exception chained to it repeats goes
+            # no further than here: the failure as a provider error, unchained.
             error = self._wrap_error(exc)
             if not (self._bearer.kept_out_of(error) or self._bearer.held_in(exc)):
                 raise
@@ -842,9 +842,11 @@ class OpenAIAIProvider(AIProvider):
     def _raise_failure(self, exc: Exception) -> NoReturn:
         """Raise the provider error *exc* reads as (:meth:`_wrap_error`), from
         it. With a token source, a token the failure repeats is replaced by
-        ``[***]``, and the SDK's exception that held it is not chained."""
+        ``[***]``; when the failure or any exception chained to *exc* repeats
+        one, the SDK's exception is not chained."""
         error = self._wrap_error(exc)
-        if self._bearer is not None and self._bearer.kept_out_of(error):
+        bearer = self._bearer
+        if bearer is not None and (bearer.kept_out_of(error) or bearer.held_in(exc)):
             raise error from None
         raise error from exc
 
