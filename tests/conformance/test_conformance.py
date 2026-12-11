@@ -53,6 +53,7 @@ PROVIDED_FEATURES = {
     "voice_pipeline_vad_config",
     "voice_channel_speech_start",
     "voice_channel_vad_hooks",
+    "voice_channel_turn_detection",
     "voice_channel_batch_stt",
     "voice_channel_caller_interruption",
     "voice_channel_transport_interruption",
