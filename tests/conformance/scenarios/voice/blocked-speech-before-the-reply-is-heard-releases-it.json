@@ -52,7 +52,8 @@
           {
             "gate": "judging",
             "result": {
-              "action": "block"
+              "action": "block",
+              "reason": "Filler speech"
             }
           }
         ]
@@ -156,7 +157,7 @@
           ],
           "audio": {
             "alice": [
-              "$any"
+              "bW9jay1hdWRpby1Zb3VyAG1vY2stYXVkaW8tdGFibGVtb2NrLWF1ZGlvLWJ5AG1vY2stYXVkaW8tdGhlbW9jay1hdWRpby13aW5kb3cAbW9jay1hdWRpby1pcwBtb2NrLWF1ZGlvLXJlYWR5bW9jay1hdWRpby1ub3cuAA=="
             ]
           }
         }

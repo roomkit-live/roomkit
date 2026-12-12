@@ -143,7 +143,26 @@
         "result": {
           "audio": {
             "alice": [
-              "$any"
+              "bW9jay1hdWRpby1BbW9jay1hdWRpby10YWJsZW1vY2stYXVkaW8tZm9ybW9jay1hdWRpby10d28sAG1vY2stYXVkaW8tbm90ZWQuAA=="
+            ]
+          },
+          "chunks": {
+            "alice": [
+              {
+                "data": "bW9jay1hdWRpby1B"
+              },
+              {
+                "data": "bW9jay1hdWRpby10YWJsZQ=="
+              },
+              {
+                "data": "bW9jay1hdWRpby1mb3I="
+              },
+              {
+                "data": "bW9jay1hdWRpby10d28sAA=="
+              },
+              {
+                "data": "bW9jay1hdWRpby1ub3RlZC4A"
+              }
             ]
           }
         }
