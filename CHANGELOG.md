@@ -19,6 +19,16 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - `LocalAudioBackend(audio_focus=...)` requests it under each session's id before capture starts, Voice Channel and realtime alike, and abandons it at disconnect, on a failed opening and at close. Without one nothing is lowered.
   - `DuckingProvider` (`lower(level_db, fade_ms)`, `restore(fade_ms)`, `close()`) is implemented per platform; `MockDuckingProvider` records its calls.
 
+- GPT-6.3 Astra (`gpt-6.3-astra`) in the model catalog, with its context window and pricing. A turn with reasoning off is sent `low`; a turn with tools is sent no effort.
+
+### Deprecated
+
+- `gpt-image-2` is flagged deprecated in the image model catalog: OpenAI shuts it down on 2027-02-10, and GPT Image 2.6 replaces it.
+
+### Removed
+
+- `gpt-5`, `gpt-5-mini`, `gpt-5-nano`, `o3` and `o3-pro` from the model catalog: OpenAI shut them down on 2026-12-11. `gpt-image-1` (shut down 2026-10-23), `gpt-image-1-mini`, `gpt-image-1.5` and `chatgpt-image-latest` (2026-12-01) from the image model catalog.
+
 ### Fixed
 
 - A voice turn that is still being evaluated when resumed speech ends counts that silence toward the incomplete turn wait (RFC §12.3.12).

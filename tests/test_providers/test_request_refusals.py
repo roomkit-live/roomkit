@@ -69,7 +69,7 @@ class TestOpenAIModelsChatRefuses:
 
         provider._client.chat.completions.create.assert_awaited_once()
 
-    @pytest.mark.parametrize("model", ["gpt-5.5-pro", "gpt-5.4-pro", "o3-pro"])
+    @pytest.mark.parametrize("model", ["gpt-5.5-pro", "gpt-5.4-pro"])
     async def test_a_responses_only_model_fails_before_the_request(self, model: str) -> None:
         provider = _openai(model)
 

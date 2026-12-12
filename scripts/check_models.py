@@ -290,9 +290,6 @@ DELIBERATE: dict[str, str] = {
     # ids, so absence from the mirror says nothing (docs.x.ai models page,
     # 2026-08-21).
     "grok-imagine-image": "hosted by xAI; the images mirror routes only its siblings",
-    # OpenAI sells it (SDK ImageModel literal, 2026-08-21); the images mirror
-    # routes the rest of the gpt-image lineup but not this id.
-    "gpt-image-1.5": "hosted by OpenAI; the images mirror does not route it",
     # xAI's dated variant ids; the mirror republishes only the undated forms.
     "grok-4.20-0309-reasoning": "mirror carries the undated grok-4.20 alias instead",
     "grok-4.20-0309-non-reasoning": "mirror carries the undated grok-4.20 alias instead",

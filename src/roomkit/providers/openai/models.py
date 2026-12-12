@@ -7,7 +7,7 @@ for that; it queries the account's ``/v1/models``.
 
 Sourced from the OpenAI models and deprecations docs
 (developers.openai.com/api/docs/models, .../deprecations), verified 2026-08-05;
-the deprecations page re-read 2026-11-18.
+the deprecations page re-read 2026-12-11.
 
 Scope is the chat/responses-capable text + multimodal models; embeddings,
 audio (whisper/tts), and image-generation models are intentionally omitted.
@@ -51,12 +51,10 @@ _CTX_1M = 1_050_000
 # read by ``roomkit.providers.ai.reasoning.reasoning_floor``): ``none`` where
 # the model takes it, else its lowest level. Checked on the wire 2026-10-04:
 # GPT-5.1 and later take ``none``, save GPT-6 Astra, GPT-6.1 Sol and GPT-6.2
-# (below); GPT-5 and its mini and nano answer 400 to it and take ``minimal``;
-# o3 takes neither and starts at ``low``, with function tools as without. An
-# entry without the tag is sent nothing.
+# (below). GPT-5 and its mini and nano, which took ``minimal``, and o3, which
+# started at ``low``, shut down on 2026-12-11. An entry without the tag is sent
+# nothing.
 _TOOLS_REASONING_EFFORT_OFF = ["tools_reasoning_effort", "reasoning_floor_none"]
-_TOOLS_REASONING_EFFORT_MINIMAL = ["tools_reasoning_effort", "reasoning_floor_minimal"]
-_TOOLS_REASONING_EFFORT_LOW = ["tools_reasoning_effort", "reasoning_floor_low"]
 _TOOLS_REASONING_NONE = ["tools_reasoning_none", "reasoning_floor_none"]
 # What Chat Completions refuses a model (RFC §6.7), read by
 # ``OpenAIAIProvider._check_model_serves`` before a Chat Completions request;
@@ -74,6 +72,14 @@ _TOOLS_REASONING_NONE = ["tools_reasoning_none", "reasoning_floor_none"]
 # Sol "does not support ``none`` or ``minimal``", and GPT-6.2 Astra and Sol
 # "reject requests that set" it; their model pages list ``low`` to ``max``.
 _CHAT_TOOLS_REFUSED_LOW = ["chat_tools_refused", "reasoning_floor_low"]
+# GPT-6.3 Astra, read from OpenAI's pages on 2026-12-11, not checked on the
+# wire: its effort runs from ``low`` to ``max`` (its model page and the
+# reasoning guide), so a turn that switches reasoning off is sent ``low``. Its
+# model page lists function calling on Chat Completions and "Using GPT-6.3"
+# does not send tools to the Responses API, so it is not ``chat_tools_refused``;
+# what it takes of an effort on a tool turn is not checked, so it carries no
+# ``tools_reasoning_*`` tag and such a turn is sent none.
+_REASONING_FLOOR_LOW = ["reasoning_floor_low"]
 _RESPONSES_ONLY = ["responses_only"]
 _VERIFIED = date(2026, 8, 5)
 
@@ -95,7 +101,28 @@ _VERIFIED = date(2026, 8, 5)
 # page: 1.05M context, 128K output, text and image in, same long-context rule:
 # https://developers.openai.com/api/docs/models/gpt-6.2-astra
 # https://developers.openai.com/api/docs/models/gpt-6.2-sol
+# GPT-6.3 Astra added 2026-12-11 from its model page and the pricing page:
+# 1.05M context, 128K output, text, image and audio in, GPT-6.2 Astra's prices
+# and the same long-context rule. The pricing page lists no other GPT-6.3 id:
+# https://developers.openai.com/api/docs/models/gpt-6.3-astra
 MODELS: list[ModelInfo] = [
+    ModelInfo(
+        id="gpt-6.3-astra",
+        display_name="GPT-6.3 Astra",
+        capabilities=_REASONING_FLOOR_LOW,
+        context_window=_CTX_1M,
+        supports_vision=True,
+        pricing=ModelPricing(
+            input_per_million=8.0,
+            output_per_million=40.0,
+            cache_read_per_million=0.4,
+            cache_write_per_million=10.0,
+            long_context_threshold_tokens=272_000,
+            long_context_input_multiplier=2.0,
+            long_context_output_multiplier=1.5,
+            verified=date(2026, 12, 11),
+        ),
+    ),
     ModelInfo(
         id="gpt-6.2-astra",
         display_name="GPT-6.2 Astra",
@@ -327,7 +354,9 @@ MODELS: list[ModelInfo] = [
     ),
     # --- Deprecated: OpenAI has announced a shutdown date -----------------
     # gpt-5.4-nano and gpt-5.1 on 2027-04-01, gpt-4.1, gpt-4.1-mini and gpt-4o
-    # on 2027-01-14 (deprecations page, 2026-11-18).
+    # on 2027-01-14 (deprecations page, 2026-11-18). gpt-5, gpt-5-mini,
+    # gpt-5-nano, o3 and o3-pro shut down on 2026-12-11 and are removed
+    # (deprecations page and their model pages, 2026-12-11).
     ModelInfo(
         id="gpt-5.4-nano",
         display_name="GPT-5.4 nano",
@@ -396,48 +425,6 @@ MODELS: list[ModelInfo] = [
         ),
     ),
     ModelInfo(
-        id="gpt-5",
-        display_name="GPT-5",
-        capabilities=_TOOLS_REASONING_EFFORT_MINIMAL,
-        context_window=400_000,
-        supports_vision=True,
-        deprecated=True,
-        pricing=ModelPricing(
-            input_per_million=1.25,
-            output_per_million=10.0,
-            cache_read_per_million=0.125,
-            verified=_VERIFIED,
-        ),
-    ),
-    ModelInfo(
-        id="gpt-5-mini",
-        display_name="GPT-5 mini",
-        capabilities=_TOOLS_REASONING_EFFORT_MINIMAL,
-        context_window=400_000,
-        supports_vision=True,
-        deprecated=True,
-        pricing=ModelPricing(
-            input_per_million=0.25,
-            output_per_million=2.0,
-            cache_read_per_million=0.025,
-            verified=_VERIFIED,
-        ),
-    ),
-    ModelInfo(
-        id="gpt-5-nano",
-        display_name="GPT-5 nano",
-        capabilities=_TOOLS_REASONING_EFFORT_MINIMAL,
-        context_window=400_000,
-        supports_vision=True,
-        deprecated=True,
-        pricing=ModelPricing(
-            input_per_million=0.05,
-            output_per_million=0.4,
-            cache_read_per_million=0.005,
-            verified=_VERIFIED,
-        ),
-    ),
-    ModelInfo(
         id="gpt-5.2",
         display_name="GPT-5.2",
         capabilities=_TOOLS_REASONING_EFFORT_OFF,
@@ -448,33 +435,6 @@ MODELS: list[ModelInfo] = [
             input_per_million=1.75,
             output_per_million=14.0,
             cache_read_per_million=0.175,
-            verified=_VERIFIED,
-        ),
-    ),
-    ModelInfo(
-        id="o3",
-        display_name="o3",
-        capabilities=_TOOLS_REASONING_EFFORT_LOW,
-        context_window=200_000,
-        supports_vision=True,
-        deprecated=True,
-        pricing=ModelPricing(
-            input_per_million=2.0,
-            output_per_million=8.0,
-            cache_read_per_million=0.5,
-            verified=_VERIFIED,
-        ),
-    ),
-    ModelInfo(
-        id="o3-pro",
-        display_name="o3-pro",
-        capabilities=_RESPONSES_ONLY,
-        context_window=200_000,
-        supports_vision=True,
-        deprecated=True,
-        pricing=ModelPricing(
-            input_per_million=20.0,
-            output_per_million=80.0,
             verified=_VERIFIED,
         ),
     ),

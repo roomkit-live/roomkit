@@ -12,6 +12,11 @@ developers.openai.com/api/docs/models but neither had reached the SDK's
 GPT Image 2.6 pair's, read 2026-11-08; their SVG and GIF outputs and their
 ``complexity`` request field are not offered here yet.
 
+OpenAI's deprecations page, read 2026-12-11: ``gpt-image-1`` shut down on
+2026-10-23 and ``gpt-image-1-mini``, ``gpt-image-1.5`` and
+``chatgpt-image-latest`` on 2026-12-01, so they are removed; ``gpt-image-2``
+shuts down on 2027-02-10 (GPT Image 2.6 replaces it) and is flagged deprecated.
+
 Scope is the GPT image models on ``/v1/images``. ``dall-e-2`` and ``dall-e-3``
 are omitted: they are billed a flat amount per image rather than per token, so
 the rates here could not describe them without inventing a unit. Dated
@@ -139,6 +144,7 @@ MODELS: list[ModelInfo] = [
         aliases=["gpt-image-2-2026-04-21"],
         display_name="GPT Image 2",
         supports_vision=True,
+        deprecated=True,
         capabilities=_CAPS,
         pricing=ModelPricing(
             input_per_million=5.0,
@@ -146,68 +152,6 @@ MODELS: list[ModelInfo] = [
             cache_read_per_million=1.25,
             image_input_per_million=8.0,
             image_output_per_million=30.0,
-            verified=_VERIFIED,
-        ),
-    ),
-    ImageModelInfo(
-        id="gpt-image-1.5",
-        image=_STANDARD,
-        display_name="GPT Image 1.5",
-        supports_vision=True,
-        capabilities=_CAPS,
-        pricing=ModelPricing(
-            input_per_million=5.0,
-            output_per_million=10.0,
-            cache_read_per_million=1.25,
-            image_input_per_million=8.0,
-            image_output_per_million=32.0,
-            verified=_VERIFIED,
-        ),
-    ),
-    ImageModelInfo(
-        id="chatgpt-image-latest",
-        image=_STANDARD,
-        display_name="ChatGPT Image (latest)",
-        supports_vision=True,
-        capabilities=_CAPS,
-        pricing=ModelPricing(
-            input_per_million=5.0,
-            output_per_million=10.0,
-            cache_read_per_million=1.25,
-            image_input_per_million=8.0,
-            image_output_per_million=32.0,
-            verified=_VERIFIED,
-        ),
-    ),
-    ImageModelInfo(
-        id="gpt-image-1",
-        image=_STANDARD,
-        display_name="GPT Image 1",
-        supports_vision=True,
-        capabilities=_CAPS,
-        pricing=ModelPricing(
-            input_per_million=5.0,
-            output_per_million=0.0,
-            cache_read_per_million=1.25,
-            image_input_per_million=10.0,
-            image_output_per_million=40.0,
-            verified=_VERIFIED,
-        ),
-    ),
-    ImageModelInfo(
-        id="gpt-image-1-mini",
-        image=_STANDARD.model_copy(
-            update={"options": [o for o in _STANDARD.options if o != "input_fidelity"]}
-        ),
-        display_name="GPT Image 1 mini",
-        supports_vision=True,
-        capabilities=_CAPS,
-        pricing=ModelPricing(
-            input_per_million=2.0,
-            output_per_million=0.0,
-            cache_read_per_million=0.2,
-            image_input_per_million=2.5,
-            image_output_per_million=8.0,
             verified=_VERIFIED,
         ),
     ),

@@ -188,7 +188,7 @@ class TestOnOpenAIsOwnEndpoint:
         flag = {_FLAG: stated}
 
         with caplog.at_level(logging.WARNING):
-            before_5_4 = _sent(self._official("gpt-5-mini", reasoning_effort="low", **flag), tools)
+            before_5_4 = _sent(self._official("gpt-5.1", reasoning_effort="low", **flag), tools)
             unset = _sent(self._official("gpt-6-luna", **flag), tools)
             from_5_4 = _sent(self._official("gpt-6-luna", reasoning_effort="low", **flag), tools)
 

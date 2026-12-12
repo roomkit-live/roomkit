@@ -135,8 +135,8 @@ async def test_legacy_geometry_and_gemini_batch_remain_supported() -> None:
     assert len(await provider.generate("a fox", n=11, size="1024x1024")) == 11
 
 
-async def test_mini_refuses_fidelity_before_started() -> None:
-    provider = openai(model="gpt-image-1-mini")
+async def test_a_model_without_fidelity_refuses_it_before_started() -> None:
+    provider = openai(model="gpt-image-2.6-sunburst")
     callback = AsyncMock()
     with pytest.raises(ValueError, match="input_fidelity"):
         await provider.generate_with_options(

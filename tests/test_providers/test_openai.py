@@ -1700,7 +1700,7 @@ class TestOpenAIToolTurnReasoning:
             provider._apply_sampling_kwargs(kwargs, context)
             return kwargs.get("reasoning_effort")
 
-    @pytest.mark.parametrize("model", ["gpt-5-mini", "gpt-5.1", "o3"])
+    @pytest.mark.parametrize("model", ["gpt-5.1", "gpt-5.2"])
     def test_a_model_before_gpt_5_4_takes_the_effort_with_tools(self, model: str) -> None:
         tools = _context(tools=[self._TOOL])
 
@@ -1708,9 +1708,9 @@ class TestOpenAIToolTurnReasoning:
         assert self._sent(tools, model=model) is None
 
     def test_the_turn_effort_outranks_the_config_on_a_tool_turn(self) -> None:
-        context = _context(tools=[self._TOOL], reasoning_effort="minimal")
+        context = _context(tools=[self._TOOL], reasoning_effort="low")
 
-        assert self._sent(context, model="gpt-5-mini", reasoning_effort="high") == "minimal"
+        assert self._sent(context, model="gpt-5.1", reasoning_effort="high") == "low"
 
     @pytest.mark.parametrize("model", ["gpt-5.4-mini", "gpt-5.5", "gpt-6-sol"])
     def test_from_gpt_5_4_a_tool_turn_sends_none(self, model: str) -> None:
@@ -1738,7 +1738,7 @@ class TestOpenAIToolTurnReasoning:
         tools = _context(tools=[self._TOOL])
 
         sent = self._sent(
-            tools, model="gpt-5-mini", base_url="http://localhost:8000/v1", reasoning_effort="low"
+            tools, model="gpt-5.1", base_url="http://localhost:8000/v1", reasoning_effort="low"
         )
 
         assert sent is None

@@ -650,7 +650,7 @@ async def test_inconsistent_item_streams_never_run_tools(prefix: list[dict[str, 
 
 async def test_a_tool_name_openai_refuses_is_refused_on_the_responses_api_too() -> None:
     peer = Peer([])
-    provider = _provider(peer, base_url=None, model="gpt-5")
+    provider = _provider(peer, base_url=None, model="gpt-5.1")
     tool = AITool(name="files.read", description="Read a file")
     _, error = await _drained(provider, _asked(tools=[tool]))
     await provider.close()
@@ -839,10 +839,10 @@ async def test_a_reasoning_item_reads_as_thinking_streamed_once() -> None:
 @pytest.mark.parametrize(
     ("model", "configured", "turn", "tools", "sent"),
     [
-        ("gpt-5", "none", None, False, "minimal"),
+        ("gpt-6.3-astra", "none", None, False, "low"),
         ("gpt-6-luna", "high", None, True, "high"),
-        ("gpt-5-mini", "high", "low", True, "low"),
-        ("gpt-5", None, None, False, None),
+        ("gpt-5.1", "high", "low", True, "low"),
+        ("gpt-5.1", None, None, False, None),
     ],
 )
 async def test_the_effort_floor_applies_and_the_tool_turn_locks_do_not(

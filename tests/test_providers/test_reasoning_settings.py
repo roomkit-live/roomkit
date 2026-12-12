@@ -93,7 +93,7 @@ def _with(cls: type, config: type, **fields: Any) -> Callable[[str], Any]:
 
 # Each provider built with a configured effort, and how to read the effort it sends.
 _EFFORT: dict[str, Effort] = {
-    "openai": (_with(OpenAIAIProvider, OpenAIConfig, model="gpt-5-mini"), _top_level),
+    "openai": (_with(OpenAIAIProvider, OpenAIConfig, model="gpt-5.1"), _top_level),
     "openrouter": (_with(OpenRouterAIProvider, OpenRouterConfig, model="m"), _openrouter),
     "xai": (_with(XAIAIProvider, XAIConfig), _top_level),
     "cerebras": (_with(CerebrasAIProvider, CerebrasConfig, model="m"), _top_level),
@@ -589,9 +589,6 @@ def test_anthropic_sends_no_effort_outside_its_scale() -> None:
 _FLOORS = [
     (OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-5.1"), "none"),
     (OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-5.2"), "none"),
-    (OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-5"), "minimal"),
-    (OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-5-nano"), "minimal"),
-    (OpenAIAIProvider, OpenAIConfig(api_key="k", model="o3"), "low"),
     (CerebrasAIProvider, CerebrasConfig(api_key="k", model="gpt-oss-120b"), "low"),
     (CerebrasAIProvider, CerebrasConfig(api_key="k", model="qwen-3.8-27b"), "none"),
     (MetaAIProvider, MetaConfig(api_key="k"), "minimal"),
