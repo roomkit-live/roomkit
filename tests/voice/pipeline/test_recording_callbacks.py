@@ -300,7 +300,8 @@ def test_reset_reports_the_final_wav_once_and_a_new_recording_survives() -> None
         assert len({r.id for _, r in stopped}) == 2
         for index, (_, result) in enumerate(stopped, 1):
             (url,) = result.urls
-            assert Path(url).parent == Path(directory)
+            # Resolved: macOS gives /var/folders, its link to /private/var.
+            assert Path(url).parent.resolve() == Path(directory).resolve()
             with wave.open(url, "rb") as wav:
                 assert wav.getnframes() == 1600 * index
 

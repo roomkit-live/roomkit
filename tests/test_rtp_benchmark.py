@@ -202,7 +202,8 @@ def test_table_reports_cost_per_packet() -> None:
 def test_generator_cpus_skip_the_server_core_and_its_sibling(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setattr(cli.os, "sched_getaffinity", lambda _pid: set(range(8)))
+    # Linux only: macOS and Windows have no sched_getaffinity to replace.
+    monkeypatch.setattr(cli.os, "sched_getaffinity", lambda _pid: set(range(8)), raising=False)
     monkeypatch.setattr(cli, "_siblings", lambda cpu: {cpu, cpu ^ 1})
     assert cli.default_gen_cpus([2]) == [0, 1, 4, 5, 6, 7]
 

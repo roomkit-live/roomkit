@@ -6,9 +6,9 @@ The TTS and STT providers build their client on first use, which
 ``_get_client()`` (``_http_client()`` for STT) stands in for. The others build
 one for a call: Rime's ``list_voices()``, the SSE source's ``start()`` for each
 connection, the avatar's ``start()`` beside the one it keeps. Those calls go to
-a loopback port bound and not listening, so no request leaves the machine:
-Rime's listing and the source's start fail on the refused connection, the
-avatar's start logs it and starts all the same, then stops.
+a loopback port nothing listens on, so no request leaves the machine: Rime's
+listing and the source's start fail on the refused connection, the avatar's
+start logs it and starts all the same, then stops.
 
 Each entry builds the object and opens its client; ``close()`` closes it.
 """
@@ -16,6 +16,7 @@ Each entry builds the object and opens its client; ``close()`` closes it.
 from __future__ import annotations
 
 import socket
+import sys
 from collections.abc import Awaitable, Callable, Iterator
 from contextlib import contextmanager
 from types import SimpleNamespace
@@ -39,11 +40,20 @@ from roomkit.voice.tts.voxtral import VoxtralTTSConfig, VoxtralTTSProvider
 
 @contextmanager
 def refusing_url() -> Iterator[str]:
-    """A loopback URL whose port is bound and not listening: a connection to
-    it is refused, and no other socket takes the port meanwhile."""
+    """A loopback URL whose port nothing listens on: a connection to it is
+    refused at once.
+
+    Linux refuses a port that is bound and not listening, which keeps any other
+    socket off it meanwhile. macOS lets a connection to such a port wait out its
+    timeout instead, so there the port is released before use: it is refused as
+    long as no other socket takes that ephemeral port during the test."""
     with socket.socket() as bound:
         bound.bind(("127.0.0.1", 0))
-        yield f"http://127.0.0.1:{bound.getsockname()[1]}"
+        url = f"http://127.0.0.1:{bound.getsockname()[1]}"
+        if sys.platform == "linux":
+            yield url
+            return
+    yield url
 
 
 async def _first_use(provider: Any, opens: str = "_get_client") -> Any:

@@ -33,6 +33,16 @@ from roomkit.models.event import (
 from roomkit.providers.whatsapp.personal import WhatsAppPersonalProvider, _build_jid_str
 from roomkit.sources.base import SourceStatus
 
+try:  # neonize loads libmagic, a system library, as it is imported
+    import magic  # noqa: F401
+except ImportError as _missing:
+    _NO_LIBMAGIC: str | None = str(_missing)
+else:
+    _NO_LIBMAGIC = None
+needs_libmagic = pytest.mark.skipif(
+    _NO_LIBMAGIC is not None, reason=f"neonize cannot load: {_NO_LIBMAGIC}"
+)
+
 # =============================================================================
 # Helpers
 # =============================================================================
@@ -351,6 +361,7 @@ class TestWhatsAppPersonalProvider:
             "https://example.com/video.mp4",
         )
 
+    @needs_libmagic
     async def test_send_location_content(self, _mock_jid: MagicMock) -> None:
         source = _make_source()
         provider = WhatsAppPersonalProvider(source)
@@ -732,6 +743,7 @@ class TestWhatsAppPersonalChanges:
     """An edit or a delete of a message the account sent, by the id
     WhatsApp gave it (RFC §6.6, Appendix A.4)."""
 
+    @needs_libmagic
     async def test_a_message_is_edited_then_revoked_by_its_whatsapp_id_through_the_kit(
         self, _mock_jid: MagicMock
     ) -> None:

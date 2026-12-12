@@ -162,6 +162,7 @@ def test_direct_reference_read_uses_utf8_with_universal_newlines(
 
 
 @pytest.mark.skipif(os.name != "posix", reason="POSIX filenames can contain arbitrary bytes")
+@pytest.mark.skipif(sys.platform == "darwin", reason="APFS refuses a file name not in UTF-8")
 def test_lists_preserve_non_utf8_filenames_and_python_sort_order(tmp_path: Path) -> None:
     skill = _skill(tmp_path)
     names = [b"\xff", b"a", "😀".encode(), "\ue000".encode()]

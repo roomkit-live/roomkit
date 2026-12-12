@@ -13,6 +13,16 @@ from roomkit.models.delivery import InboundResult
 from roomkit.models.event import AudioContent, LocationContent, MediaContent
 from roomkit.sources.base import SourceStatus
 
+try:  # neonize loads libmagic, a system library, as it is imported
+    import magic  # noqa: F401
+except ImportError as _missing:
+    _NO_LIBMAGIC: str | None = str(_missing)
+else:
+    _NO_LIBMAGIC = None
+needs_libmagic = pytest.mark.skipif(
+    _NO_LIBMAGIC is not None, reason=f"neonize cannot load: {_NO_LIBMAGIC}"
+)
+
 # =============================================================================
 # Helpers
 # =============================================================================
@@ -502,6 +512,7 @@ class TestReceiveLoop:
         finally:
             nz_module.HAS_NEONIZE = original
 
+    @needs_libmagic
     async def test_messages_emitted_via_emit(self) -> None:
         from roomkit.sources.neonize import WhatsAppPersonalSourceProvider
 
