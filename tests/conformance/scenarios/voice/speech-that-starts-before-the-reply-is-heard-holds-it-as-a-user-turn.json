@@ -10,7 +10,7 @@
   ],
   "notes": "The reply's synthesis holds at a gate until the second speech has started; the transport is read while that speech lasts. The speech is shorter than its 60 s minimum, so the held reply is not superseded (RK-12.3.12-018 is). Speech over audible audio keeping its echo guard is not shown.",
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "channels": [
@@ -61,10 +61,26 @@
         "name": "heard",
         "trigger": "on_transcription",
         "execution": "async"
+      },
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "For two, noted."
+            },
+            "gate": "published"
+          }
+        ]
       }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -149,6 +165,9 @@
     },
     {
       "idle": true
+    },
+    {
+      "wait_for": "published"
     },
     {
       "call": "voice.settle",

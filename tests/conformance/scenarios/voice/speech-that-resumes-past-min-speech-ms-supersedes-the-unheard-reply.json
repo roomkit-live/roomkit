@@ -10,7 +10,7 @@
   ],
   "notes": "min_speech_ms 0: any routed speech supersedes. The reply's synthesis holds at a gate, so none of it was heard.",
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "channels": [
@@ -45,10 +45,26 @@
         "name": "cut",
         "trigger": "on_barge_in",
         "execution": "async"
+      },
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "A table for two, noted."
+            },
+            "gate": "published"
+          }
+        ]
       }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -111,11 +127,27 @@
       "idle": true
     },
     {
+      "wait_for": "published"
+    },
+    {
       "call": "voice.settle",
       "channel_id": "phone"
     },
     {
       "idle": true
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "audio": {
+            "alice": [
+              "$any"
+            ]
+          }
+        }
+      }
     }
   ],
   "expect": {

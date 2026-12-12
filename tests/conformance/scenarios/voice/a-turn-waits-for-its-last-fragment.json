@@ -16,7 +16,7 @@
     "RK-9.2-050"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "rooms": [
@@ -39,10 +39,26 @@
         "name": "done",
         "trigger": "on_turn_complete",
         "execution": "async"
+      },
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "I need help"
+            },
+            "gate": "published"
+          }
+        ]
       }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -98,6 +114,9 @@
       ]
     },
     {
+      "wait_for": "published"
+    },
+    {
       "call": "voice.settle",
       "channel_id": "phone"
     }
@@ -105,7 +124,8 @@
   "expect": {
     "hook_order": [
       "pending",
-      "done"
+      "done",
+      "routed"
     ],
     "hooks": {
       "pending": [

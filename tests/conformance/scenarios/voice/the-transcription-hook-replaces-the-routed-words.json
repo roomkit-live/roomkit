@@ -14,7 +14,7 @@
     "RK-9.2-037"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "rooms": [
@@ -37,10 +37,26 @@
             }
           }
         ]
+      },
+      {
+        "name": "routed",
+        "trigger": "after_broadcast",
+        "execution": "async",
+        "reactions": [
+          {
+            "when": {
+              "text": "omitted"
+            },
+            "gate": "published"
+          }
+        ]
       }
     ]
   },
   "steps": [
+    {
+      "open": "published"
+    },
     {
       "call": "voice.open",
       "channel_id": "phone",
@@ -68,6 +84,9 @@
         "AQI=",
         "AQI="
       ]
+    },
+    {
+      "wait_for": "published"
     },
     {
       "call": "voice.settle",

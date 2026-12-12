@@ -10,7 +10,7 @@
     "RK-12.3.12-019"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_turn_detection"
   ],
   "setup": {
     "channels": [
@@ -71,6 +71,9 @@
   },
   "steps": [
     {
+      "open": "published"
+    },
+    {
       "call": "voice.open",
       "channel_id": "phone",
       "room_id": "r1",
@@ -94,7 +97,8 @@
       "transcripts": [
         "Book a table",
         "um"
-      ]
+      ],
+      "playback_gate": "published"
     },
     {
       "call": "voice.feed",
@@ -134,6 +138,9 @@
     },
     {
       "idle": true
+    },
+    {
+      "wait_for": "published"
     },
     {
       "call": "voice.settle",
