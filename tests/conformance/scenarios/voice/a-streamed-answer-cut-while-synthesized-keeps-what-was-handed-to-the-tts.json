@@ -12,7 +12,7 @@
   ],
   "notes": "BEFORE_TTS holds the answer's second sentence once the first was synthesized and sent: neither the second nor the third was handed to the TTS when the barge-in came, and the answer's synthesis had not ended. What is synthesized after the cut depends on the transport's playback, which a cancel_audio stops.",
   "requires_features": [
-    "voice"
+    "voice_channel_transport_interruption"
   ],
   "setup": {
     "channels": [

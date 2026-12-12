@@ -11,7 +11,7 @@
   ],
   "notes": "The file is 60 ms of 8 kHz audio, played whole before the reply; the reply's own audio is far below the 30 ms guard.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

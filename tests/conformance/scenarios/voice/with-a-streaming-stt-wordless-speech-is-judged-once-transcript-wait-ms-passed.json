@@ -10,7 +10,7 @@
   ],
   "notes": "No word ever comes: 900 ms into the speech, 900 ms of it heard, past min_speech_ms but inside transcript_wait_ms, nothing is judged and the reply plays on; by 1050 ms, 1060 ms heard, past max(min_speech_ms, transcript_wait_ms) but short of their sum, the speech is judged on its duration and the reply cut. A segment lasts the audio of its frames from its onset.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "virtual_clock": true,

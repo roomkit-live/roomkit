@@ -10,7 +10,7 @@
   ],
   "notes": "voice/an-echo-of-the-reply-s-opening-is-no-turn plays the same words under the default guard: no cut, no turn.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

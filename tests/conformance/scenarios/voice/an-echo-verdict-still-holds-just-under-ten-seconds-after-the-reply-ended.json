@@ -11,7 +11,7 @@
   ],
   "notes": "As voice/an-echo-verdict-outlives-the-reply-until-its-final, the final coming 9.9 s of the virtual clock after the playback ended, within the 10 s the verdict outlives it. voice/an-echo-verdict-lapses-ten-seconds-after-the-reply-ended is the same run 10.1 s after.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "virtual_clock": true,

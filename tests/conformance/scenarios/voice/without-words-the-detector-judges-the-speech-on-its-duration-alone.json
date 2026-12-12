@@ -10,7 +10,7 @@
   ],
   "notes": "The speech never ends and no word comes: its first 20 ms are heard, and the verdict is on its duration alone. That it waited min_speech_ms first is voice/without-a-streaming-stt-semantic-speech-is-judged-once-min-speech-ms-passed, on the virtual clock.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

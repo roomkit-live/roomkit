@@ -10,7 +10,7 @@
   ],
   "notes": "Continuous mode, IMMEDIATE, frames of 10 ms: five loud frames start the run; the loop then stalls 1100 ms and five more come at once, the run 100 ms of audio: it still waits, the guard open (the session has played less than echo_guard_ms). A run lasts the audio of its frames, never the time they took to arrive. At 900 ms of audio it still waits; by 1100 ms its duration cuts the reply.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "virtual_clock": true,

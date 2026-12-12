@@ -11,7 +11,7 @@
   ],
   "notes": "The recognizer holds the speech's words at a gate until the speech has ended: the speech waits, held, for the verdict on those words, the detector consulted on them alone, and only then is it a turn.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

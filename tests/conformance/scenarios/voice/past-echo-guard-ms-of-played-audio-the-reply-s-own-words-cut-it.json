@@ -10,7 +10,7 @@
   ],
   "notes": "The first reply plays whole, two words of 20 ms each: 40 ms played, past the 30 ms guard.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

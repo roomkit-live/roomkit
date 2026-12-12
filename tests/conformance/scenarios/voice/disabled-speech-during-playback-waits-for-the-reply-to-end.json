@@ -11,7 +11,7 @@
   ],
   "notes": "AFTER_TTS fires once the reply was played whole; the speech said during it is transcribed only after.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

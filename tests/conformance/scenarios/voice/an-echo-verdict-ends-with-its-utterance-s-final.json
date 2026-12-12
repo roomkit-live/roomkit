@@ -11,7 +11,7 @@
   ],
   "notes": "As voice/an-echo-verdict-outlives-the-reply-until-its-final, on a stream kept across turns: the echo's final, once the reply ended, is no turn, and ends the verdict. The next final on the same stream, the same words, nothing playing and well within the 10 s, is the user's turn.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

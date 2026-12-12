@@ -9,7 +9,7 @@
     "RK-12.3.14-010"
   ],
   "requires_features": [
-    "voice"
+    "voice_session_stages"
   ],
   "setup": {
     "rooms": [

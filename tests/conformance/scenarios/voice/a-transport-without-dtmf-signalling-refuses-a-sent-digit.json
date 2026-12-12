@@ -10,7 +10,7 @@
   ],
   "notes": "The transport declares interruption and barge_in only and keeps the base interface's send_dtmf; the refusal reaches the caller through the channel.",
   "requires_features": [
-    "voice"
+    "voice_session_stages"
   ],
   "setup": {
     "rooms": [

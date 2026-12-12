@@ -12,7 +12,7 @@
   ],
   "notes": "voice/an-echo-verdict-outlives-the-reply-until-its-final is the same run without the speech start.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

@@ -10,7 +10,7 @@
   ],
   "notes": "Continuous mode, the pipeline's canceller ending each playback as soon as it was sent. The utterance's partial is the first reply's echo, and its stream never closes it. A say cuts that reply short (the one cancel_audio counted); runs of loud audio over that say's reply, then over the next one, last past transcript_wait_ms and cut neither. The timeline holds the reply cut short, no turn of the user's.",
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "virtual_clock": true,

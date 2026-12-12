@@ -16,7 +16,7 @@
     "RK-9.2-051"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_caller_interruption"
   ],
   "setup": {
     "rooms": [

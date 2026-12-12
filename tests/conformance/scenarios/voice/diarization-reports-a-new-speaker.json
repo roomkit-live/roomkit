@@ -15,7 +15,7 @@
     "RK-9.2-047"
   ],
   "requires_features": [
-    "voice"
+    "voice_session_stages"
   ],
   "setup": {
     "rooms": [

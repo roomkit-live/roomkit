@@ -11,7 +11,7 @@
     "RK-12.6-006"
   ],
   "requires_features": [
-    "voice"
+    "voice_channel_transport_interruption"
   ],
   "setup": {
     "rooms": [
@@ -26,7 +26,13 @@
       {
         "name": "stopped",
         "trigger": "on_tts_cancelled",
-        "execution": "async"
+        "execution": "async",
+        "reactions": [
+          {
+            "gate": "first_stopped"
+          },
+          {}
+        ]
       }
     ]
   },
@@ -82,6 +88,12 @@
       "call": "voice.barge_in",
       "channel_id": "phone",
       "participant_id": "alice"
+    },
+    {
+      "wait_for": "first_stopped"
+    },
+    {
+      "open": "first_stopped"
     },
     {
       "call": "voice.barge_in",

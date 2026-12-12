@@ -11,7 +11,7 @@
     "RK-12.3.9-007"
   ],
   "requires_features": [
-    "voice"
+    "voice_session_stages"
   ],
   "setup": {
     "rooms": [

@@ -20,7 +20,7 @@
   ],
   "notes": "No contract, so no resampler: the frame the transport sent is what the recorder and the DTMF detector receive. The resampler's place is in voice/a-contract-hands-every-inbound-stage-the-internal-format. The recorder and the DTMF detector are each read against the main chain: their order between themselves is left open.",
   "requires_features": [
-    "voice"
+    "voice_session_stages"
   ],
   "setup": {
     "rooms": [
