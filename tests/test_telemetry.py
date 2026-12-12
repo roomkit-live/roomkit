@@ -2310,8 +2310,6 @@ class TestPipelineSpeechSegmentTelemetry:
     @pytest.mark.parametrize("reset", [True, False])
     def test_abandoned_segments_are_cancelled_once(self, reset: bool) -> None:
         """Cancel only this pipeline's open segments, without publishing partial timings."""
-        from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
-
         mock = MockTelemetryProvider()
         parent = mock.start_span(SpanKind.VOICE_SESSION, "parent")
         starts = [VADEvent(type=VADEventType.SPEECH_START) for _ in range(2)]
@@ -2350,6 +2348,48 @@ class TestPipelineSpeechSegmentTelemetry:
         pipeline.process_inbound(session, self._make_frame())
         assert not mock.get_active_spans()
         assert [s.status for s in mock.spans] == ["cancelled"]
+
+    def test_duplicate_starts_finish_the_previous_segment(self) -> None:
+        mock = MockTelemetryProvider()
+        starts = [VADEvent(type=VADEventType.SPEECH_START) for _ in range(2)]
+        pipeline, _, session = self._make_pipeline(mock, vad_events=starts)
+        for _ in range(2):
+            pipeline.process_inbound(session, self._make_frame())
+        pipeline.close()
+        assert not mock.get_active_spans()
+        assert [s.status for s in mock.spans] == ["ok", "cancelled"]
+
+    def test_close_during_stream_admission_prevents_new_spans(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mock = MockTelemetryProvider()
+        pipeline, _, _ = self._make_pipeline(mock)
+        monkeypatch.setattr(pipeline._config.vad, "reset", lambda stream: pipeline.close())
+        pipeline.process_inbound_stream("lane", self._make_frame())
+        pipeline.process_inbound_stream("again", self._make_frame())
+        assert not mock.get_active_spans()
+        assert not mock.spans
+
+    def test_reset_during_vad_ignores_the_previous_segment(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mock = MockTelemetryProvider()
+        pipeline, _, _ = self._make_pipeline(mock)
+        process = pipeline._config.vad.process
+        pipeline.process_inbound_stream("lane", self._make_frame())
+
+        def reset_during_vad(frame: Any, stream: str) -> VADEvent:
+            monkeypatch.setattr(pipeline._config.vad, "process", process)
+            pipeline.reset()
+            pipeline.process_inbound_stream(stream, frame)
+            return VADEvent(type=VADEventType.SPEECH_END)
+
+        monkeypatch.setattr(pipeline._config.vad, "process", reset_during_vad)
+        pipeline.process_inbound_stream("lane", self._make_frame())
+        pipeline.release_stream("lane")
+        assert [s.status for s in mock.spans] == ["cancelled", "ok"]
+        assert mock.spans[1].attributes[Attr.PIPELINE_FRAMES] == 0
+        assert "pipeline.vad_ms" not in mock.spans[1].attributes
 
     def test_no_spans_without_telemetry(self) -> None:
         """No errors or overhead when telemetry is None."""

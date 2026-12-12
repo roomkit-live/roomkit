@@ -8,6 +8,7 @@ touches the audio: the engine calls in, the audio never depends on the answer.
 from __future__ import annotations
 
 import logging
+from dataclasses import dataclass, field
 from threading import Lock
 from typing import TYPE_CHECKING, Any
 
@@ -53,6 +54,16 @@ def active_stage_names(
     return ",".join(name for name, runs in stages if runs)
 
 
+@dataclass(slots=True)
+class _Segment:
+    span: str
+    frames: int = 0
+    timings: dict[str, int] = field(default_factory=dict)
+
+    def add_time(self, stage: str, elapsed_ns: int) -> None:
+        self.timings[stage] = self.timings.get(stage, 0) + elapsed_ns
+
+
 class _PipelineTelemetry:
     """Spans and counters for one :class:`AudioPipeline`.
 
@@ -71,15 +82,11 @@ class _PipelineTelemetry:
     ) -> None:
         self._provider = provider
         self._stages = stages
-        # Only span boundaries need the lock. Never invoke a provider under it.
-        self._boundary_lock = Lock()
+        # Never invoke a provider under the lock. It may reenter the pipeline.
+        self._lock = Lock()
         self.generation = 0
-        # Open speech-segment spans (stream -> span_id)
-        self._segment_spans: dict[str, str] = {}
-        # Cumulative per-stage time inside the open segment (stream -> {stage: ns})
-        self._stage_timings: dict[str, dict[str, int]] = {}
-        # Frames seen since the segment opened (stream -> count)
-        self._segment_frames: dict[str, int] = {}
+        self._closed = False
+        self._segments: dict[str, _Segment] = {}
         # Span the segments hang under (stream -> VOICE_SESSION span_id)
         self._parent_spans: dict[str, str] = {}
         self._frames: dict[str, int] = {}
@@ -90,12 +97,17 @@ class _PipelineTelemetry:
         self._parent_spans[stream] = span_id
 
     def in_segment(self, stream: str) -> bool:
-        """Whether a speech segment is open — the only time stages are timed."""
-        return stream in self._segment_spans
+        """Whether a speech segment is open for this stream."""
+        return stream in self._segments
+
+    def segment(self, stream: str, generation: int) -> _Segment | None:
+        """Keep stage timings attached to the segment that began the work."""
+        segment = self._segments.get(stream)
+        return segment if generation == self.generation else None
 
     def start_segment(self, stream: str, generation: int) -> None:
-        """Open a speech-segment span; timings and frames accrue against it."""
-        if self._provider is None:
+        """Open a segment unless the frame belongs to a previous pipeline lifetime."""
+        if self._provider is None or self._closed or generation != self.generation:
             return
         span = self._provider.start_span(
             SpanKind.PIPELINE_SPEECH_SEGMENT,
@@ -104,55 +116,52 @@ class _PipelineTelemetry:
             session_id=stream,
             attributes={Attr.PIPELINE_STAGES: self._stages},
         )
-        with self._boundary_lock:
-            if self.generation == generation:
-                self._segment_spans[stream] = span
-                self._stage_timings[stream] = {}
-                self._segment_frames[stream] = 0
-                return
-        # The pipeline was reset while processing this frame or opening its span.
-        self._cancel(span)
+        previous = None
+        with self._lock:
+            stale = self._closed or generation != self.generation
+            if not stale:
+                previous = self._segments.get(stream)
+                self._segments[stream] = _Segment(span)
+        if stale:
+            self._cancel(span)
+        elif previous is not None:
+            self._finish(previous)
 
-    def end_segment(self, stream: str, generation: int | None = None) -> None:
-        """Close the open segment span, reporting its frames and stage timings."""
+    def end_segment(self, stream: str, generation: int) -> None:
+        """A late speech end must not close a newer segment after reset."""
         if self._provider is None:
             return
-        with self._boundary_lock:
-            if generation is not None and generation != self.generation:
+        with self._lock:
+            if generation != self.generation:
                 return
-            span = self._segment_spans.pop(stream, None)
-            if span is None:
-                return
-            frames = self._segment_frames.pop(stream, 0)
-            timings = self._stage_timings.pop(stream, {})
-        attributes: dict[str, Any] = {Attr.PIPELINE_FRAMES: frames}
-        for stage, ns in timings.items():
+            segment = self._segments.pop(stream, None)
+        if segment is not None:
+            self._finish(segment)
+
+    def _finish(self, segment: _Segment) -> None:
+        if self._provider is None:
+            return
+        attributes: dict[str, Any] = {Attr.PIPELINE_FRAMES: segment.frames}
+        for stage, ns in segment.timings.copy().items():
             attributes[f"pipeline.{stage}_ms"] = round(ns / 1_000_000, 2)
-        self._provider.end_span(span, attributes=attributes)
+        self._provider.end_span(segment.span, attributes=attributes)
 
-    def count_frame(self, stream: str) -> None:
+    def count_frame(self, stream: str, generation: int) -> None:
         """Count one frame against the open segment."""
-        frames = self._segment_frames.get(stream)
-        if frames is not None:
-            self._segment_frames[stream] = frames + 1
+        if (segment := self.segment(stream, generation)) is not None:
+            segment.frames += 1
 
-    def add_stage_time(self, stream: str, stage: str, elapsed_ns: int) -> None:
-        """Add one stage's time to what the open segment has accumulated."""
-        timings = self._stage_timings.get(stream)
-        if timings is not None:
-            timings[stage] = timings.get(stage, 0) + elapsed_ns
-
-    def record_frame(self, stream: str, size: int) -> None:
-        """Count a processed frame, emitting the periodic pipeline metrics.
-
-        Counters are per stream so concurrent streams don't contend for one.
-        """
+    def record_frame(self, stream: str, size: int, generation: int) -> None:
+        """Count processed frames per stream, ignoring frames from before a reset."""
         if self._provider is None:
             return
-        frames = self._frames.get(stream, 0) + 1
-        self._frames[stream] = frames
-        total_bytes = self._bytes.get(stream, 0) + size
-        self._bytes[stream] = total_bytes
+        with self._lock:
+            if generation != self.generation or self._closed:
+                return
+            frames = self._frames.get(stream, 0) + 1
+            self._frames[stream] = frames
+            total_bytes = self._bytes.get(stream, 0) + size
+            self._bytes[stream] = total_bytes
         if frames % _METRIC_INTERVAL_FRAMES != 0:
             return
         self._provider.record_metric(
@@ -168,26 +177,26 @@ class _PipelineTelemetry:
         )
 
     def release(self, stream: str) -> None:
-        """Drop everything one stream held, closing its open segment first."""
-        self.end_segment(stream)
-        self._parent_spans.pop(stream, None)
-        self._stage_timings.pop(stream, None)
-        self._segment_frames.pop(stream, None)
-        self._frames.pop(stream, None)
-        self._bytes.pop(stream, None)
+        """Finish one stream normally, keeping other streams active."""
+        with self._lock:
+            segment = self._segments.pop(stream, None)
+            self._parent_spans.pop(stream, None)
+            self._frames.pop(stream, None)
+            self._bytes.pop(stream, None)
+        if segment is not None:
+            self._finish(segment)
 
-    def clear(self) -> None:
+    def clear(self, *, closing: bool = False) -> None:
         """Cancel unfinished segments without reporting partial frame counts or timings."""
-        with self._boundary_lock:
+        with self._lock:
+            self._closed |= closing
             self.generation += 1
-            pending, self._segment_spans = self._segment_spans, {}
-            self._stage_timings.clear()
-            self._segment_frames.clear()
+            pending, self._segments = self._segments, {}
             self._parent_spans.clear()
             self._frames.clear()
             self._bytes.clear()
-        for span in pending.values():
-            self._cancel(span)
+        for segment in pending.values():
+            self._cancel(segment.span)
 
     def _cancel(self, span: str) -> None:
         if self._provider is not None:

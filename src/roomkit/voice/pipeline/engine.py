@@ -22,7 +22,7 @@ from roomkit.voice.pipeline._aec_activity import EchoActivity
 from roomkit.voice.pipeline._ended_streams import EndedStreams
 from roomkit.voice.pipeline._recording_sessions import RecordingSessions, SessionRecording
 from roomkit.voice.pipeline._stream_stages import StageLock
-from roomkit.voice.pipeline._telemetry import _PipelineTelemetry, active_stage_names
+from roomkit.voice.pipeline._telemetry import _PipelineTelemetry, _Segment, active_stage_names
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 from roomkit.voice.pipeline.vad.base import VADEventType
@@ -159,14 +159,12 @@ class _StageEnvelope:
     generator, which measured 2.3x its cost per stage for the same call site.
     """
 
-    __slots__ = ("_stage", "_started", "_stream", "_telemetry", "_timed")
+    __slots__ = ("_segment", "_stage", "_started")
 
-    def __init__(self, telemetry: _PipelineTelemetry, stream: str, stage: str) -> None:
-        self._telemetry = telemetry
-        self._stream = stream
+    def __init__(self, segment: _Segment | None, stage: str) -> None:
+        self._segment = segment
         self._stage = stage
-        self._timed = telemetry.in_segment(stream)
-        self._started = time.perf_counter_ns() if self._timed else 0
+        self._started = time.perf_counter_ns() if segment is not None else 0
 
     def __enter__(self) -> None:
         return None
@@ -177,10 +175,8 @@ class _StageEnvelope:
         exc: BaseException | None,
         tb: TracebackType | None,
     ) -> bool:
-        if self._timed:
-            self._telemetry.add_stage_time(
-                self._stream, self._stage, time.perf_counter_ns() - self._started
-            )
+        if self._segment is not None:
+            self._segment.add_time(self._stage, time.perf_counter_ns() - self._started)
         if exc is None:
             return False
         logger.error("Pipeline stage '%s' error", self._stage, exc_info=exc)
@@ -508,14 +504,14 @@ class AudioPipeline:
             except Exception:
                 logger.exception("%s callback error", label)
 
-    def _timed_stage(self, stream: str, stage: str) -> _StageEnvelope:
+    def _timed_stage(self, stream: str, generation: int, stage: str) -> _StageEnvelope:
         """Wrap one inbound stage — see :class:`_StageEnvelope`.
 
         Every stage wears this envelope, which is why the block under it can be
         the stage itself: the canonical order of §12.3 reads as a list of stages
         rather than as the plumbing around them.
         """
-        return _StageEnvelope(self._telemetry, stream, stage)
+        return _StageEnvelope(self._telemetry.segment(stream, generation), stage)
 
     def process_inbound(self, session: VoiceSession, frame: AudioFrame) -> None:
         """Process a single inbound audio frame through the pipeline.
@@ -584,18 +580,18 @@ class AudioPipeline:
                 subject.ended if subject else self._ended_streams.lane_lifetime(stream)
             )
 
+        generation = self._telemetry.generation
         if not self._admit_stream(stream) or (subject is not None and subject.ended.is_set()):
             return InboundResult(frame=frame, vad_event=None)
 
-        generation = self._telemetry.generation
-        self._telemetry.count_frame(stream)
+        self._telemetry.count_frame(stream, generation)
 
         # Stage 0: Inbound resampler (transport → internal format)
         if self._resampler is not None and self._config.contract is not None:
             int_fmt = self._config.contract.internal_format
             current_frame.metadata["original_sample_rate"] = current_frame.sample_rate
             current_frame.metadata["original_channels"] = current_frame.channels
-            with self._timed_stage(stream, "resampler"):
+            with self._timed_stage(stream, generation, "resampler"):
                 current_frame = self._resampler.resample(
                     current_frame,
                     int_fmt.sample_rate,
@@ -639,7 +635,7 @@ class AudioPipeline:
 
         # Stage 1.5: DTMF detection (before AEC/denoiser to preserve tones)
         if self._config.dtmf is not None:
-            with self._timed_stage(stream, "dtmf"):
+            with self._timed_stage(stream, generation, "dtmf"):
                 dtmf_event = self._config.dtmf.process(current_frame, stream)
                 if dtmf_event is not None:
                     # RFC §17.6 — frame metadata travels to recorders, debug
@@ -663,7 +659,7 @@ class AudioPipeline:
             self._config.aec is not None
             and VoiceCapability.NATIVE_AEC not in self._backend_capabilities
         ):
-            with self._timed_stage(stream, "aec"):
+            with self._timed_stage(stream, generation, "aec"):
                 current_frame = self._config.aec.process(current_frame, stream)
                 current_frame.metadata["aec"] = self._config.aec.name
 
@@ -672,7 +668,7 @@ class AudioPipeline:
 
         # Stage 3: AGC (skip if backend has NATIVE_AGC)
         if self._agc is not None and VoiceCapability.NATIVE_AGC not in self._backend_capabilities:
-            with self._timed_stage(stream, "agc"):
+            with self._timed_stage(stream, generation, "agc"):
                 current_frame = self._agc.process(current_frame, stream)
                 current_frame.metadata["agc"] = self._agc.name
 
@@ -681,7 +677,7 @@ class AudioPipeline:
 
         # Stage 4: Denoiser
         if self._config.denoiser is not None:
-            with self._timed_stage(stream, "denoiser"):
+            with self._timed_stage(stream, generation, "denoiser"):
                 current_frame = self._config.denoiser.process(current_frame, stream)
                 current_frame.metadata["denoiser"] = self._config.denoiser.name
 
@@ -691,7 +687,7 @@ class AudioPipeline:
         # Stage 5: VAD
         vad_event: VADEvent | None = None
         if self._config.vad is not None:
-            with self._timed_stage(stream, "vad"):
+            with self._timed_stage(stream, generation, "vad"):
                 vad_event = self._config.vad.process(current_frame, stream)
 
         if vad_event is not None:
@@ -740,12 +736,12 @@ class AudioPipeline:
             current_frame.metadata["vad_speech_end"] = True
 
         # Stage 6: Diarization
-        self._diarize_inbound(stream, subject, current_frame, speaker_lifetime)
+        self._diarize_inbound(stream, subject, current_frame, speaker_lifetime, generation)
 
         # Fire processed_frame callbacks for every frame (regardless of speech).
         self._fanout(self._processed_frame_callbacks, subject, current_frame, "Processed frame")
 
-        self._telemetry.record_frame(stream, len(frame.data))
+        self._telemetry.record_frame(stream, len(frame.data), generation)
 
         return InboundResult(frame=current_frame, vad_event=vad_event)
 
@@ -755,6 +751,7 @@ class AudioPipeline:
         subject: SessionCapture | None,
         frame: AudioFrame,
         ended: threading.Event | None,
+        generation: int,
     ) -> None:
         provider = self._config.diarization
         if provider is None or ended is None:
@@ -762,7 +759,7 @@ class AudioPipeline:
         with self._stream_lock(stream, self._diarizer_locks) as gate:
             if ended.is_set() or gate.resetting_here():
                 return
-            with self._timed_stage(stream, "diarization"):
+            with self._timed_stage(stream, generation, "diarization"):
                 result = provider.process(frame, stream)
             if result is None:
                 return
@@ -1576,7 +1573,7 @@ class AudioPipeline:
         if recordings is None:
             return
         self._ended_streams.clear_captures()
-        self._telemetry.clear()
+        self._telemetry.clear(closing=True)
         self._outbound_locks.clear()
         self._echo_activity.clear()
         # Stop active recordings before closing providers, each reported as
