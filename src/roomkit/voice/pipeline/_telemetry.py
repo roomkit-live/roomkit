@@ -7,6 +7,8 @@ touches the audio: the engine calls in, the audio never depends on the answer.
 
 from __future__ import annotations
 
+import logging
+from threading import Lock
 from typing import TYPE_CHECKING, Any
 
 from roomkit.telemetry.base import Attr, SpanKind
@@ -15,6 +17,8 @@ from roomkit.voice.base import VoiceCapability
 if TYPE_CHECKING:
     from roomkit.telemetry.base import TelemetryProvider
     from roomkit.voice.pipeline.config import AudioPipelineConfig
+
+logger = logging.getLogger(__name__)
 
 _METRIC_INTERVAL_FRAMES = 500
 """How many frames one stream processes between two metric emissions."""
@@ -67,6 +71,9 @@ class _PipelineTelemetry:
     ) -> None:
         self._provider = provider
         self._stages = stages
+        # Only span boundaries need the lock. Never invoke a provider under it.
+        self._boundary_lock = Lock()
+        self.generation = 0
         # Open speech-segment spans (stream -> span_id)
         self._segment_spans: dict[str, str] = {}
         # Cumulative per-stage time inside the open segment (stream -> {stage: ns})
@@ -86,29 +93,40 @@ class _PipelineTelemetry:
         """Whether a speech segment is open — the only time stages are timed."""
         return stream in self._segment_spans
 
-    def start_segment(self, stream: str) -> None:
+    def start_segment(self, stream: str, generation: int) -> None:
         """Open a speech-segment span; timings and frames accrue against it."""
         if self._provider is None:
             return
-        self._segment_spans[stream] = self._provider.start_span(
+        span = self._provider.start_span(
             SpanKind.PIPELINE_SPEECH_SEGMENT,
             "pipeline.speech_segment",
             parent_id=self._parent_spans.get(stream),
             session_id=stream,
             attributes={Attr.PIPELINE_STAGES: self._stages},
         )
-        self._stage_timings[stream] = {}
-        self._segment_frames[stream] = 0
+        with self._boundary_lock:
+            if self.generation == generation:
+                self._segment_spans[stream] = span
+                self._stage_timings[stream] = {}
+                self._segment_frames[stream] = 0
+                return
+        # The pipeline was reset while processing this frame or opening its span.
+        self._cancel(span)
 
-    def end_segment(self, stream: str) -> None:
+    def end_segment(self, stream: str, generation: int | None = None) -> None:
         """Close the open segment span, reporting its frames and stage timings."""
-        span = self._segment_spans.pop(stream, None)
-        if span is None or self._provider is None:
+        if self._provider is None:
             return
-        attributes: dict[str, Any] = {
-            Attr.PIPELINE_FRAMES: self._segment_frames.pop(stream, 0),
-        }
-        for stage, ns in self._stage_timings.pop(stream, {}).items():
+        with self._boundary_lock:
+            if generation is not None and generation != self.generation:
+                return
+            span = self._segment_spans.pop(stream, None)
+            if span is None:
+                return
+            frames = self._segment_frames.pop(stream, 0)
+            timings = self._stage_timings.pop(stream, {})
+        attributes: dict[str, Any] = {Attr.PIPELINE_FRAMES: frames}
+        for stage, ns in timings.items():
             attributes[f"pipeline.{stage}_ms"] = round(ns / 1_000_000, 2)
         self._provider.end_span(span, attributes=attributes)
 
@@ -159,15 +177,21 @@ class _PipelineTelemetry:
         self._bytes.pop(stream, None)
 
     def clear(self) -> None:
-        """Drop every stream's state, abandoning open spans rather than ending them.
+        """Cancel unfinished segments without reporting partial frame counts or timings."""
+        with self._boundary_lock:
+            self.generation += 1
+            pending, self._segment_spans = self._segment_spans, {}
+            self._stage_timings.clear()
+            self._segment_frames.clear()
+            self._parent_spans.clear()
+            self._frames.clear()
+            self._bytes.clear()
+        for span in pending.values():
+            self._cancel(span)
 
-        This backs ``AudioPipeline.reset()``, which restarts the pipeline
-        wholesale.  Ending the spans would report segments that no longer
-        describe anything: their frames and timings die with the reset.
-        """
-        self._segment_spans.clear()
-        self._stage_timings.clear()
-        self._segment_frames.clear()
-        self._parent_spans.clear()
-        self._frames.clear()
-        self._bytes.clear()
+    def _cancel(self, span: str) -> None:
+        if self._provider is not None:
+            try:
+                self._provider.end_span(span, status="cancelled")
+            except Exception:
+                logger.exception("Failed to cancel a speech segment during pipeline teardown")

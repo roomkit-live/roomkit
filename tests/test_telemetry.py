@@ -2305,6 +2305,51 @@ class TestPipelineSpeechSegmentTelemetry:
         completed = mock.get_spans(SpanKind.PIPELINE_SPEECH_SEGMENT)
         assert len(completed) == 1
         assert completed[0].duration_ms is not None
+        assert completed[0].status == "ok"
+
+    @pytest.mark.parametrize("reset", [True, False])
+    def test_abandoned_segments_are_cancelled_once(self, reset: bool) -> None:
+        """Cancel only this pipeline's open segments, without publishing partial timings."""
+        from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
+
+        mock = MockTelemetryProvider()
+        parent = mock.start_span(SpanKind.VOICE_SESSION, "parent")
+        starts = [VADEvent(type=VADEventType.SPEECH_START) for _ in range(2)]
+        pipeline, _, session = self._make_pipeline(mock, vad_events=starts)
+        pipeline.process_inbound(session, self._make_frame())
+        pipeline.process_inbound_stream("other", self._make_frame())
+        assert len(mock.get_active_spans()) == 3
+
+        if reset:
+            pipeline.reset()
+        else:
+            pipeline.close()
+        assert [s.id for s in mock.get_active_spans()] == [parent]
+        pipeline.close()
+        completed = mock.get_spans(SpanKind.PIPELINE_SPEECH_SEGMENT)
+        assert len(completed) == 2
+        for span in completed:
+            assert span.status == "cancelled"
+            assert Attr.PIPELINE_FRAMES not in span.attributes
+            assert "pipeline.vad_ms" not in span.attributes
+        mock.end_span(parent)
+
+    def test_reset_during_span_creation_cancels_the_late_span(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        mock = MockTelemetryProvider()
+        pipeline, _, session = self._make_pipeline(mock)
+        start = mock.start_span
+
+        def reset_during_start(*args: Any, **kwargs: Any) -> str:
+            span = start(*args, **kwargs)
+            pipeline.reset()
+            return span
+
+        monkeypatch.setattr(mock, "start_span", reset_during_start)
+        pipeline.process_inbound(session, self._make_frame())
+        assert not mock.get_active_spans()
+        assert [s.status for s in mock.spans] == ["cancelled"]
 
     def test_no_spans_without_telemetry(self) -> None:
         """No errors or overhead when telemetry is None."""

@@ -587,6 +587,7 @@ class AudioPipeline:
         if not self._admit_stream(stream) or (subject is not None and subject.ended.is_set()):
             return InboundResult(frame=frame, vad_event=None)
 
+        generation = self._telemetry.generation
         self._telemetry.count_frame(stream)
 
         # Stage 0: Inbound resampler (transport → internal format)
@@ -702,10 +703,10 @@ class AudioPipeline:
             # Track per-stream speech state for speech_frame callbacks
             if vad_event.type == VADEventType.SPEECH_START:
                 self._in_speech_sessions.add(stream)
-                self._telemetry.start_segment(stream)
+                self._telemetry.start_segment(stream, generation)
             elif vad_event.type == VADEventType.SPEECH_END:
                 self._in_speech_sessions.discard(stream)
-                self._telemetry.end_segment(stream)
+                self._telemetry.end_segment(stream, generation)
 
             # Fire VAD event callbacks
             self._fanout(self._vad_event_callbacks, subject, vad_event, "VAD event")
@@ -1575,6 +1576,7 @@ class AudioPipeline:
         if recordings is None:
             return
         self._ended_streams.clear_captures()
+        self._telemetry.clear()
         self._outbound_locks.clear()
         self._echo_activity.clear()
         # Stop active recordings before closing providers, each reported as

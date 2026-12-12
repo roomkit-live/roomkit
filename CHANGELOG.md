@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Resetting or closing an audio pipeline now ends open speech segment spans as `cancelled` without reporting incomplete measurements. Ending a session still reports its segment normally.
+
 ## [0.122.0] — 2026-12-11
 
 ### Added
