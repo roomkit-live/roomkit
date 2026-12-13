@@ -7,7 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `SIPVoiceBackend.blind_transfer()` sends REFER on an outbound call and waits for a final NOTIFY. The caller can disconnect the original leg once the transfer succeeds.
+
 ### Fixed
+
+- Outbound SIP calls use distinct RTP timestamps for successive DTMF events so repeated digits reach the receiving menu.
+- Full-duplex sessions discard leading silence during ringing and preserve pauses after the first audible frame or transport readiness. GPT-Live flushes the recipient's last transcript when the call ends.
+- SIP realtime playback can pace buffered audio in 20 ms frames and stops sending audio once the call ends. Final statistics include incoming RTP loss and late drops when available.
 
 - Resetting or closing an audio pipeline now ends open speech segment spans as `cancelled` without reporting incomplete measurements. Ending a session still reports its segment normally.
 

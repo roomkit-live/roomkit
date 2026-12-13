@@ -325,6 +325,10 @@ class SIPAudioMixin:
         """Close RTP before releasing its port; cleanup also stops playback."""
         try:
             if call_session is not None:
+                # Like a remote BYE, snapshot before close() clears RTP stats.
+                state = self._session_states.get(session.id)
+                if state is not None:
+                    state.audio_stats.sync_from_rtp(call_session.stats)
                 await call_session.close()
         finally:
             self._cleanup_session(session.id)
@@ -536,7 +540,15 @@ class SIPAudioMixin:
         if state is None or state.call_session is None:
             logger.warning("send_dtmf: no call session for %s", session.id)
             return
-        state.call_session.send_dtmf(digit, duration_ms)
+        # The bridge defaults to timestamp zero for every event. Receivers
+        # deduplicate those as a single key, even when the digits differ.
+        rtp = getattr(state.call_session, "rtp_session", None)
+        if rtp is None:
+            state.call_session.send_dtmf(digit, duration_ms)
+        else:
+            timestamp = max(state.send_timestamp, state.dtmf_timestamp)
+            rtp.send_dtmf(digit, duration_ms, timestamp=timestamp & 0xFFFFFFFF)
+            state.dtmf_timestamp = timestamp + (duration_ms + 50) * state.clock_rate // 1000
         # Never the digit: it may be a PIN or a card number (RFC §17.6).
         logger.info("DTMF sent: duration=%dms, session=%s", duration_ms, session.id)
 
@@ -601,6 +613,9 @@ class SIPAudioMixin:
             prebuffer_ms=self._pacer_prebuffer_ms,
             jitter_headroom_ms=self._pacer_jitter_headroom_ms,
             fill_with_silence_when_idle=self._outbound_silence_fill,
+            # A burst transfers the entire jitter buffer to the carrier.
+            # Keep it here and bound the initial RTP lead by the headroom.
+            pace_prebuffer=True,
         )
         pacer._set_playback_observer(on_audio, on_drain)
         state.pacer = pacer

@@ -40,6 +40,42 @@ class TestPushAndReceive:
 
 
 class TestPrebuffer:
+    @pytest.mark.parametrize("duration", [140, 300])
+    async def test_local_buffer_paces_even_a_short_final_reply(
+        self, duration: int, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        from types import SimpleNamespace
+
+        from roomkit.voice.realtime import pacer as pacer_module
+
+        now = 0.0
+        packets: list[tuple[float, bytes]] = []
+
+        async def send(data: bytes) -> None:
+            packets.append((now, data))
+
+        async def delay(seconds: float) -> bool:
+            nonlocal now
+            now += seconds
+            return False
+
+        monkeypatch.setattr(pacer_module, "time", SimpleNamespace(monotonic=lambda: now))
+        pacer = OutboundAudioPacer(
+            send, 16000, prebuffer_ms=220, jitter_headroom_ms=20, pace_prebuffer=True
+        )
+        monkeypatch.setattr(pacer, "_interruptible_sleep", delay)
+        frames = [bytes([index]) * 640 for index in range(duration // 20)]
+        await pacer.start()
+        try:
+            for offset in range(0, len(frames), 5):
+                pacer.push(b"".join(frames[offset : offset + 5]))
+            pacer.end_of_response()
+            assert await asyncio.wait_for(pacer.wait_for_response_boundary(), 1)
+            assert [packet for _, packet in packets] == frames
+            assert [round(t * 1000) for t, _ in packets] == [0, *range(0, duration - 20, 20)]
+        finally:
+            await pacer.stop()
+
     async def test_prebuffer_accumulates(self) -> None:
         """First burst should be ~150ms worth of audio."""
         received: list[bytes] = []

@@ -27,7 +27,7 @@ from roomkit.voice.backends.base import (
     TransportDisconnectCallback,
     VoiceBackend,
 )
-from roomkit.voice.base import AudioChunk, VoiceSession
+from roomkit.voice.base import AudioChunk, VoiceSession, VoiceSessionState
 
 logger = logging.getLogger("roomkit.voice.realtime.sip_transport")
 
@@ -158,7 +158,9 @@ class SIPRealtimeTransport(VoiceBackend):
         if not isinstance(audio, bytes):
             return
         voice_session = self._voice_sessions.get(session.id)
-        if voice_session is not None:
+        # A SIP BYE can finish the leg while the realtime provider still
+        # flushes its last audio and transcripts. Never reopen that media path.
+        if voice_session is not None and voice_session.state != VoiceSessionState.ENDED:
             await self._backend.send_audio(voice_session, audio)
 
     async def send_message(self, session: VoiceSession, message: dict[str, Any]) -> None:

@@ -1027,6 +1027,8 @@ class SIPCallingMixin:
         if state is None:
             return
 
+        if state.transfer_result is not None and not state.transfer_result.done():
+            state.transfer_result.set_result(None)
         if state.rtp_port is not None:
             self._release_rtp_port(state.rtp_port)
 
@@ -1059,6 +1061,11 @@ class SIPCallingMixin:
             # Best-effort refresh; falls back to the value snapshotted at
             # close time when the RTP session is already gone.
             stats.sync_from_rtp(state.call_session.stats)
+        inbound_info = ""
+        if stats.inbound_rtp_lost is not None:
+            inbound_info += f" rtp_lost={stats.inbound_rtp_lost}"
+        if stats.inbound_late_dropped is not None:
+            inbound_info += f" late_dropped={stats.inbound_late_dropped}"
         rr_info = "none"
         if stats.has_remote_report:
             rr_jitter_ms = stats.remote_jitter_units * 1000.0 / state.clock_rate
@@ -1069,13 +1076,14 @@ class SIPCallingMixin:
             )
         logger.info(
             "SIP session %s final stats: IN pkts=%d bytes=%d gaps=%d"
-            " max_gap=%.0fms concealed=%d | OUT frames=%d bytes=%d | RR %s",
+            " max_gap=%.0fms concealed=%d%s | OUT frames=%d bytes=%d | RR %s",
             session_id[:8],
             stats.inbound_packets,
             stats.inbound_bytes,
             stats.inbound_gaps,
             stats.inbound_max_gap_ms,
             stats.concealed_frames,
+            inbound_info,
             stats.outbound_frames,
             stats.outbound_bytes,
             rr_info,

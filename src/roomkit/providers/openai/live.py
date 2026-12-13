@@ -543,13 +543,19 @@ class OpenAILiveProvider(
         state.closing = True
         await self._abandon_open_calls(state)
 
-        # Deliver the finals of turns still open while the session can take
-        # them; a session the channel already ended gets nothing more.
+        # Channel teardown marks a session ENDED before disconnect(), then
+        # drains its transcripts before releasing the room binding. Flush
+        # input already received even if BYE preceded the quiet-gap timer.
+        # An interrupted assistant reply may never have played to the peer.
         if session.state == VoiceSessionState.ACTIVE:
             await state.assistant_turn.close()
-            await state.user_turn.close()
         else:
             state.assistant_turn.cancel()
+        if session.state == VoiceSessionState.ACTIVE or (
+            session.state == VoiceSessionState.ENDED and state.started.is_set()
+        ):
+            await state.user_turn.close()
+        else:
             state.user_turn.cancel()
 
         if state.started.is_set() and not state.closed.is_set():

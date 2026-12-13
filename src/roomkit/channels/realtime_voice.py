@@ -128,6 +128,7 @@ from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.ending import SessionEnding
 from roomkit.voice.realtime.injection import VoiceInjectionResult
 from roomkit.voice.realtime.provider import _RealtimeSessionRejectedError
+from roomkit.voice.utils import pcm16_has_activity
 
 try:
     from websockets.exceptions import ConnectionClosed as _ConnectionClosed
@@ -627,7 +628,7 @@ class RealtimeVoiceChannel(
         self._turn_spans: dict[str, str] = {}
 
         # Wire internal callbacks
-        provider.on_audio(self._gate_provider_callback(self._on_provider_audio))
+        provider.on_audio(self._gate_provider_callback(self._on_provider_audio, audio=True))
         provider.on_transcription(self._gate_provider_callback(self._on_provider_transcription))
         if self._reasoning_backend is not None:
             provider.on_transcription(self._gate_provider_callback(self._on_transcript_fragment))
@@ -2526,7 +2527,7 @@ class RealtimeVoiceChannel(
     # -- Internal callbacks --
 
     def _gate_provider_callback(
-        self, callback: Callable[..., Any], *, tool_call: bool = False
+        self, callback: Callable[..., Any], *, tool_call: bool = False, audio: bool = False
     ) -> Callable[..., Any]:
         """Keep startup events ordered until transport and authorization are ready.
 
@@ -2545,6 +2546,17 @@ class RealtimeVoiceChannel(
             if tool_call:
                 pending.tool_calls.append(args)
             if pending.failure is not None or pending.task.cancelling():
+                return None
+            # Full-duplex models may stream silence for the whole ring time.
+            # Replaying that backlog delays the greeting by the ring duration.
+            # Preserve every frame once the greeting or transport has started.
+            if (
+                audio
+                and self._provider.full_duplex
+                and pending.audio_bytes == 0
+                and "transport_ready_at" not in session.metadata["connection_timing"]
+                and not pcm16_has_activity(args[0])
+            ):
                 return None
             size = sum(len(arg) for arg in args if isinstance(arg, bytes))
             if (

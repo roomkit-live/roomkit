@@ -13,8 +13,8 @@ from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransp
 
 
 class ControlledProvider(MockRealtimeProvider):
-    def __init__(self) -> None:
-        super().__init__()
+    def __init__(self, *, full_duplex: bool = False) -> None:
+        super().__init__(full_duplex=full_duplex)
         self.entered = asyncio.Event()
         self.ready = asyncio.Event()
         self.release = asyncio.Event()
@@ -227,6 +227,33 @@ async def test_startup_event_overflow_aborts_both_branches() -> None:
     assert connection.cancelled()
     assert not transport.sent_audio and not channel._connecting_sessions
     await channel.close()
+
+
+async def test_duplex_silence_during_ringing_does_not_delay_the_greeting() -> None:
+    provider = ControlledProvider(full_duplex=True)
+    transport = MockRealtimeTransport()
+    channel = RealtimeVoiceChannel("rt", provider=provider, transport=transport)
+    connection = asyncio.get_running_loop().create_future()
+    start = asyncio.create_task(channel.start_session("r", "p", connection))
+    provider.release.set()
+    await provider.ready.wait()
+    assert provider.session is not None
+    quiet = b"\x08\x00" * 480
+    greeting = b"\x00\x10" * 480
+    try:
+        # Longer than the startup journal. Preserve pauses within the greeting.
+        for _ in range(600):
+            await provider.simulate_audio(provider.session, quiet)
+        for chunk in [greeting, quiet, greeting]:
+            await provider.simulate_audio(provider.session, chunk)
+        assert not transport.sent_audio
+        connection.set_result("carrier")
+        session = await asyncio.wait_for(start, 1)
+        await provider.simulate_response_end(session)
+        await asyncio.wait_for(channel.wait_idle("r"), 1)
+        assert [pcm for _, pcm in transport.sent_audio] == [greeting, quiet, greeting]
+    finally:
+        await channel.close()
 
 
 @pytest.mark.parametrize("chunks", [500, 501])

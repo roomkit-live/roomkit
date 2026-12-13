@@ -28,6 +28,7 @@ Usage::
 from __future__ import annotations
 
 import asyncio
+import math
 from collections.abc import Callable
 from typing import Any
 
@@ -58,6 +59,7 @@ from roomkit.voice.backends.sip_calling import SIPCallingMixin
 from roomkit.voice.base import (
     BargeInCallback,
     VoiceCapability,
+    VoiceSession,
 )
 
 __all__ = [
@@ -367,6 +369,8 @@ class SIPVoiceBackend(SIPAuthMixin, SIPCallingMixin, SIPAudioMixin, VoiceBackend
         self._uas.on_invite = self._spawn_invite_handler
         self._uas.on_reinvite = self._handle_reinvite
         self._uas.on_bye = self._handle_bye
+        if hasattr(self._uas, "on_transfer_progress"):
+            self._uas.on_transfer_progress = self._handle_transfer_progress
         # aiosipua releases its own state when a 2xx goes unacknowledged; this
         # is how we hear about it and release ours (RFC 3261 §13.3.1.4).
         # Without it, answering and never ACKing leaks a session and its port.
@@ -382,6 +386,53 @@ class SIPVoiceBackend(SIPAuthMixin, SIPCallingMixin, SIPAudioMixin, VoiceBackend
             self._local_sip_addr[0],
             self._local_sip_addr[1],
         )
+
+    def _handle_transfer_progress(self, call_id: str, code: int, _reason: str) -> None:
+        state = self._session_states.get(self._call_to_session.get(call_id, ""))
+        if state is not None and 200 <= code < 700:
+            result = state.transfer_result
+            if result is not None and not result.done():
+                result.set_result(code)
+
+    async def blind_transfer(
+        self, session: VoiceSession, target: str, *, timeout: float = 30.0
+    ) -> int | None:
+        """Send REFER on an established outbound call and wait for final NOTIFY.
+
+        Return the final SIP status, or None if confirmation was lost. The caller
+        owns the original leg and should disconnect it on confirmed success.
+        Resolve and authorize the SIP URI before calling. One attempt per dialog
+        because the progress callback identifies only the dialog.
+        """
+        if (
+            not target.startswith(("sip:", "sips:"))
+            or not target.partition(":")[2].strip("@")
+            or not target.isascii()
+            or not target.isprintable()
+            or any(c.isspace() or c in "<>?" for c in target)
+            or not math.isfinite(timeout)
+            or timeout <= 0
+        ):
+            raise ValueError("Invalid transfer destination or timeout")
+        state = self._session_states.get(session.id)
+        if state is None or state.outgoing_call is None or self._closing:
+            raise RuntimeError("Transfer requires an active outbound call")
+        if not hasattr(self._uac, "send_refer") or not hasattr(self._uas, "on_transfer_progress"):
+            raise NotImplementedError("This SIP transport does not support REFER")
+        if state.transfer_result is not None:
+            raise RuntimeError("Transfer already requested")
+        call = state.outgoing_call
+        result: asyncio.Future[int | None] = asyncio.get_running_loop().create_future()
+        state.transfer_result = result
+        try:
+            self._uac.send_refer(call.dialog, target, call.remote_addr)
+            async with asyncio.timeout(timeout):
+                return await result
+        except TimeoutError:
+            return None
+        finally:
+            if not result.done():
+                result.cancel()
 
     async def close(self) -> None:
         """Disconnect all sessions, unregister, and stop UAS/transport."""

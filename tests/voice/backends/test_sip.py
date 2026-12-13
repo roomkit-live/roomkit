@@ -487,7 +487,9 @@ class TestHandleInvite:
         session = list(backend._session_states.values())[0].session
         caplog.set_level(logging.DEBUG, logger="roomkit")
         backend.send_dtmf(session, "#", 200)
-        mock_call_session.send_dtmf.assert_called_once_with("#", 200)
+        mock_call_session.rtp_session.send_dtmf.assert_called_once_with("#", 200, timestamp=0)
+        backend.send_dtmf(session, "#", 200)
+        mock_call_session.rtp_session.send_dtmf.assert_called_with("#", 200, timestamp=2000)
         assert caplog.records
         assert not [r.getMessage() for r in caplog.records if "#" in r.getMessage()]
 
@@ -1515,3 +1517,51 @@ class TestSymmetricRtp:
 
         src = inspect.getsource(sip_calling.SIPCallingMixin.dial)
         assert "symmetric_rtp=self._symmetric_rtp" in src
+
+
+class TestBlindTransfer:
+    async def test_missing_notify_never_confirms_or_repeats(self, backend: Any) -> None:
+        from roomkit.voice.backends._sip_types import SIPSessionState
+
+        await backend.start()
+        session = VoiceSession(id="leg", room_id="room", participant_id="p", channel_id="c")
+        target = "sip:desk@localhost"
+        with pytest.raises(RuntimeError):
+            await backend.blind_transfer(session, target)
+        backend._session_states["leg"] = SIPSessionState(
+            session=session, outgoing_call=MagicMock()
+        )
+        backend._call_to_session["leg"] = "leg"
+        assert await backend.blind_transfer(session, target, timeout=0.01) is None
+        backend._uas.on_transfer_progress("leg", 200, "Late")
+        with pytest.raises(RuntimeError):
+            await backend.blind_transfer(session, target)
+        backend._uac.send_refer.assert_called_once()
+        backend._cleanup_session("leg")
+        await backend.close()
+
+    @pytest.mark.parametrize("code", [200, 486, None])
+    async def test_confirmed_or_disconnected(self, backend: Any, code: int | None) -> None:
+        from roomkit.voice.backends._sip_types import SIPSessionState
+
+        await backend.start()
+        session = VoiceSession(id="leg", room_id="room", participant_id="p", channel_id="c")
+        call = MagicMock(call_id="leg")
+        backend._session_states["leg"] = SIPSessionState(session=session, outgoing_call=call)
+        backend._call_to_session["leg"] = "leg"
+        target = "sip:desk@localhost"
+        with pytest.raises(ValueError):
+            await backend.blind_transfer(session, target + "\r\nX: foo")
+        task = asyncio.create_task(backend.blind_transfer(session, target))
+        await asyncio.sleep(0)
+        backend._uac.send_refer.assert_called_once_with(call.dialog, target, call.remote_addr)
+        backend._uas.on_transfer_progress("unrelated", 200, "OK")
+        backend._uas.on_transfer_progress("leg", 100, "Trying")
+        assert not task.done()
+        with pytest.raises(RuntimeError):
+            await backend.blind_transfer(session, target)
+        if code is not None:
+            backend._uas.on_transfer_progress("leg", code, "Final")
+        backend._cleanup_session("leg")
+        assert await asyncio.wait_for(task, 1) == code
+        await backend.close()

@@ -446,6 +446,24 @@ class TestDialCodecSelection:
 
 
 class TestDisconnectOutgoing:
+    async def test_local_hangup_snapshots_inbound_stats_before_rtp_close(
+        self, backend: SIPVoiceBackend, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with patch("aiosipua.build_sdp", return_value=FakeSdpMessage()):
+            session = await backend.dial(to_uri=TO_URI, from_uri=FROM_URI, proxy_addr=PROXY_ADDR)
+        media = backend._session_states[session.id].call_session
+        media.stats = {"concealed_frames": 29, "late_dropped": 24, "packets_lost": 2}
+
+        async def close() -> None:
+            media.stats = {}
+
+        media.close = close
+        with caplog.at_level("INFO", logger="roomkit.voice.sip"):
+            await backend.disconnect(session)
+        assert "concealed=29" in caplog.text
+        assert "rtp_lost=2" in caplog.text
+        assert "late_dropped=24" in caplog.text
+
     async def test_backend_close_can_finish_slow_media_and_remaining_sessions(
         self, backend: SIPVoiceBackend, monkeypatch: pytest.MonkeyPatch
     ) -> None:

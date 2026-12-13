@@ -947,7 +947,10 @@ class TestInjectText:
         an unframed text just under the bound is not split (RMK-596)."""
         provider = _provider()
         ws, _ = await _connect(provider, session)
-        text = "word " * (MAX_APPEND_TOKENS // 5 - 2)
+        # Each repetition costs one token with o200k_base and five with
+        # the UTF-8 fallback. Exercise the same boundary in either install.
+        word_size = token_count(" word", await tokenizer())
+        text = "word " * (MAX_APPEND_TOKENS // word_size - 2)
         assert MAX_APPEND_TOKENS - 32 < token_count(text) <= MAX_APPEND_TOKENS
 
         await provider.inject_text(session, text, role="system")
@@ -1378,6 +1381,23 @@ class TestLifecycle:
 
         assert ("Half a sent", "assistant", True) in rec.transcripts
         assert rec.responses == ["start", "end"]
+
+    async def test_channel_hangup_flushes_received_user_words_once(
+        self, session: VoiceSession
+    ) -> None:
+        provider = _provider(close_timeout_s=0, turn_gap_ms=10_000)
+        rec = _Recorder(provider)
+        ws, _ = await _connect(provider, session)
+        ws.push({"type": "session.input_transcript.delta", "delta": "Friday "})
+        ws.push({"type": "session.input_transcript.delta", "delta": "at three."})
+        ws.push({"type": "session.output_transcript.delta", "delta": "Interrupted"})
+        await until(lambda: len(rec.transcripts) == 3)
+        session.state = VoiceSessionState.ENDED
+        await provider.disconnect(session)
+        await provider.disconnect(session)
+        assert [item for item in rec.transcripts if item[2]] == [
+            ("Friday at three.", "user", True)
+        ]
 
     async def test_usage_is_seconds_not_tokens(self, session: VoiceSession) -> None:
         provider = _provider()

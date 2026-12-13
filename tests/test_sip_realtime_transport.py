@@ -33,6 +33,7 @@ class FakeVoiceSession:
     """Minimal VoiceSession-like object."""
 
     id: str = "sip-session-1"
+    state: VoiceSessionState = VoiceSessionState.ACTIVE
     room_id: str = "room-1"
     participant_id: str = "caller-1"
     channel_id: str = "voice"
@@ -127,6 +128,20 @@ class TestDisconnect:
 
 
 class TestSendAudio:
+    @pytest.mark.asyncio
+    async def test_audio_in_flight_after_sip_hangup_stays_off_the_line(self) -> None:
+        backend = _make_sip_backend()
+        transport = SIPRealtimeTransport(backend)
+        rt_session = _make_rt_session()
+        sip_session = _make_rt_session("sip")
+        await transport.accept(rt_session, sip_session)
+        # The SIP leg closes first. GPT-Live can still send duplex silence
+        # while the channel is collecting the provider's last transcripts.
+        sip_session.state = VoiceSessionState.ENDED
+        await transport.send_audio(rt_session, bytes(640))
+        backend.send_audio.assert_not_awaited()
+        await transport.disconnect(rt_session)
+
     @pytest.mark.asyncio
     async def test_send_audio_delegates_to_backend(self) -> None:
         """send_audio() delegates directly to backend.send_audio()."""

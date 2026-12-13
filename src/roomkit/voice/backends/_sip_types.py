@@ -62,6 +62,8 @@ class AudioStats:
         "inbound_gaps",
         "inbound_max_gap_ms",
         "concealed_frames",
+        "inbound_rtp_lost",
+        "inbound_late_dropped",
         "outbound_frames",
         "outbound_bytes",
         "outbound_first_ts",
@@ -81,7 +83,11 @@ class AudioStats:
         self.inbound_last_ts: float = 0.0
         self.inbound_gaps = 0
         self.inbound_max_gap_ms: float = 0.0
-        self.concealed_frames = 0  # lost packets replaced by PLC (synced from RTP session)
+        # A missing frame at playout may still arrive later. Track sequence
+        # loss and packets arriving past their deadline independently.
+        self.concealed_frames = 0
+        self.inbound_rtp_lost: int | None = None
+        self.inbound_late_dropped: int | None = None
         self.outbound_frames = 0
         self.outbound_bytes = 0
         self.outbound_first_ts: float = 0.0
@@ -103,6 +109,8 @@ class AudioStats:
         if not rtp_stats:
             return
         self.concealed_frames = rtp_stats.get("concealed_frames", 0)
+        self.inbound_rtp_lost = rtp_stats.get("packets_lost", self.inbound_rtp_lost)
+        self.inbound_late_dropped = rtp_stats.get("late_dropped", self.inbound_late_dropped)
         # RR keys only appear once the remote has sent a Receiver Report;
         # keep the last-known values across syncs that lack them.
         if "remote_packets_lost" in rtp_stats:
@@ -129,7 +137,9 @@ class SIPSessionState:
     pending_reinvite_call: Any = None  # deferred call object to accept() later
     codec_rate: int = 8000
     clock_rate: int = 8000
+    transfer_result: asyncio.Future[int | None] | None = None
     send_timestamp: int = 0
+    dtmf_timestamp: int = 0
     send_buffer: bytearray = field(default_factory=bytearray)
     send_frame_count: int = 0
     # Wall-clock end of all PCM already transmitted, including pacer headroom.

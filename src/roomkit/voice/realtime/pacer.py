@@ -60,6 +60,9 @@ class OutboundAudioPacer:
             The pacer sends audio this far ahead of real-time so the remote
             endpoint's jitter buffer always has a safety margin.  Set to 0
             for strict wall-clock pacing (not recommended for RTP).
+        pace_prebuffer: Keep the initial buffer locally and pace it just like
+            later audio. Useful with a live source that produces chunks at
+            wall-clock speed. Otherwise the entire buffer is sent in a burst.
     """
 
     def __init__(
@@ -71,12 +74,14 @@ class OutboundAudioPacer:
         prebuffer_ms: float = 80,
         jitter_headroom_ms: float = 60,
         fill_with_silence_when_idle: bool = False,
+        pace_prebuffer: bool = False,
     ) -> None:
         self._send_fn = send_fn
         self._sample_rate = sample_rate
         self._channels = channels
         self._sample_width = sample_width
         self._prebuffer_bytes = int(sample_rate * channels * sample_width * prebuffer_ms / 1000)
+        self._pace_prebuffer = pace_prebuffer
         self._bytes_per_second = sample_rate * channels * sample_width
         # 20 ms frame — the smallest chunk we pace individually
         self._frame_bytes = int(sample_rate * channels * sample_width * 0.02)
@@ -320,13 +325,19 @@ class OutboundAudioPacer:
             buf = bytearray(audio)
             next_item: bytes | str | _ResponseEnd | None = None
             interrupted = False
+            # Live sources may deliver 100 ms packets just over 100 ms apart.
+            # Bound the total wait by the requested local buffer duration.
+            deadline = time.monotonic() + self._prebuffer_bytes / self._bytes_per_second
 
             while len(buf) < self._prebuffer_bytes:
                 if self._interrupt_event.is_set():
                     interrupted = True
                     break
+                wait = deadline - time.monotonic() if self._pace_prebuffer else 0.1
+                if wait <= 0:
+                    break
                 try:
-                    next_item = await asyncio.wait_for(self._queue.get(), timeout=0.1)
+                    next_item = await asyncio.wait_for(self._queue.get(), timeout=wait)
                 except TimeoutError:
                     break
                 if isinstance(next_item, str | _ResponseEnd):
@@ -348,7 +359,7 @@ class OutboundAudioPacer:
                 continue
 
             # --- Send the pre-buffer burst (capped) then pace the overflow ---
-            burst_end = min(len(buf), self._prebuffer_bytes)
+            burst_end = 0 if self._pace_prebuffer else min(len(buf), self._prebuffer_bytes)
             burst = bytes(buf[:burst_end])
             overflow = bytes(buf[burst_end:])
 
@@ -369,14 +380,6 @@ class OutboundAudioPacer:
                 overflow_ms,
             )
 
-            # If we broke out due to RESPONSE_END, send overflow and loop back
-            if isinstance(next_item, _ResponseEnd):
-                if overflow:
-                    with contextlib.suppress(Exception):
-                        await self._send_audio(overflow)
-                await self._finish_response(next_item)
-                continue
-
             # Start wall-clock pacing from after the burst
             pace_start = time.monotonic()
             cumulative = len(burst) / self._bytes_per_second
@@ -389,6 +392,11 @@ class OutboundAudioPacer:
                 if was_interrupted:
                     self._interrupt_event.clear()
                     continue
+
+            # Even a short reply ending during prefill needs paced playback.
+            if isinstance(next_item, _ResponseEnd):
+                await self._finish_response(next_item)
+                continue
 
             # --- Paced sending phase: process queue items ---
             underruns = 0
@@ -461,7 +469,7 @@ class OutboundAudioPacer:
                     continue
 
                 # Pace large items frame-by-frame, small items in one shot
-                if len(audio) > self._frame_bytes * 2:
+                if self._pace_prebuffer or len(audio) > self._frame_bytes * 2:
                     cumulative, was_interrupted = await self._send_paced(
                         audio, pace_start, cumulative
                     )
