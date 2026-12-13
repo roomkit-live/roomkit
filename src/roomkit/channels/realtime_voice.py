@@ -546,6 +546,7 @@ class RealtimeVoiceChannel(
         # cached so skill activation can reconfigure without losing tools.
         self._session_tools: dict[str, list[dict[str, Any]]] = {}
         self._session_config_locks: dict[str, asyncio.Lock] = {}
+        self._media_hook_locks: dict[str, asyncio.Lock] = {}
 
         # Per-session recording tracks: session_id -> (audio_track, room_id)
         self._recording_tracks: dict[str, tuple[Any, str]] = {}
@@ -1484,6 +1485,7 @@ class RealtimeVoiceChannel(
         with self._state_lock:
             self._sessions.pop(session_id, None)
             self._session_rooms.pop(session_id, None)
+            self._media_hook_locks.pop(session_id, None)
             self._session_bindings.pop(session_id, None)
             self._session_tools.pop(session_id, None)
             self._session_roles.pop(session_id, None)
@@ -1762,6 +1764,7 @@ class RealtimeVoiceChannel(
         with self._state_lock:
             self._sessions[session.id] = session
             self._session_rooms[session.id] = room_id
+            self._media_hook_locks[session.id] = asyncio.Lock()
 
         await self._finish_session_start(session, room_id, participant_id)
         self._check_connecting_session(session)

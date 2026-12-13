@@ -18,6 +18,7 @@ from benchmarks.media import resample as figures
 
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
 from roomkit.voice.pipeline.config import AudioFormat, AudioPipelineConfig, AudioPipelineContract
+from roomkit.voice.pipeline.vad.mock import MockVADProvider
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 
 # 20 ms of 16-bit mono PCM.
@@ -257,8 +258,6 @@ async def test_a_session_leaves_out_what_the_other_side_s_rate_cannot_carry(
 
 
 async def test_reconnect_preserves_local_detection_and_audio_rates() -> None:
-    from roomkit.voice.pipeline.vad.mock import MockVADProvider
-
     provider = MockRealtimeProvider()
     channel = RealtimeVoiceChannel(
         "rt",

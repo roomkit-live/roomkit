@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
 from roomkit.models.enums import HookTrigger
+from roomkit.telemetry.context import reset_span
 from roomkit.voice.events import SpeakerChangeEvent
 
 if TYPE_CHECKING:
@@ -30,6 +31,7 @@ class RealtimeSpeechHost(Protocol):
     Attributes provided by the host's ``__init__``:
         _state_lock: Guards mutable per-session state from concurrent access.
         _session_rooms: Maps session IDs to room IDs.
+        _media_hook_locks: Serialize observations within each live session.
         _user_speaking: Whether the user is currently speaking per session.
         _audio_generation: Generation counter per session for stale audio detection.
         _audio_forward_count: Count of audio chunks forwarded per session.
@@ -56,6 +58,7 @@ class RealtimeSpeechHost(Protocol):
 
     _state_lock: threading.Lock
     _session_rooms: dict[str, str]
+    _media_hook_locks: dict[str, asyncio.Lock]
     _user_speaking: dict[str, bool]
     _audio_generation: dict[str, int]
     _audio_forward_count: dict[str, int]
@@ -97,6 +100,7 @@ class RealtimeSpeechMixin:
 
     _state_lock: threading.Lock
     _session_rooms: dict[str, str]
+    _media_hook_locks: dict[str, asyncio.Lock]
     _user_speaking: dict[str, bool]
     _audio_generation: dict[str, int]
     _audio_forward_count: dict[str, int]
@@ -233,9 +237,25 @@ class RealtimeSpeechMixin:
                 interrupted_text=interrupted_text,
                 audio_position_ms=0,
             )
-            await RoomHooks(self._framework, room_id).run_async(HookTrigger.ON_BARGE_IN, event)
+            await self._ordered_media_hook(session, room_id, HookTrigger.ON_BARGE_IN, event)
         except Exception:
             logger.exception("Error firing ON_BARGE_IN hook")
+
+    async def _ordered_media_hook(
+        self, session: VoiceSession, room_id: str, trigger: HookTrigger, event: Any
+    ) -> None:
+        """A later observation must not overtake a suspended hook (§9.3)."""
+        if not self._framework or not self._framework.hook_engine.has_hooks(trigger):
+            return
+        with self._state_lock:
+            lock = self._media_hook_locks.get(session.id)
+        if lock is None:
+            return
+        async with lock:
+            with self._state_lock:
+                if self._media_hook_locks.get(session.id) is not lock:
+                    return
+            await RoomHooks(self._framework, room_id).run_async(trigger, event)
 
     def _on_pipeline_speaker_change(
         self, session: VoiceSession, result: DiarizationResult
@@ -283,11 +303,10 @@ class RealtimeSpeechMixin:
             room_id = self._session_rooms.get(session.id)
         if not room_id:
             return
-        from roomkit.telemetry.context import reset_span
 
         _, token = self._rt_span_ctx(session.id)
         try:
-            await RoomHooks(self._framework, room_id).run_async(trigger, event)
+            await self._ordered_media_hook(session, room_id, trigger, event)
         except Exception:
             logger.exception("Error firing %s for session %s", trigger, session.id)
         finally:
@@ -304,15 +323,13 @@ class RealtimeSpeechMixin:
         if not room_id:
             return
 
-        from roomkit.telemetry.context import reset_span
-
         _, _tok = self._rt_span_ctx(session.id)
         try:
             trigger = (
                 HookTrigger.ON_SPEECH_START if event_type == "start" else HookTrigger.ON_SPEECH_END
             )
 
-            await RoomHooks(self._framework, room_id).run_async(trigger, session)
+            await self._ordered_media_hook(session, room_id, trigger, session)
 
             await self._send_client_message(
                 session,
@@ -404,14 +421,13 @@ class RealtimeSpeechMixin:
         if not self._framework.hook_engine.has_hooks(trigger):
             return
         from roomkit.core.exceptions import RoomKitError
-        from roomkit.telemetry.context import reset_span
 
         _, _tok = self._rt_span_ctx(session.id)
         try:
             from roomkit.voice.events import AudioLevelEvent
 
             event = AudioLevelEvent(session=session, level_db=level_db)
-            await RoomHooks(self._framework, room_id).run_async(trigger, event)
+            await self._ordered_media_hook(session, room_id, trigger, event)
         except RoomKitError:
             # The seal check above races close(): an event past the check
             # can still find the store sealed inside _build_context.
