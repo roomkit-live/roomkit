@@ -110,6 +110,10 @@
             ]
           }
         ]
+      },
+      {
+        "name": "seen",
+        "trigger": "before_broadcast"
       }
     ]
   },
@@ -216,6 +220,25 @@
           }
         ]
       }
+    },
+    "hooks": {
+      "seen": [
+        {
+          "event": {
+            "type": "message"
+          }
+        },
+        {
+          "event": {
+            "type": "message"
+          }
+        },
+        {
+          "event": {
+            "type": "tool_call_start"
+          }
+        }
+      ]
     }
   }
 }

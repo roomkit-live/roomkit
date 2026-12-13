@@ -10,7 +10,7 @@
   "requirements": [
     "RK-13.5-007"
   ],
-  "notes": "ws takes the agent's answer as a stream. The row of the first answer is held at its BEFORE_BROADCAST hook, a hook that needs the lock; meanwhile Other is processed and committed at index 1, its delivery deferred, which it could not be if the row's hooks held the lock. The row then commits after it. The row's commit, which takes the lock, is shown by streaming/a-streamed-row-s-commit-waits-for-the-room-lock.",
+  "notes": "ws takes the agent's answer as a stream. The row of the first answer is held at its BEFORE_BROADCAST hook, a hook that needs the lock; meanwhile Other is processed and committed at index 1, its delivery deferred, which it could not be if the row's hooks held the lock. The row then commits after it. The row's commit, which takes the lock, is shown by streaming/a-streamed-row-s-commit-waits-for-the-room-lock. Hold the second answer until the first is committed so the timeline does not rely on the order in which two streams finish (RK-10.1-086).",
   "setup": {
     "channels": [
       {
@@ -66,6 +66,12 @@
               "text": "Streamed answer"
             },
             "gate": "row-held"
+          },
+          {
+            "when": {
+              "text": "Second answer"
+            },
+            "gate": "second-held"
           }
         ]
       }
@@ -124,6 +130,9 @@
           }
         }
       }
+    },
+    {
+      "open": "second-held"
     },
     {
       "call": "delivery.wait",
