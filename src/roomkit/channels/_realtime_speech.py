@@ -246,7 +246,23 @@ class RealtimeSpeechMixin:
         none — and calls back on the loop; the hook runs as its own task, as
         the speech hooks do.
         """
-        if not self._framework:
+        if result.speaker_id is None:
+            return
+        self._observe_pipeline_event(
+            session,
+            HookTrigger.ON_SPEAKER_CHANGE,
+            SpeakerChangeEvent(
+                session=session,
+                speaker_id=result.speaker_id,
+                confidence=result.confidence,
+                is_new_speaker=result.is_new_speaker,
+            ),
+        )
+
+    def _observe_pipeline_event(
+        self, session: VoiceSession, trigger: HookTrigger, event: Any
+    ) -> None:
+        if not self._framework or not self._framework.hook_engine.has_hooks(trigger):
             return
         try:
             loop = asyncio.get_running_loop()
@@ -254,38 +270,29 @@ class RealtimeSpeechMixin:
             return
         self._track_kit_work(
             loop,
-            self._fire_speaker_change_hook(session, result),
-            name=f"rt_speaker_change:{session.id}",
+            self._fire_pipeline_hook(session, trigger, event),
+            name=f"rt_{trigger.value}:{session.id}",
         )
 
-    async def _fire_speaker_change_hook(
-        self, session: VoiceSession, result: DiarizationResult
+    async def _fire_pipeline_hook(
+        self, session: VoiceSession, trigger: HookTrigger, event: Any
     ) -> None:
-        """Run the room's ON_SPEAKER_CHANGE hooks for *result*."""
         if not self._framework:
             return
         with self._state_lock:
             room_id = self._session_rooms.get(session.id)
-        if not room_id or result.speaker_id is None:
+        if not room_id:
             return
-        event = SpeakerChangeEvent(
-            session=session,
-            speaker_id=result.speaker_id,
-            confidence=result.confidence,
-            is_new_speaker=result.is_new_speaker,
-        )
         from roomkit.telemetry.context import reset_span
 
-        _, _tok = self._rt_span_ctx(session.id)
+        _, token = self._rt_span_ctx(session.id)
         try:
-            await RoomHooks(self._framework, room_id).run_async(
-                HookTrigger.ON_SPEAKER_CHANGE, event
-            )
+            await RoomHooks(self._framework, room_id).run_async(trigger, event)
         except Exception:
-            logger.exception("Error firing ON_SPEAKER_CHANGE hook for session %s", session.id)
+            logger.exception("Error firing %s for session %s", trigger, session.id)
         finally:
-            if _tok is not None:
-                reset_span(_tok)
+            if token is not None:
+                reset_span(token)
 
     async def _handle_speech_event(self, session: VoiceSession, event_type: str) -> None:
         """Fire speech hooks and publish ephemeral indicator."""

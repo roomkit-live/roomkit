@@ -15,6 +15,7 @@ from roomkit.channels._voice_pipeline import _binding_allows_microphone
 from roomkit.models.enums import HookTrigger
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.base import VoiceSessionState
+from roomkit.voice.events import VADAudioLevelEvent, VADSilenceEvent
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 from roomkit.voice.utils import pcm16_has_activity, rms_db
 
@@ -151,6 +152,10 @@ class RealtimeAudioHost(Protocol):
 
     def _update_idle_event(self, session_id: str) -> None: ...
 
+    def _observe_pipeline_event(
+        self, session: VoiceSession, trigger: HookTrigger, event: Any
+    ) -> None: ...
+
     async def _fire_barge_in_hook(self, session: Any) -> None: ...
 
     async def _handle_speech_event(self, session: Any, event_type: str) -> None: ...
@@ -209,6 +214,7 @@ class RealtimeAudioMixin:
     _flush_and_signal_end: Any  # see RealtimeResponseMixin — cross-mixin
     _fire_audio_level_task: Any  # see RealtimeAudioHost — cross-mixin
     _update_idle_event: Any  # see RealtimeAudioHost — cross-mixin
+    _observe_pipeline_event: Any  # see RealtimeAudioHost — cross-mixin
     _fire_barge_in_hook: Any  # see RealtimeAudioHost — cross-mixin
     _handle_speech_event: Any  # see RealtimeAudioHost — cross-mixin
     _send_client_message: Any  # see RealtimeAudioHost — cross-mixin
@@ -518,12 +524,30 @@ class RealtimeAudioMixin:
             "[VAD] %s (session %s, confidence=%.2f)",
             vad_event.type.name,
             session.id,
-            getattr(vad_event, "confidence", 0.0),
+            vad_event.confidence or 0.0,
         )
         if vad_event.type == VADEventType.SPEECH_START:
             self._on_pipeline_speech_start(session)
         elif vad_event.type == VADEventType.SPEECH_END:
             self._on_pipeline_speech_end(session)
+        elif vad_event.type == VADEventType.SILENCE:
+            self._observe_pipeline_event(
+                session,
+                HookTrigger.ON_VAD_SILENCE,
+                VADSilenceEvent(
+                    session=session, silence_duration_ms=int(vad_event.duration_ms or 0)
+                ),
+            )
+        elif vad_event.type == VADEventType.AUDIO_LEVEL:
+            self._observe_pipeline_event(
+                session,
+                HookTrigger.ON_VAD_AUDIO_LEVEL,
+                VADAudioLevelEvent(
+                    session=session,
+                    level_db=vad_event.level_db or 0.0,
+                    is_speech=vad_event.confidence is not None and vad_event.confidence > 0.5,
+                ),
+            )
 
     def _begin_barge_in(self, session: VoiceSession) -> tuple[int | None, bool, int]:
         """Retire queued audio and snapshot played position for either VAD path."""

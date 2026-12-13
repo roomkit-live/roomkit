@@ -187,6 +187,44 @@ class TestInterruptionBelongsToTheModel:
         assert seen.count("end") == 1
         assert "barge_in" not in seen
 
+    async def test_worker_vad_reports_silence_and_levels_without_interrupting(self) -> None:
+        from roomkit.voice.events import VADAudioLevelEvent, VADSilenceEvent
+        from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
+
+        vad = MockVADProvider(
+            events=[
+                VADEvent(type=VADEventType.SILENCE, duration_ms=125.5),
+                VADEvent(type=VADEventType.AUDIO_LEVEL, level_db=-30, confidence=0.8),
+            ]
+        )
+        provider = MockRealtimeProvider(full_duplex=True)
+        kit, channel, transport, session = await _session(
+            provider, pipeline=AudioPipelineConfig(vad=vad, inbound_dsp_threads=1)
+        )
+        _prime_playback(channel, session)
+        seen: list[tuple[str, int | float, bool]] = []
+
+        @kit.hook(HookTrigger.ON_VAD_SILENCE, HookExecution.ASYNC)
+        async def on_silence(event: VADSilenceEvent, _ctx: object) -> None:
+            seen.append((event.session.id, event.silence_duration_ms, False))
+
+        @kit.hook(HookTrigger.ON_VAD_AUDIO_LEVEL, HookExecution.ASYNC)
+        async def on_level(event: VADAudioLevelEvent, _ctx: object) -> None:
+            seen.append((event.session.id, event.level_db, event.is_speech))
+
+        try:
+            for _ in range(2):
+                await transport.simulate_client_audio(session, AUDIO)
+            await _until(lambda: len(seen) == 2)
+            assert seen == [(session.id, 125, False), (session.id, -30.0, True)]
+            assert not any(
+                c.method
+                in {"interrupt", "truncate_audio", "send_activity_start", "send_activity_end"}
+                for c in provider.calls
+            )
+        finally:
+            await kit.close()
+
     async def test_pipeline_vad_is_observation_only(self) -> None:
         provider = MockRealtimeProvider(full_duplex=True)
         kit, channel, transport, session = await _session(
