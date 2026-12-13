@@ -589,6 +589,7 @@ class RealtimeVoiceProvider(ABC):
                 tools=tools,
                 temperature=temperature,
                 provider_config=provider_config,
+                **session._realtime_audio,
             )
         except _SessionIdInUseError:
             # Another session holds the id: this one, a stale handle, had no

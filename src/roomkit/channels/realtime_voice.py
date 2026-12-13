@@ -1686,6 +1686,12 @@ class RealtimeVoiceChannel(
             self._prepare_session_audio(session)
             timing["transport_ready_at"] = time.monotonic()
 
+        session._realtime_audio = {
+            "input_sample_rate": self._input_sample_rate,
+            "output_sample_rate": self._output_sample_rate,
+            "server_vad": self._provider.full_duplex or not has_pipeline_vad,
+        }
+
         async def connect_provider() -> None:
             # Connect to provider (with telemetry span).
             # If provider.connect fails, clean up the already-accepted transport
@@ -1705,10 +1711,8 @@ class RealtimeVoiceChannel(
                         voice=voice,
                         tools=tools,
                         temperature=temperature,
-                        input_sample_rate=self._input_sample_rate,
-                        output_sample_rate=self._output_sample_rate,
-                        server_vad=self._provider.full_duplex or not has_pipeline_vad,
                         provider_config=provider_config,
+                        **session._realtime_audio,
                     )
                 timing["provider_ready_at"] = time.monotonic()
                 logger.info(

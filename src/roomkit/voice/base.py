@@ -8,7 +8,7 @@ from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from enum import Flag, StrEnum, auto, unique
-from typing import Any
+from typing import Any, TypedDict
 
 from roomkit.core.exceptions import VoiceSessionEndedError
 from roomkit.voice.ending import SessionEndReason
@@ -128,6 +128,12 @@ _VOICE_STATE_TRANSITIONS: dict[VoiceSessionState, frozenset[VoiceSessionState]] 
 }
 
 
+class _RealtimeAudio(TypedDict, total=False):
+    input_sample_rate: int
+    output_sample_rate: int
+    server_vad: bool
+
+
 @dataclass
 class VoiceSession:
     """Active voice connection for a participant.
@@ -150,6 +156,11 @@ class VoiceSession:
     metadata: dict[str, Any] = field(default_factory=dict)
     _last_usage: dict[str, Any] = field(default_factory=dict)
     _end_reason: SessionEndReason | None = field(default=None, init=False)
+    # The channel owns this contract across provider reconnects. A session
+    # connected directly by a provider keeps that provider's defaults.
+    _realtime_audio: _RealtimeAudio = field(
+        default_factory=_RealtimeAudio, init=False, repr=False, compare=False
+    )
 
     @property
     def end_reason(self) -> SessionEndReason | None:

@@ -254,3 +254,27 @@ async def test_a_session_leaves_out_what_the_other_side_s_rate_cannot_carry(
     )
     sent = np.frombuffer(b"".join(high), dtype=np.int16).astype(np.float64)
     assert figures.level_db(heard, sent) <= figures.ALIAS_DB
+
+
+async def test_reconnect_preserves_local_detection_and_audio_rates() -> None:
+    from roomkit.voice.pipeline.vad.mock import MockVADProvider
+
+    provider = MockRealtimeProvider()
+    channel = RealtimeVoiceChannel(
+        "rt",
+        provider=provider,
+        transport=MockRealtimeTransport(),
+        pipeline=AudioPipelineConfig(vad=MockVADProvider()),
+        input_sample_rate=24000,
+        output_sample_rate=16000,
+    )
+    try:
+        session = await channel.start_session("room", "alice", "connection")
+        await channel.reconfigure_session(session, voice="new")
+        connects = [call.args for call in provider.calls if call.method == "connect"]
+        assert connects[-1]["voice"] == "new"
+        assert [
+            (c["server_vad"], c["input_sample_rate"], c["output_sample_rate"]) for c in connects
+        ] == [(False, 24000, 16000)] * 2
+    finally:
+        await channel.close()
