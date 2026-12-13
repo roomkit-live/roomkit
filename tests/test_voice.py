@@ -1,6 +1,7 @@
 """Tests for voice support (STT/TTS/VoiceBackend/AudioFrame/Pipeline)."""
 
 import logging
+from unittest.mock import patch
 
 import pytest
 
@@ -11,7 +12,7 @@ from roomkit import (
     VoiceNotConfiguredError,
 )
 from roomkit.channels.realtime_voice import RealtimeVoiceChannel
-from roomkit.models.enums import ChannelMediaType
+from roomkit.models.enums import ChannelMediaType, HookTrigger
 from roomkit.models.event import AudioContent
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
@@ -746,48 +747,51 @@ class TestAudioLevelHookDuringShutdown:
     traceback at ERROR ("Error firing on_output_audio_level hook").
     """
 
-    @staticmethod
-    def _mixin_host(framework):
-        from roomkit.channels.realtime_voice import RealtimeVoiceChannel
+    @pytest.fixture
+    async def live_session(self):
+        channel = RealtimeVoiceChannel(
+            "c1", provider=MockRealtimeProvider(), transport=MockRealtimeTransport()
+        )
+        kit = RoomKit()
+        try:
+            kit.register_channel(channel)
+            await kit.create_room(room_id="r1")
+            await kit.attach_channel("r1", "c1")
+            session = await channel.start_session("r1", "p1", "fake-ws")
+            yield kit, channel, session
+        finally:
+            await kit.close()
 
-        host = RealtimeVoiceChannel.__new__(RealtimeVoiceChannel)
-        host._framework = framework
-        host._rt_span_ctx = lambda _sid: (None, None)
-        return host
+    async def test_sealed_framework_short_circuits(self, caplog, live_session):
+        kit, channel, session = live_session
+        with (
+            patch.object(kit, "_resource_leases_sealed", True),
+            patch.object(kit.hook_engine, "has_hooks") as has_hooks,
+            caplog.at_level(logging.DEBUG),
+        ):
+            await channel._fire_audio_level(
+                session, -20.0, "r1", HookTrigger.ON_OUTPUT_AUDIO_LEVEL
+            )
 
-    async def test_sealed_framework_short_circuits(self, caplog):
-        from unittest.mock import MagicMock
-
-        from roomkit.models.enums import HookTrigger
-        from roomkit.voice.base import VoiceSession
-
-        framework = MagicMock()
-        framework._resource_leases_sealed = True
-        host = self._mixin_host(framework)
-        session = VoiceSession(id="s1", room_id="r1", participant_id="p1", channel_id="c1")
-
-        with caplog.at_level(logging.DEBUG):
-            await host._fire_audio_level(session, -20.0, "r1", HookTrigger.ON_OUTPUT_AUDIO_LEVEL)
-
-        framework.hook_engine.has_hooks.assert_not_called()
+        has_hooks.assert_not_called()
         assert not any(r.levelno >= logging.ERROR for r in caplog.records)
 
-    async def test_seal_race_inside_build_context_logs_debug_not_error(self, caplog):
-        from unittest.mock import AsyncMock, MagicMock
-
+    async def test_seal_race_inside_build_context_logs_debug_not_error(self, caplog, live_session):
         from roomkit.core.exceptions import RoomKitError
-        from roomkit.models.enums import HookTrigger
-        from roomkit.voice.base import VoiceSession
 
-        framework = MagicMock()
-        framework._resource_leases_sealed = False
-        framework.hook_engine.has_hooks.return_value = True
-        framework._build_context = AsyncMock(side_effect=RoomKitError("sealed"))
-        host = self._mixin_host(framework)
-        session = VoiceSession(id="s1", room_id="r1", participant_id="p1", channel_id="c1")
+        kit, channel, session = live_session
+        with (
+            patch.object(kit.hook_engine, "has_hooks", return_value=True),
+            patch.object(kit, "_build_context", side_effect=RoomKitError("sealed")) as build,
+            caplog.at_level(logging.DEBUG),
+        ):
+            await channel._fire_audio_level(
+                session, -20.0, "r1", HookTrigger.ON_OUTPUT_AUDIO_LEVEL
+            )
 
-        with caplog.at_level(logging.DEBUG):
-            await host._fire_audio_level(session, -20.0, "r1", HookTrigger.ON_OUTPUT_AUDIO_LEVEL)
-
+        build.assert_awaited_once_with("r1")
         assert not any(r.levelno >= logging.ERROR for r in caplog.records)
-        assert any("skipped: framework closing" in r.message for r in caplog.records)
+        assert any(
+            r.levelno == logging.DEBUG and "skipped: framework closing" in r.message
+            for r in caplog.records
+        )
