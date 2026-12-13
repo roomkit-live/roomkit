@@ -218,9 +218,10 @@ class TestInterruptionBelongsToTheModel:
         try:
             for _ in range(2):
                 await transport.simulate_client_audio(session, AUDIO)
-            await _until(entered.is_set)
-            # Let any already scheduled level callback run while silence waits.
+            # The worker schedules each VAD callback before forwarding the frame.
+            await _until(lambda: entered.is_set() and len(provider.sent_audio) == 2)
             await asyncio.sleep(0)
+            assert not seen
             release.set()
             await _until(lambda: len(seen) == 2)
             assert seen == [(session.id, 125, False), (session.id, -30.0, True)]
