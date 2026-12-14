@@ -1,0 +1,161 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-pattern-nothing-applies-is-not-read-in-draft-4-to-7",
+  "title": "A tool's output schema does not read a pattern its dialect does not apply, in Draft 4 to 7 too, whose meta-schemas name the regex format",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py; roomkit-rs: roomkit-mcp's output_schema/plan.rs and jsonschema's meta-schema check (RMK-2670). Each tool answers with the structured content written, the server validating nothing; a failure is the host's. A definition nothing applies is not read, whatever pattern it writes: one ECMA-262 refuses, or one only another engine reads, invalidates nothing there. Draft 4 to 7 name the regex format for a pattern in their meta-schemas, and a format is checked neither in the result nor in the schema.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "an_inline_flag_in_a_draft_7_definition_nothing_applies",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "an_inline_flag_in_a_draft_4_definition_nothing_applies",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "an_unbalanced_bracket_in_a_draft_6_definition_nothing_applies",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "an_inline_flag_in_a_draft_7_definition_nothing_applies",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "definitions": {
+                    "x": {
+                      "pattern": "(?i)a"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_inline_flag_in_a_draft_4_definition_nothing_applies",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "definitions": {
+                    "x": {
+                      "pattern": "(?i)a"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_unbalanced_bracket_in_a_draft_6_definition_nothing_applies",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-06/schema#",
+                  "definitions": {
+                    "x": {
+                      "pattern": "["
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "an_inline_flag_in_a_draft_7_definition_nothing_applies",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "an_inline_flag_in_a_draft_4_definition_nothing_applies",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "an_unbalanced_bracket_in_a_draft_6_definition_nothing_applies",
+              "is_error": false,
+              "content": "{}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

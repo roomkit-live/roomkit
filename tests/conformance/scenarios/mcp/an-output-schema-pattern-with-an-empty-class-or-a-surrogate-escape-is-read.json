@@ -1,0 +1,276 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-pattern-with-an-empty-class-or-a-surrogate-escape-is-read",
+  "title": "A tool's output schema reads a pattern holding an empty class or a surrogate escape as ECMA-262 does with the u flag",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_ecma_regex.py, by regress; roomkit-rs: roomkit-mcp's output_schema/patterns.rs and jsonschema's ECMA-262 reading (RMK-2670). Each tool answers with the structured content written, the server validating nothing; a failure is the host's. ECMA-262 reads an empty negated class [^] as any character, a line break included, and an empty class [] as no character. With the u flag, a lone surrogate escape (\\ud800, \\udc00, a class of them) matches a lone surrogate, which no string read from JSON holds, so it matches no string; a lead and a trail surrogate escape together match the character they encode. Each pattern is read and searched as written; none invalidates the schema.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "an_empty_negated_class_matches_any_character",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "an_empty_negated_class_matches_a_line_break",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "an_empty_class_matches_nothing",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_lone_lead_surrogate_matches_no_string",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_lone_trail_surrogate_matches_no_string",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "a_class_of_surrogates_matches_no_string",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "a_surrogate_pair_matches_its_character",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "an_empty_negated_class_matches_any_character",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "s": {
+                      "pattern": "^[^]$"
+                    }
+                  }
+                },
+                "returns": "{\"s\": \"x\"}",
+                "structured_content": {
+                  "s": "x"
+                }
+              },
+              {
+                "name": "an_empty_negated_class_matches_a_line_break",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "s": {
+                      "pattern": "^a[^]b$"
+                    }
+                  }
+                },
+                "returns": "{\"s\": \"a\\nb\"}",
+                "structured_content": {
+                  "s": "a\nb"
+                }
+              },
+              {
+                "name": "an_empty_class_matches_nothing",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "s": {
+                      "not": {
+                        "pattern": "[]"
+                      }
+                    }
+                  }
+                },
+                "returns": "{\"s\": \"x\"}",
+                "structured_content": {
+                  "s": "x"
+                }
+              },
+              {
+                "name": "a_lone_lead_surrogate_matches_no_string",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "s": {
+                      "not": {
+                        "pattern": "\\ud800"
+                      }
+                    }
+                  }
+                },
+                "returns": "{\"s\": \"x\"}",
+                "structured_content": {
+                  "s": "x"
+                }
+              },
+              {
+                "name": "a_lone_trail_surrogate_matches_no_string",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "s": {
+                      "not": {
+                        "pattern": "\\udc00"
+                      }
+                    }
+                  }
+                },
+                "returns": "{\"s\": \"x\"}",
+                "structured_content": {
+                  "s": "x"
+                }
+              },
+              {
+                "name": "a_class_of_surrogates_matches_no_string",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "s": {
+                      "not": {
+                        "pattern": "[\\ud800-\\udfff]"
+                      }
+                    }
+                  }
+                },
+                "returns": "{\"s\": \"x\"}",
+                "structured_content": {
+                  "s": "x"
+                }
+              },
+              {
+                "name": "a_surrogate_pair_matches_its_character",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "s": {
+                      "pattern": "^\\ud83d\\ude00$"
+                    }
+                  }
+                },
+                "returns": "{\"s\": \"\\ud83d\\ude00\"}",
+                "structured_content": {
+                  "s": "😀"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "an_empty_negated_class_matches_any_character",
+              "is_error": false,
+              "content": "{\"s\": \"x\"}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "an_empty_negated_class_matches_a_line_break",
+              "is_error": false,
+              "content": "{\"s\": \"a\\nb\"}"
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "an_empty_class_matches_nothing",
+              "is_error": false,
+              "content": "{\"s\": \"x\"}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_lone_lead_surrogate_matches_no_string",
+              "is_error": false,
+              "content": "{\"s\": \"x\"}"
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_lone_trail_surrogate_matches_no_string",
+              "is_error": false,
+              "content": "{\"s\": \"x\"}"
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "a_class_of_surrogates_matches_no_string",
+              "is_error": false,
+              "content": "{\"s\": \"x\"}"
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "a_surrogate_pair_matches_its_character",
+              "is_error": false,
+              "content": "{\"s\": \"\\ud83d\\ude00\"}"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
