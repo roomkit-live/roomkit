@@ -272,6 +272,36 @@ class TestRoomCreationWithRecorders:
 
 
 class TestVideoRoomRecording:
+    @pytest.mark.parametrize("remote", [False, True])
+    async def test_video_recording_ends_before_id_reuse(self, remote: bool) -> None:
+        from roomkit.video.base import VideoSession
+
+        recorder = MockMediaRecorder()
+        backend = MockVideoBackend()
+        kit = RoomKit()
+        kit.register_channel(VideoChannel("camera", backend=backend))
+        first = await kit.create_room(
+            recorders=[RoomRecorderBinding(recorder=recorder, config=MediaRecordingConfig())]
+        )
+        second = await kit.create_room()
+        for room in (first, second):
+            await kit.attach_channel(room.id, "camera")
+        try:
+            old = VideoSession("same", first.id, "old", "camera")
+            new = VideoSession("same", second.id, "new", "camera")
+            await kit.join(first.id, "camera", session=old)
+            await backend.simulate_video_received(old, VideoFrame(data=b"first"))
+            if remote:
+                await backend.simulate_client_disconnected(old)
+            else:
+                await kit.leave(old)
+            await kit.join(second.id, "camera", session=new)
+            await backend.simulate_video_received(new, VideoFrame(data=b"private"))
+            assert [chunk.data for chunk in recorder.chunks] == [b"first"]
+            assert recorder.tracks == []
+        finally:
+            await kit.close()
+
     async def test_video_frames_reach_recorder(self) -> None:
         recorder = MockMediaRecorder()
         backend = MockVideoBackend()

@@ -194,7 +194,11 @@ class RecordingMixin:
 
         track = self._make_video_track(session.id, channel_id, session.participant_id)
         self._room_recorder_mgr.on_track_added(room_id, track)
-        channel.add_media_tap(self._make_video_recording_tap(room_id, track, session.id))
+        channel._attach_room_recording(
+            session,
+            self._make_video_recording_tap(room_id, track, session.id),
+            lambda: self._room_recorder_mgr.on_track_removed(room_id, track),
+        )
 
     def _wire_backend_video_recording(
         self,

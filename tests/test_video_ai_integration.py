@@ -197,7 +197,8 @@ class TestVisionRidesTheTurnNotes:
 
         video.unbind_session(session)
         released.set()
-        await asyncio.wait_for(analysed.wait(), 5)
+        await asyncio.gather(*video._scheduled_tasks)
+        assert not analysed.is_set()
         await _ask(kit)
 
         assert "<vision>" not in str(provider.calls[-1].messages[-1].content)

@@ -26,6 +26,27 @@ def _frame(data: bytes = b"\x00" * 100, *, keyframe: bool = True) -> VideoFrame:
 class TestVideoBridge:
     """Core VideoBridge tests."""
 
+    async def test_rebinding_in_filter_cannot_forward_to_another_room(self) -> None:
+        backend = MockVideoBackend()
+        bridge = VideoBridge()
+        original = VideoSession("id", "first", "old", "video")
+        replacement = VideoSession("id", "second", "new", "video")
+        peer = VideoSession("peer", "second", "other", "video")
+        bridge.add_session(original, "first", backend)
+        bridge.add_session(peer, "second", backend)
+
+        def rebind(source: VideoSession, frame: VideoFrame) -> VideoFrame:
+            bridge.remove_session(source.id)
+            bridge.add_session(replacement, "second", backend)
+            return frame
+
+        bridge.set_frame_filter(rebind)
+        bridge.forward(original, _frame(b"private"))
+        assert backend.sent_video == []
+        bridge.set_frame_filter(None)
+        bridge.forward(replacement, _frame(b"public"))
+        assert backend.sent_video == [("peer", b"public")]
+
     async def test_bidirectional_forward(self) -> None:
         """Video flows both ways."""
         backend = MockVideoBackend()

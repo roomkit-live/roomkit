@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 
 import pytest
 
@@ -13,6 +14,7 @@ from roomkit.video.pipeline import (
     VideoPipelineConfig,
 )
 from roomkit.video.video_frame import VideoFrame
+from roomkit.video.vision.base import VisionResult
 from roomkit.video.vision.mock import MockVisionProvider
 
 # ---------------------------------------------------------------------------
@@ -226,7 +228,7 @@ class TestVideoPipelineVision:
         resume = asyncio.Event()
 
         class SlowVision(MockVisionProvider):
-            async def analyze_frame(self, frame: VideoFrame, **kwargs):
+            async def analyze_frame(self, frame: VideoFrame, **kwargs: Any) -> VisionResult:
                 entered.set()
                 await resume.wait()
                 return await super().analyze_frame(frame, **kwargs)

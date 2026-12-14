@@ -274,6 +274,8 @@ class VideoHooksMixin:
                 metadata=result.metadata,
             )
 
+        if binding is not None and bindings.get(session.id) is not binding:
+            return
         await self._inject_vision_event(session, result, room_id, elapsed_ms)
         if binding is None or bindings.get(session.id) is binding:
             self._note_room_vision(session, room_id, result)

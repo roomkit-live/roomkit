@@ -574,3 +574,35 @@ async def test_pending_recorder_cannot_receive_a_bridged_keyframe() -> None:
         assert backend.sent_video == []
     finally:
         await kit.close()
+
+
+async def test_disconnect_during_recorder_start_rolls_back_the_join() -> None:
+    stopped: list[str] = []
+
+    class Recorder(MockVideoRecorder):
+        def start(self, session: VideoSession, config: VideoRecordingConfig) -> Any:
+            channel._on_backend_disconnected(session)
+            return super().start(session, config)
+
+        def stop(self, handle: Any) -> Any:
+            stopped.append(handle.session_id)
+            return super().stop(handle)
+
+    kit, backend = RoomKit(), MockVideoBackend()
+    channel = VideoChannel(
+        "video-1",
+        backend=backend,
+        bridge=True,
+        pipeline=VideoPipelineConfig(recorder=Recorder(), recording_config=VideoRecordingConfig()),
+    )
+    kit.register_channel(channel)
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "video-1")
+    session = await backend.connect("r1", "alice", "video-1")
+    try:
+        with pytest.raises(RuntimeError, match="ended during admission"):
+            await kit.join("r1", "video-1", session=session)
+        assert stopped == [session.id]
+        assert channel.resolve_trace_room(session.id) is None
+    finally:
+        await kit.close()

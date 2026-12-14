@@ -252,22 +252,17 @@ class VideoBridge:
         # resume frame delivery.
         if self._config.keyframe_interval_s > 0:
             now = _clock.monotonic()
-            self._request_periodic_keyframes(session.id, now)
-
-        # Track stats and buffer keyframes for late joiners
-        self._frame_counts[session.id] = self._frame_counts.get(session.id, 0) + 1
-        if frame.keyframe:
-            self._keyframe_counts[session.id] = self._keyframe_counts.get(session.id, 0) + 1
-            self._last_keyframes[session.id] = frame
-            logger.debug(
-                "VideoBridge: keyframe from %s (seq=%d, %d bytes)",
-                session.id[:8],
-                frame.sequence,
-                len(frame.data),
-            )
+            self._request_periodic_keyframes(session, now)
 
         with self._lock:
-            targets = self._get_targets(session.id)
+            room = self._active_room(session)
+            if not room:
+                return
+            self._frame_counts[session.id] = self._frame_counts.get(session.id, 0) + 1
+            if frame.keyframe:
+                self._keyframe_counts[session.id] = self._keyframe_counts.get(session.id, 0) + 1
+                self._last_keyframes[session.id] = frame
+            targets = [bs for sid, bs in room.items() if sid != session.id and bs.active]
 
         if not targets:
             return
@@ -304,7 +299,7 @@ class VideoBridge:
     # Internal helpers
     # ------------------------------------------------------------------
 
-    def _request_periodic_keyframes(self, source_id: str, now: float) -> None:
+    def _request_periodic_keyframes(self, source: VideoSession, now: float) -> None:
         """Request keyframes from all sessions in the source's room if due.
 
         Unlike requesting only from the active source, this ensures that
@@ -313,17 +308,13 @@ class VideoBridge:
         """
         sessions_to_pli: list[_BridgedVideoSession] = []
         with self._lock:
-            for room in self._rooms.values():
-                if source_id not in room:
+            for sid, bs in self._active_room(source).items():
+                if not bs.active:
                     continue
-                for sid, bs in room.items():
-                    if not bs.active:
-                        continue
-                    last_pli = self._last_pli_at.get(sid, 0.0)
-                    if now - last_pli >= self._config.keyframe_interval_s:
-                        self._last_pli_at[sid] = now
-                        sessions_to_pli.append(bs)
-                break
+                last_pli = self._last_pli_at.get(sid, 0.0)
+                if now - last_pli >= self._config.keyframe_interval_s:
+                    self._last_pli_at[sid] = now
+                    sessions_to_pli.append(bs)
         for bs in sessions_to_pli:
             try:
                 bs.backend.request_keyframe(bs.session)
@@ -350,12 +341,13 @@ class VideoBridge:
         except Exception:
             logger.debug("VideoBridge: PLI failed for %s", session_id[:8], exc_info=True)
 
-    def _get_targets(self, source_id: str) -> list[_BridgedVideoSession]:
-        """Get target sessions for forwarding (caller holds lock)."""
+    def _active_room(self, source: VideoSession) -> dict[str, _BridgedVideoSession]:
+        """Check ownership after callbacks that can replace a source. Caller holds the lock."""
         for room in self._rooms.values():
-            if source_id in room:
-                return [bs for sid, bs in room.items() if sid != source_id and bs.active]
-        return []
+            peer = room.get(source.id)
+            if peer is not None and peer.active and peer.session is source:
+                return room
+        return {}
 
     def _may_forward(self, source_id: str, target_id: str, frame: VideoFrame) -> bool:
         """Whether *target* may receive this frame from *source* yet (RFC §12.8).

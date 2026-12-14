@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 from collections.abc import Coroutine
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, NamedTuple
 from weakref import WeakValueDictionary
 
 from roomkit import _clock
@@ -45,6 +45,12 @@ if TYPE_CHECKING:
     from roomkit.video.vision.base import VisionProvider, VisionResult
 
 logger = logging.getLogger("roomkit.video")
+
+
+class _RoomCapture(NamedTuple):
+    session: VideoSession
+    tap: Callable[[VideoSession, VideoFrame], None]
+    release: Callable[[], None]
 
 
 class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
@@ -110,6 +116,8 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._session_ready_pending: WeakValueDictionary[str, VideoSession] = WeakValueDictionary()
         # Transport IDs can be reused while callbacks from an old connection are pending.
         self._sessions: dict[str, VideoSession] = {}
+        self._admitting: set[str] = set()
+        self._room_recordings: dict[str, _RoomCapture] = {}
         # Cached event loop for cross-thread scheduling
         self._event_loop: asyncio.AbstractEventLoop | None = None
         # Active recording handles per session
@@ -224,7 +232,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         directory it cannot create), refuses it before anything is bound to
         the room (RFC §12.8.9, §12.8.10).
         """
-        if session.id in self._sessions:
+        if session.id in self._sessions or session.id in self._admitting:
             raise ValueError("Video session already bound")
         if (
             session.room_id != room_id
@@ -233,8 +241,15 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             or binding.channel_id != self.channel_id
         ):
             raise ValueError("Video session does not match binding")
-        self._admit(session, room_id)
+        self._admitting.add(session.id)
         self._sessions[session.id] = session
+        try:
+            self._admit(session, room_id)
+        except Exception:
+            self._sessions.pop(session.id, None)
+            raise
+        finally:
+            self._admitting.discard(session.id)
         self._session_bindings[session.id] = (room_id, binding)
         if self._bridge is not None:
             self._bridge._activate(session, room_id)
@@ -265,10 +280,32 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 bridge._reserve(session, room_id, self._backend)
                 bridged = True
             self._start_recording(session)
+            if not self._owns_session(session):
+                self._stop_recording(session.id)
+                raise RuntimeError("Video session ended during admission")
         except Exception:
             if bridge is not None and bridged:
                 bridge.remove_session(session.id)
             raise
+
+    def _attach_room_recording(
+        self,
+        session: VideoSession,
+        tap: Callable[[VideoSession, VideoFrame], None],
+        release: Callable[[], None],
+    ) -> None:
+        if self._owns_session(session):
+            self._room_recordings[session.id] = _RoomCapture(session, tap, release)
+        else:
+            release()
+
+    def _detach_room_recording(self, session_id: str) -> None:
+        recording = self._room_recordings.pop(session_id, None)
+        if recording is not None:
+            try:
+                recording.release()
+            except Exception:
+                logger.exception("Failed to remove a room video track")
 
     def _owns_session(self, session: VideoSession) -> bool:
         return self._sessions.get(session.id) is session
@@ -280,6 +317,10 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         if not self._owns_session(session):
             return
         del self._sessions[session.id]
+        if session.id not in self._session_bindings:
+            # The pending admission rolls back its own bridge slot and recording.
+            return
+        self._detach_room_recording(session.id)
         # Unregister from video bridge
         if self._bridge is not None:
             self._bridge.remove_session(session.id)
@@ -342,8 +383,8 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         # Run pipeline stages (decoder, resizer) if configured
         if self._video_pipeline is not None:
             processed = self._video_pipeline.process_inbound(session.id, frame)
-            if processed is None:
-                return  # frame dropped (e.g., decoder needs keyframe)
+            if processed is None or not self._owns_session(session):
+                return  # dropped frame or disconnected source (e.g., decoder needs keyframe)
             frame = processed
 
             # Drain filter events and fire detection hooks
@@ -360,10 +401,15 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         rec_handle = self._recording_handles.get(session.id)
         if rec_handle and self._recorder:
             self._recorder.tap_frame(rec_handle, frame)
-        # Room-level media taps
+        # A room track belongs to this connection even when another room reuses its ID.
+        recording = self._room_recordings.get(session.id)
+        if recording is not None and recording.session is session:
+            recording.tap(session, frame)
         for tap in self._media_taps:
             tap(session, frame)
 
+        if not self._owns_session(session):
+            return
         # Forward to other sessions via bridge
         if self._bridge is not None:
             if self._framework is None or not self._framework.hook_engine.has_hooks(
@@ -524,6 +570,8 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         # a session's end that closes the kit), which would wait for itself.
         await cancel_and_wait(*self._scheduled_tasks, log_errors_to=logger)
         self._scheduled_tasks.clear()
+        for session_id in list(self._room_recordings):
+            self._detach_room_recording(session_id)
         recording_error = self._stop_all_recordings()
         # Close video pipeline
         await self._video_resources.close()
