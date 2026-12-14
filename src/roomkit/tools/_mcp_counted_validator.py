@@ -41,6 +41,7 @@ from roomkit.tools._mcp_check_budget import (
     current,
 )
 from roomkit.tools._mcp_check_context import any_of, one_of
+from roomkit.tools._mcp_check_items import additional_items
 from roomkit.tools._mcp_check_landing import Keyword, applied_resolver, reference_keywords
 from roomkit.tools._mcp_check_numbers import multiple_of
 from roomkit.tools._mcp_check_patterns import searching_once
@@ -81,10 +82,17 @@ def _roomkit_s(function: Any) -> Any:
     """*function*, a keyword of ``jsonschema``, or roomkit's copy of it where
     the check runs one: ``anyOf`` and ``oneOf`` keeping of their context what
     the error shown reads (:mod:`~roomkit.tools._mcp_check_context`),
-    ``multipleOf`` dividing decimals (:mod:`~roomkit.tools._mcp_check_numbers`)."""
-    from jsonschema import _keywords
+    ``multipleOf`` dividing decimals (:mod:`~roomkit.tools._mcp_check_numbers`),
+    ``additionalItems`` beside an array of ``items`` only
+    (:mod:`~roomkit.tools._mcp_check_items`)."""
+    from jsonschema import _keywords, _legacy_keywords
 
-    own = {_keywords.anyOf: any_of, _keywords.oneOf: one_of, _keywords.multipleOf: multiple_of}
+    own = {
+        _keywords.anyOf: any_of,
+        _keywords.oneOf: one_of,
+        _keywords.multipleOf: multiple_of,
+        _legacy_keywords.additionalItems: additional_items,
+    }
     return own.get(function, function)
 
 

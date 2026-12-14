@@ -263,11 +263,12 @@ def _resolve_applied(
     outside: set[int],
 ) -> None:
     """Walk the subschemas the dialect applies, from the root and through the
-    references, resolving each reference met; refuse one written *outside*
-    the subschemas that writes an identifier, reached by the reference
-    *via*. The walk meets what each subschema writes in the order it is
-    written, so of several faults it names the first, whatever the
-    interpreter's hash seed."""
+    references, resolving each reference met; read a place *outside* the
+    subschemas a reference reaches as a subschema written there, and refuse
+    one that writes an identifier, reached by the reference *via*. The walk
+    meets what each subschema writes in the order it is written, so of
+    several faults it names the first, whatever the interpreter's hash
+    seed."""
     pending: list[tuple[Any, Any, Any, str]] = [(resolver, specification, schema, "")]
     read: set[int] = set()
     while pending:
@@ -283,6 +284,10 @@ def _resolve_applied(
         if not isinstance(contents, dict) or id(contents) in read:
             continue
         read.add(id(contents))
+        if id(contents) in outside:
+            # A place no subschema is written, which a reference applies:
+            # read as one.
+            _check_written(specification, resolver._base_uri, contents, keywords)
         dialect = dialect.detect(contents)
         if id(contents) in outside and isinstance(dialect.create_resource(contents).id(), str):
             raise _UnreadError(
@@ -352,6 +357,9 @@ def _applied_at(
     if key in _DEFINITIONS or key in _NOT_APPLIED:
         return
     if key in ("then", "else") and "if" not in contents:
+        return
+    if key == "additionalItems" and not isinstance(contents.get("items"), list):
+        # Applied beside an array of items alone; no keyword of 2020-12.
         return
     if key == "dependencies":
         if specification.name in _REF_ALONE and isinstance(value, dict):
