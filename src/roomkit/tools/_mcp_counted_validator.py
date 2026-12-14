@@ -3,7 +3,9 @@ against its check's budget (:mod:`~roomkit.tools._mcp_check_budget`).
 
 Each dialect's validator class, extended with every keyword counted, one step
 and the work it does inside, those that search a pattern searching with the
-check's (:mod:`~roomkit.tools._mcp_check_patterns`). The references
+check's (:mod:`~roomkit.tools._mcp_check_patterns`), those that keep their
+branches' errors keeping what the error shown reads
+(:mod:`~roomkit.tools._mcp_check_context`). The references
 (:mod:`~roomkit.tools._mcp_check_landing`), ``unevaluatedProperties`` and
 ``unevaluatedItems`` (:mod:`~roomkit.tools._mcp_check_unevaluated`) are
 roomkit's own.
@@ -38,6 +40,7 @@ from roomkit.tools._mcp_check_budget import (
     charge_refused,
     current,
 )
+from roomkit.tools._mcp_check_context import keeping_what_is_read
 from roomkit.tools._mcp_check_landing import Keyword, applied_resolver, reference_keywords
 from roomkit.tools._mcp_check_patterns import searching_once
 from roomkit.tools._mcp_check_unevaluated import gathering_keywords, looked_up, scope
@@ -58,7 +61,8 @@ def counted(validator: Any) -> Any:
     if getattr(validator, "_ROOMKIT_COUNTED", False):
         return validator
     keywords = {
-        keyword: searching_once(function) for keyword, function in validator.VALIDATORS.items()
+        keyword: searching_once(keeping_what_is_read(function))
+        for keyword, function in validator.VALIDATORS.items()
     }
     keywords |= reference_keywords(validator) | gathering_keywords(validator)
     extended: Any = validators.extend(

@@ -14,6 +14,7 @@ checks a schema against its meta-schema faster.
 from __future__ import annotations
 
 import re
+import tracemalloc
 from types import SimpleNamespace
 from typing import Any
 
@@ -384,8 +385,50 @@ def test_a_check_past_its_budget_fails_the_call(schema: dict[str, Any], result: 
             {"n": "x"},
             "'x' should not be valid under {'$ref': '#n'}",
         ),
+        # A failed union shows the error best_match finds in its context,
+        # which keeps only what it reads (RMK-2616).
+        (
+            {"anyOf": [{"properties": {"p": {"items": {"required": ["a"]}}}}, {"type": "string"}]},
+            {"p": [{"a": 1}, {}]},
+            "'a' is a required property",
+        ),
+        (
+            {
+                "anyOf": [
+                    {"type": "string"},
+                    {"properties": {"a": {"type": "string"}}},
+                    {"properties": {"b": {"properties": {"c": {"type": "string"}}}}},
+                ]
+            },
+            {"a": 1, "b": {"c": 1}},
+            "On instance['b']['c']",
+        ),
+        (
+            {"properties": {"v": {"oneOf": [{"type": "string"}, {"type": "number"}]}}},
+            {"v": None},
+            "None is not valid under any of the given schemas",
+        ),
+        (
+            {
+                "oneOf": [
+                    {"anyOf": [{"required": ["a"]}, {"properties": {"b": {"maximum": 1}}}]},
+                    {"type": "array"},
+                ]
+            },
+            {"b": 2},
+            "2 is greater than the maximum of 1",
+        ),
     ],
-    ids=["a-member", "an-item-through-a-reference", "a-condition", "a-subschema-named"],
+    ids=[
+        "a-member",
+        "an-item-through-a-reference",
+        "a-condition",
+        "a-subschema-named",
+        "a-union-s-deepest-error",
+        "a-union-s-last-branch-deepest",
+        "a-union-s-errors-rating-the-same",
+        "a-union-in-a-union",
+    ],
 )
 def test_an_invalid_result_shows_its_error_as_jsonschema_writes_it(
     schema: dict[str, Any], result: Any, shown: str
@@ -397,6 +440,34 @@ def test_an_invalid_result_shows_its_error_as_jsonschema_writes_it(
         check_structured_content("count", schema, SimpleNamespace(structured_content=result))
     assert str(raised.value) == f"Invalid structured content returned by tool count: {error}"
     assert shown in str(raised.value)
+
+
+@pytest.mark.parametrize("union", ["anyOf", "oneOf"])
+def test_a_failed_union_holds_no_more_as_it_fails_more(union: str) -> None:
+    """A failed union keeps, of its branches' errors, the two the error shown
+    reads: what a check holds does not grow with the errors it writes, where
+    it held them all, gigabytes for a large result (RMK-2616)."""
+    schema = {union: [{"properties": {"p": {"items": {"allOf": [{"required": ["a"]}] * 10}}}}]}
+
+    def check(items: int) -> None:
+        result = SimpleNamespace(structured_content={"p": [{}] * items})
+        with pytest.raises(RuntimeError, match="Invalid structured content"):
+            check_structured_content("count", schema, result)
+
+    check(1)  # What a schema's first check builds is no error.
+    tracing = tracemalloc.is_tracing()
+    if not tracing:
+        tracemalloc.start()
+    tracemalloc.reset_peak()
+    try:
+        before = tracemalloc.get_traced_memory()[0]
+        check(200)
+        peak = tracemalloc.get_traced_memory()[1] - before
+    finally:
+        if not tracing:
+            tracemalloc.stop()
+    # Holding the 2,000 errors took about 7 MB.
+    assert peak < 2_000_000
 
 
 @pytest.mark.usefixtures("small_check_budget")

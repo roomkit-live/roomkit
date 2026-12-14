@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An MCP output schema's failed `anyOf` or `oneOf` keeps, of its branches' errors, the two the error shown reads: a result breaking it hundreds of thousands of times took gigabytes until its check ended, and now takes what one error does; the error shown is the same (RMK-2616).
 - The `mcp` extra asks for `referencing` 0.32 or later: with an older one, which `mcp` and `jsonschema` allow, every tool's output schema read as invalid and each result of a tool declaring one failed the call (RMK-2619).
 - Conference re-joins discard stale assertions even when the replacement attribute exceeds the storage limit.
 - Outbound SIP calls use distinct RTP timestamps for successive DTMF events so repeated digits reach the receiving menu.

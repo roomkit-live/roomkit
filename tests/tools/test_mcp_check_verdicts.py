@@ -70,6 +70,14 @@ def test_a_result_nests_as_deep_as_the_engine_goes() -> None:
     _check(_closed({"allOf": [_BASE]}), _chain(130, {}))
 
 
+@pytest.mark.parametrize("keyword", ["allOf", "anyOf", "oneOf"])
+def test_a_result_nests_through_a_union_as_deep_as_through_an_all_of(keyword: str) -> None:
+    # About 196 levels in CPython's 1 000 frames through each: a union that
+    # kept its context in a frame of its own stopped at 163 (RMK-2616).
+    level = {"type": "object", "properties": {"child": {"$ref": "#/$defs/level"}}}
+    _check({"$defs": {"level": {keyword: [level]}}, "$ref": "#/$defs/level"}, _chain(185, {}))
+
+
 class _Walked(dict[str, Any]):
     """An object counting the times its members are walked."""
 
