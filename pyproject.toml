@@ -198,8 +198,9 @@ redis = ["redis>=5.0.2"]
 # max_sse_event_size, which the 4 MiB bound sets; the connection still speaks
 # the 2025-11-25 handshake.
 # referencing 0.32 brought Specification.detect, which the output-schema
-# check calls (RMK-2619); mcp and jsonschema allow older ones.
-mcp = ["mcp>=2.3,<3", "referencing>=0.32"]
+# check calls (RMK-2619); mcp and jsonschema allow older ones. regress is
+# the ECMA-262 engine the check reads a schema's patterns with (RMK-2327).
+mcp = ["mcp>=2.3,<3", "referencing>=0.32", "regress>=2026.9.1"]
 acp = ["agent-client-protocol>=0.11.0,<0.13"]
 console = ["rich>=13.0", "prompt-toolkit>=3.0.36"]
 sources = [

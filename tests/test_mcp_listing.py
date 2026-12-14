@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import os
-import re
 import socket
 import subprocess
 import sys
@@ -1030,19 +1029,8 @@ def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema(
         ({"type": "unknown"}, 1, "UnknownType"),
         ({"multipleOf": 0}, 1, "ZeroDivisionError"),
         ({"multipleOf": "a"}, 1, "TypeError"),
-        ({"pattern": 5}, "a", re.error.__name__),
-        # What follows its meta-schema admits, and the engine fails on.
-        ({"pattern": "a{99999999999999999999}"}, "a", "OverflowError"),
     ],
-    ids=[
-        "a-subschema",
-        "a-reference",
-        "a-type",
-        "a-divisor",
-        "a-divisor-no-number",
-        "a-pattern",
-        "a-repetition",
-    ],
+    ids=["a-subschema", "a-reference", "a-type", "a-divisor", "a-divisor-no-number"],
 )
 def test_a_malformed_part_a_reference_reaches_fails_as_an_invalid_schema(
     malformed: dict[str, Any], value: Any, failure: str
@@ -1053,6 +1041,85 @@ def test_a_malformed_part_a_reference_reaches_fails_as_an_invalid_schema(
     with pytest.raises(RuntimeError) as raised:
         check_structured_content("part", schema, SimpleNamespace(structured_content={"n": value}))
     assert str(raised.value) == f"Invalid schema for tool part: {failure}"
+
+
+@pytest.mark.parametrize(
+    ("pattern", "shown"),
+    [
+        (5, "a pattern is no string (int)"),
+        ("[", "a pattern is no ECMA-262 regular expression ('[')"),
+    ],
+    ids=["no-string", "an-unbalanced-bracket"],
+)
+def test_a_pattern_a_reference_reaches_is_read_with_the_schema(pattern: Any, shown: str) -> None:
+    # Outside the subschemas the dialect writes, where no meta-schema checks
+    # it, a reference reaching a pattern applies it: the schema is invalid
+    # as it is read, whether a result reaches it or not, where the engine
+    # failed on it as it checked a result that did (RMK-2327).
+    schema = {"properties": {"n": {"$ref": "#/x-n"}}, "x-n": {"pattern": pattern}}
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("part", schema, SimpleNamespace(structured_content={}))
+    assert str(raised.value) == f"Invalid schema for tool part: {shown}"
+
+
+@pytest.mark.parametrize(
+    "pattern",
+    [
+        "|".join(["ab"] * 80_000),
+        "(" * 5_000 + "(?<a>x)|" * 5_000 + ")" * 5_000,
+        "\\p{L}" * 13_107,
+        "(" * 33 + "x" + ")" * 33,
+    ],
+    ids=[
+        "alternatives-overflowing-the-stack",
+        "nested-named-groups-taking-a-minute",
+        "properties-taking-78-mb",
+        "groups-nested-past-the-limit",
+    ],
+)
+def test_a_pattern_past_the_engine_s_limits_invalidates_the_schema(pattern: str) -> None:
+    # The engine compiles by recursion and keeps a property escape as a few
+    # KiB: the first ended the process, the second was refused after 72 s,
+    # the third read as valid holding 78 MB (RMK-2327). The fourth regress
+    # compiles, past the nesting roomkit-rs's engine compiles too.
+    schema = {"properties": {"s": {"pattern": pattern}}}
+    with pytest.raises(RuntimeError) as raised:
+        check_structured_content("part", schema, SimpleNamespace(structured_content={}))
+    past = f"a pattern is past what the engine compiles ({pattern[:256]!r})"
+    assert str(raised.value) == f"Invalid schema for tool part: {past}"
+
+
+def test_a_pattern_at_the_engine_s_limits_is_read() -> None:
+    # 32 groups nested, 256 | between alternatives, 64 property escapes.
+    pattern = "(" * 31 + "(?:" + "|".join(["\\p{L}"] * 64 + ["a"] * 193) + ")" + ")" * 31
+    schema = {"properties": {"s": {"pattern": pattern}}}
+    check_structured_content("part", schema, SimpleNamespace(structured_content={"s": "é"}))
+    with pytest.raises(RuntimeError, match="does not match"):
+        check_structured_content("part", schema, SimpleNamespace(structured_content={"s": "1"}))
+
+
+def test_a_back_reference_of_a_pattern_property_names_its_own_group() -> None:
+    # jsonschema searches the names of patternProperties joined with | into
+    # one pattern: a back reference of one named the group of another,
+    # which ECMA-262 matches empty, and "b" passed (RMK-2327).
+    schema = {"patternProperties": {"(a)\\1": {}, "(b)\\1": {}}, "additionalProperties": False}
+    result = SimpleNamespace(structured_content={"b": 1})
+    with pytest.raises(RuntimeError, match="'b' does not match any of the regexes"):
+        check_structured_content("part", schema, result)
+
+
+@pytest.mark.parametrize(
+    ("names", "member"),
+    [(["(a)\\1", "(b)\\1"], "aa"), ([f"^k{i}$" for i in range(300)], "k299")],
+    ids=["a-back-reference", "more-names-than-a-pattern-s-alternatives"],
+)
+def test_a_member_a_pattern_property_names_is_no_additional_property(
+    names: list[str], member: str
+) -> None:
+    # Each name searched apart: 300 names joined were past the engine's
+    # limits on alternatives.
+    schema = {"patternProperties": dict.fromkeys(names, {}), "additionalProperties": False}
+    check_structured_content("part", schema, SimpleNamespace(structured_content={member: 1}))
 
 
 def test_an_engine_failing_to_write_an_error_fails_as_an_invalid_schema(

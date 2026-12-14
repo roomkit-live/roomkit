@@ -8,6 +8,11 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   or in a subschema, or writing a reference to its meta-schema, as written or
   resolved against the resource writing it, is invalid;
 - formats are not checked, neither in the result nor in the schema;
+- a pattern is an ECMA-262 regular expression with the u flag, read by
+  ``regress`` within the engine's limits
+  (:mod:`~roomkit.tools._mcp_ecma_regex`): one ECMA-262 refuses, or past
+  them, invalidates the schema as it is read, wherever the dialect applies
+  a subschema to a result;
 - references resolve within the schema and the meta-schemas of the dialects
   read, nothing fetched, and land where the specification says
   (:mod:`~roomkit.tools._mcp_check_landing`). One with a
@@ -34,8 +39,9 @@ The rule (RK-21.2-062), which roomkit-rs keeps with its own engine:
   (:mod:`~roomkit.tools._mcp_check_budget`).
 
 A provider reads each tool's schema once per listing (:func:`read_schema`),
-then checks each result against that reading. ``jsonschema`` and
-``referencing`` come with the ``mcp`` extra: imported where they are used.
+then checks each result against that reading. ``jsonschema``,
+``referencing`` and ``regress`` come with the ``mcp`` extra: imported where
+they are used.
 """
 
 from __future__ import annotations
@@ -49,6 +55,7 @@ from typing import Any
 from roomkit.tools._mcp_check_landing import Landing, entered, lands
 from roomkit.tools._mcp_check_verdicts import gathers
 from roomkit.tools._mcp_counted_validator import counted
+from roomkit.tools._mcp_ecma_regex import InvalidPatternError, ecma_262
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
 from roomkit.tools._mcp_schema_declarations import (
     crawled,
@@ -293,6 +300,7 @@ def _resolve_applied(
             raise _UnreadError(
                 f"a reference reaches an identifier outside the subschemas ({via[:_SHOWN]!r})"
             )
+        _check_patterns(specification, contents)
         met = [
             (resolver, dialect, each, via)
             if isinstance(each, _Reference)
@@ -301,6 +309,30 @@ def _resolve_applied(
         ]
         # The first written is met first.
         pending.extend(reversed(met))
+
+
+def _check_patterns(specification: Any, contents: dict[str, Any]) -> None:
+    """Refuse a pattern *contents* applies that ECMA-262 does not read: its
+    ``pattern``, and the names of its ``patternProperties``."""
+    if specification.name in _REF_ALONE and "$ref" in contents:
+        # Its siblings are not read in these dialects.
+        return
+    written = [contents["pattern"]] if "pattern" in contents else []
+    named = contents.get("patternProperties")
+    if isinstance(named, dict):
+        written.extend(named)
+    for pattern in written:
+        try:
+            ecma_262(pattern)
+        except InvalidPatternError as error:
+            raise _UnreadError(unread_pattern(error)) from error
+
+
+def unread_pattern(error: InvalidPatternError) -> str:
+    """Why a schema applying the pattern *error* names is invalid."""
+    if not isinstance(error.pattern, str):
+        return error.why
+    return f"{error.why} ({error.pattern[:_SHOWN]!r})"
 
 
 def _reach(resolver: Any, reference: _Reference) -> Landing | None:

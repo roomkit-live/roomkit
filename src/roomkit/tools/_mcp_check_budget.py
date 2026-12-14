@@ -19,8 +19,9 @@ work:
   the dynamic scope it walks, the values ``enum`` and ``const`` compare, the
   comparisons ``uniqueItems`` makes, and each error it writes, by the length
   of its message;
-- each pattern a check searches, compiled once per check, and each search,
-  by the length of the string it scans;
+- each pattern a check searches, compiled once per check as an ECMA-262
+  regular expression (:mod:`~roomkit.tools._mcp_ecma_regex`), and each
+  search, by the length of the string it scans;
 - in ``unevaluatedProperties`` and ``unevaluatedItems``, each subschema
   their gathering of what was evaluated visits, with the work it does there
   on the value's members or items, and each verdict it reads or the check
@@ -43,9 +44,10 @@ from __future__ import annotations
 
 import contextlib
 import contextvars
-import re
 from collections.abc import Generator
 from typing import Any
+
+from roomkit.tools._mcp_ecma_regex import ecma_262, shape
 
 BASE = 50_000
 """What any check may spend, in steps."""
@@ -85,7 +87,11 @@ SCOPED = 6
 """The steps a dynamic reference's lookup takes at each entry of the dynamic
 scope it walks, an anchor looked up there."""
 COMPILED = 16
-"""The steps compiling a pattern takes, beside one for each of its characters."""
+"""The steps compiling a pattern takes, beside one for each of its characters
+and :data:`PROPERTY` for each property escape."""
+PROPERTY = 256
+"""The steps compiling a property escape (``\\p{L}``) takes: it keeps a few
+KiB of ranges, as some 200 characters of a pattern do."""
 SEARCHED = 256
 """Characters of a string a pattern's search scans in one step."""
 
@@ -132,7 +138,7 @@ class Budget:
         self.limit = limit
         self.spent = 0
         self.sizes: dict[int, int] = {}
-        self.patterns: dict[str, re.Pattern[str]] = {}
+        self.patterns: dict[str, Any] = {}
         self.verdicts = Verdicts() if gathers else None
 
     def charge(self, steps: int) -> None:
@@ -171,17 +177,15 @@ class Budget:
             self.sizes[id(each)] = size
         return self.sizes[id(value)]
 
-    def compiled(self, pattern: str) -> re.Pattern[str]:
-        """*pattern*, compiled at its first search in the check, then kept:
-        ``re`` keeps 512, and more searched in turn would each be compiled
-        again at each search."""
+    def compiled(self, pattern: Any) -> Any:
+        """*pattern*, compiled at its first search in the check, then kept."""
         if not isinstance(pattern, str):
             # In a part no meta-schema checks: read as a pattern that is none.
-            raise re.error("a pattern is a string")
+            return ecma_262(pattern)
         compiled = self.patterns.get(pattern)
         if compiled is None:
-            self.charge(COMPILED + len(pattern))
-            compiled = self.patterns[pattern] = re.compile(pattern)
+            self.charge(COMPILED + len(pattern) + PROPERTY * shape(pattern).properties)
+            compiled = self.patterns[pattern] = ecma_262(pattern)
         return compiled
 
 
@@ -214,13 +218,14 @@ def charge(steps: int) -> None:
         budget.charge(steps)
 
 
-def search(pattern: str, string: str) -> re.Match[str] | None:
-    """``re.search``, as a check searches a schema's pattern."""
+def search(pattern: Any, string: str) -> Any:
+    """``re.search``, as a check searches a schema's pattern: *pattern* read
+    as ECMA-262, its match in *string* or ``None``."""
     budget = _BUDGET.get()
     if budget is None:
-        return re.search(pattern, string)
+        return ecma_262(pattern).find(string)
     budget.charge(len(string) // SEARCHED)
-    return budget.compiled(pattern).search(string)
+    return budget.compiled(pattern).find(string)
 
 
 def charge_refused(value: Any) -> None:

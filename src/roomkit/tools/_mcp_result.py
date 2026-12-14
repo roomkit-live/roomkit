@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import logging
-import re
 import string
 from collections.abc import Generator
 from contextlib import contextmanager
@@ -14,7 +13,8 @@ from roomkit.providers.ai.base import AIImagePart, AITextPart
 from roomkit.providers.utils import parse_data_uri
 from roomkit.tools._mcp_check_budget import TooCostlyError, check_budget
 from roomkit.tools._mcp_check_text import shown
-from roomkit.tools._mcp_output_schema import _SHOWN, SchemaReading, read_schema
+from roomkit.tools._mcp_ecma_regex import InvalidPatternError
+from roomkit.tools._mcp_output_schema import _SHOWN, SchemaReading, read_schema, unread_pattern
 from roomkit.tools.compose import ToolResult
 from roomkit.tools.result import cut_result
 
@@ -41,9 +41,9 @@ _ENGINE_FAILURES = (KeyError, AttributeError, TypeError, ValueError, ArithmeticE
 """What ``jsonschema`` or ``referencing`` raise applying a schema they cannot
 apply to a result, past what its reading foresaw, with ``jsonschema``'s own
 ``UnknownType``."""
-_ENGINE = frozenset({"jsonschema", "referencing", "urllib", "re", "fractions"})
+_ENGINE = frozenset({"jsonschema", "referencing", "urllib", "fractions"})
 """What raises them: ``urllib`` joins the identifiers ``referencing`` reads,
-``re`` compiles the patterns, ``fractions`` divides by a ``multipleOf``."""
+``fractions`` divides by a ``multipleOf``."""
 
 
 def _text_of(content: Any) -> str:
@@ -232,7 +232,10 @@ def first_error(
             raise RuntimeError(
                 f"{invalid}: a reference names a document not held ({_not_held(e)!r})"
             ) from e
-        except (RecursionError, re.error) as e:
+        except InvalidPatternError as e:
+            # Where the reading met none: a part no meta-schema checks.
+            raise RuntimeError(f"{invalid}: {unread_pattern(e)}") from e
+        except RecursionError as e:
             raise RuntimeError(f"{invalid}: {type(e).__name__}") from e
 
 

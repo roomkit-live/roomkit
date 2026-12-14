@@ -305,6 +305,12 @@ _PAST_ITS_BUDGET = {
         {"allOf": [{"pattern": "b$"}] * 100},
         "b" * 10_000,
     ),
+    # Each property escape compiles to a few KiB of ranges, counted: one
+    # pattern of them is within the budget uncounted.
+    "a-pattern-of-property-escapes": (
+        {"$schema": _D7, "items": {"patternProperties": {"\\p{L}" * 64: True}}},
+        [{"k": 0}],
+    ),
     # More patterns than re keeps: each is compiled once per check, counted.
     "more-patterns-than-re-keeps": (
         {
