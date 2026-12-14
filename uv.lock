@@ -5899,6 +5899,7 @@ all = [
     { name = "prompt-toolkit" },
     { name = "pyrnnoise" },
     { name = "redis" },
+    { name = "referencing" },
     { name = "rich" },
     { name = "sherpa-onnx" },
     { name = "sherpa-onnx-core", marker = "platform_machine != 'armv7l'" },
@@ -5976,6 +5977,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "pytest-testmon" },
     { name = "pytest-xdist" },
+    { name = "referencing" },
     { name = "rich" },
     { name = "ruff" },
     { name = "telegramify-markdown" },
@@ -6039,6 +6041,7 @@ local-video = [
 ]
 mcp = [
     { name = "mcp" },
+    { name = "referencing" },
 ]
 mediapipe = [
     { name = "mediapipe" },
@@ -6379,6 +6382,9 @@ requires-dist = [
     { name = "qwen-tts", marker = "extra == 'qwen-tts'", specifier = ">=0.1" },
     { name = "redis", marker = "extra == 'all'", specifier = ">=5.0.2" },
     { name = "redis", marker = "extra == 'redis'", specifier = ">=5.0.2" },
+    { name = "referencing", marker = "extra == 'all'", specifier = ">=0.32" },
+    { name = "referencing", marker = "extra == 'dev'", specifier = ">=0.32" },
+    { name = "referencing", marker = "extra == 'mcp'", specifier = ">=0.32" },
     { name = "rich", marker = "extra == 'all'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },

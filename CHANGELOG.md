@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- The `mcp` extra asks for `referencing` 0.32 or later: with an older one, which `mcp` and `jsonschema` allow, every tool's output schema read as invalid and each result of a tool declaring one failed the call (RMK-2619).
 - Conference re-joins discard stale assertions even when the replacement attribute exceeds the storage limit.
 - Outbound SIP calls use distinct RTP timestamps for successive DTMF events so repeated digits reach the receiving menu.
 - Full-duplex sessions discard leading silence during ringing and preserve pauses after the first audible frame or transport readiness. GPT-Live flushes the recipient's last transcript when the call ends.
