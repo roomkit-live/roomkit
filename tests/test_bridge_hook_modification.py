@@ -97,7 +97,7 @@ class TestVideoBridge:
         kit.register_channel(channel)
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
-        session = await kit.connect_video("r1", "user-a", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-a")
 
         @kit.hook(HookTrigger.BEFORE_BRIDGE_VIDEO)
         async def censor(event: BridgeVideoEvent, ctx: object) -> HookResult:

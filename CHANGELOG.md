@@ -11,7 +11,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `SIPVoiceBackend.blind_transfer()` sends REFER on an outbound call and waits for a final NOTIFY. The caller can disconnect the original leg once the transfer succeeds.
 
+### Removed
+
+- **BREAKING** Removed `connect_video()` and `disconnect_video()`. Use `await kit.join(room_id, channel_id, participant_id=participant_id, metadata=metadata)` and `await kit.leave(session)` (RMK-2671).
+
 ### Fixed
+
+- Discard pending video analysis after resetting a pipeline, even when the next session reuses the same ID (RMK-2671).
 
 - An MCP output schema is read where its dialect applies a subschema, as roomkit-rs reads it: an `additionalItems` beside no array of `items`, which Draft 4 to 2019-09 ignore, refuses nothing, where its reference naming nothing invalidated the schema, and checks no item beside a boolean `items`, where each result holding an array failed the call as an invalid schema (`TypeError`); and a place under an unknown keyword that a reference reaches is read as a subschema, so Draft 3 named there, a reference to its meta-schema or one that is no URI reference invalidates the schema, where it was read, Draft 3's keywords included (RMK-2327).
 - An MCP output schema's patterns are read as ECMA-262 regular expressions with the u flag, as JSON Schema writes them and roomkit-rs reads them, by `regress`, which the `mcp` extra now brings: `\w` and `\d` are ASCII (`^\w+$` refuses "été"), `$` takes no final line break, `\p{L}` is read, where Python's `re` read them its own way; a pattern ECMA-262 refuses (`[`, `a\Z`, `\a`), or one past the engine's limits (more than 32 groups nested, 256 `|` or 64 property escapes), invalidates the schema as it is read, wherever the dialect applies it, where it failed only a result that reached it (RMK-2327).

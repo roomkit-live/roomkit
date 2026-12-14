@@ -460,44 +460,6 @@ class VoiceOpsMixin(HelpersMixin):
         )
         await self.leave(session)
 
-    async def connect_video(
-        self,
-        room_id: str,
-        participant_id: str,
-        channel_id: str,
-        *,
-        metadata: dict[str, Any] | None = None,
-    ) -> VideoSession:
-        """Connect a participant to a video session.
-
-        .. deprecated::
-            Use :meth:`join` instead.
-        """
-        warnings.warn(
-            "connect_video() is deprecated. Use kit.join() instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        return await self.join(  # ty: ignore[invalid-return-type]
-            room_id,
-            channel_id,
-            participant_id=participant_id,
-            metadata=metadata,
-        )
-
-    async def disconnect_video(self, session: VideoSession) -> None:
-        """Disconnect a video session.
-
-        .. deprecated::
-            Use :meth:`leave` instead.
-        """
-        warnings.warn(
-            "disconnect_video() is deprecated. Use kit.leave() instead.",
-            DeprecationWarning,
-            stacklevel=2,
-        )
-        await self.leave(session)
-
     async def bind_voice_session(
         self,
         session: VoiceSession,

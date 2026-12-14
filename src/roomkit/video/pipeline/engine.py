@@ -31,9 +31,15 @@ class VideoPipeline:
     def __init__(self, config: VideoPipelineConfig) -> None:
         self._config = config
         self._filter_contexts: dict[str, FilterContext] = {}
-        self._sessions: set[str] = set()
+        # A new binding may reuse an id while the previous analysis is in flight.
+        self._sessions: dict[str, object] = {}
         self._closed = False
         self._vision_closed = False
+
+    def _session_token(self, session_id: str) -> object:
+        if session_id not in self._sessions:
+            self._sessions[session_id] = object()
+        return self._sessions[session_id]
 
     def process_inbound(self, session_id: str, frame: VideoFrame) -> VideoFrame | None:
         """Process an inbound video frame through the pipeline.
@@ -51,7 +57,7 @@ class VideoPipeline:
         """
         if self._closed:
             return None
-        self._sessions.add(session_id)
+        self._session_token(session_id)
         current: VideoFrame | None = frame
 
         # Stage 1: Decode encoded frames to raw pixels.
@@ -106,7 +112,7 @@ class VideoPipeline:
         """
         if self._closed or self._config.vision is None:
             return None
-        self._sessions.add(session_id)
+        token = self._session_token(session_id)
         try:
             result = await self._config.vision.analyze_frame(frame)
         except Exception:
@@ -114,7 +120,7 @@ class VideoPipeline:
             return None
 
         # Update filter context with latest vision result
-        if self._closed or session_id not in self._sessions:
+        if self._closed or self._sessions.get(session_id) is not token:
             return None
         if result is not None and self._config.filters:
             ctx = self._filter_contexts.setdefault(session_id, FilterContext())
@@ -155,7 +161,7 @@ class VideoPipeline:
         """
         if self._closed or not self._config.filters:
             return
-        self._sessions.add(session_id)
+        self._session_token(session_id)
         ctx = self._filter_contexts.setdefault(session_id, FilterContext())
         ctx.last_vision_result = result
         ctx.labels_detected = set(result.labels)
@@ -166,7 +172,7 @@ class VideoPipeline:
         Args:
             session_id: Session whose state should be cleared.
         """
-        self._sessions.discard(session_id)
+        self._sessions.pop(session_id, None)
         if self._config.decoder is not None:
             self._config.decoder.reset_session(session_id)
         for flt in self._config.filters:

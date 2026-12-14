@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 
 from roomkit.video.pipeline import (
@@ -215,6 +217,25 @@ class TestVideoPipelineVision:
         assert result is not None
         assert result.description == "A test frame"
         assert len(vision.calls) == 1
+
+    async def test_old_analysis_cannot_repopulate_a_reused_session(self) -> None:
+        entered = asyncio.Event()
+        resume = asyncio.Event()
+
+        class SlowVision(MockVisionProvider):
+            async def analyze_frame(self, frame: VideoFrame, **kwargs):
+                entered.set()
+                await resume.wait()
+                return await super().analyze_frame(frame, **kwargs)
+
+        pipeline = VideoPipeline(VideoPipelineConfig(vision=SlowVision()))
+        analysis = asyncio.create_task(pipeline.process_vision("same-id", _raw_frame()))
+        await entered.wait()
+        pipeline.reset("same-id")
+        pipeline.process_inbound("same-id", _raw_frame())
+        resume.set()
+        assert await analysis is None
+        await pipeline.aclose()
 
     async def test_no_vision_returns_none(self) -> None:
         pipeline = VideoPipeline(VideoPipelineConfig())

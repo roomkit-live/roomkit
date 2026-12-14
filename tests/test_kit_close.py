@@ -240,7 +240,6 @@ _TEARDOWN: dict[str, tuple[Callable[[RoomKit], Any], Any]] = {
     "cancel_task": (lambda kit: kit.cancel_task("task"), False),
     "disconnect_websocket": (lambda kit: kit.disconnect_websocket("ws", "conn"), None),
     "disconnect_voice": (lambda kit: kit.disconnect_voice(object()), None),
-    "disconnect_video": (lambda kit: kit.disconnect_video(object()), None),
     "leave": (lambda kit: kit.leave(object()), None),
     "unsubscribe_room": (lambda kit: kit.unsubscribe_room("subscription"), False),
     "unsubscribe_websocket": (lambda kit: kit.unsubscribe_websocket("ws", "conn", "r"), None),

@@ -100,7 +100,7 @@ class TestVideoChannelRecording:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        await kit.connect_video("r1", "user-1", "video-1")
+        await kit.join("r1", "video-1", participant_id="user-1")
 
         assert len(recorder.recordings) == started
 
@@ -119,8 +119,8 @@ class TestVideoChannelRecording:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
-        await kit.disconnect_video(session)
+        session = await kit.join("r1", "video-1", participant_id="user-1")
+        await kit.leave(session)
 
         assert session.id not in ch._recording_handles
         # Recording was stopped
@@ -142,7 +142,7 @@ class TestVideoChannelRecording:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
 
         # Send frames
         for i in range(5):
@@ -160,10 +160,10 @@ class TestVideoChannelRecording:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
         frame = VideoFrame(data=b"\x00" * 100, codec="h264")
         await backend.simulate_video_received(session, frame)
-        await kit.disconnect_video(session)
+        await kit.leave(session)
 
     async def test_close_stops_recordings(self, kit: RoomKit) -> None:
         backend = MockVideoBackend()
@@ -180,7 +180,7 @@ class TestVideoChannelRecording:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        await kit.connect_video("r1", "user-1", "video-1")
+        await kit.join("r1", "video-1", participant_id="user-1")
         await ch.close()
 
         assert ch._recording_handles == {}

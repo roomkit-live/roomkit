@@ -67,34 +67,34 @@ class TestVideoChannelRegistration:
 
 
 class TestVideoSessionLifecycle:
-    async def test_connect_video(self, kit: RoomKit) -> None:
+    async def test_join_video(self, kit: RoomKit) -> None:
         backend = MockVideoBackend()
         ch = VideoChannel("video-1", backend=backend)
         kit.register_channel(ch)
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
         assert session.room_id == "r1"
         assert session.participant_id == "user-1"
         # Session is bound
         assert session.id in ch._session_bindings
 
-    async def test_disconnect_video(self, kit: RoomKit) -> None:
+    async def test_leave_video(self, kit: RoomKit) -> None:
         backend = MockVideoBackend()
         ch = VideoChannel("video-1", backend=backend)
         kit.register_channel(ch)
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
-        await kit.disconnect_video(session)
+        session = await kit.join("r1", "video-1", participant_id="user-1")
+        await kit.leave(session)
         assert session.id not in ch._session_bindings
 
     async def test_connect_unregistered_raises(self, kit: RoomKit) -> None:
         await kit.create_room(room_id="r1")
         with pytest.raises(Exception, match="not registered"):
-            await kit.connect_video("r1", "user-1", "nonexistent")
+            await kit.join("r1", "nonexistent", participant_id="user-1")
 
     async def test_connect_unattached_raises(self, kit: RoomKit) -> None:
         backend = MockVideoBackend()
@@ -103,7 +103,7 @@ class TestVideoSessionLifecycle:
         await kit.create_room(room_id="r1")
         # Not attached
         with pytest.raises(Exception, match="not attached"):
-            await kit.connect_video("r1", "user-1", "video-1")
+            await kit.join("r1", "video-1", participant_id="user-1")
 
     async def test_backend_disconnect_unbinds(self, kit: RoomKit) -> None:
         """When backend signals client disconnected, session is unbound."""
@@ -113,7 +113,7 @@ class TestVideoSessionLifecycle:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
         assert session.id in ch._session_bindings
 
         await backend.simulate_client_disconnected(session)
@@ -141,7 +141,7 @@ class TestVideoHookTriggers:
             started_events.append(event)
             fired.set()
 
-        await kit.connect_video("r1", "user-1", "video-1")
+        await kit.join("r1", "video-1", participant_id="user-1")
         await asyncio.wait_for(fired.wait(), 5)
 
         assert len(started_events) == 1
@@ -164,8 +164,8 @@ class TestVideoHookTriggers:
             ended_data.append({"event": event})
             fired.set()
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
-        await kit.disconnect_video(session)
+        session = await kit.join("r1", "video-1", participant_id="user-1")
+        await kit.leave(session)
         await asyncio.wait_for(fired.wait(), 5)
 
         assert len(ended_data) == 1
@@ -200,7 +200,7 @@ class TestVideoVision:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
         analysed = _vision_results(kit, 1)
 
         frame = VideoFrame(data=b"\x00" * 100, codec="h264", timestamp_ms=0.0)
@@ -223,7 +223,7 @@ class TestVideoVision:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
         analysed = _vision_results(kit, 2)
 
         # Send 3 frames: ts=0, ts=500, ts=2000
@@ -243,7 +243,7 @@ class TestVideoVision:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
 
         frame = VideoFrame(data=b"\x00", codec="h264")
         await backend.simulate_video_received(session, frame)
@@ -266,7 +266,7 @@ class TestVideoVision:
         async def on_vision(event: object) -> None:
             vision_events.append({"event": event})
 
-        session = await kit.connect_video("r1", "user-1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="user-1")
         analysed = _vision_results(kit, 1)
         frame = VideoFrame(data=b"\x00" * 50, codec="h264", timestamp_ms=0.0)
         await backend.simulate_video_received(session, frame)
@@ -289,7 +289,7 @@ class TestVideoChannelClose:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        await kit.connect_video("r1", "user-1", "video-1")
+        await kit.join("r1", "video-1", participant_id="user-1")
         await ch.close()
 
         assert ch._session_bindings == {}
@@ -311,8 +311,8 @@ class TestMultiSession:
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
 
-        s1 = await kit.connect_video("r1", "user-1", "video-1")
-        s2 = await kit.connect_video("r1", "user-2", "video-1")
+        s1 = await kit.join("r1", "video-1", participant_id="user-1")
+        s2 = await kit.join("r1", "video-1", participant_id="user-2")
         analysed = _vision_results(kit, 2)
 
         frame = VideoFrame(data=b"\x00", codec="h264", timestamp_ms=0.0)

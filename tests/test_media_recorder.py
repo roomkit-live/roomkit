@@ -287,7 +287,7 @@ class TestVideoRoomRecording:
         )
         await kit.attach_channel(room.id, "video-1")
 
-        session = await kit.connect_video(room.id, "user-1", "video-1")
+        session = await kit.join(room.id, "video-1", participant_id="user-1")
 
         # Simulate video frames
         frame = VideoFrame(data=b"\xff" * 100, codec="h264", timestamp_ms=0.0)
@@ -299,7 +299,7 @@ class TestVideoRoomRecording:
         assert recorder.tracks[0].kind == "video"
         assert len(recorder.chunks) == 2
 
-        await kit.disconnect_video(session)
+        await kit.leave(session)
         await kit.close()
 
     async def test_records_by_default_without_channel_config(self) -> None:
@@ -313,13 +313,13 @@ class TestVideoRoomRecording:
             recorders=[RoomRecorderBinding(recorder=recorder, config=MediaRecordingConfig())]
         )
         await kit.attach_channel(room.id, "video-1")
-        session = await kit.connect_video(room.id, "user-1", "video-1")
+        session = await kit.join(room.id, "video-1", participant_id="user-1")
 
         frame = VideoFrame(data=b"\xff" * 50, codec="h264", timestamp_ms=0.0)
         await backend.simulate_video_received(session, frame)
 
         assert len(recorder.chunks) == 1
-        await kit.disconnect_video(session)
+        await kit.leave(session)
         await kit.close()
 
     async def test_opt_out_video_recording(self) -> None:
@@ -337,13 +337,13 @@ class TestVideoRoomRecording:
             recorders=[RoomRecorderBinding(recorder=recorder, config=MediaRecordingConfig())]
         )
         await kit.attach_channel(room.id, "video-1")
-        session = await kit.connect_video(room.id, "user-1", "video-1")
+        session = await kit.join(room.id, "video-1", participant_id="user-1")
 
         frame = VideoFrame(data=b"\xff" * 50, codec="h264", timestamp_ms=0.0)
         await backend.simulate_video_received(session, frame)
 
         assert len(recorder.chunks) == 0
-        await kit.disconnect_video(session)
+        await kit.leave(session)
         await kit.close()
 
 

@@ -2367,7 +2367,6 @@ _TEARDOWN: dict[str, Any] = {
     "cancel_task": False,
     "disconnect_websocket": None,
     "disconnect_voice": None,
-    "disconnect_video": None,
     "leave": None,
     "unsubscribe_room": False,
 }
@@ -2379,7 +2378,6 @@ _HANDING_OFF = frozenset(
         "answer_input",
         "bind_voice_session",
         "channel_call",
-        "connect_video",
         "connect_voice",
         "connect_websocket",
         "delegate",
