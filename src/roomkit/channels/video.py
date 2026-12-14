@@ -124,7 +124,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         # Active recording handles per session
         self._recording_handles: dict[str, VideoRecordingHandle] = {}
         self._lifecycle = threading.Condition()
-        self._writing: dict[str, int] = {}
+        self._active_callbacks: dict[str, int] = {}
         self._closing = False
         # Room-level media recording taps
         self._media_taps: list[Callable[[VideoSession, VideoFrame], None]] = []
@@ -333,10 +333,15 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 # A pending admission rolls back its own bridge slot and recording.
                 return
             self._reserved_ids.add(session.id)
-            if session.id in self._writing:
-                # A recorder can disconnect from within tap_frame.
-                return
-        self._finish_release(session)
+            # Detach immediately even if a recorder disconnects in tap_frame.
+            # Both operations must finish before stop or reuse of the ID.
+            self._active_callbacks[session.id] = self._active_callbacks.get(session.id, 0) + 1
+        try:
+            if self._bridge is not None:
+                self._bridge.remove_session(session.id)
+            self._detach_room_recording(session.id)
+        finally:
+            self._finish_callback(session)
 
     def _finish_release(self, session: VideoSession) -> None:
         try:
@@ -346,10 +351,6 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 self._free_id(session.id)
 
     def _release_session(self, session: VideoSession) -> None:
-        self._detach_room_recording(session.id)
-        # Unregister from video bridge
-        if self._bridge is not None:
-            self._bridge.remove_session(session.id)
         # A recording that fails to stop is logged: the session leaves all the same.
         self._stop_recording(session.id)
         binding_info = self._session_bindings.pop(session.id, None)
@@ -596,7 +597,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
     async def close(self) -> None:
         with self._lifecycle:
             self._closing = True
-            pending = bool(self._writing or self._reserved_ids)
+            pending = bool(self._active_callbacks or self._reserved_ids)
         if pending:
             await asyncio.to_thread(self._wait_for_callbacks)
         # Cancel scheduled tasks
@@ -632,18 +633,18 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             handle = self._recording_handles.get(session.id)
             if self._closing or not self._owns_session(session) or handle is None:
                 return
-            self._writing[session.id] = self._writing.get(session.id, 0) + 1
+            self._active_callbacks[session.id] = self._active_callbacks.get(session.id, 0) + 1
         try:
             self._recorder.tap_frame(handle, frame)
         finally:
-            self._finish_write(session)
+            self._finish_callback(session)
 
-    def _finish_write(self, session: VideoSession) -> None:
+    def _finish_callback(self, session: VideoSession) -> None:
         with self._lifecycle:
-            self._writing[session.id] -= 1
-            if self._writing[session.id]:
+            self._active_callbacks[session.id] -= 1
+            if self._active_callbacks[session.id]:
                 return
-            del self._writing[session.id]
+            del self._active_callbacks[session.id]
             self._lifecycle.notify_all()
             if self._owns_session(session):
                 return
@@ -651,7 +652,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
 
     def _wait_for_callbacks(self) -> None:
         with self._lifecycle:
-            self._lifecycle.wait_for(lambda: not self._writing and not self._reserved_ids)
+            self._lifecycle.wait_for(lambda: not self._active_callbacks and not self._reserved_ids)
 
     def _start_recording(self, session: VideoSession) -> None:
         if not (self._recorder and self._recording_config):

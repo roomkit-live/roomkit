@@ -615,18 +615,23 @@ async def test_disconnect_during_recorder_write_finishes_the_frame_before_stop()
 
     class Recorder(MockVideoRecorder):
         def tap_frame(self, handle: Any, frame: VideoFrame) -> None:
-            channel._on_backend_disconnected(session)
+            if handle.session_id == session.id:
+                channel._on_backend_disconnected(session)
+                channel._on_video_received(peer, VideoFrame(data=b"private", keyframe=True))
             super().tap_frame(handle, frame)
-            events.append("write")
+            if handle.session_id == session.id:
+                events.append("write")
 
         def stop(self, handle: Any) -> Any:
-            events.append("stop")
+            if handle.session_id == session.id:
+                events.append("stop")
             return super().stop(handle)
 
     kit, backend = RoomKit(), MockVideoBackend()
     channel = VideoChannel(
         "video-1",
         backend=backend,
+        bridge=True,
         pipeline=VideoPipelineConfig(recorder=Recorder(), recording_config=VideoRecordingConfig()),
     )
     kit.register_channel(channel)
@@ -634,7 +639,9 @@ async def test_disconnect_during_recorder_write_finishes_the_frame_before_stop()
         await kit.create_room(room_id="r1")
         await kit.attach_channel("r1", "video-1")
         session = await kit.join("r1", "video-1", participant_id="alice")
+        peer = await kit.join("r1", "video-1", participant_id="bob")
         await backend.simulate_video_received(session, VideoFrame(data=b"sample"))
+        assert (session.id, b"private") not in backend.sent_video
         assert channel.resolve_trace_room(session.id) is None
     finally:
         await kit.close()
