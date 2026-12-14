@@ -19,37 +19,25 @@ result apart. So a schema is invalid where:
 
 from __future__ import annotations
 
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urljoin
+
+from roomkit.tools._mcp_schema_uri import identified
 
 _DEPENDENCIES = frozenset({"draft-04", "draft-06", "draft-07"})
 """The dialects where ``dependencies`` holds schemas."""
 
 
-def crawl_start(specification: Any, schema: Any) -> str:
-    """The URI a crawl of *schema* starts from, which it joins the root's
-    identifier to: the root is then held at the URI a reference naming it
-    resolves to (``./r`` at ``r``, ``HTTPS://h/r`` at ``https://h/r``). From
-    a relative identifier itself, the join would repeat its directory
-    (``dir/dir/r``)."""
-    identifier = specification.create_resource(schema).id()
-    if not identifier:
-        return ""
-    try:
-        return identifier if urlsplit(identifier).scheme else "./"
-    except ValueError:
-        # No URI reference: refused where what the root writes is checked.
-        return ""
-
-
-def declarations(specification: Any, schema: Any) -> Iterator[tuple[str, Any, dict[str, Any]]]:
+def declarations(
+    specification: Any, schema: Any, join: Callable[[str, str], str] = identified
+) -> Iterator[tuple[str, Any, dict[str, Any]]]:
     """Each subschema *schema* writes where its dialect writes one, as
     ``referencing``'s crawl finds them: with the URI of the resource it is
-    written in, and its ``referencing`` resource. The object values of Draft
-    4-7 ``dependencies`` are all read, whatever the values beside them."""
-    start = crawl_start(specification, schema)
-    pending: list[tuple[str, Any, Any]] = [(start, specification, schema)]
+    written in, each identifier *join*-ed to the one around it, and its
+    ``referencing`` resource. The object values of Draft 4-7
+    ``dependencies`` are all read, whatever the values beside them."""
+    pending: list[tuple[str, Any, Any]] = [("", specification, schema)]
     while pending:
         uri, dialect, contents = pending.pop()
         if not isinstance(contents, dict):
@@ -59,7 +47,7 @@ def declarations(specification: Any, schema: Any) -> Iterator[tuple[str, Any, di
         resource = dialect.create_resource(contents)
         identifier = resource.id()
         if identifier is not None:
-            uri = urljoin(uri, identifier)
+            uri = join(uri, identifier)
         yield uri, resource, contents
         # In the order they are written: the first declarer is met first.
         written = [(uri, dialect.detect(each), each) for each in _written_in(dialect, contents)]
@@ -67,12 +55,14 @@ def declarations(specification: Any, schema: Any) -> Iterator[tuple[str, Any, di
 
 
 def crawled(specification: Any, base: str, schema: Any) -> Any:
-    """The registry ``referencing``'s crawl builds, for a schema that crawl
-    fails on: Draft 4-7 ``dependencies`` holding a schema before an array, a
-    value no schema where a dialect writes one (``items: true`` in Draft 4,
-    a number in ``$defs``).
-    Every document a subschema embeds is registered at its ``$id``, and
-    every anchor at the document declaring it, as that crawl does."""
+    """The registry of *schema*, held at *base*: every document a subschema
+    embeds registered at its identifier, resolved by RFC 3986
+    (:mod:`~roomkit.tools._mcp_schema_uri`), and every anchor at the
+    document declaring it, as ``referencing``'s crawl does with the joins
+    of ``urllib``. That crawl also fails on Draft 4-7 ``dependencies``
+    holding a schema before an array, and on a value no schema where a
+    dialect writes one (``items: true`` in Draft 4, a number in
+    ``$defs``)."""
     import attrs
     from referencing import Registry
     from rpds import HashTrieMap
@@ -91,9 +81,13 @@ def crawled(specification: Any, base: str, schema: Any) -> Any:
 def declared_twice(specification: Any, schema: Any) -> str | None:
     """An anchor name two subschemas of one resource of *schema* declare,
     if any: ``$anchor``, ``$dynamicAnchor``, or an identifier that is a
-    fragment alone before 2019-09."""
+    fragment alone before 2019-09. A resource is named here as roomkit-rs
+    names it for this rule (RK-21.2-062): by its identifier joined to the
+    one around it without normalizing it, as written where none is around
+    it, so ``http://h/r`` and ``HTTP://h/r``, or ``dir/r`` and ``./dir/r``
+    under no base, are two."""
     declarers: dict[tuple[str, str], int] = {}
-    for uri, resource, contents in declarations(specification, schema):
+    for uri, resource, contents in declarations(specification, schema, join=urljoin):
         for anchor in resource.anchors():
             if not isinstance(anchor.name, str):
                 # No reference can name it: the meta-schema check, or none.

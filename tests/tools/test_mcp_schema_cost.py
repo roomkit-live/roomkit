@@ -1315,12 +1315,13 @@ def test_what_a_gathering_applies_again_is_read_past_its_bound_at_once() -> None
     assert applied_again(graph, AGAIN) == AGAIN + 1
 
 
-def test_a_schema_referencing_cannot_crawl_is_read_in_one_crawl(
+def test_a_schema_referencing_cannot_crawl_is_read_without_its_crawl(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # Draft 7 dependencies mixing a schema and an array: referencing's crawl
-    # from the root fails there. Each anchor the reading misses fails at
-    # once, the crawl not tried again.
+    # from the root fails there. The reading crawls the schema itself, its
+    # identifiers resolved by RFC 3986, so each anchor it misses fails at
+    # once, never crawling again.
     schema = {
         "$schema": _D7,
         "$ref": "#/definitions/x",
@@ -1338,7 +1339,7 @@ def test_a_schema_referencing_cannot_crawl_is_read_in_one_crawl(
 
     monkeypatch.setattr(referencing.Resource, "subresources", counted)
     assert read_schema("count", schema).invalid is None
-    assert len(crawls) == 1
+    assert crawls == []
 
 
 # Results holding subschemas, so that the meta-schema walks the scope, one

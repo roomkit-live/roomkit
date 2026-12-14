@@ -42,21 +42,25 @@ from __future__ import annotations
 
 import contextlib
 import logging
-import re
 from collections.abc import Generator, Iterator
 from dataclasses import dataclass
 from typing import Any
-from urllib.parse import urldefrag, urljoin, urlsplit
 
 from roomkit.tools._mcp_check_landing import Landing, entered, lands
 from roomkit.tools._mcp_check_verdicts import gathers
 from roomkit.tools._mcp_counted_validator import counted
 from roomkit.tools._mcp_schema_cost import too_costly_to_read
 from roomkit.tools._mcp_schema_declarations import (
-    crawl_start,
     crawled,
     declared_twice,
     outside_subschemas,
+)
+from roomkit.tools._mcp_schema_uri import (
+    identified,
+    is_uri_reference,
+    resolved,
+    resolver,
+    resolves,
 )
 
 logger = logging.getLogger("roomkit.tools.mcp")
@@ -87,9 +91,6 @@ _REF_ALONE = frozenset({"draft-04", "draft-06", "draft-07"})
 
 _DEFINITIONS = ("$defs", "definitions")
 _NOT_APPLIED = ("contentSchema",)
-
-_URI_REFERENCE = re.compile(r"(?:[A-Za-z0-9\-._~:/?#\[\]@!$&'()*+,;=]|%[0-9A-Fa-f]{2})*")
-"""The characters RFC 3986 lets a URI reference hold, percent escapes whole."""
 
 _SHOWN = 256
 """How much of a reference, or of a dialect, a message or a warning shows."""
@@ -204,15 +205,10 @@ def _failures_as_unread() -> Generator[None]:
 def _registered(specification: Any, schema: Any) -> _Registered:
     """*schema* crawled once, anchors found then, not at each lookup."""
     from jsonschema_specifications import REGISTRY
-    from referencing import Registry
 
-    start = crawl_start(specification, schema)
-    base = _joined(specification, start, schema)
-    try:
-        own = Registry().with_resource(start, specification.create_resource(schema)).crawl()
-    except (AttributeError, TypeError):
-        own = crawled(specification, base, schema)
-    return _Registered(own, REGISTRY.combine(own).resolver(base_uri=base))
+    base = _joined(specification, "", schema)
+    own = crawled(specification, base, schema)
+    return _Registered(own, resolver(REGISTRY.combine(own), base))
 
 
 def _check_written(
@@ -233,29 +229,20 @@ def _check_written(
         reference = subschema.get(keyword)
         if not isinstance(reference, str):
             continue
-        _check_syntax(reference)
-        if reference.partition("#")[0].removesuffix("#") == _DRAFT_3:
-            raise _UnreadError(f"JSON Schema Draft 3 is not read ({reference[:_SHOWN]!r})")
         _check_resolvable(reference, uri)
-        document = urldefrag(urljoin(uri, reference)).url
+        document = resolved(uri, reference).partition("#")[0]
         if document == _DRAFT_3:
             raise _UnreadError(f"JSON Schema Draft 3 is not read ({document[:_SHOWN]!r})")
 
 
 def _check_resolvable(reference: str, base: str) -> None:
-    """Refuse a relative URI reference *base* resolves none of: a base with a
-    scheme, no authority and a path that does not start with a slash (a URN,
-    a mailto URI) resolves only an empty reference or a fragment, as
-    roomkit-rs's engine reads RFC 3986; refuse one that is no URI reference
-    as it is read."""
-    try:
-        scheme = urlsplit(reference).scheme
-    except ValueError as error:
-        raise _UnreadError(f"a reference is no URI reference ({reference[:_SHOWN]!r})") from error
-    if not reference or reference.startswith("#") or scheme:
-        return
-    parts = urlsplit(base)
-    if parts.scheme and not parts.netloc and not parts.path.startswith("/"):
+    """Refuse *reference*, an identifier or a reference written in the
+    resource at *base*, where it is no URI reference or where *base*
+    resolves none of it (:func:`~roomkit.tools._mcp_schema_uri.resolves`),
+    as RFC 3986 reads both."""
+    if not is_uri_reference(reference):
+        raise _UnreadError(f"a reference is no URI reference ({reference[:_SHOWN]!r})")
+    if not resolves(base, reference):
         raise _UnreadError(
             f"a URI reference cannot be resolved against its base ({reference[:_SHOWN]!r})"
         )
@@ -265,7 +252,7 @@ def _joined(specification: Any, base: str, subschema: dict[str, Any]) -> str:
     """The URI of the resource *subschema*, written in the one at *base*,
     is in: its own where it writes an identifier."""
     identifier = specification.create_resource(subschema).id()
-    return urljoin(base, identifier) if isinstance(identifier, str) else base
+    return identified(base, identifier) if isinstance(identifier, str) else base
 
 
 def _resolve_applied(
@@ -383,7 +370,7 @@ def _subschemas(specification: Any, schema: Any) -> Iterator[tuple[str, dict[str
     included, ``dependencies`` read whatever the kind of its first value,
     in the order they are written: with the URI of the resource it is
     written in."""
-    pending: list[tuple[str, Any]] = [(crawl_start(specification, schema), schema)]
+    pending: list[tuple[str, Any]] = [("", schema)]
     while pending:
         base, contents = pending.pop()
         if not isinstance(contents, dict):
@@ -402,12 +389,3 @@ def _written(specification: Any, contents: dict[str, Any]) -> Iterator[Any]:
             continue
         for subresource in specification.create_resource({key: value}).subresources():
             yield subresource.contents
-
-
-def _check_syntax(reference: str) -> None:
-    if _URI_REFERENCE.fullmatch(reference) is None or reference.count("#") > 1:
-        raise _UnreadError(f"a reference is no URI reference ({reference[:_SHOWN]!r})")
-    try:
-        urlsplit(reference)
-    except ValueError as error:
-        raise _UnreadError(f"a reference is no URI reference ({reference[:_SHOWN]!r})") from error
