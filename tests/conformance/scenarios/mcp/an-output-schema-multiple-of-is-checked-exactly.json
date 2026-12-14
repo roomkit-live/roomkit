@@ -1,0 +1,318 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-multiple-of-is-checked-exactly",
+  "title": "A tool's output schema checks `multipleOf` exactly, each number read as the decimal it is written as, not as the binary fraction a float holds",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_check_numbers.py; roomkit-rs: roomkit-mcp's result check, jsonschema-rs's multipleOf (RMK-2327, HITL b8b45a8b B). Each tool answers with the structured content written, the server validating nothing; a failure is the host's check of the result. A check dividing the floats finds 7.000000000000001 for 0.07 by 0.01, 2.9999999999999996 for 0.3 by 0.1, 99.99999999999999 for 7 by 0.07, 1998.9999999999998 for -19.99 by 0.01 and 15.000000000000002 for 0.0000015 by 0.0000001, so it fails results that are multiples: read as decimals, each is a whole number of its divisor, in every dialect (the sixth tool names Draft 4). 0.075 is no multiple of 0.01, 1 none of 0.3, and 7.5 none of 3.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "hundredths",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "tenths_summed",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "an_integer_of_seven_hundredths",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "a_negative_amount",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "small_decimals",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "hundredths_in_draft_4",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "past_the_hundredths",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "not_a_multiple_of_a_decimal",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "a_whole_divisor",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "hundredths",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 0.01
+                    }
+                  }
+                },
+                "returns": "{\"v\": 0.07}",
+                "structured_content": {
+                  "v": 0.07
+                }
+              },
+              {
+                "name": "tenths_summed",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 0.1
+                    }
+                  }
+                },
+                "returns": "{\"v\": 0.3}",
+                "structured_content": {
+                  "v": 0.3
+                }
+              },
+              {
+                "name": "an_integer_of_seven_hundredths",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 0.07
+                    }
+                  }
+                },
+                "returns": "{\"v\": 7}",
+                "structured_content": {
+                  "v": 7
+                }
+              },
+              {
+                "name": "a_negative_amount",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 0.01
+                    }
+                  }
+                },
+                "returns": "{\"v\": -19.99}",
+                "structured_content": {
+                  "v": -19.99
+                }
+              },
+              {
+                "name": "small_decimals",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 1e-07
+                    }
+                  }
+                },
+                "returns": "{\"v\": 1.5e-06}",
+                "structured_content": {
+                  "v": 1.5e-06
+                }
+              },
+              {
+                "name": "hundredths_in_draft_4",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-04/schema#",
+                  "properties": {
+                    "v": {
+                      "multipleOf": 0.01
+                    }
+                  }
+                },
+                "returns": "{\"v\": 0.07}",
+                "structured_content": {
+                  "v": 0.07
+                }
+              },
+              {
+                "name": "past_the_hundredths",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 0.01
+                    }
+                  }
+                },
+                "returns": "{\"v\": 0.075}",
+                "structured_content": {
+                  "v": 0.075
+                }
+              },
+              {
+                "name": "not_a_multiple_of_a_decimal",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 0.3
+                    }
+                  }
+                },
+                "returns": "{\"v\": 1}",
+                "structured_content": {
+                  "v": 1
+                }
+              },
+              {
+                "name": "a_whole_divisor",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "v": {
+                      "multipleOf": 3
+                    }
+                  }
+                },
+                "returns": "{\"v\": 7.5}",
+                "structured_content": {
+                  "v": 7.5
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "hundredths",
+              "is_error": false,
+              "content": "{\"v\": 0.07}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "tenths_summed",
+              "is_error": false,
+              "content": "{\"v\": 0.3}"
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "an_integer_of_seven_hundredths",
+              "is_error": false,
+              "content": "{\"v\": 7}"
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "a_negative_amount",
+              "is_error": false,
+              "content": "{\"v\": -19.99}"
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "small_decimals",
+              "is_error": false,
+              "content": "{\"v\": 1.5e-06}"
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "hundredths_in_draft_4",
+              "is_error": false,
+              "content": "{\"v\": 0.07}"
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "past_the_hundredths",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "not_a_multiple_of_a_decimal",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "a_whole_divisor",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

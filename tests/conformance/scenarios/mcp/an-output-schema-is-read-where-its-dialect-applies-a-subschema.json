@@ -1,0 +1,375 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-is-read-where-its-dialect-applies-a-subschema",
+  "title": "A tool's output schema refuses what it writes only where its dialect applies a subschema: a keyword the dialect ignores refuses nothing, and a place under an unknown keyword that a reference reaches is read as a subschema",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py, tools/_mcp_check_items.py; roomkit-rs: roomkit-mcp's output_schema (RMK-2327). Each tool answers with the structured content written, the server validating nothing; a failure is the host's. Draft 7 and 2019-09 apply `additionalItems` only beside an `items` that is an array: with none or a boolean one (a schema since Draft 6), it checks no item, and its reference naming nothing, or reaching what is no schema, and its pattern ECMA-262 refuses, refuse nothing; beside an array, it checks the items past it. A reference that reaches a place under a keyword the dialect does not know (`x`; `$defs` before 2019-09) applies it as a subschema, read as any other: a reference there to Draft 3's meta-schema, one that is no URI reference, or Draft 3 named, invalidates the schema.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "additional_items_draft_7_ignores",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "additional_items_2019_09_ignores",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "draft_3_s_meta_schema_under_a_keyword_a_reference_reaches",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "no_uri_reference_under_a_keyword_a_reference_reaches",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "draft_3_named_under_a_keyword_a_reference_reaches",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "additional_items_beside_no_array_reaching_no_schema",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "additional_items_beside_no_array_writing_a_pattern_ecma_262_refuses",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "additional_items_beside_a_boolean_items",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "additional_items_beside_a_boolean_items_in_2019_09",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "additional_items_beside_an_array_of_items",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "additional_items_draft_7_ignores",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "properties": {
+                    "l": {
+                      "additionalItems": {
+                        "$ref": "#/nope"
+                      }
+                    }
+                  }
+                },
+                "returns": "{\"l\": [1]}",
+                "structured_content": {
+                  "l": [
+                    1
+                  ]
+                }
+              },
+              {
+                "name": "additional_items_2019_09_ignores",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "l": {
+                      "additionalItems": {
+                        "$ref": "#/nope"
+                      }
+                    }
+                  }
+                },
+                "returns": "{\"l\": [1]}",
+                "structured_content": {
+                  "l": [
+                    1
+                  ]
+                }
+              },
+              {
+                "name": "draft_3_s_meta_schema_under_a_keyword_a_reference_reaches",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "$ref": "#/x"
+                    }
+                  },
+                  "x": {
+                    "$ref": "http://json-schema.org/draft-03/schema"
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "no_uri_reference_under_a_keyword_a_reference_reaches",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "properties": {
+                    "p": {
+                      "$ref": "#/$defs/x"
+                    }
+                  },
+                  "$defs": {
+                    "x": {
+                      "not": {
+                        "$ref": "a b"
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "draft_3_named_under_a_keyword_a_reference_reaches",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "properties": {
+                    "p": {
+                      "$ref": "#/$defs/x"
+                    }
+                  },
+                  "$defs": {
+                    "x": {
+                      "$schema": "http://json-schema.org/draft-03/schema#"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "additional_items_beside_no_array_reaching_no_schema",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "additionalItems": {
+                    "$ref": "#/x"
+                  },
+                  "x": 5
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "additional_items_beside_no_array_writing_a_pattern_ecma_262_refuses",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "additionalItems": {
+                    "pattern": "\\-"
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "additional_items_beside_a_boolean_items",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "properties": {
+                    "l": {
+                      "items": true,
+                      "additionalItems": false
+                    }
+                  }
+                },
+                "returns": "{\"l\": [1]}",
+                "structured_content": {
+                  "l": [
+                    1
+                  ]
+                }
+              },
+              {
+                "name": "additional_items_beside_a_boolean_items_in_2019_09",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "https://json-schema.org/draft/2019-09/schema",
+                  "properties": {
+                    "l": {
+                      "items": true,
+                      "additionalItems": {
+                        "type": "string"
+                      }
+                    }
+                  }
+                },
+                "returns": "{\"l\": [1]}",
+                "structured_content": {
+                  "l": [
+                    1
+                  ]
+                }
+              },
+              {
+                "name": "additional_items_beside_an_array_of_items",
+                "description": "Count.",
+                "output_schema": {
+                  "$schema": "http://json-schema.org/draft-07/schema#",
+                  "properties": {
+                    "l": {
+                      "items": [
+                        {}
+                      ],
+                      "additionalItems": false
+                    }
+                  }
+                },
+                "returns": "{\"l\": [1, 2]}",
+                "structured_content": {
+                  "l": [
+                    1,
+                    2
+                  ]
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "additional_items_draft_7_ignores",
+              "is_error": false,
+              "content": "{\"l\": [1]}"
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "additional_items_2019_09_ignores",
+              "is_error": false,
+              "content": "{\"l\": [1]}"
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "draft_3_s_meta_schema_under_a_keyword_a_reference_reaches",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "no_uri_reference_under_a_keyword_a_reference_reaches",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "draft_3_named_under_a_keyword_a_reference_reaches",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "additional_items_beside_no_array_reaching_no_schema",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "additional_items_beside_no_array_writing_a_pattern_ecma_262_refuses",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "additional_items_beside_a_boolean_items",
+              "is_error": false,
+              "content": "{\"l\": [1]}"
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "additional_items_beside_a_boolean_items_in_2019_09",
+              "is_error": false,
+              "content": "{\"l\": [1]}"
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "additional_items_beside_an_array_of_items",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

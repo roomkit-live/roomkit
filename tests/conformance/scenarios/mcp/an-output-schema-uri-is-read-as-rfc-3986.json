@@ -1,0 +1,607 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/an-output-schema-uri-is-read-as-rfc-3986",
+  "title": "A tool's output schema reads each identifier and reference as an RFC 3986 URI reference: one that is not invalidates the schema wherever written, one is resolved by RFC 3986's algorithm under any scheme, and two URIs that normalize alike name one resource",
+  "rules": [
+    "§9.3",
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-022",
+    "RK-21.2-062"
+  ],
+  "notes": "Python: tools/_mcp_output_schema.py, tools/_mcp_schema_uri.py; roomkit-rs: roomkit-mcp's output_schema (RMK-2327). Each tool answers with the structured content written, the server validating nothing; a failure is the host's. RFC 3986's grammar refuses an IP literal holding `@`, a fragment holding `[` or `]`, a port that is no number, a relative path whose first segment holds a colon, and a space anywhere: each invalidates the schema, in a definition no result reaches as at its root. A reference resolves as RFC 3986 section 5.2 says: './x' under a root naming no base is 'x', which the definition declaring that identifier is, and 'z' under 'foo://h.invalid/a/b' is 'foo://h.invalid/a/z', a scheme no list of known ones has; the result breaking either is checked against it and fails. URIs that differ only by what RFC 3986 section 6.2.2 normalizes, a scheme or a host in capitals and an unreserved letter percent-encoded, name the same resource: each of these names Draft 3's meta-schema, which invalidates the schema wherever it is written. Two resources whose identifiers normalize alike (`http://h.invalid/r`, `HTTP://h.invalid/r`), or resolve alike under no base (`dir/r`, `./dir/r`), each declaring the anchor `n`, are no anchor declared twice: that rule names a resource by its identifier joined to the one around it without normalizing it, as written where none is around it. An identifier 'http:x' under an http base is that URI, a scheme and a path with no authority, not a reference relative to its base: written alone it is read, and a relative reference beside it, which RFC 3986 cannot resolve against it, invalidates the schema.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "a_fragment_with_brackets",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "a_port_that_is_no_number",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-3",
+                  "name": "a_colon_in_a_relative_path_s_first_segment",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-4",
+                  "name": "an_identifier_with_a_space",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-5",
+                  "name": "a_root_identifier_with_a_space",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-6",
+                  "name": "a_dot_segment_under_no_base",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-7",
+                  "name": "a_dot_segment_under_no_base_broken",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "a_scheme_of_its_own",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "a_scheme_of_its_own_broken",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "draft_3_behind_a_host_in_capitals",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "draft_3_behind_a_scheme_in_capitals",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "draft_3_behind_an_encoded_letter",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "an_identifier_naming_a_scheme_and_a_path",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-14",
+                  "name": "one_anchor_in_two_resources_normalized_alike",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-15",
+                  "name": "one_anchor_in_two_resources_resolved_alike",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-16",
+                  "name": "a_reference_under_an_identifier_naming_a_scheme_and_a_path",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-17",
+                  "name": "a_root_identifier_whose_first_segment_holds_a_colon",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-18",
+                  "name": "a_root_identifier_whose_first_segment_holds_a_colon_broken",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-19",
+                  "name": "an_ip_literal_holding_an_at_sign",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "count",
+            "tools": [
+              {
+                "name": "a_fragment_with_brackets",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "u": {
+                      "$ref": "#/$defs/A[B]"
+                    },
+                    "A[B]": {}
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_port_that_is_no_number",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "u": {
+                      "$ref": "http://a.invalid:b/x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_colon_in_a_relative_path_s_first_segment",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "u": {
+                      "$ref": "1a:b"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_identifier_with_a_space",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a": {
+                      "$id": "a b"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_root_identifier_with_a_space",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://a.invalid/a b"
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_dot_segment_under_no_base",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "$ref": "./x"
+                    }
+                  },
+                  "$defs": {
+                    "a": {
+                      "$id": "x",
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"s\"}",
+                "structured_content": {
+                  "p": "s"
+                }
+              },
+              {
+                "name": "a_dot_segment_under_no_base_broken",
+                "description": "Count.",
+                "output_schema": {
+                  "properties": {
+                    "p": {
+                      "$ref": "./x"
+                    }
+                  },
+                  "$defs": {
+                    "a": {
+                      "$id": "x",
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "a_scheme_of_its_own",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "foo://h.invalid/a/b",
+                  "properties": {
+                    "p": {
+                      "$ref": "z"
+                    }
+                  },
+                  "$defs": {
+                    "z": {
+                      "$id": "foo://h.invalid/a/z",
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"s\"}",
+                "structured_content": {
+                  "p": "s"
+                }
+              },
+              {
+                "name": "a_scheme_of_its_own_broken",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "foo://h.invalid/a/b",
+                  "properties": {
+                    "p": {
+                      "$ref": "z"
+                    }
+                  },
+                  "$defs": {
+                    "z": {
+                      "$id": "foo://h.invalid/a/z",
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "draft_3_behind_a_host_in_capitals",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "u": {
+                      "$ref": "http://JSON-SCHEMA.org/draft-03/schema"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "draft_3_behind_a_scheme_in_capitals",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "u": {
+                      "$ref": "HTTP://json-schema.org/draft-03/schema"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "draft_3_behind_an_encoded_letter",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "u": {
+                      "$ref": "http://json-schema.org/draft-03/sch%65ma"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "an_identifier_naming_a_scheme_and_a_path",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://a.invalid/root",
+                  "$defs": {
+                    "a": {
+                      "$id": "http:x"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "one_anchor_in_two_resources_normalized_alike",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a": {
+                      "$id": "http://h.invalid/r",
+                      "$defs": {
+                        "x": {
+                          "$anchor": "n"
+                        }
+                      }
+                    },
+                    "b": {
+                      "$id": "HTTP://h.invalid/r",
+                      "$defs": {
+                        "y": {
+                          "$anchor": "n"
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "one_anchor_in_two_resources_resolved_alike",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "a": {
+                      "$id": "dir/r",
+                      "$defs": {
+                        "x": {
+                          "$anchor": "n"
+                        }
+                      }
+                    },
+                    "b": {
+                      "$id": "./dir/r",
+                      "$defs": {
+                        "y": {
+                          "$anchor": "n"
+                        }
+                      }
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_reference_under_an_identifier_naming_a_scheme_and_a_path",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "http://a.invalid/root",
+                  "$defs": {
+                    "a": {
+                      "$id": "http:x",
+                      "$ref": "y"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              },
+              {
+                "name": "a_root_identifier_whose_first_segment_holds_a_colon",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "./a:b",
+                  "properties": {
+                    "p": {
+                      "$ref": "c"
+                    }
+                  },
+                  "$defs": {
+                    "c": {
+                      "$id": "c",
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "{\"p\": \"s\"}",
+                "structured_content": {
+                  "p": "s"
+                }
+              },
+              {
+                "name": "a_root_identifier_whose_first_segment_holds_a_colon_broken",
+                "description": "Count.",
+                "output_schema": {
+                  "$id": "./a:b",
+                  "properties": {
+                    "p": {
+                      "$ref": "c"
+                    }
+                  },
+                  "$defs": {
+                    "c": {
+                      "$id": "c",
+                      "type": "string"
+                    }
+                  }
+                },
+                "returns": "{\"p\": 1}",
+                "structured_content": {
+                  "p": 1
+                }
+              },
+              {
+                "name": "an_ip_literal_holding_an_at_sign",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "u": {
+                      "$ref": "http://[a@b]/"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {}
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Count them."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "a_fragment_with_brackets",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "a_port_that_is_no_number",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-3",
+              "name": "a_colon_in_a_relative_path_s_first_segment",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-4",
+              "name": "an_identifier_with_a_space",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-5",
+              "name": "a_root_identifier_with_a_space",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-6",
+              "name": "a_dot_segment_under_no_base",
+              "is_error": false,
+              "content": "{\"p\": \"s\"}"
+            },
+            {
+              "tool_call_id": "call-7",
+              "name": "a_dot_segment_under_no_base_broken",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "a_scheme_of_its_own",
+              "is_error": false,
+              "content": "{\"p\": \"s\"}"
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "a_scheme_of_its_own_broken",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "draft_3_behind_a_host_in_capitals",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "draft_3_behind_a_scheme_in_capitals",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "draft_3_behind_an_encoded_letter",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "an_identifier_naming_a_scheme_and_a_path",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-14",
+              "name": "one_anchor_in_two_resources_normalized_alike",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-15",
+              "name": "one_anchor_in_two_resources_resolved_alike",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-16",
+              "name": "a_reference_under_an_identifier_naming_a_scheme_and_a_path",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-17",
+              "name": "a_root_identifier_whose_first_segment_holds_a_colon",
+              "is_error": false,
+              "content": "{\"p\": \"s\"}"
+            },
+            {
+              "tool_call_id": "call-18",
+              "name": "a_root_identifier_whose_first_segment_holds_a_colon_broken",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "call-19",
+              "name": "an_ip_literal_holding_an_at_sign",
+              "is_error": true
+            }
+          ]
+        }
+      ]
+    }
+  }
+}
