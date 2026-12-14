@@ -87,7 +87,11 @@ def _utcnow() -> datetime:
 
 @dataclass
 class VideoSession:
-    """Active video connection for a participant."""
+    """Active video connection for a participant.
+
+    Pass this same object to callbacks and to leave(). A new connection
+    needs its own session even when the transport reuses an identifier.
+    """
 
     id: str
     room_id: str

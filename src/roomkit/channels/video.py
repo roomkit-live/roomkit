@@ -6,6 +6,7 @@ import asyncio
 import logging
 from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from roomkit import _clock
 from roomkit.channels._video_hooks import VideoHooksMixin
@@ -106,7 +107,9 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._last_vision_ts: dict[str, float] = {}
         self._room_vision: dict[str, tuple[float, str, VisionResult]] = {}
         # Sessions where backend signalled ready before bind_session ran
-        self._session_ready_pending: set[str] = set()
+        self._session_ready_pending: WeakValueDictionary[str, VideoSession] = WeakValueDictionary()
+        # Transport IDs can be reused while callbacks from an old connection are pending.
+        self._sessions: dict[str, VideoSession] = {}
         # Cached event loop for cross-thread scheduling
         self._event_loop: asyncio.AbstractEventLoop | None = None
         # Active recording handles per session
@@ -221,11 +224,20 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         directory it cannot create), refuses it before anything is bound to
         the room (RFC §12.8.9, §12.8.10).
         """
+        if session.id in self._sessions:
+            raise ValueError("Video session already bound")
+        if (
+            session.room_id != room_id
+            or session.channel_id != self.channel_id
+            or binding.room_id != room_id
+            or binding.channel_id != self.channel_id
+        ):
+            raise ValueError("Video session does not match binding")
         self._admit(session, room_id)
+        self._sessions[session.id] = session
         self._session_bindings[session.id] = (room_id, binding)
         # Dual-signal: check if backend already signalled ready
-        was_ready_pending = session.id in self._session_ready_pending
-        self._session_ready_pending.discard(session.id)
+        was_ready_pending = self._session_ready_pending.pop(session.id, None) is session
         # Emit framework event
         if self._framework:
             self._schedule(
@@ -256,9 +268,16 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 bridge.remove_session(session.id)
             raise
 
+    def _owns_session(self, session: VideoSession) -> bool:
+        return self._sessions.get(session.id) is session
+
     def unbind_session(self, session: VideoSession) -> None:
         """Remove session binding and clean up state."""
-        self._session_ready_pending.discard(session.id)
+        if self._session_ready_pending.get(session.id) is session:
+            del self._session_ready_pending[session.id]
+        if not self._owns_session(session):
+            return
+        del self._sessions[session.id]
         # Unregister from video bridge
         if self._bridge is not None:
             self._bridge.remove_session(session.id)
@@ -294,8 +313,9 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
 
     async def disconnect_session(self, session: Any, room_id: str) -> None:
         """Clean up a video session on remote disconnect."""
-        self.unbind_session(session)
-        await self._backend.disconnect(session)
+        if self._owns_session(session):
+            self.unbind_session(session)
+            await self._backend.disconnect(session)
 
     def update_binding(self, room_id: str, binding: ChannelBinding) -> None:
         """Update cached bindings for all sessions in a room."""
@@ -311,7 +331,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         If a pipeline is configured, the frame goes through decode → resize
         before reaching taps and vision.  Otherwise it's passed as-is.
         """
-        if self._video_resources.closed:
+        if self._video_resources.closed or not self._owns_session(session):
             return
         binding_info = self._session_bindings.get(session.id)
         if binding_info is None:
@@ -375,16 +395,25 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         # interval starts AFTER the API call finishes.
         self._last_vision_ts[session.id] = now_ms
         self._schedule(
-            self._analyze_frame(session, frame, binding_info[0]),
+            self._analyze_bound_frame(session, frame, binding_info[0]),
             name=f"vision:{session.id}",
         )
+
+    async def _analyze_bound_frame(
+        self, session: VideoSession, frame: VideoFrame, room_id: str
+    ) -> None:
+        if self._owns_session(session):
+            await self._analyze_frame(session, frame, room_id)
 
     def _on_session_ready(self, session: VideoSession) -> None:
         """Backend signals the video path is live."""
         binding_info = self._session_bindings.get(session.id)
         if binding_info is None:
             # Session not yet bound — record for dual-signal
-            self._session_ready_pending.add(session.id)
+            if not self._video_resources.closed:
+                self._session_ready_pending[session.id] = session
+            return
+        if not self._owns_session(session):
             return
         room_id = binding_info[0]
         if self._framework:
@@ -410,7 +439,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         registered.  The hook can block the frame (``HookResult.block()``)
         or modify it (``HookResult.modify(event=...)``).
         """
-        if self._bridge is None or self._framework is None:
+        if self._bridge is None or self._framework is None or not self._owns_session(session):
             return
         room_id = self._session_bindings.get(session.id, (None, None))[0]
         if room_id is None:
@@ -437,7 +466,8 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 frame = result.event.frame
         except Exception:
             logger.exception("Error firing BEFORE_BRIDGE_VIDEO hook")
-        self._bridge.forward(session, frame)
+        if self._owns_session(session):
+            self._bridge.forward(session, frame)
 
     def set_bridge_filter(self, fn: BridgeVideoFrameFilter | None) -> None:
         """Set a synchronous filter for bridged video frames.
@@ -500,6 +530,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             self._bridge.close()
         # Close backend last
         await self._backend.close()
+        self._sessions.clear()
         self._session_bindings.clear()
         self._last_vision_results.clear()
         self._last_vision_ts.clear()

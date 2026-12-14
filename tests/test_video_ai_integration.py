@@ -157,14 +157,9 @@ class TestVisionRidesTheTurnNotes:
     async def test_a_view_ends_with_its_video_session(self, kit: RoomKit) -> None:
         """A later conversation in the room never reads an earlier session's
         view (RFC §12.8.7)."""
-        _, provider = await _room_with_camera(kit)
-        video = kit.channels["video-1"]
-        [session_id] = list(video._session_bindings)  # type: ignore[attr-defined]
-        video.unbind_session(  # type: ignore[attr-defined]
-            VideoSession(
-                id=session_id, room_id="r1", participant_id="user-1", channel_id="video-1"
-            )
-        )
+        backend, provider = await _room_with_camera(kit)
+        [session] = backend.list_sessions("r1")
+        await kit.leave(session)
 
         await _ask(kit)
 

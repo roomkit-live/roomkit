@@ -216,7 +216,10 @@ class TestVideoPipelineVision:
         result = await pipeline.process_vision("s1", frame)
         assert result is not None
         assert result.description == "A test frame"
-        assert len(vision.calls) == 1
+        # The channel owns the sampling interval, direct calls always run.
+        assert await pipeline.process_vision("s1", frame) is not None
+        assert len(vision.calls) == 2
+        await pipeline.aclose()
 
     async def test_old_analysis_cannot_repopulate_a_reused_session(self) -> None:
         entered = asyncio.Event()

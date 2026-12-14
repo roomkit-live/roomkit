@@ -399,6 +399,8 @@ class VoiceOpsMixin(HelpersMixin):
 
     async def _leave_video(self, session: Any, channel: Any) -> None:
         """Leave a video session (internal)."""
+        if not channel._owns_session(session):
+            return
         track = self._make_video_track(session.id, session.channel_id, session.participant_id)
         self._room_recorder_mgr.on_track_removed(session.room_id, track)
 

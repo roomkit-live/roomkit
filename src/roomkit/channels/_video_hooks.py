@@ -275,7 +275,8 @@ class VideoHooksMixin:
             )
 
         await self._inject_vision_event(session, result, room_id, elapsed_ms)
-        self._note_room_vision(session, room_id, result)
+        if binding is None or bindings.get(session.id) is binding:
+            self._note_room_vision(session, room_id, result)
 
     def _note_room_vision(self, session: VideoSession, room_id: str, result: VisionResult) -> None:
         """Keep *result* as what *room_id*'s video last showed, while *session*

@@ -293,3 +293,23 @@ async def test_vision_finishing_after_unbind_does_not_restore_session_state() ->
         assert "a" not in channel._video_pipeline._filter_contexts
     finally:
         await channel.close()
+
+
+async def test_replaced_camera_ignores_late_frames_and_disconnect() -> None:
+    backend = MockVideoBackend()
+    channel = VideoChannel("v", backend=backend)
+    seen: list[str] = []
+    channel.add_media_tap(lambda session, _: seen.append(session.participant_id))
+    binding = ChannelBinding(room_id="r", channel_id="v", channel_type="video")
+    old = VideoSession(id="same", room_id="r", participant_id="old", channel_id="v")
+    new = VideoSession(id="same", room_id="r", participant_id="new", channel_id="v")
+    try:
+        channel.bind_session(old, "r", binding)
+        channel.unbind_session(old)
+        channel.bind_session(new, "r", binding)
+        await backend.simulate_video_received(old, frame())
+        await backend.simulate_client_disconnected(old)
+        await backend.simulate_video_received(new, frame())
+        assert seen == ["new"]
+    finally:
+        await channel.close()
