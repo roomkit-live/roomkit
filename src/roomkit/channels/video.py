@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any, NamedTuple
 from weakref import WeakValueDictionary
@@ -122,6 +123,9 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._event_loop: asyncio.AbstractEventLoop | None = None
         # Active recording handles per session
         self._recording_handles: dict[str, VideoRecordingHandle] = {}
+        self._lifecycle = threading.Condition()
+        self._writing: dict[str, int] = {}
+        self._closing = False
         # Room-level media recording taps
         self._media_taps: list[Callable[[VideoSession, VideoFrame], None]] = []
 
@@ -232,8 +236,6 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         directory it cannot create), refuses it before anything is bound to
         the room (RFC §12.8.9, §12.8.10).
         """
-        if session.id in self._sessions or session.id in self._reserved_ids:
-            raise ValueError("Video session already bound")
         if (
             session.room_id != room_id
             or session.channel_id != self.channel_id
@@ -241,16 +243,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             or binding.channel_id != self.channel_id
         ):
             raise ValueError("Video session does not match binding")
-        self._reserved_ids.add(session.id)
-        self._sessions[session.id] = session
-        try:
-            self._admit(session, room_id)
-        except Exception:
-            self._sessions.pop(session.id, None)
-            raise
-        finally:
-            self._reserved_ids.discard(session.id)
-        self._session_bindings[session.id] = (room_id, binding)
+        self._admit(session, room_id, binding)
         if self._bridge is not None:
             self._bridge._activate(session, room_id)
         # Dual-signal: check if backend already signalled ready
@@ -270,23 +263,41 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 kit_work=True,
             )
 
-    def _admit(self, session: VideoSession, room_id: str) -> None:
+    def _admit(self, session: VideoSession, room_id: str, binding: ChannelBinding) -> None:
         """Register *session* with the bridge and start its recording, or
         refuse it with neither: the bridge raises when it holds
         ``max_participants`` sessions of the room, the recorder when it refuses."""
+        with self._lifecycle:
+            if self._closing:
+                raise RuntimeError("Video channel closed")
+            if session.id in self._sessions or session.id in self._reserved_ids:
+                raise ValueError("Video session already bound")
+            self._reserved_ids.add(session.id)
+            self._sessions[session.id] = session
         bridge, bridged = self._bridge, False
         try:
             if bridge is not None:
                 bridge._reserve(session, room_id, self._backend)
                 bridged = True
             self._start_recording(session)
-            if not self._owns_session(session):
-                self._stop_recording(session.id)
-                raise RuntimeError("Video session ended during admission")
+            with self._lifecycle:
+                if not self._closing and self._owns_session(session):
+                    self._session_bindings[session.id] = (room_id, binding)
+                    self._free_id(session.id)
+                    return
+            self._stop_recording(session.id)
+            raise RuntimeError("Video session ended during admission")
         except Exception:
             if bridge is not None and bridged:
                 bridge.remove_session(session.id)
+            with self._lifecycle:
+                self._sessions.pop(session.id, None)
+                self._free_id(session.id)
             raise
+
+    def _free_id(self, session_id: str) -> None:
+        self._reserved_ids.discard(session_id)
+        self._lifecycle.notify_all()
 
     def _attach_room_recording(
         self,
@@ -314,17 +325,25 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         """Remove session binding and clean up state."""
         if self._session_ready_pending.get(session.id) is session:
             del self._session_ready_pending[session.id]
-        if not self._owns_session(session):
-            return
-        del self._sessions[session.id]
-        if session.id not in self._session_bindings:
-            # The pending admission rolls back its own bridge slot and recording.
-            return
-        self._reserved_ids.add(session.id)
+        with self._lifecycle:
+            if self._closing or not self._owns_session(session):
+                return
+            del self._sessions[session.id]
+            if session.id not in self._session_bindings:
+                # A pending admission rolls back its own bridge slot and recording.
+                return
+            self._reserved_ids.add(session.id)
+            if session.id in self._writing:
+                # A recorder can disconnect from within tap_frame.
+                return
+        self._finish_release(session)
+
+    def _finish_release(self, session: VideoSession) -> None:
         try:
             self._release_session(session)
         finally:
-            self._reserved_ids.discard(session.id)
+            with self._lifecycle:
+                self._free_id(session.id)
 
     def _release_session(self, session: VideoSession) -> None:
         self._detach_room_recording(session.id)
@@ -381,7 +400,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         If a pipeline is configured, the frame goes through decode → resize
         before reaching taps and vision.  Otherwise it's passed as-is.
         """
-        if self._video_resources.closed or not self._owns_session(session):
+        if self._closing or self._video_resources.closed or not self._owns_session(session):
             return
         binding_info = self._session_bindings.get(session.id)
         if binding_info is None:
@@ -405,9 +424,9 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 )
 
         # Recorder tap runs on every frame
-        rec_handle = self._recording_handles.get(session.id)
-        if rec_handle and self._recorder:
-            self._recorder.tap_frame(rec_handle, frame)
+        self._record_frame(session, frame)
+        if not self._owns_session(session):
+            return
         # A room track belongs to this connection even when another room reuses its ID.
         recording = self._room_recordings.get(session.id)
         if recording is not None and recording.session is session:
@@ -575,6 +594,11 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         return ChannelOutputModel.empty()
 
     async def close(self) -> None:
+        with self._lifecycle:
+            self._closing = True
+            pending = bool(self._writing or self._reserved_ids)
+        if pending:
+            await asyncio.to_thread(self._wait_for_callbacks)
         # Cancel scheduled tasks
         # Cancelled and awaited, but the one running this close (a handler of
         # a session's end that closes the kit), which would wait for itself.
@@ -601,6 +625,34 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
 
     # -------------------------------------------------------------------------
     # Session recording
+    def _record_frame(self, session: VideoSession, frame: VideoFrame) -> None:
+        if self._recorder is None:
+            return
+        with self._lifecycle:
+            handle = self._recording_handles.get(session.id)
+            if self._closing or not self._owns_session(session) or handle is None:
+                return
+            self._writing[session.id] = self._writing.get(session.id, 0) + 1
+        try:
+            self._recorder.tap_frame(handle, frame)
+        finally:
+            self._finish_write(session)
+
+    def _finish_write(self, session: VideoSession) -> None:
+        with self._lifecycle:
+            self._writing[session.id] -= 1
+            if self._writing[session.id]:
+                return
+            del self._writing[session.id]
+            self._lifecycle.notify_all()
+            if self._owns_session(session):
+                return
+        self._finish_release(session)
+
+    def _wait_for_callbacks(self) -> None:
+        with self._lifecycle:
+            self._lifecycle.wait_for(lambda: not self._writing and not self._reserved_ids)
+
     def _start_recording(self, session: VideoSession) -> None:
         if not (self._recorder and self._recording_config):
             return

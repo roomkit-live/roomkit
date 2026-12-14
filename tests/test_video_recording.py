@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import asyncio
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -606,3 +608,75 @@ async def test_disconnect_during_recorder_start_rolls_back_the_join() -> None:
         assert channel.resolve_trace_room(session.id) is None
     finally:
         await kit.close()
+
+
+async def test_disconnect_during_recorder_write_finishes_the_frame_before_stop() -> None:
+    events: list[str] = []
+
+    class Recorder(MockVideoRecorder):
+        def tap_frame(self, handle: Any, frame: VideoFrame) -> None:
+            channel._on_backend_disconnected(session)
+            super().tap_frame(handle, frame)
+            events.append("write")
+
+        def stop(self, handle: Any) -> Any:
+            events.append("stop")
+            return super().stop(handle)
+
+    kit, backend = RoomKit(), MockVideoBackend()
+    channel = VideoChannel(
+        "video-1",
+        backend=backend,
+        pipeline=VideoPipelineConfig(recorder=Recorder(), recording_config=VideoRecordingConfig()),
+    )
+    kit.register_channel(channel)
+    try:
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="alice")
+        await backend.simulate_video_received(session, VideoFrame(data=b"sample"))
+        assert channel.resolve_trace_room(session.id) is None
+    finally:
+        await kit.close()
+    assert events == ["write", "stop"]
+
+
+async def test_close_waits_for_an_external_camera_write() -> None:
+    writing, resume = threading.Event(), threading.Event()
+    events: list[str] = []
+
+    class Recorder(MockVideoRecorder):
+        def tap_frame(self, handle: Any, frame: VideoFrame) -> None:
+            writing.set()
+            assert resume.wait(5)
+            super().tap_frame(handle, frame)
+            events.append("write")
+
+        def stop(self, handle: Any) -> Any:
+            events.append("stop")
+            return super().stop(handle)
+
+    kit, backend = RoomKit(), MockVideoBackend()
+    channel = VideoChannel(
+        "video-1",
+        backend=backend,
+        pipeline=VideoPipelineConfig(recorder=Recorder(), recording_config=VideoRecordingConfig()),
+    )
+    kit.register_channel(channel)
+    try:
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "video-1")
+        session = await kit.join("r1", "video-1", participant_id="alice")
+        write = asyncio.create_task(
+            asyncio.to_thread(channel._on_video_received, session, VideoFrame(data=b"sample"))
+        )
+        assert await asyncio.to_thread(writing.wait, 5)
+        closing = asyncio.create_task(channel.close())
+        await asyncio.sleep(0)
+        assert not closing.done()
+        resume.set()
+        await asyncio.gather(write, closing)
+    finally:
+        resume.set()
+        await kit.close()
+    assert events == ["write", "stop"]
