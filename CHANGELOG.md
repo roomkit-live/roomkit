@@ -13,7 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
-- **BREAKING** Removed `connect_video()` and `disconnect_video()`. Use `await kit.join(room_id, channel_id, participant_id=participant_id, metadata=metadata)` and `await kit.leave(session)` (RMK-2671).
+- **BREAKING** Removed the no-op `setup_video_vision()` (delete the call), `connect_video()` and `disconnect_video()`. Use `await kit.join(room_id, channel_id, participant_id=participant_id, metadata=metadata)` and `await kit.leave(session)` (RMK-2671).
 
 ### Fixed
 

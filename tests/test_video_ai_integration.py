@@ -21,7 +21,7 @@ from roomkit.models.enums import ChannelCategory, ChannelType, HookExecution, Ho
 from roomkit.models.event import TextContent
 from roomkit.models.hook import HookResult
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.video.ai_integration import setup_realtime_vision, setup_video_vision
+from roomkit.video.ai_integration import setup_realtime_vision
 from roomkit.video.backends.mock import MockVideoBackend
 from roomkit.video.base import VideoSession
 from roomkit.video.pipeline.config import VideoPipelineConfig
@@ -339,14 +339,6 @@ class TestVisionRidesTheTurnNotes:
         await _ask(kit)
 
         assert "<vision>\nDescription: A red mug" in str(provider.calls[-1].messages[-1].content)
-
-    async def test_setup_video_vision_only_warns(self, kit: RoomKit) -> None:
-        with pytest.warns(DeprecationWarning, match="does nothing"):
-            setup_video_vision(kit, room_id="r1", ai_channel_id="ai-1")
-        await _room_with_camera(kit)
-
-        binding = await kit._store.get_binding("r1", "ai-1")
-        assert binding is not None and "system_prompt" not in binding.metadata
 
 
 class TestSetupRealtimeVision:

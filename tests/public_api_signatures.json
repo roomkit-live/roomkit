@@ -6721,9 +6721,6 @@
   "roomkit.video.setup_realtime_vision": {
     "__call__": ["def", "kit", "room_id", "voice_channel_id", "*", "context_prefix='You can see the screen. Current view:'"]
   },
-  "roomkit.video.setup_video_vision": {
-    "__call__": ["def", "kit", "room_id", "ai_channel_id", "*", "context_prefix='You can see a live camera feed. Current view:'"]
-  },
   "roomkit.visibility_allows": {
     "__call__": ["def", "visibility", "target_binding"]
   },
