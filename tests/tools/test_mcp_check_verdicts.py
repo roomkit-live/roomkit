@@ -62,6 +62,21 @@ def test_a_closed_model_is_checked_however_deep_it_nests(node: dict[str, Any]) -
         _check(_closed(node), _chain(5, {"extra": 1}))
 
 
+@pytest.mark.parametrize(
+    "node",
+    [{"allOf": [_BASE]}, {"anyOf": [{"type": "string"}, _BASE]}],
+    ids=["all-of", "any-of"],
+)
+def test_a_closed_model_costs_as_little_past_the_verdicts_a_check_keeps(
+    node: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A check keeps its most recent verdicts only (RMK-2616); a gathering
+    # reads those of what was applied to its own value, kept just before it.
+    # One that stopped keeping past its bound doubled the levels above it.
+    monkeypatch.setattr("roomkit.tools._mcp_check_budget.KEPT_AT_MOST", 4)
+    _check(_closed(node), _chain(40, {}))
+
+
 def test_a_result_nests_as_deep_as_the_engine_goes() -> None:
     # About 327 and 163 levels in CPython's 1 000 frames: two a level where a
     # reference applies the model, and four where an allOf extends its base.

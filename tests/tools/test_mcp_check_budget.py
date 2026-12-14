@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import re
 import tracemalloc
+from collections.abc import Callable
 from types import SimpleNamespace
 from typing import Any
 
@@ -455,19 +456,40 @@ def test_a_failed_union_holds_no_more_as_it_fails_more(union: str) -> None:
             check_structured_content("count", schema, result)
 
     check(1)  # What a schema's first check builds is no error.
+    # Holding the 2,000 errors took about 7 MB.
+    assert _traced_peak(lambda: check(200)) < 2_000_000
+
+
+def test_a_check_holds_no_more_verdicts_than_its_bound(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A check keeps the most recent verdicts its gatherings read, up to a
+    bound: what it holds stops growing with the values it checks, where it
+    kept them all, 400 MB for a large result (RMK-2616)."""
+    monkeypatch.setattr("roomkit.tools._mcp_check_budget.KEPT_AT_MOST", 500)
+    parts = [{"type": "object"} for _ in range(20)]
+    schema = {"properties": {"p": {"items": {"allOf": parts, "unevaluatedProperties": False}}}}
+
+    def check(items: int) -> None:
+        result = SimpleNamespace(structured_content={"p": [{} for _ in range(items)]})
+        check_structured_content("count", schema, result)
+
+    check(1)  # What a schema's first check builds is no verdict.
+    # Keeping the 4,000 verdicts took about 0.8 MB.
+    assert _traced_peak(lambda: check(200)) < 300_000
+
+
+def _traced_peak(run: Callable[[], None]) -> int:
+    """The most memory *run* held at once, beyond what was held before it."""
     tracing = tracemalloc.is_tracing()
     if not tracing:
         tracemalloc.start()
     tracemalloc.reset_peak()
     try:
         before = tracemalloc.get_traced_memory()[0]
-        check(200)
-        peak = tracemalloc.get_traced_memory()[1] - before
+        run()
+        return tracemalloc.get_traced_memory()[1] - before
     finally:
         if not tracing:
             tracemalloc.stop()
-    # Holding the 2,000 errors took about 7 MB.
-    assert peak < 2_000_000
 
 
 @pytest.mark.usefixtures("small_check_budget")

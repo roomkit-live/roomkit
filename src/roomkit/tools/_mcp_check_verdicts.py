@@ -11,14 +11,16 @@ and array satisfied each subschema applied to it (:func:`kept`), and a
 gathering reads it (:func:`satisfied`).
 
 Only a gathering reads a verdict kept: everything else is applied, and
-counted, each time the schema applies it.
+counted, each time the schema applies it. A check keeps its most recent
+verdicts only, in a bounded memory
+(:class:`~roomkit.tools._mcp_check_budget.Verdicts`).
 """
 
 from __future__ import annotations
 
 from typing import Any
 
-from roomkit.tools._mcp_check_budget import SCANNED, charge, current
+from roomkit.tools._mcp_check_budget import SCANNED, Verdicts, charge, current
 from roomkit.tools._mcp_check_landing import applied_resolver
 
 GATHERINGS = frozenset({"unevaluatedItems", "unevaluatedProperties"})
@@ -40,7 +42,7 @@ def gathers(schema: Any) -> bool:
     return False
 
 
-def kept(instance: Any) -> dict[Any, bool] | None:
+def kept(instance: Any) -> Verdicts | None:
     """The verdicts the check running keeps, by :func:`verdict_key`, where it
     keeps one on *instance*: applying a subschema to a value that holds none
     goes no further."""

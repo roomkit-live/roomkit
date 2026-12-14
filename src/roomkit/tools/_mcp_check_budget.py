@@ -89,9 +89,36 @@ COMPILED = 16
 SEARCHED = 256
 """Characters of a string a pattern's search scans in one step."""
 
+KEPT_AT_MOST = 350_000
+"""How many verdicts a check keeps at most, about 100 MB: one that kept them
+all held 300 MB more before its budget stopped it (RMK-2616)."""
+
 
 class TooCostlyError(Exception):
     """A check past its budget, stopped where it was."""
+
+
+class Verdicts:
+    """The verdicts a check keeps, the most recent: between half
+    :data:`KEPT_AT_MOST` and all of it. A gathering reads the verdicts of the
+    subschemas applied in place to its value, kept just before it, so it
+    finds them unless what they applied to the value's members passes half
+    the bound; it then applies them again, and counts it."""
+
+    __slots__ = ("_older", "_recent")
+
+    def __init__(self) -> None:
+        self._recent: dict[Any, bool] = {}
+        self._older: dict[Any, bool] = {}
+
+    def get(self, key: Any) -> bool | None:
+        verdict = self._recent.get(key)
+        return self._older.get(key) if verdict is None else verdict
+
+    def __setitem__(self, key: Any, verdict: bool) -> None:
+        if len(self._recent) >= KEPT_AT_MOST // 2:
+            self._older, self._recent = self._recent, {}
+        self._recent[key] = verdict
 
 
 class Budget:
@@ -106,7 +133,7 @@ class Budget:
         self.spent = 0
         self.sizes: dict[int, int] = {}
         self.patterns: dict[str, re.Pattern[str]] = {}
-        self.verdicts: dict[Any, bool] | None = {} if gathers else None
+        self.verdicts = Verdicts() if gathers else None
 
     def charge(self, steps: int) -> None:
         self.spent += steps
