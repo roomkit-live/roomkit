@@ -21,6 +21,7 @@ from roomkit.video.pipeline.filter.censor import CensorVideoFilter
 from roomkit.video.pipeline.filter.mock_face_touch import MockFaceTouchFilter
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import VisionProvider, VisionResult
+from roomkit.video.vision.mock import MockVisionProvider
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime.mock import MockRealtimeAudioVideoProvider, MockRealtimeTransport
@@ -311,5 +312,54 @@ async def test_replaced_camera_ignores_late_frames_and_disconnect() -> None:
         await backend.simulate_client_disconnected(old)
         await backend.simulate_video_received(new, frame())
         assert seen == ["new"]
+    finally:
+        await channel.close()
+
+
+async def test_rebind_during_release_waits_for_the_track_to_end() -> None:
+    channel = VideoChannel("v", backend=MockVideoBackend())
+    binding = ChannelBinding(room_id="r", channel_id="v", channel_type="video")
+    old = VideoSession("same", "r", "old", "v")
+    new = VideoSession("same", "r", "new", "v")
+    refused = []
+
+    def release() -> None:
+        try:
+            channel.bind_session(new, "r", binding)
+        except ValueError:
+            refused.append(True)
+
+    try:
+        channel.bind_session(old, "r", binding)
+        channel._attach_room_recording(old, lambda *_: None, release)
+        channel.unbind_session(old)
+        assert refused == [True]
+        channel.bind_session(new, "r", binding)
+        assert channel.resolve_trace_room(new.id) == "r"
+    finally:
+        await channel.close()
+
+
+async def test_bridge_rebind_cannot_delay_the_next_camera_analysis() -> None:
+    vision = MockVisionProvider()
+    backend = MockVideoBackend()
+    channel = VideoChannel("v", backend=backend, bridge=True, vision=vision)
+    old = VideoSession("same", "r", "old", "v")
+    new = VideoSession("same", "r", "new", "v")
+    binding = ChannelBinding(room_id="r", channel_id="v", channel_type="video")
+
+    def rebind(session: VideoSession, incoming: VideoFrame) -> VideoFrame:
+        channel.unbind_session(session)
+        channel.bind_session(new, "r", binding)
+        return incoming
+
+    try:
+        channel.bind_session(old, "r", binding)
+        channel.set_bridge_filter(rebind)
+        await backend.simulate_video_received(old, VideoFrame(data=b"old", timestamp_ms=1000000))
+        channel.set_bridge_filter(None)
+        await backend.simulate_video_received(new, VideoFrame(data=b"new", timestamp_ms=0))
+        await asyncio.gather(*channel._scheduled_tasks)
+        assert len(vision.calls) == 1
     finally:
         await channel.close()

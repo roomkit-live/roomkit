@@ -26,6 +26,7 @@ from roomkit.recorder.base import (
 from roomkit.recorder.mock import MockMediaRecorder
 from roomkit.store.memory import InMemoryStore
 from roomkit.video.backends.mock import MockVideoBackend
+from roomkit.video.base import VideoSession
 from roomkit.video.video_frame import VideoFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.pipeline.config import AudioPipelineConfig
@@ -274,8 +275,6 @@ class TestRoomCreationWithRecorders:
 class TestVideoRoomRecording:
     @pytest.mark.parametrize("remote", [False, True])
     async def test_video_recording_ends_before_id_reuse(self, remote: bool) -> None:
-        from roomkit.video.base import VideoSession
-
         recorder = MockMediaRecorder()
         backend = MockVideoBackend()
         kit = RoomKit()

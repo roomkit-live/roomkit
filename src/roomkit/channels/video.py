@@ -116,7 +116,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._session_ready_pending: WeakValueDictionary[str, VideoSession] = WeakValueDictionary()
         # Transport IDs can be reused while callbacks from an old connection are pending.
         self._sessions: dict[str, VideoSession] = {}
-        self._admitting: set[str] = set()
+        self._reserved_ids: set[str] = set()
         self._room_recordings: dict[str, _RoomCapture] = {}
         # Cached event loop for cross-thread scheduling
         self._event_loop: asyncio.AbstractEventLoop | None = None
@@ -232,7 +232,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         directory it cannot create), refuses it before anything is bound to
         the room (RFC §12.8.9, §12.8.10).
         """
-        if session.id in self._sessions or session.id in self._admitting:
+        if session.id in self._sessions or session.id in self._reserved_ids:
             raise ValueError("Video session already bound")
         if (
             session.room_id != room_id
@@ -241,7 +241,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             or binding.channel_id != self.channel_id
         ):
             raise ValueError("Video session does not match binding")
-        self._admitting.add(session.id)
+        self._reserved_ids.add(session.id)
         self._sessions[session.id] = session
         try:
             self._admit(session, room_id)
@@ -249,7 +249,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             self._sessions.pop(session.id, None)
             raise
         finally:
-            self._admitting.discard(session.id)
+            self._reserved_ids.discard(session.id)
         self._session_bindings[session.id] = (room_id, binding)
         if self._bridge is not None:
             self._bridge._activate(session, room_id)
@@ -320,6 +320,13 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         if session.id not in self._session_bindings:
             # The pending admission rolls back its own bridge slot and recording.
             return
+        self._reserved_ids.add(session.id)
+        try:
+            self._release_session(session)
+        finally:
+            self._reserved_ids.discard(session.id)
+
+    def _release_session(self, session: VideoSession) -> None:
         self._detach_room_recording(session.id)
         # Unregister from video bridge
         if self._bridge is not None:
@@ -422,6 +429,9 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                     name=f"bridge_video:{session.id}",
                 )
 
+        # A synchronous bridge filter may have replaced this connection.
+        if not self._owns_session(session):
+            return
         # Vision: pipeline config > direct channel param
         vision = None
         if self._pipeline is not None and self._pipeline.vision is not None:
