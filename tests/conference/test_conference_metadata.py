@@ -118,18 +118,19 @@ class TestWhatTheRecordKeeps:
 
     async def test_discarding_the_last_claim_drops_its_previous_assertion(self) -> None:
         kit, backend = await _kit_with_channel()
-        await kit.store.add_participant(
-            Participant(id=DIAL_IN, room_id=ROOM, channel_id="conf", metadata={"case": "42"})
-        )
-        await backend.simulate_participant_joined(ROOM, DIAL_IN, metadata={"role": "guest"})
-        certified = await _record(kit)
-        assert certified.metadata[CONFERENCE_METADATA_KEY][ASSERTED_KEY] == {"role": "guest"}
+        async with kit:
+            await kit.store.add_participant(
+                Participant(id=DIAL_IN, room_id=ROOM, channel_id="conf", metadata={"case": "42"})
+            )
+            await backend.simulate_participant_joined(ROOM, DIAL_IN, metadata={"role": "guest"})
+            certified = await _record(kit)
+            assert certified.metadata[CONFERENCE_METADATA_KEY][ASSERTED_KEY] == {"role": "guest"}
 
-        await backend.simulate_participant_joined(
-            ROOM, DIAL_IN, client_metadata={"role": "x" * (MAX_VALUE_CHARS + 1)}
-        )
+            await backend.simulate_participant_joined(
+                ROOM, DIAL_IN, client_metadata={"role": "x" * (MAX_VALUE_CHARS + 1)}
+            )
 
-        assert (await _record(kit)).metadata == {"case": "42"}
+            assert (await _record(kit)).metadata == {"case": "42"}
 
     async def test_a_rejoin_refreshes_only_the_conference_key(self) -> None:
         kit, backend = await _kit_with_channel()
