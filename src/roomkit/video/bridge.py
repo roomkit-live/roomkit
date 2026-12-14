@@ -65,6 +65,7 @@ class _BridgedVideoSession:
     session: VideoSession
     room_id: str
     backend: VideoBackend
+    active: bool = False
 
 
 class VideoBridge:
@@ -139,6 +140,11 @@ class VideoBridge:
         Raises:
             RuntimeError: If the room has reached ``max_participants``.
         """
+        self._reserve(session, room_id, backend)
+        self._activate(session, room_id)
+
+    def _reserve(self, session: VideoSession, room_id: str, backend: VideoBackend) -> None:
+        """Hold capacity without exposing a pending recorder to live frames."""
         with self._lock:
             room = self._rooms.setdefault(room_id, {})
             if session.id not in room and len(room) >= self._config.max_participants:
@@ -146,10 +152,6 @@ class VideoBridge:
                     f"Room {room_id} has reached max bridge participants "
                     f"({self._config.max_participants})"
                 )
-            # Collect existing sessions before adding the new one —
-            # we'll request keyframes from them so the new participant's
-            # decoder can start immediately.
-            existing = list(room.values())
             room[session.id] = _BridgedVideoSession(
                 session=session,
                 room_id=room_id,
@@ -164,7 +166,16 @@ class VideoBridge:
                 len(room),
             )
 
-        # Request keyframes from all existing sessions (outside lock).
+    def _activate(self, session: VideoSession, room_id: str) -> None:
+        with self._lock:
+            room = self._rooms.get(room_id, {})
+            peer = room.get(session.id)
+            if peer is None or peer.session is not session:
+                return
+            existing = [bs for bs in room.values() if bs.active]
+            peer.active = True
+
+        # Request keyframes after admission. A backend may answer immediately.
         for bs in existing:
             logger.debug(
                 "VideoBridge: requesting initial keyframe from %s for new participant %s",
@@ -268,7 +279,7 @@ class VideoBridge:
         """Return the number of bridged sessions in a room."""
         with self._lock:
             room = self._rooms.get(room_id)
-            return len(room) if room else 0
+            return sum(bs.active for bs in room.values()) if room else 0
 
     def get_bridged_sessions(self, room_id: str) -> list[tuple[VideoSession, VideoBackend]]:
         """Return ``(session, backend)`` pairs for all sessions in a room."""
@@ -276,7 +287,7 @@ class VideoBridge:
             room = self._rooms.get(room_id)
             if not room:
                 return []
-            return [(bs.session, bs.backend) for bs in room.values()]
+            return [(bs.session, bs.backend) for bs in room.values() if bs.active]
 
     def close(self) -> None:
         """Remove all sessions and clean up."""
@@ -306,6 +317,8 @@ class VideoBridge:
                 if source_id not in room:
                     continue
                 for sid, bs in room.items():
+                    if not bs.active:
+                        continue
                     last_pli = self._last_pli_at.get(sid, 0.0)
                     if now - last_pli >= self._config.keyframe_interval_s:
                         self._last_pli_at[sid] = now
@@ -341,7 +354,7 @@ class VideoBridge:
         """Get target sessions for forwarding (caller holds lock)."""
         for room in self._rooms.values():
             if source_id in room:
-                return [bs for sid, bs in room.items() if sid != source_id]
+                return [bs for sid, bs in room.items() if sid != source_id and bs.active]
         return []
 
     def _may_forward(self, source_id: str, target_id: str, frame: VideoFrame) -> bool:

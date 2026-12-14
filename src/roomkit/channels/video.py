@@ -236,6 +236,8 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._admit(session, room_id)
         self._sessions[session.id] = session
         self._session_bindings[session.id] = (room_id, binding)
+        if self._bridge is not None:
+            self._bridge._activate(session, room_id)
         # Dual-signal: check if backend already signalled ready
         was_ready_pending = self._session_ready_pending.pop(session.id, None) is session
         # Emit framework event
@@ -260,7 +262,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         bridge, bridged = self._bridge, False
         try:
             if bridge is not None:
-                bridge.add_session(session, room_id, self._backend)
+                bridge._reserve(session, room_id, self._backend)
                 bridged = True
             self._start_recording(session)
         except Exception:

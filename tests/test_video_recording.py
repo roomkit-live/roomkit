@@ -546,3 +546,31 @@ class TestVideoChannelRecordingFailures:
 
         assert tapped == []
         assert list(tmp_path.rglob("*")) == []
+
+
+async def test_pending_recorder_cannot_receive_a_bridged_keyframe() -> None:
+    class Recorder(MockVideoRecorder):
+        def start(self, session: VideoSession, config: VideoRecordingConfig) -> Any:
+            if session.participant_id == "refused":
+                # A transport callback can arrive while start() is deciding.
+                channel._on_video_received(source, VideoFrame(data=b"camera", keyframe=True))
+                raise ValueError("recording refused")
+            return super().start(session, config)
+
+    kit, backend = RoomKit(), MockVideoBackend()
+    channel = VideoChannel(
+        "video-1",
+        backend=backend,
+        bridge=True,
+        pipeline=VideoPipelineConfig(recorder=Recorder(), recording_config=VideoRecordingConfig()),
+    )
+    kit.register_channel(channel)
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "video-1")
+    try:
+        source = await kit.join("r1", "video-1", participant_id="source")
+        with pytest.raises(ValueError, match="recording refused"):
+            await kit.join("r1", "video-1", participant_id="refused")
+        assert backend.sent_video == []
+    finally:
+        await kit.close()
