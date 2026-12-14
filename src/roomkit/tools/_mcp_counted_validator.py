@@ -3,9 +3,9 @@ against its check's budget (:mod:`~roomkit.tools._mcp_check_budget`).
 
 Each dialect's validator class, extended with every keyword counted, one step
 and the work it does inside, those that search a pattern searching with the
-check's (:mod:`~roomkit.tools._mcp_check_patterns`), those that keep their
-branches' errors keeping what the error shown reads
-(:mod:`~roomkit.tools._mcp_check_context`). The references
+check's (:mod:`~roomkit.tools._mcp_check_patterns`), and roomkit's own
+``anyOf``, ``oneOf`` and ``multipleOf`` in place of ``jsonschema``'s
+(:func:`_roomkit_s`). The references
 (:mod:`~roomkit.tools._mcp_check_landing`), ``unevaluatedProperties`` and
 ``unevaluatedItems`` (:mod:`~roomkit.tools._mcp_check_unevaluated`) are
 roomkit's own.
@@ -40,8 +40,9 @@ from roomkit.tools._mcp_check_budget import (
     charge_refused,
     current,
 )
-from roomkit.tools._mcp_check_context import keeping_what_is_read
+from roomkit.tools._mcp_check_context import any_of, one_of
 from roomkit.tools._mcp_check_landing import Keyword, applied_resolver, reference_keywords
+from roomkit.tools._mcp_check_numbers import multiple_of
 from roomkit.tools._mcp_check_patterns import searching_once
 from roomkit.tools._mcp_check_unevaluated import gathering_keywords, looked_up, scope
 from roomkit.tools._mcp_check_verdicts import GATHERINGS, kept, verdict_key
@@ -61,7 +62,7 @@ def counted(validator: Any) -> Any:
     if getattr(validator, "_ROOMKIT_COUNTED", False):
         return validator
     keywords = {
-        keyword: searching_once(keeping_what_is_read(function))
+        keyword: searching_once(_roomkit_s(function))
         for keyword, function in validator.VALIDATORS.items()
     }
     keywords |= reference_keywords(validator) | gathering_keywords(validator)
@@ -74,6 +75,17 @@ def counted(validator: Any) -> Any:
     extended.descend = _counted_descend(extended.descend)
     extended.iter_errors = _counted_iter_errors(extended.iter_errors)
     return extended
+
+
+def _roomkit_s(function: Any) -> Any:
+    """*function*, a keyword of ``jsonschema``, or roomkit's copy of it where
+    the check runs one: ``anyOf`` and ``oneOf`` keeping of their context what
+    the error shown reads (:mod:`~roomkit.tools._mcp_check_context`),
+    ``multipleOf`` dividing decimals (:mod:`~roomkit.tools._mcp_check_numbers`)."""
+    from jsonschema import _keywords
+
+    own = {_keywords.anyOf: any_of, _keywords.oneOf: one_of, _keywords.multipleOf: multiple_of}
+    return own.get(function, function)
 
 
 def _counted_evolve(evolve: Callable[..., Any]) -> Callable[..., Any]:

@@ -1029,19 +1029,19 @@ def test_a_schema_nesting_past_python_s_stack_fails_as_an_invalid_schema(
         ({"$ref": 5}, 1, "AttributeError"),
         ({"type": "unknown"}, 1, "UnknownType"),
         ({"multipleOf": 0}, 1, "ZeroDivisionError"),
+        ({"multipleOf": "a"}, 1, "TypeError"),
         ({"pattern": 5}, "a", re.error.__name__),
         # What follows its meta-schema admits, and the engine fails on.
         ({"pattern": "a{99999999999999999999}"}, "a", "OverflowError"),
-        ({"multipleOf": 0.01}, float("nan"), "ValueError"),
     ],
     ids=[
         "a-subschema",
         "a-reference",
         "a-type",
         "a-divisor",
+        "a-divisor-no-number",
         "a-pattern",
         "a-repetition",
-        "not-a-number",
     ],
 )
 def test_a_malformed_part_a_reference_reaches_fails_as_an_invalid_schema(

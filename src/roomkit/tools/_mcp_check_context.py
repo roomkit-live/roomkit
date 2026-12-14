@@ -98,11 +98,3 @@ def one_of(validator: Any, one_of: Any, instance: Any, schema: Any) -> Any:
         more_valid.append(first_valid)
         reprs = ", ".join(repr(schema) for schema in more_valid)
         yield ValidationError(f"{instance!r} is valid under each of {reprs}")
-
-
-def keeping_what_is_read(function: Any) -> Any:
-    """*function*, a keyword of ``jsonschema``, as this module runs it where
-    it keeps a context; *function* itself otherwise."""
-    from jsonschema import _keywords
-
-    return {_keywords.anyOf: any_of, _keywords.oneOf: one_of}.get(function, function)

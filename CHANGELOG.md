@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An MCP output schema's `multipleOf` is checked exactly, each number read as the decimal JSON writes, as roomkit-rs checks it: a result of 0.07 under `multipleOf: 0.01`, 0.3 under 0.1 or 7 under 0.07 failed the call, a float division finding 7.000000000000001, 2.9999999999999996 or 99.99999999999999. A NaN or an infinity is a multiple of nothing, where it failed the call as an invalid schema (RMK-2327).
 - An MCP output schema's failed `anyOf` or `oneOf` keeps, of its branches' errors, the two the error shown reads: a result breaking it hundreds of thousands of times took gigabytes until its check ended, and now takes what one error does; the error shown is the same (RMK-2616).
 - The `mcp` extra asks for `referencing` 0.32 or later: with an older one, which `mcp` and `jsonschema` allow, every tool's output schema read as invalid and each result of a tool declaring one failed the call (RMK-2619).
 - Conference re-joins discard stale assertions even when the replacement attribute exceeds the storage limit.
