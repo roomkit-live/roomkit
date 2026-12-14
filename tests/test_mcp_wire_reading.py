@@ -362,6 +362,33 @@ async def test_a_call_given_no_time_sends_nothing(call: str, tmp_path: Path) -> 
     assert received == ["server/discover", "initialize", "notifications/initialized"]
 
 
+@pytest.mark.parametrize("call", ["request", "call_tool", "read_resource"])
+async def test_a_call_given_up_tells_the_server_over_stdio(call: str, tmp_path: Path) -> None:
+    """A call past its timeout tells the server it is cancelled, naming its
+    request, the reason its caller's, though the provider closes at once
+    (RMK-2210), as over Streamable HTTP before 2026-07-28 and legacy SSE in
+    the conformance scenarios."""
+    script, log = tmp_path / "server.py", tmp_path / "received.jsonl"
+    script.write_text(_RECORDING_SERVER)
+    provider = MCPToolProvider.from_command(
+        sys.executable, [str(script), str(log)], discover=False
+    )
+    async with provider:
+        with pytest.raises(TimeoutError):
+            if call == "request":
+                await provider.request("x/read", timeout=0.05)
+            elif call == "call_tool":
+                await provider.call_tool("echo", {}, timeout=0.05)
+            else:
+                await provider.read_resource("file:///a", timeout=0.05)
+    sent, cancelled = [json.loads(line) for line in log.read_text().splitlines()][3:]
+    assert cancelled == {
+        "jsonrpc": "2.0",
+        "method": "notifications/cancelled",
+        "params": {"requestId": sent["id"], "reason": "caller cancelled"},
+    }
+
+
 async def test_a_listing_is_read_by_its_wire_names_only() -> None:
     """A tool listed with ``input_schema`` lacks MCP's ``inputSchema``: the
     listing is refused, as roomkit-rs and the SDK 1 refused it."""

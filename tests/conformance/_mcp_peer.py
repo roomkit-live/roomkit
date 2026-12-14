@@ -55,6 +55,9 @@ class MCPPeer:
     def __init__(self, spec: dict[str, Any]) -> None:
         self.spec = spec
         self.requests: list[dict[str, Any]] = []
+        # Each JSON-RPC message the client posted, as sent: a notification is
+        # seen here only.
+        self.messages: list[dict[str, Any]] = []
         self.problems: list[str] = []
         self._position = 0
         self._initialized = 0
@@ -136,6 +139,7 @@ class MCPPeer:
         if not 0 < length <= 4 * 1024 * 1024:
             raise ValueError("MCP fixture needs a bounded JSON body")
         message = json.loads(await reader.readexactly(length))
+        self.messages.append(copy.deepcopy(message))
         if self.modern:
             self._check_headers(headers, message)
         if "id" not in message:

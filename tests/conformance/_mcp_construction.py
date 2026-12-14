@@ -55,8 +55,10 @@ async def settle_closed_stream(peer: MCPPeer, provider: MCPToolProvider) -> None
 
 
 def wire_observation(peer: MCPPeer, spec: Mapping[str, Any]) -> dict[str, Any]:
+    # Each message posted, as sent: a notification is seen here only.
+    messages = copy.deepcopy(peer.messages)
     if not isinstance(peer, LegacySSEPeer):
-        return {}
+        return {"messages": messages}
     names = {name.lower() for name in spec.get("headers", {})}
     names.update(name.lower() for name in spec.get("headers_after_construction", {}))
     return {
@@ -74,6 +76,5 @@ def wire_observation(peer: MCPPeer, spec: Mapping[str, Any]) -> dict[str, Any]:
                 for (method, target), headers in zip(peer.targets, peer.raw_headers, strict=True)
             ],
         },
-        # Each message posted, as sent: a notification is seen here only.
-        "messages": copy.deepcopy(peer.messages),
+        "messages": messages,
     }
