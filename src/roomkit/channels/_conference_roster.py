@@ -243,12 +243,19 @@ class ConferenceRoster:
         # SFU's copy only stands in where the record has none (RFC 12.10.3).
         if existing.display_name is None and participant.display_name is not None:
             update["display_name"] = participant.display_name
-        attributes = _attributes(participant, existing.metadata.get(CONFERENCE_METADATA_KEY))
+        previous = existing.metadata.get(CONFERENCE_METADATA_KEY)
+        attributes = _attributes(participant, previous)
         if attributes is not None:
             # One key replaced, never a flat merge: what the integrator put
             # on this participant is theirs, and a conference is where
             # strangers get to propose keys (RFC 12.10.2).
             update["metadata"] = {**existing.metadata, CONFERENCE_METADATA_KEY: attributes}
+        elif previous is not None and (participant.metadata or participant.asserted_metadata):
+            # An oversized replacement can revoke the last assertion without
+            # leaving a claim small enough to persist.
+            metadata = existing.metadata.copy()
+            del metadata[CONFERENCE_METADATA_KEY]
+            update["metadata"] = metadata
         if update:
             await self._store.update_participant(existing.model_copy(update=update))
 

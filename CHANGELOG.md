@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Conference re-joins discard stale assertions even when the replacement attribute exceeds the storage limit.
 - Outbound SIP calls use distinct RTP timestamps for successive DTMF events so repeated digits reach the receiving menu.
 - Full-duplex sessions discard leading silence during ringing and preserve pauses after the first audible frame or transport readiness. GPT-Live flushes the recipient's last transcript when the call ends.
 - SIP realtime playback can pace buffered audio in 20 ms frames and stops sending audio once the call ends. Final statistics include incoming RTP loss and late drops when available.
