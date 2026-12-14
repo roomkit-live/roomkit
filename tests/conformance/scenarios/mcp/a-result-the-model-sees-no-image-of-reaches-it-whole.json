@@ -1,0 +1,146 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "mcp/a-result-the-model-sees-no-image-of-reaches-it-whole",
+  "title": "A result the model sees no image of reaches it whole, its texts past 100,000 characters included, whether it says isError or not",
+  "rules": [
+    "§21.2"
+  ],
+  "requirements": [
+    "RK-21.2-052"
+  ],
+  "notes": "Python: tools/_mcp_result.py, which bounds the texts of a result with an image only (_bounded_parts); roomkit-rs: roomkit-mcp results.rs. Each result holds a text of 150,000 characters x, then a text that ends it; the model reads the end, so nothing cut the result before the channel. The agent's eviction threshold is set past the results, so that eviction (§21.5) does not reach them.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "call-1",
+                  "name": "long_text",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-2",
+                  "name": "long_failure",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "mcp_servers": [
+          {
+            "label": "files",
+            "tools": [
+              {
+                "name": "long_text",
+                "description": "A long result.",
+                "content": [
+                  {
+                    "type": "text",
+                    "text_chars": 150000
+                  },
+                  {
+                    "type": "text",
+                    "text": "the end of the result"
+                  }
+                ]
+              },
+              {
+                "name": "long_failure",
+                "description": "A long failure.",
+                "is_error": true,
+                "content": [
+                  {
+                    "type": "text",
+                    "text_chars": 150000
+                  },
+                  {
+                    "type": "text",
+                    "text": "the end of the result"
+                  }
+                ]
+              }
+            ]
+          }
+        ],
+        "evict_threshold_tokens": 10000000
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Read both."
+        }
+      }
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "tool_results": []
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "call-1",
+              "name": "long_text",
+              "is_error": false,
+              "content": {
+                "$contains": [
+                  "xxxxxxxxxx",
+                  "the end of the result"
+                ]
+              }
+            },
+            {
+              "tool_call_id": "call-2",
+              "name": "long_failure",
+              "is_error": true,
+              "content": {
+                "$contains": [
+                  "xxxxxxxxxx",
+                  "the end of the result"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

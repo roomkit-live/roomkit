@@ -7,7 +7,8 @@
   ],
   "requirements": [
     "RK-21.2-004",
-    "RK-21.2-046"
+    "RK-21.2-046",
+    "RK-21.2-080"
   ],
   "notes": "Public MCP construction and legacy SSE against a bounded loopback peer; the messages the client posted are observed as sent, notifications included. As Python's MCP SDK 2 does, a request given up on once its write began tells the server it is cancelled, the reason its caller's (RMK-2203). Request ids are the implementation's own: each cancellation is matched to the request it names. The 1-second deadlines leave time for local dispatch under parallel test load.",
   "steps": [

@@ -10,7 +10,7 @@
     "RK-21.2-022",
     "RK-21.2-063"
   ],
-  "notes": "Python: tools/_mcp_check_verdicts.py and tools/_mcp_check_unevaluated.py; roomkit-rs: its engine (RMK-2614). node extends base with an allOf and closes it with unevaluatedProperties: false; base holds nodes. At each node the closing gathers what base evaluated. An engine that applies base again there, with every node the value holds, doubles a check with each level the result nests: 400 785 steps for `a_closed_tree` (127 nodes: seven levels, two children each) where a check may spend 208 500. `a_closed_chain` nests 21 nodes one in the other, `a_closed_chain_closed_first` writes unevaluatedProperties before the allOf, `closed_directories` nests through additionalProperties. `a_closed_chain_breaking_its_deepest_node` adds a member to the last node, which the closing refuses. `a_closed_union_of_closed_variants` multiplies in breadth instead: 30 closed variants over a base composed of 12 objects, the union closed too. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
+  "notes": "Python: tools/_mcp_check_verdicts.py and tools/_mcp_check_unevaluated.py; roomkit-rs: its engine, which keeps for the check the result of a subschema applied to an object or an array, so that a closing applies base once where the keyword applied it (RMK-2615). node extends base with an allOf and closes it with unevaluatedProperties: false; base holds nodes. At each node the closing gathers what base evaluated. An engine that applies base again there, with every node the value holds, doubles a check with each level the result nests: 400 785 steps for `a_closed_tree` (127 nodes: seven levels, two children each) where a check may spend 208 500. `a_closed_chain` nests 21 nodes one in the other, `a_closed_chain_closed_first` writes unevaluatedProperties before the allOf, `closed_directories` nests through additionalProperties. `a_closed_chain_breaking_its_deepest_node` adds a member to the last node, which the closing refuses. `a_closed_union_of_closed_variants` multiplies in breadth instead: 30 closed variants over a base composed of 12 objects, the union closed too. `a_closed_any_of_chain`, `a_closed_any_of_two_holding_nodes_chain`, `a_closed_one_of_chain` and `a_closed_if_chain` close at each of 20 nested nodes an anyOf, a oneOf or an if reaching base; `closed_lists` nests 20 lists, each closed by unevaluatedItems beside an allOf of its prefixItems, and `closed_lists_breaking_their_deepest` adds an item the deepest closing refuses. An engine that applies base again at each closing doubles these with each level too. Each tool answers with the structured content written, the server validating nothing; a failure is the host's.",
   "setup": {
     "channels": [
       {
@@ -58,6 +58,36 @@
                 {
                   "id": "call-7",
                   "name": "a_closed_union_of_closed_variants",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-8",
+                  "name": "a_closed_any_of_chain",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-9",
+                  "name": "a_closed_any_of_two_holding_nodes_chain",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-10",
+                  "name": "a_closed_one_of_chain",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-11",
+                  "name": "a_closed_if_chain",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-12",
+                  "name": "closed_lists",
+                  "arguments": {}
+                },
+                {
+                  "id": "call-13",
+                  "name": "closed_lists_breaking_their_deepest",
                   "arguments": {}
                 }
               ]
@@ -1995,6 +2025,434 @@
                   "m0a": "a",
                   "kind": "k29"
                 }
+              },
+              {
+                "name": "a_closed_any_of_chain",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "anyOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "child": {
+                          "$ref": "#/$defs/node"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "child": {
+                    "child": {
+                      "child": {
+                        "child": {
+                          "child": {
+                            "child": {
+                              "child": {
+                                "child": {
+                                  "child": {
+                                    "child": {
+                                      "child": {
+                                        "child": {
+                                          "child": {
+                                            "child": {
+                                              "child": {
+                                                "child": {
+                                                  "child": {
+                                                    "child": {
+                                                      "child": {
+                                                        "child": {}
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "a_closed_any_of_two_holding_nodes_chain",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "anyOf": [
+                        {
+                          "$ref": "#/$defs/base"
+                        },
+                        {
+                          "$ref": "#/$defs/base",
+                          "properties": {
+                            "other": true
+                          }
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "child": {
+                          "$ref": "#/$defs/node"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "child": {
+                    "child": {
+                      "child": {
+                        "child": {
+                          "child": {
+                            "child": {
+                              "child": {
+                                "child": {
+                                  "child": {
+                                    "child": {
+                                      "child": {
+                                        "child": {
+                                          "child": {
+                                            "child": {
+                                              "child": {
+                                                "child": {
+                                                  "child": {
+                                                    "child": {
+                                                      "child": {
+                                                        "child": {}
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "a_closed_one_of_chain",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "$ref": "#/$defs/base"
+                        }
+                      ],
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "child": {
+                          "$ref": "#/$defs/node"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "child": {
+                    "child": {
+                      "child": {
+                        "child": {
+                          "child": {
+                            "child": {
+                              "child": {
+                                "child": {
+                                  "child": {
+                                    "child": {
+                                      "child": {
+                                        "child": {
+                                          "child": {
+                                            "child": {
+                                              "child": {
+                                                "child": {
+                                                  "child": {
+                                                    "child": {
+                                                      "child": {
+                                                        "child": {}
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "a_closed_if_chain",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "node": {
+                      "if": {
+                        "$ref": "#/$defs/base"
+                      },
+                      "else": false,
+                      "unevaluatedProperties": false
+                    },
+                    "base": {
+                      "type": "object",
+                      "properties": {
+                        "child": {
+                          "$ref": "#/$defs/node"
+                        }
+                      }
+                    }
+                  },
+                  "$ref": "#/$defs/node"
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "child": {
+                    "child": {
+                      "child": {
+                        "child": {
+                          "child": {
+                            "child": {
+                              "child": {
+                                "child": {
+                                  "child": {
+                                    "child": {
+                                      "child": {
+                                        "child": {
+                                          "child": {
+                                            "child": {
+                                              "child": {
+                                                "child": {
+                                                  "child": {
+                                                    "child": {
+                                                      "child": {
+                                                        "child": {}
+                                                      }
+                                                    }
+                                                  }
+                                                }
+                                              }
+                                            }
+                                          }
+                                        }
+                                      }
+                                    }
+                                  }
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              },
+              {
+                "name": "closed_lists",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "list": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/pair"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "pair": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/list"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "list": {
+                      "$ref": "#/$defs/list"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "list": [
+                    [
+                      [
+                        [
+                          [
+                            [
+                              [
+                                [
+                                  [
+                                    [
+                                      [
+                                        [
+                                          [
+                                            [
+                                              [
+                                                [
+                                                  [
+                                                    [
+                                                      [
+                                                        [
+                                                          []
+                                                        ]
+                                                      ]
+                                                    ]
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                }
+              },
+              {
+                "name": "closed_lists_breaking_their_deepest",
+                "description": "Count.",
+                "output_schema": {
+                  "$defs": {
+                    "list": {
+                      "allOf": [
+                        {
+                          "$ref": "#/$defs/pair"
+                        }
+                      ],
+                      "unevaluatedItems": false
+                    },
+                    "pair": {
+                      "type": "array",
+                      "prefixItems": [
+                        {
+                          "$ref": "#/$defs/list"
+                        }
+                      ]
+                    }
+                  },
+                  "properties": {
+                    "list": {
+                      "$ref": "#/$defs/list"
+                    }
+                  }
+                },
+                "returns": "{}",
+                "structured_content": {
+                  "list": [
+                    [
+                      [
+                        [
+                          [
+                            [
+                              [
+                                [
+                                  [
+                                    [
+                                      [
+                                        [
+                                          [
+                                            [
+                                              [
+                                                [
+                                                  [
+                                                    [
+                                                      [
+                                                        [
+                                                          [
+                                                            [],
+                                                            "extra"
+                                                          ]
+                                                        ]
+                                                      ]
+                                                    ]
+                                                  ]
+                                                ]
+                                              ]
+                                            ]
+                                          ]
+                                        ]
+                                      ]
+                                    ]
+                                  ]
+                                ]
+                              ]
+                            ]
+                          ]
+                        ]
+                      ]
+                    ]
+                  ]
+                }
               }
             ]
           }
@@ -2078,6 +2536,41 @@
               "name": "a_closed_union_of_closed_variants",
               "is_error": false,
               "content": "{}"
+            },
+            {
+              "tool_call_id": "call-8",
+              "name": "a_closed_any_of_chain",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-9",
+              "name": "a_closed_any_of_two_holding_nodes_chain",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-10",
+              "name": "a_closed_one_of_chain",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-11",
+              "name": "a_closed_if_chain",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-12",
+              "name": "closed_lists",
+              "is_error": false,
+              "content": "{}"
+            },
+            {
+              "tool_call_id": "call-13",
+              "name": "closed_lists_breaking_their_deepest",
+              "is_error": true
             }
           ]
         }

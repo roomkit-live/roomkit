@@ -7,7 +7,8 @@
   ],
   "requirements": [
     "RK-21.2-004",
-    "RK-21.2-046"
+    "RK-21.2-046",
+    "RK-21.2-080"
   ],
   "notes": "Public MCPToolProvider over a bounded local HTTP peer; operation results and wire requests are both observed. A deadline of zero expires before the call starts: no request goes out, as with Python's provider on every transport (RMK-2203); the legacy SSE scenario observes that no cancellation goes out either. The request answered last shows that nothing went out before it.",
   "steps": [

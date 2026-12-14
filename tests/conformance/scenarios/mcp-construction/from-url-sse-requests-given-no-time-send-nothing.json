@@ -7,7 +7,8 @@
   ],
   "requirements": [
     "RK-21.2-004",
-    "RK-21.2-046"
+    "RK-21.2-046",
+    "RK-21.2-080"
   ],
   "notes": "Public MCP construction and legacy SSE against a bounded loopback peer; the messages the client posted are observed as sent, notifications included. A deadline of zero expires before the call starts: no request goes out, hence no cancellation either, as with Python's provider (RMK-2203). The request answered last shows that nothing went out before it.",
   "steps": [
