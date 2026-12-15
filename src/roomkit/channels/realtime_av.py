@@ -81,6 +81,7 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
         self._last_vision_results: dict[str, VisionResult] = {}
         self._last_vision_ts: dict[str, float] = {}
         self._room_vision: dict[str, tuple[float, str, VisionResult]] = {}
+        self._vision_epochs: dict[str, object] = {}
         self._video_media_taps: list[Callable[[VideoSession, VideoFrame], None]] = []
         self._video_pipeline_config = video_pipeline
 
@@ -270,6 +271,7 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
             self._last_vision_results.clear()
             self._last_vision_ts.clear()
             self._room_vision.clear()
+            self._vision_epochs.clear()
             self._video_media_taps.clear()
 
     # -- Capabilities ----------------------------------------------------------

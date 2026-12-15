@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An empty camera result clears the session's view even when an earlier vision hook is still running (RMK-2674).
 - A new call that reuses a session ID cannot send audio or video to the previous room's recorder. Combined calls announce their audio start once (RMK-2673).
 - Disconnecting the video of a previous call no longer hangs up a new call with the same ID (RMK-2673).
 - Standalone video backends must pass the original session to callbacks. A late frame or disconnect cannot affect a new camera with the same identifier (RMK-2671).

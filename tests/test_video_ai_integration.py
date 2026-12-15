@@ -165,11 +165,12 @@ class TestVisionRidesTheTurnNotes:
 
         assert "<vision>" not in str(provider.calls[-1].messages[-1].content)
 
+    @pytest.mark.parametrize("clear", ["disconnect", "empty"])
     async def test_a_view_that_comes_back_after_its_session_ended_is_not_kept(
-        self, kit: RoomKit
+        self, kit: RoomKit, clear: str
     ) -> None:
-        """The vision hooks are awaited after the analysis: a session that ends
-        meanwhile leaves no view behind for a later conversation (RFC §12.8.7)."""
+        """Ending a session or clearing its view while a hook waits invalidates
+        that pending description (RFC §12.8.7)."""
         released, held = asyncio.Event(), asyncio.Event()
 
         @kit.hook(HookTrigger.ON_VISION_RESULT, execution=HookExecution.SYNC)
@@ -180,7 +181,10 @@ class TestVisionRidesTheTurnNotes:
 
         backend = MockVideoBackend()
         video = VideoChannel(
-            "video-1", backend=backend, vision=_ReadingCamera(), vision_interval_ms=0
+            "video-1",
+            backend=backend,
+            vision=_Camera([_DESCRIBED, _EMPTY]),
+            vision_interval_ms=0,
         )
         provider = MockAIProvider(responses=["ok"])
         for channel in (video, AIChannel("ai-1", provider=provider), SimpleChannel("sms")):
@@ -195,13 +199,19 @@ class TestVisionRidesTheTurnNotes:
         await backend.simulate_video_received(session, frame)
         await asyncio.wait_for(held.wait(), 2)
 
-        video.unbind_session(session)
+        if clear == "disconnect":
+            video.unbind_session(session)
+        else:
+            await backend.simulate_video_received(session, _raw_frame(1))
+            async with asyncio.timeout(2):
+                while video.get_last_vision_result(session.id) != _EMPTY:
+                    await asyncio.sleep(0)
         released.set()
         await asyncio.gather(*video._scheduled_tasks)
-        assert not analysed.is_set()
         await _ask(kit)
 
         assert "<vision>" not in str(provider.calls[-1].messages[-1].content)
+        assert not analysed.is_set()
 
     @pytest.mark.parametrize(
         "results",

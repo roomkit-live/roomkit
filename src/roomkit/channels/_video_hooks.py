@@ -87,6 +87,7 @@ class VideoHookHost(Protocol):
     _last_vision_results: dict[str, VisionResult]
     _last_vision_ts: dict[str, float]
     _room_vision: dict[str, tuple[float, str, VisionResult]]
+    _vision_epochs: dict[str, object]
 
 
 class VideoHooksMixin:
@@ -101,6 +102,7 @@ class VideoHooksMixin:
     _last_vision_results: dict[str, VisionResult]
     _last_vision_ts: dict[str, float]
     _room_vision: dict[str, tuple[float, str, VisionResult]]
+    _vision_epochs: dict[str, object]
 
     async def _fire_session_hook(
         self, trigger: HookTrigger, session: VideoSession | VoiceSession, room_id: str
@@ -239,6 +241,14 @@ class VideoHooksMixin:
         if not self._framework:
             return
 
+        # An empty result can clear the view while a hook or subscriber waits.
+        epoch = self._vision_epochs.setdefault(session.id, object())
+
+        def current() -> bool:
+            return self._vision_epochs.get(session.id) is epoch and (
+                binding is None or bindings.get(session.id) is binding
+            )
+
         # Fire ON_VISION_RESULT sync hook — can block or modify the result
         context = await self._framework._build_context(room_id)
         from roomkit.models.vision_event import VisionEvent
@@ -274,10 +284,10 @@ class VideoHooksMixin:
                 metadata=result.metadata,
             )
 
-        if binding is not None and bindings.get(session.id) is not binding:
+        if not current():
             return
         await self._inject_vision_event(session, result, room_id, elapsed_ms)
-        if binding is None or bindings.get(session.id) is binding:
+        if current():
             self._note_room_vision(session, room_id, result)
 
     def _note_room_vision(self, session: VideoSession, room_id: str, result: VisionResult) -> None:
@@ -300,6 +310,7 @@ class VideoHooksMixin:
         """Drop what *session_id* saw: once its video session ends, no turn
         reads it, so a later conversation in the room never sees an earlier
         one's view (RFC §12.8.7)."""
+        self._vision_epochs.pop(session_id, None)
         for room_id, held in list(self._room_vision.items()):
             if held[1] == session_id:
                 del self._room_vision[room_id]

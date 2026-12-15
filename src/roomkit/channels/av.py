@@ -91,6 +91,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         self._last_vision_results: dict[str, VisionResult] = {}
         self._last_vision_ts: dict[str, float] = {}
         self._room_vision: dict[str, tuple[float, str, VisionResult]] = {}
+        self._vision_epochs: dict[str, object] = {}
         self._video_media_taps: list[Callable[[VideoSession, VideoFrame], None]] = []
         # Dual-signal: sessions whose video was reported live before
         # bind_session, and those whose video start was reported (so its end
@@ -378,6 +379,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         self._last_vision_results.clear()
         self._last_vision_ts.clear()
         self._room_vision.clear()
+        self._vision_epochs.clear()
         for sid in list(self._room_captures):
             self._release_room_capture(sid)
         self._video_media_taps.clear()

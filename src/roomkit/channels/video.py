@@ -113,6 +113,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         # Timestamp of last vision analysis per session
         self._last_vision_ts: dict[str, float] = {}
         self._room_vision: dict[str, tuple[float, str, VisionResult]] = {}
+        self._vision_epochs: dict[str, object] = {}
         # Sessions where backend signalled ready before bind_session ran
         self._session_ready_pending: WeakValueDictionary[str, VideoSession] = WeakValueDictionary()
         # Transport IDs can be reused while callbacks from an old connection are pending.
@@ -620,6 +621,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._last_vision_results.clear()
         self._last_vision_ts.clear()
         self._room_vision.clear()
+        self._vision_epochs.clear()
         self._session_ready_pending.clear()
         if recording_error is not None:
             raise recording_error
