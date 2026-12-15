@@ -310,6 +310,8 @@ class VoiceOpsMixin(HelpersMixin):
                 metadata=metadata,
             )
         try:
+            if created and (session.room_id != room_id or session.channel_id != channel_id):
+                raise ValueError("Video backend connected to a different channel or room")
             channel.bind_session(session, room_id, binding)
         except Exception:
             # Refused before it was bound (a full bridge, a refused

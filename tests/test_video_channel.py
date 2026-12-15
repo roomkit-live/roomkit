@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -79,6 +80,22 @@ class TestVideoSessionLifecycle:
         assert session.participant_id == "user-1"
         # Session is bound
         assert session.id in ch._session_bindings
+
+    @pytest.mark.parametrize(("room", "channel"), [("r2", "cam"), ("r1", "other")])
+    async def test_new_camera_must_match_its_destination(
+        self, kit: RoomKit, monkeypatch: pytest.MonkeyPatch, room: str, channel: str
+    ) -> None:
+        backend = MockVideoBackend()
+        camera = VideoChannel("cam", backend=backend)
+        kit.register_channel(camera)
+        await kit.create_room(room_id="r1")
+        await kit.attach_channel("r1", "cam")
+        wrong = await backend.connect(room, "alice", channel)
+        monkeypatch.setattr(backend, "connect", AsyncMock(return_value=wrong))
+        with pytest.raises(ValueError, match="different channel or room"):
+            await kit.join("r1", "cam", participant_id="alice")
+        assert camera.resolve_trace_room(wrong.id) is None
+        assert sum(c.method == "disconnect" for c in backend.calls) == 1
 
     async def test_leave_video(self, kit: RoomKit) -> None:
         backend = MockVideoBackend()
