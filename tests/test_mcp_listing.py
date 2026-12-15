@@ -539,6 +539,18 @@ _READINGS = {
         {"n": "x"},
         "Invalid structured content",
     ),
+    # An empty fragment names the whole document, at every referencing the
+    # mcp extra allows (RMK-2681).
+    "root-reference-kept": (
+        {"properties": {"child": {"$ref": "#"}, "n": {"type": "integer"}}},
+        {"child": {"child": {"n": 1}}},
+        None,
+    ),
+    "root-reference-broken": (
+        {"properties": {"child": {"$ref": "#"}, "n": {"type": "integer"}}},
+        {"child": {"child": {"n": "x"}}},
+        "Invalid structured content",
+    ),
     "dependencies-no-keyword-in-2020-12": ({"dependencies": {"a": ["b"]}}, {"a": 1}, None),
     "pointer-into-an-array-by-name": (
         {"allOf": [{"type": "object"}], "properties": {"n": {"$ref": "#/allOf/x"}}},

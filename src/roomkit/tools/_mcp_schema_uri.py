@@ -114,6 +114,9 @@ def _rfc_3986_resolver() -> Any:
     lookup enters each resource it meets through ``in_subresource``."""
     import attrs
     from referencing import exceptions
+
+    # What lookup returns: referencing exports it from no public module.
+    from referencing._core import Resolved
     from rpds import List
 
     @attrs.frozen
@@ -141,6 +144,10 @@ def _rfc_3986_resolver() -> Any:
                 inner = self._evolve(registry=anchored.registry, base_uri=uri)
                 return anchored.value.resolve(resolver=inner)
             inner = self._evolve(registry=retrieved.registry, base_uri=uri)
+            if not fragment:
+                # The whole document, as referencing's own lookup returns it:
+                # before referencing 0.35.1, an empty pointer names nothing.
+                return Resolved(contents=retrieved.value.contents, resolver=inner)
             return retrieved.value.pointer(pointer=fragment, resolver=inner)
 
         def in_subresource(self, subresource: Any) -> Any:
