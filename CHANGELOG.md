@@ -10,6 +10,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
+- **A call's video joins a video channel on its combined backend's `video` facet again** (RMK-2678): `VideoChannel("cam", backend=backend.video)` then `await kit.join(room_id, "cam", session=backend.video.get_session(call.id))` raised `ValueError` in 0.123.0, because the channel compared the session's own channel and room, which are its call's, with its own. The binding decides now. `await kit.leave(video)` reaches the video channel holding that session, and, as in 0.122.0, ends the call through the facet.
+- A camera that reuses an earlier camera's ID announces its start (`ON_VIDEO_SESSION_STARTED`) even when the earlier camera reports ready late, where in 0.123.0 the late report took the new camera's place (RMK-2679). Voice calls behave so since 0.123.0.
+- **A realtime session's media hooks run for every observation made before it ended** (RFC §9.3, RMK-2680): in 0.123.0, a speech, barge-in, speaker or VAD observation waiting behind a hook still running was dropped when the session ended, GPT-Live's end-of-call `ON_SPEECH_END` among them. Each observation now keeps the room and the order it was made in.
+- **The `mcp` extra's floor `referencing>=0.32` holds** (RMK-2681): with referencing 0.32 to 0.35.0, every reference naming a whole document (`{"$ref": "#"}`, as zod writes a recursive model, an embedded resource by its identifier, the root a `$dynamicRef` resolves to) failed each result that reached it with `a reference names a document not held ('')`.
+- The documentation of `SIPVoiceBackend.blind_transfer()` says that a peer refusing the REFER (403, 405, 501...) also returns `None`, and only once the whole `timeout` has passed, because the SIP stack does not report a REFER's final response: `None` never means the transfer may have happened, only a 2xx confirms it (RMK-2683).
 
 ## [0.123.0] — 2026-12-15
 
