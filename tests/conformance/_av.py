@@ -16,7 +16,7 @@ from collections.abc import AsyncIterator, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from roomkit import AudioVideoChannel
+from roomkit import AudioVideoChannel, VideoChannel, VoiceChannel
 from roomkit.video import (
     AudioVideoBackend,
     CallVideoBackend,
@@ -27,7 +27,7 @@ from roomkit.video import (
     VideoSessionState,
 )
 from roomkit.video.pipeline.encoder import VideoEncoderProvider
-from roomkit.voice import VoiceSession
+from roomkit.voice import VoiceSession, VoiceSessionState
 from tests.conformance._voice import VoiceFixture
 from tests.conformance._voice_outbound import OutboundTransport
 from tests.conformance._voice_synthesis import UnsupportedError, scripted_tts
@@ -196,6 +196,30 @@ def _fixture(harness: Harness, channel_id: str) -> AVFixture:
     return fixture
 
 
+async def _incoming_video(
+    kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    room, phone, camera = spec["room_id"], spec["voice_channel_id"], spec["channel_id"]
+    who = spec["participant_id"]
+    transport = _CombinedTransport({"video": [who]}, _Settling())
+    channel = VideoChannel(camera, backend=transport.video)
+    kit.register_channel(VoiceChannel(phone, backend=transport))
+    kit.register_channel(channel)
+    await kit.attach_channel(room, phone)
+    await kit.attach_channel(room, camera)
+    frames: list[str] = []
+    channel.add_media_tap(lambda _, frame: frames.append(base64.b64encode(frame.data).decode()))
+    call = await transport.connect(spec["origin_room_id"], who, phone)
+    await kit.join(room, phone, session=call)
+    track = transport.video.get_session(call.id)
+    assert track is not None
+    await kit.join(room, camera, session=track)
+    transport.video._deliver(call.id, VideoFrame(data=b"live"))
+    await kit.leave(track)
+    transport.video._deliver(call.id, VideoFrame(data=b"after"))
+    return {"frames": frames, "call_ended": call.state is VoiceSessionState.ENDED}
+
+
 async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     settling = _Settling()
     transport = _CombinedTransport(spec, settling)
@@ -292,6 +316,7 @@ async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict
 
 
 AV_CALLS = {
+    "av.incoming_video": _incoming_video,
     "av.open": _open,
     "av.video_live": _video_live,
     "av.video_connect": _video_connect,
@@ -299,6 +324,13 @@ AV_CALLS = {
     "av.read": _read,
 }
 AV_ARGUMENTS = {
+    "av.incoming_video": {
+        "room_id",
+        "channel_id",
+        "origin_room_id",
+        "voice_channel_id",
+        "participant_id",
+    },
     "av.open": {"room_id", "channel_id", "participants", "video", "video_later", "avatar", "tts"},
     "av.video_live": {"channel_id", "participant_id"},
     "av.video_connect": {"channel_id", "participant_id"},
