@@ -13,7 +13,7 @@ import asyncio
 import base64
 import threading
 from collections.abc import AsyncIterator, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit import AudioVideoChannel
@@ -186,7 +186,7 @@ class _AsyncAvatar(_Avatar):
 class AVFixture(VoiceFixture):
     transport: _CombinedTransport | None = None
     avatar: _Avatar | None = None
-    avatar_session: str | None = None
+    avatar_sessions: set[str] = field(default_factory=set)
     settling: _Settling | None = None
 
 
@@ -230,8 +230,12 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
     for participant in spec["participants"]:
         session = await kit.join(spec["room_id"], channel.channel_id, participant_id=participant)
         assert isinstance(session, VoiceSession)
-        if fixture.avatar_session is None and transport.video.get_session(session.id) is not None:
-            fixture.avatar_session = session.id
+        if (
+            avatar is not None
+            and transport.video.get_session(session.id) is not None
+            and (not avatar.is_async or not fixture.avatar_sessions)
+        ):
+            fixture.avatar_sessions.add(session.id)
         fixture.sessions[participant] = session
         fixture.joined[participant] = [session]
 
@@ -267,16 +271,14 @@ async def _video_disconnect(kit: RoomKit, harness: Harness, spec: Mapping[str, A
 
 
 async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict[str, Any]:
-    """Once the avatar was fed every byte the calls were sent, and the frames it
+    """Once the avatar was fed every byte its video calls were sent, and the frames it
     made were sent (or ``_SETTLE_S`` passed): what it was fed, what was sent."""
     fixture = _fixture(harness, spec["channel_id"])
     transport, avatar, settling = fixture.transport, fixture.avatar, fixture.settling
     assert transport is not None and settling is not None
     if avatar is not None:
         spoken = sum(
-            len(audio)
-            for sid, audio in transport.sent_audio
-            if not avatar.is_async or sid == fixture.avatar_session
+            len(audio) for sid, audio in transport.sent_audio if sid in fixture.avatar_sessions
         )
         await settling.until(lambda: len(avatar.fed) >= spoken)
         await settling.until(lambda: len(transport.video.sent) >= avatar.made)

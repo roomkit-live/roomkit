@@ -7,6 +7,7 @@ import concurrent.futures
 import logging
 import queue as _queue_mod
 import threading
+from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from roomkit import _clock
@@ -39,6 +40,15 @@ if TYPE_CHECKING:
     from roomkit.voice.tts.base import TTSProvider
 
 logger = logging.getLogger("roomkit.av")
+
+
+@dataclass(slots=True, eq=False)
+class _AvatarTrack:
+    """A transport may reuse a call id while an older frame is encoding."""
+
+    voice: VoiceSession
+    video: VideoSession
+    sequence: int = 0
 
 
 class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
@@ -115,7 +125,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
         self._avatar_owner = object()
         self._avatar_call: VoiceSession | None = None
-        self._avatar_tracks: dict[str, tuple[VoiceSession, VideoSession]] = {}
+        self._avatar_tracks: dict[str, _AvatarTrack] = {}
 
         # Idle frame loop: sends avatar idle frames when TTS is not playing
         self._avatar_idle_tasks: dict[str, asyncio.Task[None]] = {}
@@ -123,8 +133,6 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         self._avatar_queues: dict[str, Any] = {}
         # Lock to serialize H.264 encoding (x264 is not thread-safe)
         self._encoder_lock = threading.Lock()
-        # Per call, the avatar frames sent: their clock (RFC §12.8.8)
-        self._avatar_frame_counts: dict[str, int] = {}
 
         # Video bridge for session-to-session forwarding
         if video_bridge is True:
@@ -284,8 +292,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
     def _on_video_session_ended(self, video_session: VideoSession) -> None:
         """The backend reports a call's video ended (its call ended)."""
         track = self._avatar_tracks.get(video_session.id)
-        if track is not None and track[1] is video_session:
-            self._release_avatar(track[0])
+        if track is not None and track.video is video_session:
+            self._release_avatar(track.voice)
         with self._state_lock:
             self._session_ready_pending_video.discard(video_session.id)
             binding_info = self._session_bindings.get(video_session.id)
@@ -361,8 +369,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     async def close(self) -> None:
         """Close avatar, vision, video bridge, and video state, then delegate to parent."""
-        for session, _ in list(self._avatar_tracks.values()):
-            self._release_avatar(session)
+        for track in list(self._avatar_tracks.values()):
+            self._release_avatar(track.voice)
         pool = getattr(self, "_avatar_pool", None)
         if pool is not None:
             pool.shutdown(wait=False)
@@ -395,13 +403,12 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     def _release_avatar(self, session: VoiceSession) -> None:
         track = self._avatar_tracks.get(session.id)
-        if track is None or track[0] is not session:
+        if track is None or track.voice is not session:
             return
         self._avatar_tracks.pop(session.id)
         if self._avatar_call is session:
             self._avatar_call = None
         self._stop_avatar_idle_loop(session.id)
-        self._avatar_frame_counts.pop(session.id, None)
         # Signal avatar worker to stop
         q = self._avatar_queues.pop(session.id, None)
         if q is not None:
@@ -421,7 +428,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
                 self._avatar_call = None
                 logger.exception("Could not register avatar video callback")
                 return
-        self._avatar_tracks[session.id] = (session, video_session)
+        self._avatar_tracks[session.id] = _AvatarTrack(session, video_session)
         self._start_avatar_idle_loop(session)
 
     def _start_avatar_idle_loop(self, session: VoiceSession) -> None:
@@ -489,7 +496,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         self._note_event_loop()
 
         track = self._avatar_tracks.get(session.id)
-        if track is None or track[0] is not session:
+        if track is None or track.voice is not session:
             return
         q = self._avatar_queues.get(session.id)
         if q is None:
@@ -571,15 +578,15 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         §12.8.8); a call without video shows no avatar. Thread-safe: the send
         itself runs on the event loop, where the video bridge sends too."""
         track = self._avatar_tracks.get(session.id)
-        if track is None or track[0] is not session:
+        if track is None or track.voice is not session:
             return
         loop = self._event_loop
         if loop is None or not loop.is_running():
             return
         with self._encoder_lock:
             nals = self._avatar_encoder.encode(frame)  # ty: ignore[unresolved-attribute]
-            count = self._avatar_frame_counts.get(session.id, 0) + 1
-            self._avatar_frame_counts[session.id] = count
+            track.sequence += 1
+            count = track.sequence
         if not nals:
             return
         fps = self._avatar.fps if self._avatar is not None else 30
@@ -593,11 +600,9 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         )
         loop.call_soon_threadsafe(self._send_to_call_video, track, encoded)
 
-    def _send_to_call_video(
-        self, track: tuple[VoiceSession, VideoSession], frame: VideoFrame
-    ) -> None:
+    def _send_to_call_video(self, track: _AvatarTrack, frame: VideoFrame) -> None:
         """Send an encoded avatar frame through the call's video (on the loop)."""
-        session, video_session = track
+        session, video_session = track.voice, track.video
         if (
             self._video_backend is None
             or self._avatar_tracks.get(session.id) is not track

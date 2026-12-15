@@ -552,6 +552,37 @@ class TestAvatarVideoGoesThroughTheCallsVideo:
         step = 1000.0 / MockAvatarProvider().fps
         assert first[alice.id].timestamp_ms == first[bob.id].timestamp_ms == step
 
+    async def test_reusing_a_track_id_cannot_inherit_a_pending_frame_count(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        encoding, resume = threading.Event(), threading.Event()
+        encode = _NalEncoder.encode
+
+        def blocking_encode(encoder: _NalEncoder, frame: VideoFrame) -> list[bytes]:
+            encoding.set()
+            assert resume.wait(3.0)
+            return encode(encoder, frame)
+
+        monkeypatch.setattr(_NalEncoder, "encode", blocking_encode)
+        monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+        backend = _CallsWithVideo()
+        kit, av = await self._room(backend, [b"A"])
+        try:
+            alice = await kit.join("r1", "av", participant_id="alice")
+            await av.say(alice, "First")
+            assert await asyncio.to_thread(encoding.wait, 2.0)
+            backend.video._ended(alice.id)
+            await kit.leave(alice)
+            bob = await kit.join("r1", "av", participant_id="bob")
+            assert alice.id == bob.id
+            resume.set()
+            await av.say(bob, "Second")
+            assert await asyncio.to_thread(backend.video.first_sent.wait, 2.0)
+            assert backend.video.sent[0][1].sequence == 1
+        finally:
+            resume.set()
+            await kit.close()
+
 
 class TestAVVideoBridgeCapacity:
     """RFC §12.8.9: a call whose video the full video bridge has no room for is
