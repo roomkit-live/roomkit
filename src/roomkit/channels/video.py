@@ -114,8 +114,9 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._last_vision_ts: dict[str, float] = {}
         self._room_vision: dict[str, tuple[float, str, VisionResult]] = {}
         self._vision_epochs: dict[str, object] = {}
-        # Sessions where backend signalled ready before bind_session ran
-        self._session_ready_pending: WeakValueDictionary[str, VideoSession] = WeakValueDictionary()
+        # Sessions where backend signalled ready before bind_session ran. Two
+        # cameras sharing a transport ID can report readiness before binding.
+        self._session_ready_pending: WeakValueDictionary[int, VideoSession] = WeakValueDictionary()
         # Transport IDs can be reused while callbacks from an old connection are pending.
         self._sessions: dict[str, VideoSession] = {}
         self._reserved_ids: set[str] = set()
@@ -248,7 +249,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         if self._bridge is not None:
             self._bridge._activate(session, room_id)
         # Dual-signal: check if backend already signalled ready
-        was_ready_pending = self._session_ready_pending.pop(session.id, None) is session
+        was_ready_pending = self._session_ready_pending.pop(id(session), None) is session
         # Emit framework event
         if self._framework:
             self._schedule(
@@ -324,8 +325,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
 
     def unbind_session(self, session: VideoSession) -> None:
         """Remove session binding and clean up state."""
-        if self._session_ready_pending.get(session.id) is session:
-            del self._session_ready_pending[session.id]
+        self._session_ready_pending.pop(id(session), None)
         with self._lifecycle:
             if self._closing or not self._owns_session(session):
                 return
@@ -490,7 +490,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         if binding_info is None:
             # Session not yet bound — record for dual-signal
             if not self._video_resources.closed:
-                self._session_ready_pending[session.id] = session
+                self._session_ready_pending[id(session)] = session
             return
         if not self._owns_session(session):
             return

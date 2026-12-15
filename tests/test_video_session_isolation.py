@@ -7,10 +7,12 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
+from roomkit import HookExecution, HookTrigger, RoomKit
 from roomkit.channels.av import AudioVideoChannel
 from roomkit.channels.realtime_av import RealtimeAudioVideoChannel
 from roomkit.channels.video import VideoChannel
 from roomkit.models.channel import ChannelBinding
+from roomkit.models.session_event import SessionStartedEvent
 from roomkit.video.backends.mock import MockVideoBackend
 from roomkit.video.base import VideoSession
 from roomkit.video.events import VideoDetectionEvent
@@ -25,6 +27,7 @@ from roomkit.video.vision.mock import MockVisionProvider
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import VoiceSession
 from roomkit.voice.realtime.mock import MockRealtimeAudioVideoProvider, MockRealtimeTransport
+from tests.channel_tasks import settled
 
 
 def frame() -> VideoFrame:
@@ -314,6 +317,36 @@ async def test_replaced_camera_ignores_late_frames_and_disconnect() -> None:
         assert seen == ["new"]
     finally:
         await channel.close()
+
+
+async def test_replaced_camera_late_ready_keeps_the_new_one_started() -> None:
+    # The new camera reported its video live before it was joined; a late
+    # ready report of the camera it replaced overwrote that report, and the
+    # new one's ON_VIDEO_SESSION_STARTED never fired.
+    kit, backend = RoomKit(), MockVideoBackend()
+    channel = VideoChannel("v", backend=backend)
+    kit.register_channel(channel)
+    await kit.create_room(room_id="r")
+    await kit.attach_channel("r", "v")
+    started: list[VideoSession] = []
+
+    @kit.hook(HookTrigger.ON_VIDEO_SESSION_STARTED, execution=HookExecution.ASYNC)
+    async def on_started(event: SessionStartedEvent, ctx: object) -> None:
+        started.append(event.session)
+
+    old = VideoSession(id="same", room_id="r", participant_id="old", channel_id="v")
+    new = VideoSession(id="same", room_id="r", participant_id="new", channel_id="v")
+    try:
+        await kit.join("r", "v", session=old)
+        await kit.leave(old)
+        await backend.simulate_session_ready(new)
+        await backend.simulate_session_ready(old)
+        await kit.join("r", "v", session=new)
+        await settled(channel)
+        await kit.hook_engine.drain_observers()
+        assert started == [new]
+    finally:
+        await kit.close()
 
 
 async def test_rebind_during_release_waits_for_the_track_to_end() -> None:
