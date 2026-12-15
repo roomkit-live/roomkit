@@ -36,6 +36,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Full-duplex sessions discard leading silence during ringing and preserve pauses after the first audible frame or transport readiness. GPT-Live flushes the recipient's last transcript when the call ends.
 - SIP realtime playback can pace buffered audio in 20 ms frames and stops sending audio once the call ends. Final statistics include incoming RTP loss and late drops when available.
 
+- Downloads of `kokoro-int8-multi-lang-v1_0` and `parakeet-tdt-0.6b-v3-int8` work again after Sherpa-ONNX replaced both archives. After upgrading RoomKit, run `python -m roomkit.local_models list` to see which local models need an update. The list marks them with `!` and prints the download command.
+
 - Resetting or closing an audio pipeline now ends open speech segment spans as `cancelled` without reporting incomplete measurements. Ending a session still reports its segment normally.
 
 ## [0.122.0] — 2026-12-11

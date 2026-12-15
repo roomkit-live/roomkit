@@ -6,6 +6,7 @@ import dataclasses
 import hashlib
 import http.client
 import io
+import shlex
 import tarfile
 import traceback
 import urllib.error
@@ -217,9 +218,10 @@ class TestDownload:
         model = _demo_model(server)
         server.files[model.files[0].url] = b"tampered"
 
-        with pytest.raises(ModelDownloadError, match="does not match the pinned"):
+        with pytest.raises(ModelDownloadError, match="does not match the pinned") as excinfo:
             download_local_model(model, tmp_path)
 
+        assert "Check for a RoomKit update" in str(excinfo.value)
         assert list(tmp_path.iterdir()) == []
 
     def test_a_network_failure_is_a_download_error(
@@ -324,13 +326,42 @@ class TestDownload:
 
 
 class TestOfflineResolution:
+    @pytest.mark.parametrize(
+        ("name", "previous"),
+        [
+            (
+                "kokoro-int8-multi-lang-v1_0",
+                "4c3052abaa60943a341f193888cf6abd68787dae6ab8ae5c925a706caa247e4e",
+            ),
+            (
+                "parakeet-tdt-0.6b-v3-int8",
+                "5793d0fd397c5778d2cf2126994d58e9d56b1be7c04d13c7a15bb1b4eafb16bf",
+            ),
+        ],
+    )
+    def test_replaced_sherpa_archive_needs_an_update(
+        self, server: FakeServer, tmp_path: Path, name: str, previous: str
+    ) -> None:
+        model = find_local_model(name)
+        target = tmp_path / name
+        target.mkdir()
+        (target / ".roomkit-complete").write_text(previous + "\n")
+
+        assert not is_downloaded(model, tmp_path)
+        with pytest.raises(ModelNotDownloadedError, match="needs an update") as excinfo:
+            CONFIG_OF_KIND[model.kind].from_local_model(name, models_dir=tmp_path)
+
+        command = shlex.split(str(excinfo.value).splitlines()[-1])
+        assert command[-4:] == ["download", "--models-dir", str(tmp_path), name]
+        assert server.fetched == []
+
     def test_a_missing_model_names_the_command_that_downloads_it(self, tmp_path: Path) -> None:
         with pytest.raises(ModelNotDownloadedError) as excinfo:
             local_model_dir("ten-vad", tmp_path)
 
         message = str(excinfo.value)
         assert "python -m roomkit.local_models download" in message
-        assert f"--models-dir {tmp_path}" in message
+        assert shlex.split(message.splitlines()[-1])[-3:-1] == ["--models-dir", str(tmp_path)]
         assert message.endswith("ten-vad")
 
     def test_never_touches_the_network(self, server: FakeServer, tmp_path: Path) -> None:
@@ -445,6 +476,37 @@ class TestCommandLine:
         assert any(line.startswith("* ten-vad") for line in lines)
         assert any(line.startswith("  silero-vad") for line in lines)
         assert not any("kokoro" in line for line in lines)
+        assert "Update available" not in caplog.text
+
+    def test_list_offers_a_command_that_updates_only_outdated_models(
+        self,
+        server: FakeServer,
+        tmp_path: Path,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        root = tmp_path / "local models"
+        download_local_model(_demo_model(server, weights=b"old"), root)
+        newer = _demo_model(server, weights=b"new")
+        server.fetched.clear()
+        monkeypatch.setattr("roomkit.local_models._registry.LOCAL_MODELS", (*LOCAL_MODELS, newer))
+        caplog.set_level("INFO", logger="roomkit.local_models")
+        args = ["list", "--models-dir", str(root), "--kind", SHERPA_ONNX_VAD]
+
+        assert main(args) == 0
+        assert any(line.startswith("! demo ") for line in caplog.messages)
+        assert "Update available" in caplog.text
+        command = shlex.split(caplog.messages[-1])
+        assert command[:3] == ["python", "-m", "roomkit.local_models"]
+        assert command[3:] == ["download", "--models-dir", str(root), "demo"]
+        assert server.fetched == []
+
+        assert main(command[3:]) == 0
+        assert (root / "demo" / "weights.onnx").read_bytes() == b"new"
+        caplog.clear()
+        assert main(args) == 0
+        assert any(line.startswith("* demo ") for line in caplog.messages)
+        assert "Update available" not in caplog.text
 
     def test_download_then_path(
         self, server: FakeServer, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
@@ -475,7 +537,7 @@ class TestCommandLine:
             local_model_dir(model, tmp_path)
         command = str(excinfo.value).split("python -m roomkit.local_models ", 1)[1]
 
-        assert main(command.split()) == 0
+        assert main(shlex.split(command)) == 0
         assert is_downloaded(model, tmp_path)
 
     def test_an_unknown_name_exits_2(

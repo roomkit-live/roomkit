@@ -8,10 +8,13 @@ upstream payload; the network path is exercised only through a stubbed opener.
 
 from __future__ import annotations
 
+import hashlib
 import importlib.util
+import io
 import json
 import sys
 import urllib.error
+import urllib.request
 from datetime import date
 from pathlib import Path
 from types import ModuleType
@@ -19,6 +22,7 @@ from typing import Any
 
 import pytest
 
+from roomkit.local_models import ModelFile, find_local_model
 from roomkit.providers.ai.base import ModelInfo, ModelPricing
 
 _SCRIPT = Path(__file__).resolve().parents[1] / "scripts" / "check_models.py"
@@ -562,6 +566,81 @@ def test_unmirrored_catalogs_carry_a_reason() -> None:
     for label, reason in check_models.UNMIRRORED_CATALOGS.items():
         assert label not in {c.label for c in check_models.CATALOGS}
         assert len(reason) > 40
+
+
+# --- local model downloads ----------------------------------------------------
+
+
+def test_local_check_reads_each_release_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    kokoro = find_local_model("kokoro-int8-multi-lang-v1_0")
+    piper = find_local_model("vits-piper-en_US-amy-low")
+    whisper = find_local_model("whisper-tiny.en-int8")  # pinned Hugging Face commit
+    monkeypatch.setattr(check_models, "list_local_models", lambda: [kokoro, piper, whisper])
+    monkeypatch.setattr(sys, "argv", ["check_models.py", "--local-only"])
+    fetched = []
+
+    def fetch(request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        fetched.append(request.full_url)
+        assets = [
+            {"name": file.name, "digest": f"sha256:{file.sha256}"}
+            for file in (*kokoro.files, *piper.files)
+        ]
+        return io.BytesIO(json.dumps({"assets": assets}).encode())
+
+    monkeypatch.setattr(check_models.urllib.request, "urlopen", fetch)
+    assert check_models.main() == 0
+    assert fetched == ["https://api.github.com/repos/k2-fsa/sherpa-onnx/releases/tags/tts-models"]
+
+
+def test_release_reports_replaced_and_missing_files_even_if_another_source_is_down(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    kokoro = find_local_model("kokoro-int8-multi-lang-v1_0")
+    parakeet = find_local_model("parakeet-tdt-0.6b-v3-int8")
+    denoiser = find_local_model("gtcrn-simple")
+    monkeypatch.setattr(check_models, "list_local_models", lambda: [denoiser, kokoro, parakeet])
+    monkeypatch.setattr(sys, "argv", ["check_models.py"])
+    changed = "a" * 64
+
+    def fetch(request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        if request.full_url.endswith("/tts-models"):
+            asset = {"name": kokoro.files[0].name, "digest": f"sha256:{changed}"}
+            return io.BytesIO(json.dumps({"assets": [asset]}).encode())
+        if request.full_url.endswith("/asr-models"):
+            return io.BytesIO(b'{"assets": []}')
+        raise urllib.error.URLError("offline")
+
+    monkeypatch.setattr(check_models.urllib.request, "urlopen", fetch)
+    assert check_models.main() == 1
+    assert kokoro.name in caplog.text and kokoro.files[0].sha256 in caplog.text
+    assert changed in caplog.text
+    assert parakeet.name in caplog.text and "missing release asset" in caplog.text
+    assert "speech-enhancement-models" in caplog.text
+
+
+def test_small_asset_without_a_digest_is_hashed(monkeypatch: pytest.MonkeyPatch) -> None:
+    data = b"small model"
+    file = ModelFile("https://example.com/model.onnx", hashlib.sha256(data).hexdigest())
+    monkeypatch.setattr(check_models.urllib.request, "urlopen", lambda *a, **kw: io.BytesIO(data))
+    assert check_models._asset_sha256(file, {"size": len(data), "digest": None}) == file.sha256
+    with pytest.raises(ValueError, match="expected"):
+        check_models._asset_sha256(file, {"size": len(data) - 1})
+
+
+@pytest.mark.parametrize("malformed", [False, True])
+def test_unverifiable_release_warns_without_fetching_a_large_archive(
+    monkeypatch: pytest.MonkeyPatch, malformed: bool
+) -> None:
+    parakeet = find_local_model("parakeet-tdt-0.6b-v3-int8")
+    monkeypatch.setattr(check_models, "list_local_models", lambda: [parakeet])
+    asset = {"name": parakeet.files[0].name, "size": 488_251_891, "digest": None}
+
+    def fetch(request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        assert request.full_url.startswith("https://api.github.com/")
+        return io.BytesIO(b"{}" if malformed else json.dumps({"assets": [asset]}).encode())
+
+    monkeypatch.setattr(check_models.urllib.request, "urlopen", fetch)
+    assert check_models.check_local_models() == 2
 
 
 # --- upstream fetch ------------------------------------------------------------

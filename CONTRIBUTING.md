@@ -57,12 +57,17 @@ You can run these individually while developing. Use `uv run ruff check --fix` t
 
 ### Model catalogs
 
-`make check-models` compares the offline catalogs in `src/roomkit/providers/*/models.py`
-against a live upstream mirror. It needs the network but no API key, and it is not part
-of `make all` — `make release` runs it, because that is the moment a stale catalog would
-actually ship. Run it by hand if you touch a `models.py`. Nothing in the test suite can
-replace it: a catalog that has fallen a lineup behind is still internally consistent, so
-every test passes while the library hands out model ids the vendor has retired.
+`make check-models` compares the provider catalogs with OpenRouter and the SHA-256
+values in `src/roomkit/local_models/` with GitHub release assets. It needs network
+access and runs without an API key. `make release` runs it before changing the
+version. A confirmed mismatch or missing asset stops the release. An unreachable
+service produces a warning. The tests in `make all` use offline fixtures.
+
+Run `uv run python scripts/check_models.py --local-only` to check just the GitHub
+downloads. The check reads each release once and only downloads a file if GitHub
+omits its digest and the file is at most 2 MiB. The Hugging Face URLs already
+pin specific commits. When a publisher replaces an archive, verify its origin
+and test the new files before changing the pinned hash.
 
 ## Code Style
 

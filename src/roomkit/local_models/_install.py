@@ -11,7 +11,7 @@ import urllib.request
 import zipfile
 from collections.abc import Sequence
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from roomkit.providers._url_refusal import masking_url_refusal
 
@@ -32,10 +32,12 @@ class ModelDownloadError(RuntimeError):
     """A model file could not be fetched, or did not match its pinned SHA-256."""
 
 
-def is_installed(target: Path, model: LocalModel) -> bool:
-    """Whether ``target`` holds a complete copy of exactly this model's files."""
+def install_status(target: Path, model: LocalModel) -> Literal["missing", "outdated", "current"]:
+    """Compare the completed download with this RoomKit version's pins, offline."""
     marker = target / _COMPLETE_MARKER
-    return marker.is_file() and marker.read_text().split() == _digests(model.files)
+    if not marker.is_file():
+        return "missing"
+    return "current" if marker.read_text().split() == _digests(model.files) else "outdated"
 
 
 def install(target: Path, model: LocalModel) -> None:
@@ -66,7 +68,7 @@ def install(target: Path, model: LocalModel) -> None:
             staging.rename(target)
         except OSError as exc:
             # Another process installed the same model meanwhile: use it.
-            if not is_installed(target, model):
+            if install_status(target, model) != "current":
                 message = f"cannot install {model.name} into {target}: {exc}"
                 raise ModelDownloadError(message) from exc
             logger.info("%s was installed concurrently", model.name)
@@ -101,7 +103,7 @@ def _fetch(file: ModelFile, dest: Path) -> None:
         dest.unlink(missing_ok=True)
         raise ModelDownloadError(
             f"{file.name}: SHA-256 {digest.hexdigest()} does not match the pinned "
-            f"{file.sha256}; refusing to install it"
+            f"{file.sha256}. Refusing to install it. Check for a RoomKit update before retrying."
         )
 
 

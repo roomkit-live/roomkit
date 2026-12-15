@@ -8,6 +8,10 @@ test suite notices when a vendor ships a new flagship or changes a window,
 because the catalog is self-consistent either way. This script is what notices,
 so a release does not quietly ship last quarter's lineup.
 
+Local model archives on GitHub can change under the same URL. Compare their
+pinned SHA-256 values with the release assets before shipping. Run with
+``--local-only`` to check just these downloads.
+
 The reference is OpenRouter's ``/api/v1/models``, which is public, needs no key,
 and republishes ids, context windows, modalities, and rates for every major
 vendor — one request covers Anthropic, OpenAI, Google, Mistral, and xAI. The
@@ -53,20 +57,28 @@ callers should warn and continue rather than block on someone else's outage).
 from __future__ import annotations
 
 import argparse
+import hashlib
+import http.client
 import json
+import logging
 import math
 import re
 import sys
-import urllib.error
 import urllib.request
 from dataclasses import dataclass, field
 from importlib import import_module
 from typing import Any
 
+from roomkit.local_models import ModelFile, list_local_models
 from roomkit.providers.ai.base import ModelInfo
 
+logger = logging.getLogger("roomkit.check_models")
 UPSTREAM_URL = "https://openrouter.ai/api/v1/models"
 IMAGES_UPSTREAM_URL = "https://openrouter.ai/api/v1/images/models"
+_GITHUB_RELEASE = re.compile(
+    r"https://github\.com/([\w.-]+/[\w.-]+)/releases/download/([^/]+)/[^/]+"
+)
+_FETCH_ERRORS = (OSError, http.client.HTTPException, ValueError)
 
 
 @dataclass(frozen=True)
@@ -559,6 +571,19 @@ def belongs_to(item: dict[str, Any], modality: str) -> bool:
     return modality in modalities
 
 
+def _fetch(url: str, timeout: float = 30.0, *, size: int | None = None) -> bytes:
+    request = urllib.request.Request(  # noqa: S310
+        url, headers={"User-Agent": "roomkit-check-models"}
+    )
+    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310
+        if size is None:
+            return response.read()
+        data = response.read(size + 1)
+        if len(data) != size:
+            raise ValueError(f"expected {size} bytes, received {len(data)}")
+        return data
+
+
 def fetch_upstream(url: str = UPSTREAM_URL, timeout: float = 30.0) -> list[dict[str, Any]]:
     """Return every upstream model that declares an output modality.
 
@@ -566,15 +591,88 @@ def fetch_upstream(url: str = UPSTREAM_URL, timeout: float = 30.0) -> list[dict[
     :func:`belongs_to` splits the text and image slices. Raises on any fetch
     failure.
     """
-    request = urllib.request.Request(  # noqa: S310 - constant https URL
-        url, headers={"User-Agent": "roomkit-check-models"}
-    )
-    with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310  # nosec B310
-        payload = json.load(response)
-    data = payload.get("data")
+    payload = json.loads(_fetch(url, timeout))
+    data = payload.get("data") if isinstance(payload, dict) else None
     if not isinstance(data, list) or not data:
         raise ValueError(f"{url} returned no model data")
     return [item for item in data if (item.get("architecture") or {}).get("output_modalities")]
+
+
+def _release_assets(url: str) -> dict[str, dict[str, Any]]:
+    payload = json.loads(_fetch(url))
+    assets = payload.get("assets") if isinstance(payload, dict) else None
+    if not isinstance(assets, list) or not all(
+        isinstance(a, dict) and isinstance(a.get("name"), str) for a in assets
+    ):
+        raise ValueError("invalid GitHub release metadata")
+    return {a["name"]: a for a in assets}
+
+
+def _asset_sha256(file: ModelFile, asset: dict[str, Any]) -> str:
+    digest = asset.get("digest")
+    if isinstance(digest, str) and re.fullmatch("sha256:[0-9a-f]{64}", digest):
+        return digest.removeprefix("sha256:")
+    # Older assets such as GTCRN have no GitHub digest. Only fetch small
+    # files directly, with a hard limit even if the release changes mid-check.
+    size = asset.get("size")
+    if not isinstance(size, int) or not 0 < size <= 2 * 1024 * 1024:
+        raise ValueError("no published SHA-256 and no file size within the 2 MiB limit")
+    return hashlib.sha256(_fetch(file.url, size=size)).hexdigest()
+
+
+def check_local_models() -> int:
+    """Check mutable GitHub release assets once per tag, without installing anything."""
+    releases: dict[str, list[tuple[str, ModelFile]]] = {}
+    for model in list_local_models():
+        for file in model.files:
+            match = _GITHUB_RELEASE.fullmatch(file.url)
+            if match is None:
+                continue  # The Hugging Face URLs pin a specific commit.
+            repo, tag = match.groups()
+            url = f"https://api.github.com/repos/{repo}/releases/tags/{tag}"
+            releases.setdefault(url, []).append((model.name, file))
+
+    verified = stale = unchecked = 0
+    for url, files in releases.items():
+        try:
+            assets = _release_assets(url)
+        except _FETCH_ERRORS as exc:
+            logger.warning("Could not verify %s (%s)", url, exc)
+            unchecked += len(files)
+            continue
+        for name, file in files:
+            asset = assets.get(file.name)
+            if asset is None:
+                logger.error("STALE    %s — missing release asset %s", name, file.url)
+                stale += 1
+                continue
+            try:
+                actual = _asset_sha256(file, asset)
+            except _FETCH_ERRORS as exc:
+                logger.warning("Could not verify %s (%s)", file.url, exc)
+                unchecked += 1
+                continue
+            if actual != file.sha256:
+                logger.error(
+                    "STALE    %s — %s expected SHA-256 %s, found %s",
+                    name,
+                    file.url,
+                    file.sha256,
+                    actual,
+                )
+                stale += 1
+            else:
+                verified += 1
+    logger.info(
+        "GitHub local model files — %d verified, %d stale, %d unverified.",
+        verified,
+        stale,
+        unchecked,
+    )
+    if stale:
+        logger.error("Verify the changed files before updating src/roomkit/local_models/.")
+        return 1
+    return 2 if unchecked else 0
 
 
 def check_catalog(catalog: Catalog, upstream: list[dict[str, Any]]) -> Findings:
@@ -658,14 +756,25 @@ def main() -> int:
     parser.add_argument(
         "--images-url", default=IMAGES_UPSTREAM_URL, help="upstream image models endpoint"
     )
+    parser.add_argument(
+        "--local-only", action="store_true", help="check only local model files on GitHub"
+    )
     args = parser.parse_args()
 
-    urls = {"models": args.url, "images": args.images_url}
+    local = check_local_models()
+    if args.local_only:
+        return local
+    providers = _check_providers({"models": args.url, "images": args.images_url})
+    # A verified mismatch must still block a release when the other service is down.
+    return 1 if 1 in (local, providers) else max(local, providers)
+
+
+def _check_providers(urls: dict[str, str]) -> int:
     upstream_by_source: dict[str, list[dict[str, Any]]] = {}
     try:
         for source in sorted({c.source for c in CATALOGS}):
             upstream_by_source[source] = fetch_upstream(urls[source])
-    except (urllib.error.URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+    except _FETCH_ERRORS as exc:
         print(f"could not reach upstream: {exc}", file=sys.stderr)
         print("model catalogs NOT verified", file=sys.stderr)
         return 2
@@ -708,4 +817,5 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(message)s", stream=sys.stdout)
     sys.exit(main())

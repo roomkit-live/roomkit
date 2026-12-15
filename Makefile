@@ -76,9 +76,8 @@ stress:
 llms-full:
 	uv run python scripts/build_llms_full.py
 
-# Compare providers/*/models.py against a live upstream mirror. Nothing in the
-# test suite can catch a vendor shipping a new flagship — a stale catalog is
-# self-consistent. `make release` runs this; run it by hand any time.
+# Check provider catalogs and GitHub release assets for local models.
+# `make release` runs this before changing the version.
 check-models:
 	uv run python scripts/check_models.py
 

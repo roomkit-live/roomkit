@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import os
+import shlex
 from pathlib import Path
 from typing import Any
 
 from roomkit.local_models._audio import PIPELINE_MODELS
-from roomkit.local_models._install import install, is_installed
+from roomkit.local_models._install import install, install_status
 from roomkit.local_models._model import KINDS, LocalModel
 from roomkit.local_models._stt import STT_MODELS
 from roomkit.local_models._tts import TTS_MODELS
@@ -75,7 +76,7 @@ def download_local_model(model: LocalModel | str, models_dir: str | Path | None 
     """
     resolved = find_local_model(model) if isinstance(model, str) else model
     target = _models_root(models_dir) / resolved.name
-    if not is_installed(target, resolved):
+    if install_status(target, resolved) != "current":
         install(target, resolved)
     return target
 
@@ -83,7 +84,12 @@ def download_local_model(model: LocalModel | str, models_dir: str | Path | None 
 def is_downloaded(model: LocalModel | str, models_dir: str | Path | None = None) -> bool:
     """Whether the model's current files are in the models directory."""
     resolved = find_local_model(model) if isinstance(model, str) else model
-    return is_installed(_models_root(models_dir) / resolved.name, resolved)
+    return install_status(_models_root(models_dir) / resolved.name, resolved) == "current"
+
+
+def _download_command(models_dir: str | Path | None, *names: str) -> str:
+    options = [] if models_dir is None else ["--models-dir", str(models_dir)]
+    return shlex.join(["python", "-m", "roomkit.local_models", "download", *options, *names])
 
 
 def local_model_dir(model: LocalModel | str, models_dir: str | Path | None = None) -> Path:
@@ -96,11 +102,12 @@ def local_model_dir(model: LocalModel | str, models_dir: str | Path | None = Non
     resolved = find_local_model(model) if isinstance(model, str) else model
     root = _models_root(models_dir)
     target = root / resolved.name
-    if not is_installed(target, resolved):
-        option = "" if models_dir is None else f" --models-dir {root}"
+    status = install_status(target, resolved)
+    if status != "current":
+        reason = "needs an update" if status == "outdated" else "is not downloaded"
         raise ModelNotDownloadedError(
-            f"Local model {resolved.name!r} is not downloaded in {root}. Download it once, "
-            f"while online: python -m roomkit.local_models download{option} {resolved.name}"
+            f"Local model {resolved.name!r} {reason} in {root}. "
+            f"Run this command while online.\n{_download_command(models_dir, resolved.name)}"
         )
     return target
 

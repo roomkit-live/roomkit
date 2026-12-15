@@ -16,10 +16,11 @@ from roomkit.local_models import (
     default_models_dir,
     download_local_model,
     find_local_model,
-    is_downloaded,
     list_local_models,
     local_model_dir,
 )
+from roomkit.local_models._install import install_status
+from roomkit.local_models._registry import _download_command
 
 logger = logging.getLogger("roomkit.local_models")
 
@@ -51,11 +52,11 @@ def _parser() -> argparse.ArgumentParser:
     )
     sub = parser.add_subparsers(dest="command", required=True)
     list_p = sub.add_parser(
-        "list", parents=[common], help="The known models, and which are downloaded"
+        "list", parents=[common], help="List models and show which downloads need an update"
     )
     list_p.add_argument("--kind", choices=KINDS, help="Only the models for this provider config")
     download_p = sub.add_parser(
-        "download", parents=[common], help="Download models (skips the ones already there)"
+        "download", parents=[common], help="Download or update models (skips current copies)"
     )
     download_p.add_argument("names", nargs="+", metavar="NAME")
     path_p = sub.add_parser("path", parents=[common], help="Print a downloaded model's directory")
@@ -67,8 +68,12 @@ def _list(kind: str | None, models_dir: str | None) -> int:
     root = default_models_dir() if models_dir is None else Path(models_dir)
     rows = list_local_models(kind)
     width = max(len(model.name) for model in rows)
+    outdated = []
     for model in rows:
-        mark = "*" if is_downloaded(model, root) else " "
+        status = install_status(root / model.name, model)
+        mark = {"current": "*", "outdated": "!", "missing": " "}[status]
+        if status == "outdated":
+            outdated.append(model.name)
         logger.info(
             "%s %-*s  %-20s %5d MB  %s",
             mark,
@@ -79,6 +84,9 @@ def _list(kind: str | None, models_dir: str | None) -> int:
             model.description,
         )
     logger.info("\n* downloaded in %s", root)
+    if outdated:
+        logger.info("! Update available. Run the following command while online.")
+        logger.info("%s", _download_command(models_dir, *outdated))
     return 0
 
 
