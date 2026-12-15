@@ -362,6 +362,28 @@ class _CallsWithVideo(MockVoiceBackend, AudioVideoBackend):
         return call
 
 
+async def test_a_retired_video_session_cannot_hang_up_a_new_call_with_the_same_id(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _CallsWithVideo()
+    # A transport may recycle the call identifier after hangup.
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+    call = await backend.connect("room", "alice", "phone")
+    old = backend.video.get_session(call.id)
+    assert old is not None
+    backend.video._ended(call.id)
+    await backend.disconnect(call)
+    current = await backend.connect("room", "bob", "phone")
+    await backend.video.disconnect(old)
+    assert backend.get_session(current.id) is current
+    video = backend.video.get_session(current.id)
+    assert video is not None
+    await backend.video.disconnect(video)
+    ended = backend.get_session(current.id)
+    assert ended is not None and ended.state is VoiceSessionState.ENDED
+    await backend.close()
+
+
 class _NalEncoder(VideoEncoderProvider):
     """An encoder that encodes every frame as the same NAL units."""
 

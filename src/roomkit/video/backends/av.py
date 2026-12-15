@@ -138,6 +138,8 @@ class CallVideoBackend(VideoBackend):
 
     async def disconnect(self, session: VideoSession) -> None:
         """End the call this video belongs to."""
+        if self.get_session(session.id) is not session:
+            return
         call = self._owner.get_session(session.id)
         if call is not None:
             await self._owner.disconnect(call)

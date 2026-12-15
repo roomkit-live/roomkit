@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Disconnecting the video of a previous call no longer hangs up a new call with the same ID (RMK-2673).
 - Standalone video backends must pass the original session to callbacks. A late frame or disconnect cannot affect a new camera with the same identifier (RMK-2671).
 - Discard pending video analysis after resetting a pipeline, even when the next session reuses the same ID (RMK-2671).
 
