@@ -519,7 +519,8 @@ class VoiceChannel(
         self._frame_counts: dict[str, tuple[float, int]] = {}
         # Dual-signal session ready: tracks sessions where the backend
         # has signalled ready but bind_session() hasn't run yet.
-        self._session_ready_pending: WeakValueDictionary[str, VoiceSession] = WeakValueDictionary()
+        # Two generations of the same transport ID can report readiness before binding.
+        self._session_ready_pending: WeakValueDictionary[int, VoiceSession] = WeakValueDictionary()
         self._bound_calls: dict[str, VoiceSession] = {}
         self._session_started: set[str] = set()
         self._room_captures: dict[str, ExitStack] = {}
@@ -667,7 +668,7 @@ class VoiceChannel(
         with self._state_lock:
             binding_info = self._session_bindings.get(session.id)
             if binding_info is None:
-                self._session_ready_pending[session.id] = session
+                self._session_ready_pending[id(session)] = session
                 return
             if self._bound_calls.get(session.id) is not session:
                 return
@@ -1429,7 +1430,7 @@ class VoiceChannel(
             # under the same lock that writes _session_bindings, so
             # _on_session_ready cannot interleave between the two.
             self._bound_calls[session.id] = session
-            was_ready_pending = self._session_ready_pending.pop(session.id, None) is session
+            was_ready_pending = self._session_ready_pending.pop(id(session), None) is session
             if was_ready_pending:
                 self._session_started.add(session.id)
             # The lock decides the opening language before the first stream
@@ -1645,7 +1646,7 @@ class VoiceChannel(
         # Cancel any active streaming STT
         self._cancel_stt_stream(session.id)
         with self._state_lock:
-            self._session_ready_pending.pop(session.id, None)
+            self._session_ready_pending.pop(id(session), None)
             self._session_started.discard(session.id)
             self._bound_calls.pop(session.id, None)
             self._forget_speech_state(session.id)

@@ -422,7 +422,8 @@ async def test_reusing_a_call_id_never_records_the_next_room(
     await kit.close()
 
 
-async def test_repeated_ready_reports_the_call_once() -> None:
+async def test_repeated_ready_reports_the_call_once(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
     kit = RoomKit()
     backend = _CallsWithVideo()
     channel = AudioVideoChannel("phone", backend=backend)
@@ -439,6 +440,13 @@ async def test_repeated_ready_reports_the_call_once() -> None:
     await backend.simulate_session_ready(call)
     await settled(channel)
     assert started == [call]
+    backend.video._ended(call.id)
+    await kit.leave(call)
+    incoming = await backend.connect("room", "bob", "phone")
+    await backend.simulate_session_ready(call)
+    await kit.join("room", "phone", session=incoming)
+    await settled(channel)
+    assert started == [call, incoming]
     await kit.close()
 
 
