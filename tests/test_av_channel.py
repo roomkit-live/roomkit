@@ -699,3 +699,47 @@ async def test_async_avatar_cannot_be_rebound_by_a_second_channel() -> None:
         assert not two.video.sent
         assert avatar.fed == [one.sent_audio[0][1]]
         assert two.sent_audio[0][0] == other.id
+
+
+@pytest.mark.parametrize("replace_track", [True, False])
+async def test_late_avatar_frame_cannot_escape_the_bound_track(replace_track: bool) -> None:
+    kit = RoomKit()
+    avatar = _CallbackAvatar()
+    await avatar.start(b"", width=1, height=1)
+    backend = _CallsWithVideo()
+    channel = AudioVideoChannel(
+        "av",
+        backend=backend,
+        tts=MockTTSProvider(),
+        avatar=avatar,
+        avatar_encoder=_NalEncoder([b"A"]),
+    )
+    kit.register_channel(channel)
+    try:
+        await kit.create_room(room_id="room")
+        await kit.attach_channel("room", "av")
+        call = await kit.join("room", "av", participant_id="alice")
+        await channel.say(call, "Hello")
+        assert await asyncio.to_thread(avatar.ready.wait, 1.0)
+        frame = VideoFrame(data=b"RGB", width=1, height=1, codec="raw_rgb24")
+        if replace_track:
+            # The video transport may recycle its id before voice disconnects.
+            backend.video._ended(call.id)
+            backend.video._started(
+                VideoSession(
+                    id=call.id,
+                    room_id="other",
+                    participant_id="bob",
+                    channel_id="av",
+                    state=VideoSessionState.ACTIVE,
+                )
+            )
+            avatar.show(frame)
+        else:
+            # Encoding queued the send on this loop just before unbinding.
+            avatar.show(frame)
+            channel.unbind_session(call)
+        await asyncio.sleep(0)
+        assert not backend.video.sent
+    finally:
+        await kit.close()

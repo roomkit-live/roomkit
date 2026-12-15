@@ -115,6 +115,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
         self._avatar_owner = object()
         self._avatar_call: VoiceSession | None = None
+        self._avatar_tracks: dict[str, tuple[VoiceSession, VideoSession]] = {}
 
         # Idle frame loop: sends avatar idle frames when TTS is not playing
         self._avatar_idle_tasks: dict[str, asyncio.Task[None]] = {}
@@ -255,7 +256,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             # decoder handles its own recovery via RTCP.
             self._video_backend.set_video_passthrough(session.id, True)
 
-        self._bind_avatar(session)
+        self._bind_avatar(session, video_session)
 
         with self._state_lock:
             was_ready_pending = session.id in self._session_ready_pending_video
@@ -282,6 +283,9 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     def _on_video_session_ended(self, video_session: VideoSession) -> None:
         """The backend reports a call's video ended (its call ended)."""
+        track = self._avatar_tracks.get(video_session.id)
+        if track is not None and track[1] is video_session:
+            self._release_avatar(track[0])
         with self._state_lock:
             self._session_ready_pending_video.discard(video_session.id)
             binding_info = self._session_bindings.get(video_session.id)
@@ -334,14 +338,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         """Clean up video state before unbinding the voice session."""
         if self._bound_calls.get(session.id, session) is not session:
             return
-        if self._avatar_call is session:
-            self._avatar_call = None
-        self._stop_avatar_idle_loop(session.id)
-        self._avatar_frame_counts.pop(session.id, None)
-        # Signal avatar worker to stop
-        q = self._avatar_queues.pop(session.id, None)
-        if q is not None:
-            q.put(None)
+        self._release_avatar(session)
         with self._state_lock:
             self._session_ready_pending_video.discard(session.id)
         # Unregister from video bridge
@@ -364,8 +361,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     async def close(self) -> None:
         """Close avatar, vision, video bridge, and video state, then delegate to parent."""
-        for sid in list(self._avatar_idle_tasks):
-            self._stop_avatar_idle_loop(sid)
+        for session, _ in list(self._avatar_tracks.values()):
+            self._release_avatar(session)
         pool = getattr(self, "_avatar_pool", None)
         if pool is not None:
             pool.shutdown(wait=False)
@@ -396,7 +393,21 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     # -- Avatar idle frame loop ------------------------------------------------
 
-    def _bind_avatar(self, session: VoiceSession) -> None:
+    def _release_avatar(self, session: VoiceSession) -> None:
+        track = self._avatar_tracks.get(session.id)
+        if track is None or track[0] is not session:
+            return
+        self._avatar_tracks.pop(session.id)
+        if self._avatar_call is session:
+            self._avatar_call = None
+        self._stop_avatar_idle_loop(session.id)
+        self._avatar_frame_counts.pop(session.id, None)
+        # Signal avatar worker to stop
+        q = self._avatar_queues.pop(session.id, None)
+        if q is not None:
+            q.put(None)
+
+    def _bind_avatar(self, session: VoiceSession, video_session: VideoSession) -> None:
         avatar = self._avatar
         if avatar is None or self._avatar_encoder is None:
             return
@@ -410,6 +421,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
                 self._avatar_call = None
                 logger.exception("Could not register avatar video callback")
                 return
+        self._avatar_tracks[session.id] = (session, video_session)
         self._start_avatar_idle_loop(session)
 
     def _start_avatar_idle_loop(self, session: VoiceSession) -> None:
@@ -476,7 +488,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             return
         self._note_event_loop()
 
-        if self._avatar.is_async and self._avatar_call is not session:
+        track = self._avatar_tracks.get(session.id)
+        if track is None or track[0] is not session:
             return
         q = self._avatar_queues.get(session.id)
         if q is None:
@@ -557,11 +570,11 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         video, the backend's ``video`` facet, whatever transport serves it (RFC
         §12.8.8); a call without video shows no avatar. Thread-safe: the send
         itself runs on the event loop, where the video bridge sends too."""
-        video_session = self._get_video_session(session.id)
-        if self._bound_calls.get(session.id) is not session:
+        track = self._avatar_tracks.get(session.id)
+        if track is None or track[0] is not session:
             return
         loop = self._event_loop
-        if video_session is None or loop is None or not loop.is_running():
+        if loop is None or not loop.is_running():
             return
         with self._encoder_lock:
             nals = self._avatar_encoder.encode(frame)  # ty: ignore[unresolved-attribute]
@@ -578,12 +591,17 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             keyframe=any((nal[0] & 0x1F) == 5 for nal in nals if nal),
             sequence=count,
         )
-        loop.call_soon_threadsafe(self._send_to_call_video, video_session, encoded)
+        loop.call_soon_threadsafe(self._send_to_call_video, track, encoded)
 
-    def _send_to_call_video(self, video_session: VideoSession, frame: VideoFrame) -> None:
+    def _send_to_call_video(
+        self, track: tuple[VoiceSession, VideoSession], frame: VideoFrame
+    ) -> None:
         """Send an encoded avatar frame through the call's video (on the loop)."""
+        session, video_session = track
         if (
             self._video_backend is None
+            or self._avatar_tracks.get(session.id) is not track
+            or self._bound_calls.get(session.id) is not session
             or self._get_video_session(video_session.id) is not video_session
         ):
             return
