@@ -1,0 +1,41 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/a-call-track-leaves-through-its-admitted-video-channel",
+  "title": "A call answered in the lobby delivers video to the admitted channel and leaving that track ends the call",
+  "rules": [
+    "§12.8.3"
+  ],
+  "requirements": [
+    "RK-12.8.3-013",
+    "RK-12.8.3-015"
+  ],
+  "requires_features": [
+    "video",
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "room"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "av.incoming_video",
+      "room_id": "room",
+      "channel_id": "camera",
+      "voice_channel_id": "phone",
+      "origin_room_id": "lobby",
+      "participant_id": "alice",
+      "expect": {
+        "result": {
+          "frames": [
+            "bGl2ZQ=="
+          ],
+          "call_ended": true
+        }
+      }
+    }
+  ]
+}

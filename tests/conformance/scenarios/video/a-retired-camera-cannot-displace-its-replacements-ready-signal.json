@@ -1,0 +1,66 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/a-retired-camera-cannot-displace-its-replacements-ready-signal",
+  "title": "A retired camera reporting ready after its replacement cannot suppress the new camera's start",
+  "rules": [
+    "§12.8.3",
+    "§12.8.11"
+  ],
+  "requirements": [
+    "RK-12.8.11-002"
+  ],
+  "requires_features": [
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "room"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "began",
+        "trigger": "on_video_session_started",
+        "execution": "async",
+        "reactions": []
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "video.open",
+      "room_id": "room",
+      "channel_id": "camera",
+      "participants": [
+        "alice"
+      ]
+    },
+    {
+      "call": "video.replace",
+      "channel_id": "camera",
+      "participant_id": "bob",
+      "replaces": "alice"
+    }
+  ],
+  "expect": {
+    "hook_order": [
+      "began",
+      "began"
+    ],
+    "hooks": {
+      "began": [
+        {
+          "video": {
+            "participant_id": "alice"
+          }
+        },
+        {
+          "video": {
+            "participant_id": "bob"
+          }
+        }
+      ]
+    }
+  }
+}
