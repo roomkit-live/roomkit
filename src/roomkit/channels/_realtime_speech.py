@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import logging
 import threading
-from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
+from typing import TYPE_CHECKING, Any, NamedTuple, Protocol, runtime_checkable
 
 from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
@@ -22,6 +22,15 @@ if TYPE_CHECKING:
     from roomkit.voice.realtime.provider import RealtimeVoiceProvider
 
 logger = logging.getLogger("roomkit.channels.realtime_voice")
+
+
+class _MediaStream(NamedTuple):
+    """Where a session's observation is reported, and the order it keeps
+    there (RFC §9.3): both read when the observation is made, so that the
+    session's end, or a later session under its id, cannot take its place."""
+
+    room_id: str
+    order: asyncio.Lock
 
 
 @runtime_checkable
@@ -153,7 +162,7 @@ class RealtimeSpeechMixin:
                 return
             self._track_kit_work(
                 loop,
-                self._handle_speech_event(session, "start"),
+                self._handle_speech_event(session, "start", self._media_stream(session)),
                 name=f"rt_speech_start:{session.id}",
             )
             return
@@ -187,13 +196,13 @@ class RealtimeSpeechMixin:
             # The hook only: the kit's work, its close gives it the grace.
             self._track_kit_work(
                 loop,
-                self._fire_barge_in_hook(session),
+                self._fire_barge_in_hook(session, self._media_stream(session)),
                 name=f"rt_barge_in:{session.id}",
             )
 
         self._track_kit_work(
             loop,
-            self._handle_speech_event(session, "start"),
+            self._handle_speech_event(session, "start", self._media_stream(session)),
             name=f"rt_speech_start:{session.id}",
         )
 
@@ -212,7 +221,7 @@ class RealtimeSpeechMixin:
             return
         self._track_kit_work(
             loop,
-            self._handle_speech_event(session, "end"),
+            self._handle_speech_event(session, "end", self._media_stream(session)),
             name=f"rt_speech_end:{session.id}",
         )
 
@@ -220,15 +229,14 @@ class RealtimeSpeechMixin:
     # Barge-in + speech hooks
     # -----------------------------------------------------------------
 
-    async def _fire_barge_in_hook(self, session: VoiceSession) -> None:
+    async def _fire_barge_in_hook(
+        self, session: VoiceSession, stream: _MediaStream | None
+    ) -> None:
         """Fire ON_BARGE_IN when user interrupts AI playback."""
-        if not self._framework:
+        if not self._framework or stream is None:
             return
         with self._state_lock:
-            room_id = self._session_rooms.get(session.id)
             interrupted_text = self._last_assistant_text.get(session.id, "")
-        if not room_id:
-            return
         try:
             from roomkit.voice.events import BargeInEvent
 
@@ -237,25 +245,33 @@ class RealtimeSpeechMixin:
                 interrupted_text=interrupted_text,
                 audio_position_ms=0,
             )
-            await self._ordered_media_hook(session, room_id, HookTrigger.ON_BARGE_IN, event)
+            await self._ordered_media_hook(stream, HookTrigger.ON_BARGE_IN, event)
         except Exception:
             logger.exception("Error firing ON_BARGE_IN hook")
 
+    def _media_stream(self, session: VoiceSession) -> _MediaStream | None:
+        """The session's stream as its observation is made, ``None`` once it
+        left its room; read in the callback, never in the task it starts."""
+        with self._state_lock:
+            return self._media_stream_locked(session.id)
+
+    def _media_stream_locked(self, session_id: str) -> _MediaStream | None:
+        """:meth:`_media_stream`, for a caller holding the state lock."""
+        room_id = self._session_rooms.get(session_id)
+        order = self._media_hook_locks.get(session_id)
+        if not room_id or order is None:
+            return None
+        return _MediaStream(room_id, order)
+
     async def _ordered_media_hook(
-        self, session: VoiceSession, room_id: str, trigger: HookTrigger, event: Any
+        self, stream: _MediaStream, trigger: HookTrigger, event: Any
     ) -> None:
-        """A later observation must not overtake a suspended hook (§9.3)."""
+        """A later observation must not overtake a suspended hook (§9.3);
+        one made before the session ended still runs once its turn comes."""
         if not self._framework or not self._framework.hook_engine.has_hooks(trigger):
             return
-        with self._state_lock:
-            lock = self._media_hook_locks.get(session.id)
-        if lock is None:
-            return
-        async with lock:
-            with self._state_lock:
-                if self._media_hook_locks.get(session.id) is not lock:
-                    return
-            await RoomHooks(self._framework, room_id).run_async(trigger, event)
+        async with stream.order:
+            await RoomHooks(self._framework, stream.room_id).run_async(trigger, event)
 
     def _on_pipeline_speaker_change(
         self, session: VoiceSession, result: DiarizationResult
@@ -284,43 +300,36 @@ class RealtimeSpeechMixin:
     ) -> None:
         if not self._framework or not self._framework.hook_engine.has_hooks(trigger):
             return
+        stream = self._media_stream(session)
+        if stream is None:
+            return
         try:
             loop = asyncio.get_running_loop()
         except RuntimeError:
             return
         self._track_kit_work(
             loop,
-            self._fire_pipeline_hook(session, trigger, event),
+            self._fire_pipeline_hook(session, stream, trigger, event),
             name=f"rt_{trigger.value}:{session.id}",
         )
 
     async def _fire_pipeline_hook(
-        self, session: VoiceSession, trigger: HookTrigger, event: Any
+        self, session: VoiceSession, stream: _MediaStream, trigger: HookTrigger, event: Any
     ) -> None:
-        if not self._framework:
-            return
-        with self._state_lock:
-            room_id = self._session_rooms.get(session.id)
-        if not room_id:
-            return
-
         _, token = self._rt_span_ctx(session.id)
         try:
-            await self._ordered_media_hook(session, room_id, trigger, event)
+            await self._ordered_media_hook(stream, trigger, event)
         except Exception:
             logger.exception("Error firing %s for session %s", trigger, session.id)
         finally:
             if token is not None:
                 reset_span(token)
 
-    async def _handle_speech_event(self, session: VoiceSession, event_type: str) -> None:
+    async def _handle_speech_event(
+        self, session: VoiceSession, event_type: str, stream: _MediaStream | None
+    ) -> None:
         """Fire speech hooks and publish ephemeral indicator."""
-        if not self._framework:
-            return
-
-        with self._state_lock:
-            room_id = self._session_rooms.get(session.id)
-        if not room_id:
+        if not self._framework or stream is None:
             return
 
         _, _tok = self._rt_span_ctx(session.id)
@@ -329,7 +338,7 @@ class RealtimeSpeechMixin:
                 HookTrigger.ON_SPEECH_START if event_type == "start" else HookTrigger.ON_SPEECH_END
             )
 
-            await self._ordered_media_hook(session, room_id, trigger, session)
+            await self._ordered_media_hook(stream, trigger, session)
 
             await self._send_client_message(
                 session,
@@ -369,8 +378,8 @@ class RealtimeSpeechMixin:
         )
         now = _clock.monotonic()
         with self._state_lock:
-            room_id = self._session_rooms.get(session.id)
-            if not room_id or now - last_fired.get(session.id, 0.0) < 0.1:
+            stream = self._media_stream_locked(session.id)
+            if stream is None or now - last_fired.get(session.id, 0.0) < 0.1:
                 return
             last_fired[session.id] = now
         if not self._framework:
@@ -381,23 +390,23 @@ class RealtimeSpeechMixin:
             cached = self._event_loop
             if cached is not None and cached.is_running():
                 cached.call_soon_threadsafe(
-                    self._create_audio_level_task, session, level_db, room_id, trigger
+                    self._create_audio_level_task, session, level_db, stream, trigger
                 )
             return
         self._event_loop = loop
-        self._create_audio_level_task(session, level_db, room_id, trigger)
+        self._create_audio_level_task(session, level_db, stream, trigger)
 
     def _create_audio_level_task(
         self,
         session: VoiceSession,
         level_db: float,
-        room_id: str,
+        stream: _MediaStream,
         trigger: HookTrigger,
     ) -> None:
         """Create the audio level hook task (must be called on the event loop thread)."""
         self._track_kit_work(
             asyncio.get_running_loop(),
-            self._fire_audio_level(session, level_db, room_id, trigger),
+            self._fire_audio_level(session, level_db, stream, trigger),
             name=f"rt_audio_level:{session.id}",
         )
 
@@ -405,7 +414,7 @@ class RealtimeSpeechMixin:
         self,
         session: VoiceSession,
         level_db: float,
-        room_id: str,
+        stream: _MediaStream,
         trigger: HookTrigger,
     ) -> None:
         """Fire an ON_INPUT_AUDIO_LEVEL or ON_OUTPUT_AUDIO_LEVEL hook."""
@@ -427,7 +436,7 @@ class RealtimeSpeechMixin:
             from roomkit.voice.events import AudioLevelEvent
 
             event = AudioLevelEvent(session=session, level_db=level_db)
-            await self._ordered_media_hook(session, room_id, trigger, event)
+            await self._ordered_media_hook(stream, trigger, event)
         except RoomKitError:
             # The seal check above races close(): an event past the check
             # can still find the store sealed inside _build_context.

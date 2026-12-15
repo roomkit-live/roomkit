@@ -21,6 +21,7 @@ from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.utils import pcm16_has_activity, rms_db
 
 if TYPE_CHECKING:
+    from roomkit.channels._realtime_speech import _MediaStream
     from roomkit.channels._session_ending import SessionEndings
     from roomkit.core.framework import RoomKit
     from roomkit.voice.backends.base import VoiceBackend
@@ -106,6 +107,8 @@ class RealtimeAudioHost(Protocol):
             by the kit as its work.
         _fire_audio_level_task: Fire audio level hooks (from RealtimeSpeechMixin).
         _update_idle_event: Update the idle signaling event for a session.
+        _media_stream: A session's room and hook order, read as an
+            observation is made (from RealtimeSpeechMixin).
         _fire_barge_in_hook: Fire barge-in hook (from RealtimeSpeechMixin).
         _handle_speech_event: Handle speech start/end events (from RealtimeSpeechMixin).
         _send_client_message: Send a JSON message to the client UI.
@@ -157,9 +160,13 @@ class RealtimeAudioHost(Protocol):
         self, session: VoiceSession, trigger: HookTrigger, event: Any
     ) -> None: ...
 
-    async def _fire_barge_in_hook(self, session: Any) -> None: ...
+    def _media_stream(self, session: VoiceSession) -> _MediaStream | None: ...
 
-    async def _handle_speech_event(self, session: Any, event_type: str) -> None: ...
+    async def _fire_barge_in_hook(self, session: Any, stream: _MediaStream | None) -> None: ...
+
+    async def _handle_speech_event(
+        self, session: Any, event_type: str, stream: _MediaStream | None
+    ) -> None: ...
 
     async def _send_client_message(self, session: Any, message: dict[str, Any]) -> None: ...
 
@@ -216,6 +223,7 @@ class RealtimeAudioMixin:
     _fire_audio_level_task: Any  # see RealtimeAudioHost — cross-mixin
     _update_idle_event: Any  # see RealtimeAudioHost — cross-mixin
     _observe_pipeline_event: Any  # see RealtimeAudioHost — cross-mixin
+    _media_stream: Any  # see RealtimeAudioHost — cross-mixin
     _fire_barge_in_hook: Any  # see RealtimeAudioHost — cross-mixin
     _handle_speech_event: Any  # see RealtimeAudioHost — cross-mixin
     _send_client_message: Any  # see RealtimeAudioHost — cross-mixin
@@ -602,7 +610,7 @@ class RealtimeAudioMixin:
                 return
             self._track_task(
                 loop,
-                self._handle_speech_event(session, "start"),
+                self._handle_speech_event(session, "start", self._media_stream(session)),
                 name=f"rt_speech_start:{session.id}",
             )
             return
@@ -645,13 +653,13 @@ class RealtimeAudioMixin:
             # The hook only: the kit's work, its close gives it the grace.
             self._track_kit_work(
                 loop,
-                self._fire_barge_in_hook(session),
+                self._fire_barge_in_hook(session, self._media_stream(session)),
                 name=f"rt_barge_in:{session.id}",
             )
 
         self._track_task(
             loop,
-            self._handle_speech_event(session, "start"),
+            self._handle_speech_event(session, "start", self._media_stream(session)),
             name=f"rt_speech_start:{session.id}",
         )
 
@@ -688,7 +696,7 @@ class RealtimeAudioMixin:
 
         self._track_task(
             loop,
-            self._handle_speech_event(session, "end"),
+            self._handle_speech_event(session, "end", self._media_stream(session)),
             name=f"rt_speech_end:{session.id}",
         )
 

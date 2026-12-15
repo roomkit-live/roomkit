@@ -770,7 +770,7 @@ class TestAudioLevelHookDuringShutdown:
             caplog.at_level(logging.DEBUG),
         ):
             await channel._fire_audio_level(
-                session, -20.0, "r1", HookTrigger.ON_OUTPUT_AUDIO_LEVEL
+                session, -20.0, channel._media_stream(session), HookTrigger.ON_OUTPUT_AUDIO_LEVEL
             )
 
         has_hooks.assert_not_called()
@@ -786,7 +786,7 @@ class TestAudioLevelHookDuringShutdown:
             caplog.at_level(logging.DEBUG),
         ):
             await channel._fire_audio_level(
-                session, -20.0, "r1", HookTrigger.ON_OUTPUT_AUDIO_LEVEL
+                session, -20.0, channel._media_stream(session), HookTrigger.ON_OUTPUT_AUDIO_LEVEL
             )
 
         build.assert_awaited_once_with("r1")
