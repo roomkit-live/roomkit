@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A video session fires its start hook once, even if the camera reports readiness before and after binding (RMK-2691).
 - An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
 - **A call's video joins a video channel on its combined backend's `video` facet again** (RMK-2678): `VideoChannel("cam", backend=backend.video)` then `await kit.join(room_id, "cam", session=backend.video.get_session(call.id))` raised `ValueError` in 0.123.0, because the channel compared the session's own channel and room, which are its call's, with its own. The binding decides now. `await kit.leave(video)` reaches the video channel holding that session, and, as in 0.122.0, ends the call through the facet.
 - A camera that reuses an earlier camera's ID announces its start (`ON_VIDEO_SESSION_STARTED`) even when the earlier camera reports ready late, where in 0.123.0 the late report took the new camera's place (RMK-2679). Voice calls behave so since 0.123.0.

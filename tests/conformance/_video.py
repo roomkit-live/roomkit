@@ -101,6 +101,25 @@ async def _frame(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> Non
     await settled(fixture.channel)
 
 
+async def _replace(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
+    channel_id = spec["channel_id"]
+    fixture = harness.video_fixtures[channel_id]
+    old = fixture.sessions.pop(spec["replaces"])
+    await kit.leave(old)
+    new = VideoSession(
+        id=old.id,
+        room_id=fixture.room_id,
+        participant_id=spec["participant_id"],
+        channel_id=channel_id,
+    )
+    for session in (new, new, old):
+        await fixture.backend.simulate_session_ready(session)
+    await kit.join(fixture.room_id, channel_id, session=new)
+    fixture.sessions[new.participant_id] = new
+    fixture.backend.made[new.participant_id] = new
+    await settled(fixture.channel)
+
+
 async def _disconnect(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     fixture = harness.video_fixtures[spec["channel_id"]]
     await fixture.backend.simulate_client_disconnected(fixture.sessions[spec["participant_id"]])
@@ -163,6 +182,7 @@ def patched_video_event(
 VIDEO_CALLS = {
     "video.open": _open,
     "video.frame": _frame,
+    "video.replace": _replace,
     "video.disconnect": _disconnect,
     "video.read": _read,
     **VIDEO_PIPELINE_CALLS,
@@ -171,6 +191,7 @@ VIDEO_ARGUMENTS = {
     "video.open": {"channel_id", "room_id", "participants", "bridge", "vision", "detections"}
     | VIDEO_STAGE_ARGUMENTS,
     "video.frame": {"channel_id", "participant_id", "sequence", "data", "keyframe"},
+    "video.replace": {"channel_id", "participant_id", "replaces"},
     "video.disconnect": {"channel_id", "participant_id"},
     "video.read": {"channel_id"},
     **VIDEO_PIPELINE_ARGUMENTS,

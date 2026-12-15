@@ -341,7 +341,12 @@ async def test_replaced_camera_late_ready_keeps_the_new_one_started() -> None:
         await kit.leave(old)
         await backend.simulate_session_ready(new)
         await backend.simulate_session_ready(old)
+        await backend.simulate_client_disconnected(old)
         await kit.join("r", "v", session=new)
+        await settled(channel)
+        await kit.hook_engine.drain_observers()
+        assert started == [new]
+        await backend.simulate_session_ready(new)
         await settled(channel)
         await kit.hook_engine.drain_observers()
         assert started == [new]

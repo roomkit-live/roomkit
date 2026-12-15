@@ -119,6 +119,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._session_ready_pending: WeakValueDictionary[int, VideoSession] = WeakValueDictionary()
         # Transport IDs can be reused while callbacks from an old connection are pending.
         self._sessions: dict[str, VideoSession] = {}
+        self._started_sessions: set[str] = set()
         self._reserved_ids: set[str] = set()
         self._room_recordings: dict[str, _RoomCapture] = {}
         # Cached event loop for cross-thread scheduling
@@ -246,8 +247,6 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._admit(session, room_id, binding)
         if self._bridge is not None:
             self._bridge._activate(session, room_id)
-        # Dual-signal: check if backend already signalled ready
-        was_ready_pending = self._session_ready_pending.pop(id(session), None) is session
         # Emit framework event
         if self._framework:
             self._schedule(
@@ -255,13 +254,10 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
                 name=f"video_session_started:{session.id}",
                 kit_work=True,
             )
-        # Fire hook if backend was already ready
-        if was_ready_pending and self._framework:
-            self._schedule(
-                self._fire_session_hook(HookTrigger.ON_VIDEO_SESSION_STARTED, session, room_id),
-                name=f"video_session_hook:{session.id}",
-                kit_work=True,
-            )
+        with self._lifecycle:
+            pending = self._session_ready_pending.pop(id(session), None)
+        if pending is session:
+            self._on_session_ready(session)
 
     def _admit(self, session: VideoSession, room_id: str, binding: ChannelBinding) -> None:
         """Register *session* with the bridge and start its recording, or
@@ -323,10 +319,11 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
 
     def unbind_session(self, session: VideoSession) -> None:
         """Remove session binding and clean up state."""
-        self._session_ready_pending.pop(id(session), None)
         with self._lifecycle:
+            self._session_ready_pending.pop(id(session), None)
             if self._closing or not self._owns_session(session):
                 return
+            self._started_sessions.discard(session.id)
             del self._sessions[session.id]
             if session.id not in self._session_bindings:
                 # A pending admission rolls back its own bridge slot and recording.
@@ -484,15 +481,18 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
 
     def _on_session_ready(self, session: VideoSession) -> None:
         """Backend signals the video path is live."""
-        binding_info = self._session_bindings.get(session.id)
-        if binding_info is None:
-            # Session not yet bound — record for dual-signal
-            if not self._video_resources.closed:
+        with self._lifecycle:
+            if self._closing or self._video_resources.closed:
+                return
+            binding_info = self._session_bindings.get(session.id)
+            if binding_info is None:
                 self._session_ready_pending[id(session)] = session
-            return
-        if not self._owns_session(session):
-            return
-        room_id = binding_info[0]
+                return
+            # Binding and a transport callback can both observe readiness.
+            if not self._owns_session(session) or session.id in self._started_sessions:
+                return
+            self._started_sessions.add(session.id)
+            room_id = binding_info[0]
         if self._framework:
             self._schedule(
                 self._fire_session_hook(HookTrigger.ON_VIDEO_SESSION_STARTED, session, room_id),
@@ -621,6 +621,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._room_vision.clear()
         self._vision_epochs.clear()
         self._session_ready_pending.clear()
+        self._started_sessions.clear()
         if recording_error is not None:
             raise recording_error
 
