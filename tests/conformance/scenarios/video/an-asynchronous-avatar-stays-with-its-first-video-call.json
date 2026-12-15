@@ -1,0 +1,90 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/an-asynchronous-avatar-stays-with-its-first-video-call",
+  "title": "An asynchronous avatar takes only its first video call's speech and returns its frame only to that call while both participants hear their replies",
+  "rules": [
+    "§12.8.8"
+  ],
+  "requirements": [
+    "RK-12.8.8-004",
+    "RK-12.8.8-006",
+    "RK-12.8.8-007"
+  ],
+  "requires_features": [
+    "video",
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "av.open",
+      "room_id": "r1",
+      "channel_id": "phone",
+      "participants": [
+        "alice",
+        "bob"
+      ],
+      "video": [
+        "alice",
+        "bob"
+      ],
+      "avatar": "async"
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "bob",
+      "text": "Good morning to you"
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "Hello there"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "audio": {
+            "alice": [
+              {
+                "$as": "speech"
+              }
+            ],
+            "bob": [
+              {
+                "$as": "other"
+              }
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "av.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "avatar_audio": {
+            "$as": "speech"
+          },
+          "sent": {
+            "alice": [
+              "BwcH"
+            ],
+            "bob": []
+          }
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
