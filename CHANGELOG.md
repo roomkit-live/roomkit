@@ -13,6 +13,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Removed
 
+- **BREAKING** Use the video API on `backend.video` for combined calls. Use `get_session`, `list_sessions` and `capabilities` there for video lookups. The deprecated shortcuts on `AudioVideoBackend` have been removed (RMK-2673).
+
 - **BREAKING** Removed the no-op `setup_video_vision()` (delete the call), `connect_video()` and `disconnect_video()`. Use `await kit.join(room_id, channel_id, participant_id=participant_id, metadata=metadata)` and `await kit.leave(session)` (RMK-2671).
 
 ### Fixed

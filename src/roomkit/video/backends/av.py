@@ -16,14 +16,12 @@ video ones.
 from __future__ import annotations
 
 import logging
-import warnings
 from abc import abstractmethod
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
 
 from roomkit.video.backends.base import VideoBackend
 from roomkit.video.base import (
-    VideoCapability,
     VideoChunk,
     VideoDisconnectCallback,
     VideoReceivedCallback,
@@ -60,63 +58,6 @@ class AudioVideoBackend(VoiceBackend):
     def video(self) -> VideoBackend:
         """The video of this backend's calls (same session ids)."""
         ...
-
-    # -- Deprecated: the video API moved to ``video`` -------------------------
-
-    def _moved(self, old: str, new: str) -> None:
-        warnings.warn(
-            f"{type(self).__name__}.{old} is deprecated: use .video.{new} instead",
-            DeprecationWarning,
-            stacklevel=3,
-        )
-
-    def on_video_received(self, callback: VideoReceivedCallback) -> None:
-        """Deprecated: use ``backend.video.on_video_received()``."""
-        self._moved("on_video_received()", "on_video_received()")
-        self.video.on_video_received(callback)
-
-    def add_video_tap(self, callback: VideoReceivedCallback) -> None:
-        """Deprecated: use ``backend.video.add_video_tap()``."""
-        self._moved("add_video_tap()", "add_video_tap()")
-        self.video.add_video_tap(callback)
-
-    def get_video_session(self, session_id: str) -> VideoSession | None:
-        """Deprecated: use ``backend.video.get_session()``."""
-        self._moved("get_video_session()", "get_session()")
-        return self.video.get_session(session_id)
-
-    def list_video_sessions(self, room_id: str) -> list[VideoSession]:
-        """Deprecated: use ``backend.video.list_sessions()``."""
-        self._moved("list_video_sessions()", "list_sessions()")
-        return self.video.list_sessions(room_id)
-
-    async def send_video(
-        self, session: VideoSession, video: bytes | AsyncIterator[VideoChunk]
-    ) -> None:
-        """Deprecated: use ``backend.video.send_video()``."""
-        self._moved("send_video()", "send_video()")
-        await self.video.send_video(session, video)
-
-    def send_video_sync(self, session: VideoSession, frame: VideoFrame) -> None:
-        """Deprecated: use ``backend.video.send_video_sync()``."""
-        self._moved("send_video_sync()", "send_video_sync()")
-        self.video.send_video_sync(session, frame)
-
-    def request_keyframe(self, session: VideoSession) -> None:
-        """Deprecated: use ``backend.video.request_keyframe()``."""
-        self._moved("request_keyframe()", "request_keyframe()")
-        self.video.request_keyframe(session)
-
-    def set_video_passthrough(self, session_id: str, enabled: bool = True) -> None:
-        """Deprecated: use ``backend.video.set_video_passthrough()``."""
-        self._moved("set_video_passthrough()", "set_video_passthrough()")
-        self.video.set_video_passthrough(session_id, enabled)
-
-    @property
-    def video_capabilities(self) -> VideoCapability:
-        """Deprecated: use ``backend.video.capabilities``."""
-        self._moved("video_capabilities", "capabilities")
-        return self.video.capabilities
 
 
 class CallVideoBackend(VideoBackend):

@@ -172,20 +172,24 @@ async def test_the_realtime_bridge_lets_a_call_go_on_its_bye(has_video: bool) ->
     await bridge.close()
 
 
-async def test_the_video_api_left_on_the_backend_warns_and_reaches_the_facet() -> None:
+async def test_only_the_video_facet_exposes_the_calls_video_api() -> None:
     backend = _sip_backend()
     await _invite(backend, has_video=True)
     await _until(lambda: backend.video.get_session("session-1") is not None)
-    frames: list[Any] = []
 
-    with pytest.warns(DeprecationWarning, match=r"\.video\.on_video_received\(\)"):
-        backend.on_video_received(lambda _s, frame: frames.append(frame))
-    with pytest.warns(DeprecationWarning, match=r"get_video_session\(\).*\.video\.get_session"):
-        video_session = backend.get_video_session("session-1")
-    with pytest.warns(DeprecationWarning, match=r"\.video\.list_sessions\(\)"):
-        assert backend.list_video_sessions("room-1") == [video_session]
-    with pytest.warns(DeprecationWarning, match=r"\.video\.capabilities"):
-        assert backend.video_capabilities == backend.video.capabilities
+    for name in (
+        "on_video_received",
+        "add_video_tap",
+        "get_video_session",
+        "list_video_sessions",
+        "send_video",
+        "send_video_sync",
+        "request_keyframe",
+        "set_video_passthrough",
+        "video_capabilities",
+    ):
+        assert not hasattr(backend, name), name
 
-    assert video_session is backend.video.get_session("session-1")
-    assert backend.video._received_callback is not None
+    video = backend.video
+    assert video.list_sessions(ROOM) == [video.get_session("session-1")]
+    await backend.close()
