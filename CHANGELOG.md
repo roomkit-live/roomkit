@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
+
 ## [0.123.0] — 2026-12-15
 
 ### Added
@@ -24,8 +28,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - **BREAKING — a standalone video session joins and leaves a room as any other session does** (RMK-2671): the deprecated `kit.connect_video()` and `kit.disconnect_video()` are removed, and so is `setup_video_vision()`, which did nothing. Migration: write `await kit.join(room_id, channel_id, participant_id=participant_id, metadata=metadata)` where you wrote `await kit.connect_video(room_id, participant_id, channel_id, metadata=metadata)`, `await kit.leave(session)` where you wrote `await kit.disconnect_video(session)`, and delete the `setup_video_vision()` call.
 
 ### Fixed
-
-- An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
 
 - An empty camera result clears the session's view even when an earlier vision hook is still running (RMK-2674).
 - A call that reuses an earlier call's ID is kept apart from it (RMK-2673): it cannot send audio or video to the earlier room's recorder, disconnecting the earlier call's video no longer hangs it up, and a late ready report from the earlier call no longer keeps it from announcing its start. A combined call announces its audio start once.
