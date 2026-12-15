@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Leaving a call's video track also releases the separate voice channel after a local hangup (RMK-2690).
 - A video session fires its start hook once, even if the camera reports readiness before and after binding (RMK-2691).
 - An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
 - **A call's video joins a video channel on its combined backend's `video` facet again** (RMK-2678): `VideoChannel("cam", backend=backend.video)` then `await kit.join(room_id, "cam", session=backend.video.get_session(call.id))` raised `ValueError` in 0.123.0, because the channel compared the session's own channel and room, which are its call's, with its own. The binding decides now. `await kit.leave(video)` reaches the video channel holding that session, and, as in 0.122.0, ends the call through the facet.

@@ -394,6 +394,27 @@ async def test_a_retired_video_session_cannot_hang_up_a_new_call_with_the_same_i
     await backend.close()
 
 
+async def test_hangup_preserves_a_replacement_added_during_disconnect(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _CallsWithVideo()
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+    first = await backend.connect("room", "alice", "phone")
+    old = backend.video.get_session(first.id)
+    assert old is not None
+    disconnect = backend.disconnect
+
+    async def replace_call(call: VoiceSession) -> None:
+        await disconnect(call)
+        await backend.connect("room", "bob", "phone")
+
+    monkeypatch.setattr(backend, "disconnect", replace_call)
+    await backend.video.disconnect(old)
+    current = backend.video.get_session(first.id)
+    assert current is not None and current.participant_id == "bob"
+    await backend.close()
+
+
 @pytest.mark.parametrize("combined", [True, False])
 async def test_reusing_a_call_id_never_records_the_next_room(
     monkeypatch: pytest.MonkeyPatch,
@@ -467,7 +488,8 @@ async def test_a_call_video_joins_and_leaves_a_video_channel_on_the_facet() -> N
     kit = RoomKit()
     backend = _CallsWithVideo()
     cam = VideoChannel("cam", backend=backend.video)
-    kit.register_channel(VoiceChannel("phone", backend=backend))
+    phone = VoiceChannel("phone", backend=backend)
+    kit.register_channel(phone)
     kit.register_channel(cam)
     await kit.create_room(room_id="room")
     await kit.attach_channel("room", "phone")
@@ -486,6 +508,10 @@ async def test_a_call_video_joins_and_leaves_a_video_channel_on_the_facet() -> N
         backend.video._deliver(call.id, VideoFrame(data=b"after"))
         assert seen == [b"live"]
         assert cam.resolve_trace_room(call.id) is None
+        assert phone.resolve_trace_room(call.id) is None
+        assert backend.video.get_session(call.id) is None
+        await kit.leave(video)
+        assert sum(c.method == "disconnect" for c in backend.calls) == 1
         # The facet's disconnect ends its call (RFC §12.8.3).
         ended = backend.get_session(call.id)
         assert ended is not None and ended.state is VoiceSessionState.ENDED

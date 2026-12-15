@@ -485,11 +485,12 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             if self._closing or self._video_resources.closed:
                 return
             binding_info = self._session_bindings.get(session.id)
-            if binding_info is None:
+            if binding_info is None or not self._owns_session(session):
+                # A replacement can be live before its predecessor's disconnect arrives.
                 self._session_ready_pending[id(session)] = session
                 return
             # Binding and a transport callback can both observe readiness.
-            if not self._owns_session(session) or session.id in self._started_sessions:
+            if session.id in self._started_sessions:
                 return
             self._started_sessions.add(session.id)
             room_id = binding_info[0]

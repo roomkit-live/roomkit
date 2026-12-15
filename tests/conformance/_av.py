@@ -203,7 +203,8 @@ async def _incoming_video(
     who = spec["participant_id"]
     transport = _CombinedTransport({"video": [who]}, _Settling())
     channel = VideoChannel(camera, backend=transport.video)
-    kit.register_channel(VoiceChannel(phone, backend=transport))
+    voice = VoiceChannel(phone, backend=transport)
+    kit.register_channel(voice)
     kit.register_channel(channel)
     await kit.attach_channel(room, phone)
     await kit.attach_channel(room, camera)
@@ -217,7 +218,12 @@ async def _incoming_video(
     transport.video._deliver(call.id, VideoFrame(data=b"live"))
     await kit.leave(track)
     transport.video._deliver(call.id, VideoFrame(data=b"after"))
-    return {"frames": frames, "call_ended": call.state is VoiceSessionState.ENDED}
+    ended = (
+        call.state is VoiceSessionState.ENDED
+        and transport.video.get_session(call.id) is None
+        and voice.resolve_trace_room(call.id) is None
+    )
+    return {"frames": frames, "call_ended": ended}
 
 
 async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:

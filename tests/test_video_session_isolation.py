@@ -14,7 +14,7 @@ from roomkit.channels.video import VideoChannel
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.session_event import SessionStartedEvent
 from roomkit.video.backends.mock import MockVideoBackend
-from roomkit.video.base import VideoSession
+from roomkit.video.base import VideoSession, VideoSessionState
 from roomkit.video.events import VideoDetectionEvent
 from roomkit.video.pipeline.config import VideoPipelineConfig
 from roomkit.video.pipeline.decoder.base import VideoDecoderProvider
@@ -319,7 +319,8 @@ async def test_replaced_camera_ignores_late_frames_and_disconnect() -> None:
         await channel.close()
 
 
-async def test_replaced_camera_late_ready_keeps_the_new_one_started() -> None:
+@pytest.mark.parametrize("late_disconnect", [False, True])
+async def test_replaced_camera_late_ready_keeps_the_new_one_started(late_disconnect: bool) -> None:
     # The new camera reported its video live before it was joined; a late
     # ready report of the camera it replaced overwrote that report, and the
     # new one's ON_VIDEO_SESSION_STARTED never fired.
@@ -338,9 +339,13 @@ async def test_replaced_camera_late_ready_keeps_the_new_one_started() -> None:
     new = VideoSession(id="same", room_id="r", participant_id="new", channel_id="v")
     try:
         await kit.join("r", "v", session=old)
-        await kit.leave(old)
+        if late_disconnect:
+            old.state = VideoSessionState.ENDED
+        else:
+            await kit.leave(old)
         await backend.simulate_session_ready(new)
-        await backend.simulate_session_ready(old)
+        if not late_disconnect:
+            await backend.simulate_session_ready(old)
         await backend.simulate_client_disconnected(old)
         await kit.join("r", "v", session=new)
         await settled(channel)

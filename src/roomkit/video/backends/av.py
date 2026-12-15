@@ -33,6 +33,7 @@ from roomkit.voice.backends.base import VoiceBackend
 
 if TYPE_CHECKING:
     from roomkit.video.video_frame import VideoFrame
+    from roomkit.voice.base import VoiceSession
 
 logger = logging.getLogger("roomkit.video.av")
 
@@ -136,13 +137,20 @@ class CallVideoBackend(VideoBackend):
 
     # -- VideoBackend ----------------------------------------------------------
 
+    def _call_for_video(self, session: VideoSession) -> VoiceSession | None:
+        if self.get_session(session.id) is not session:
+            return None
+        return self._owner.get_session(session.id)
+
     async def disconnect(self, session: VideoSession) -> None:
         """End the call this video belongs to."""
-        if self.get_session(session.id) is not session:
-            return
-        call = self._owner.get_session(session.id)
+        call = self._call_for_video(session)
         if call is not None:
             await self._owner.disconnect(call)
+            # Local hangup need not produce a remote disconnect callback.
+            # The owner may have reused the id while disconnect was pending.
+            if self.get_session(session.id) is session:
+                self._ended(session.id)
 
     def get_session(self, session_id: str) -> VideoSession | None:
         return self._sessions.get(session_id)

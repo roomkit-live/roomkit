@@ -18,7 +18,7 @@ from roomkit.core.exceptions import (
     VoiceNotConfiguredError,
 )
 from roomkit.core.mixins.helpers import HelpersMixin
-from roomkit.video.backends.av import AudioVideoBackend
+from roomkit.video.backends.av import AudioVideoBackend, CallVideoBackend
 from roomkit.video.base import VideoSession
 
 if TYPE_CHECKING:
@@ -335,20 +335,19 @@ class VoiceOpsMixin(HelpersMixin):
         Args:
             session: The session to leave.
         """
-        channel = self._channel_holding(session)
+        if isinstance(session, VideoSession):
+            await self._leave_video(session)
+            return
 
+        channel = self._channels.get(session.channel_id)
         if isinstance(channel, VoiceChannel):
-            await self._leave_voice(session, channel)  # ty: ignore[invalid-argument-type]
+            await self._leave_voice(session, channel)
             return
 
         from roomkit.channels.realtime_voice import RealtimeVoiceChannel
 
         if isinstance(channel, RealtimeVoiceChannel):
-            await channel.end_session(session)  # ty: ignore[invalid-argument-type]
-            return
-
-        if isinstance(channel, VideoChannel):
-            await self._leave_video(session, channel)
+            await channel.end_session(session)
             return
 
         channel_type = type(channel).__name__ if channel is not None else "None"
@@ -358,17 +357,6 @@ class VoiceOpsMixin(HelpersMixin):
             channel_type,
             session.id,
         )
-
-    def _channel_holding(self, session: VoiceSession | VideoSession) -> Channel | None:
-        """The channel *session* leaves through: the video channel holding this
-        very session, else the channel its ``channel_id`` names. A call's
-        video, served by a combined backend's ``video`` facet, carries its
-        call's channel id while a video channel holds it (RFC §12.8.3)."""
-        if isinstance(session, VideoSession):
-            for channel in self._channels.values():
-                if isinstance(channel, VideoChannel) and channel._owns_session(session):
-                    return channel
-        return self._channels.get(session.channel_id)
 
     async def _leave_voice(self, session: VoiceSession, channel: VoiceChannel) -> None:
         """Leave a voice session (internal)."""
@@ -396,9 +384,22 @@ class VoiceOpsMixin(HelpersMixin):
             data=session_ended_data(session, session.channel_id),
         )
 
-    async def _leave_video(self, session: Any, channel: Any) -> None:
-        """Leave a video session (internal)."""
+    async def _leave_video(self, session: VideoSession) -> None:
+        """Release a call's audio binding after its video facet hangs up."""
+        # A call track names its voice channel. Only the channel holding the
+        # exact video session may release it, even after id reuse (§12.8.3).
+        for channel in self._channels.values():
+            if isinstance(channel, VideoChannel) and channel._owns_session(session):
+                break
+        else:
+            return
+        backend = channel.backend
+        call = backend._call_for_video(session) if isinstance(backend, CallVideoBackend) else None
         await channel.disconnect_session(session, session.room_id)
+        if call is not None:
+            voice = self._channels.get(call.channel_id)
+            if isinstance(voice, VoiceChannel) and voice._bound_calls.get(call.id) is call:
+                voice.unbind_session(call)
 
     # ------------------------------------------------------------------
     # Deprecated methods — delegate to join/leave
