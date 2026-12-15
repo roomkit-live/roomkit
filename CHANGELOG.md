@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A new call that reuses a session ID cannot send audio or video to the previous room's recorder. Combined calls announce their audio start once (RMK-2673).
 - Disconnecting the video of a previous call no longer hangs up a new call with the same ID (RMK-2673).
 - Standalone video backends must pass the original session to callbacks. A late frame or disconnect cannot affect a new camera with the same identifier (RMK-2671).
 - Discard pending video analysis after resetting a pipeline, even when the next session reuses the same ID (RMK-2671).

@@ -287,8 +287,7 @@ class VoiceOpsMixin(HelpersMixin):
             return
         if channel._recording is not None and not channel._recording.video:
             return
-        if backend.video.get_session(session.id) is not None:
-            self._wire_backend_video_recording(room_id, channel_id, session, backend.video)
+        self._wire_backend_video_recording(room_id, channel_id, session, backend.video, channel)
 
     async def _join_video(
         self,
@@ -365,16 +364,8 @@ class VoiceOpsMixin(HelpersMixin):
 
     async def _leave_voice(self, session: VoiceSession, channel: VoiceChannel) -> None:
         """Leave a voice session (internal)."""
-        # End its recording tracks, recorded or not: a recording that starts
-        # later must not be told a track of a session that left.
-        audio_track = self._make_audio_track(
-            session.id, session.channel_id, session.participant_id
-        )
-        self._room_recorder_mgr.on_track_removed(session.room_id, audio_track)
-        video_track = self._make_video_track(
-            session.id, session.channel_id, session.participant_id
-        )
-        self._room_recorder_mgr.on_track_removed(session.room_id, video_track)
+        if channel._bound_calls.get(session.id, session) is not session:
+            return
 
         # The session's own transport (one added with add_backend() serves
         # its sessions), resolved before unbinding forgets it.

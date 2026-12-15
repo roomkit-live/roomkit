@@ -156,6 +156,9 @@ class CallVideoBackend(VideoBackend):
     def add_video_tap(self, callback: VideoReceivedCallback) -> None:
         self._taps.append(callback)
 
+    def _remove_video_tap(self, callback: VideoReceivedCallback) -> None:
+        self._taps.remove(callback)
+
     def on_session_ready(self, callback: VideoSessionReadyCallback) -> None:
         """Called with the video session when a call's video path is live."""
         self._ready_callbacks.append(callback)

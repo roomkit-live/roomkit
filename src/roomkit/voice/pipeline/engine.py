@@ -350,6 +350,9 @@ class AudioPipeline:
         """
         self._processed_frame_callbacks.append(callback)
 
+    def _remove_processed_frame(self, callback: ProcessedFrameCallback) -> None:
+        self._processed_frame_callbacks.remove(callback)
+
     def on_vad_event(self, callback: VADEventCallback) -> None:
         """Register callback for all VAD events."""
         self._vad_event_callbacks.append(callback)

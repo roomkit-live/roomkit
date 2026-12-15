@@ -333,6 +333,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     def unbind_session(self, session: VoiceSession) -> None:
         """Clean up video state before unbinding the voice session."""
+        if self._bound_calls.get(session.id, session) is not session:
+            return
         self._stop_avatar_idle_loop(session.id)
         self._avatar_frame_counts.pop(session.id, None)
         # Signal avatar worker to stop
@@ -376,6 +378,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         self._last_vision_results.clear()
         self._last_vision_ts.clear()
         self._room_vision.clear()
+        for sid in list(self._room_captures):
+            self._release_room_capture(sid)
         self._video_media_taps.clear()
         self._session_ready_pending_video.clear()
         self._video_reported.clear()

@@ -384,6 +384,64 @@ async def test_a_retired_video_session_cannot_hang_up_a_new_call_with_the_same_i
     await backend.close()
 
 
+@pytest.mark.parametrize("combined", [True, False])
+async def test_reusing_a_call_id_never_records_the_next_room(
+    monkeypatch: pytest.MonkeyPatch,
+    combined: bool,
+) -> None:
+    from roomkit import VoiceChannel
+    from roomkit.voice.audio_frame import AudioFrame
+
+    kit = RoomKit()
+    backend = _CallsWithVideo()
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+    channel_type = AudioVideoChannel if combined else VoiceChannel
+    channel = channel_type("phone", backend=backend, pipeline=AudioPipelineConfig())
+    kit.register_channel(channel)
+    first, second = MockMediaRecorder(), MockMediaRecorder()
+    for room, recorder in (("room-a", first), ("room-b", second)):
+        binding = RoomRecorderBinding(recorder=recorder, config=MediaRecordingConfig())
+        await kit.create_room(room_id=room, recorders=[binding])
+        await kit.attach_channel(room, "phone")
+
+    alice = await kit.join("room-a", "phone", participant_id="alice")
+    backend.video._ended(alice.id)
+    await kit.leave(alice)
+    bob = await kit.join("room-b", "phone", participant_id="bob")
+    assert bob.id == alice.id
+    await backend.simulate_client_disconnected(alice)
+    await kit.leave(alice)
+    assert backend.get_session(bob.id) is bob
+    backend.video._deliver(bob.id, _make_video_frame())
+    await backend.simulate_audio_received(bob, AudioFrame(data=b"\x01\x00" * 160))
+    await settled(channel)
+    assert {chunk.track_id for chunk in second.chunks} == {f"audio:{bob.id}", f"video:{bob.id}"}
+    assert first.chunks == []
+    await backend.simulate_client_disconnected(bob)
+    assert first.tracks == [] and second.tracks == []
+    await kit.close()
+
+
+async def test_repeated_ready_reports_the_call_once() -> None:
+    kit = RoomKit()
+    backend = _CallsWithVideo()
+    channel = AudioVideoChannel("phone", backend=backend)
+    kit.register_channel(channel)
+    await kit.create_room(room_id="room")
+    await kit.attach_channel("room", "phone")
+    started: list[VoiceSession] = []
+
+    @kit.hook(HookTrigger.ON_SESSION_STARTED, execution=HookExecution.ASYNC)
+    async def record(event: Any, ctx: Any) -> None:
+        started.append(event.session)
+
+    call = await kit.join("room", "phone", participant_id="alice")
+    await backend.simulate_session_ready(call)
+    await settled(channel)
+    assert started == [call]
+    await kit.close()
+
+
 class _NalEncoder(VideoEncoderProvider):
     """An encoder that encodes every frame as the same NAL units."""
 

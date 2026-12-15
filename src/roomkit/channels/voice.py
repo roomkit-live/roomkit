@@ -8,9 +8,11 @@ import threading
 import time
 from collections import OrderedDict
 from collections.abc import Callable, Coroutine
+from contextlib import ExitStack
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from roomkit import _clock
 from roomkit.channels._room_hooks import RoomHooks
@@ -517,7 +519,10 @@ class VoiceChannel(
         self._frame_counts: dict[str, tuple[float, int]] = {}
         # Dual-signal session ready: tracks sessions where the backend
         # has signalled ready but bind_session() hasn't run yet.
-        self._session_ready_pending: set[str] = set()
+        self._session_ready_pending: WeakValueDictionary[str, VoiceSession] = WeakValueDictionary()
+        self._bound_calls: dict[str, VoiceSession] = {}
+        self._session_started: set[str] = set()
+        self._room_captures: dict[str, ExitStack] = {}
         # Sessions whose voice_session_started or voice_session_ended the kit's
         # join() or leave() announces itself, where it awaits them (RFC §8.2):
         # the bind or the unbind under way then emits neither.
@@ -656,20 +661,29 @@ class VoiceChannel(
 
         If ``bind_session()`` has already been called (session is in
         ``_session_bindings``), fire the hook immediately.  Otherwise
-        record the session ID in ``_session_ready_pending`` so
+        record the session in ``_session_ready_pending`` so
         ``bind_session()`` can fire the hook when it runs.
         """
         with self._state_lock:
             binding_info = self._session_bindings.get(session.id)
             if binding_info is None:
-                self._session_ready_pending.add(session.id)
-        if binding_info is not None:
-            room_id, _ = binding_info
-            self._schedule(
-                self._fire_session_started_hook(session, room_id),
-                name=f"session_started:{session.id}",
-                kit_work=True,
-            )
+                self._session_ready_pending[session.id] = session
+                return
+            if self._bound_calls.get(session.id) is not session:
+                return
+            # A combined call announces the audio and video paths once each (§12.8.3).
+            if (
+                self.channel_type == ChannelType.AUDIO_VIDEO
+                and session.id in self._session_started
+            ):
+                return
+            self._session_started.add(session.id)
+        room_id, _ = binding_info
+        self._schedule(
+            self._fire_session_started_hook(session, room_id),
+            name=f"session_started:{session.id}",
+            kit_work=True,
+        )
 
     # -------------------------------------------------------------------------
     # Pipeline event handlers (wiring layer)
@@ -1414,8 +1428,10 @@ class VoiceChannel(
             # Dual-signal: atomically check and clear pending ready flag
             # under the same lock that writes _session_bindings, so
             # _on_session_ready cannot interleave between the two.
-            was_ready_pending = session.id in self._session_ready_pending
-            self._session_ready_pending.discard(session.id)
+            self._bound_calls[session.id] = session
+            was_ready_pending = self._session_ready_pending.pop(session.id, None) is session
+            if was_ready_pending:
+                self._session_started.add(session.id)
             # The lock decides the opening language before the first stream
             # (continuous mode opens it right below).
             if self._stt_language_lock is not None:
@@ -1529,6 +1545,18 @@ class VoiceChannel(
                 if rid == room_id:
                     self._session_bindings[sid] = (rid, binding)
 
+    def _room_capture(self, session: VoiceSession) -> ExitStack:
+        """Keep the tap and its track scoped to the lifetime of a call."""
+        return self._room_captures.setdefault(session.id, ExitStack())
+
+    def _release_room_capture(self, session_id: str) -> None:
+        capture = self._room_captures.pop(session_id, None)
+        if capture is not None:
+            try:
+                capture.close()
+            except Exception:
+                logger.exception("Closing the room recording tracks failed")
+
     def add_media_tap(self, callback: Callable[[VoiceSession, AudioFrame], None]) -> None:
         """Register a tap on processed inbound audio frames (for room recording).
 
@@ -1603,6 +1631,8 @@ class VoiceChannel(
     def unbind_session(self, session: VoiceSession) -> None:
         """Remove session binding."""
         with self._state_lock:
+            if self._bound_calls.get(session.id, session) is not session:
+                return
             batch = self._batch_audio_buffers.get(session.id)
             if batch is not None and batch.session is not session:
                 return
@@ -1615,11 +1645,14 @@ class VoiceChannel(
         # Cancel any active streaming STT
         self._cancel_stt_stream(session.id)
         with self._state_lock:
-            self._session_ready_pending.discard(session.id)
+            self._session_ready_pending.pop(session.id, None)
+            self._session_started.discard(session.id)
+            self._bound_calls.pop(session.id, None)
             self._forget_speech_state(session.id)
             self._passage_sessions.pop(session.id, None)
             binding_info = self._session_bindings.pop(session.id, None)
             self._session_backends.pop(session.id, None)
+        self._release_room_capture(session.id)
         if binding_info is None:
             return  # Already unbound — prevent double pipeline/telemetry calls
         self._leave_bridge(session, binding_info[0])
@@ -2876,4 +2909,8 @@ class VoiceChannel(
             self._batch_audio_buffers.clear()
         self._frame_counts.clear()
         self._session_ready_pending.clear()
+        self._session_started.clear()
+        self._bound_calls.clear()
+        for sid in list(self._room_captures):
+            self._release_room_capture(sid)
         self._delivered_tts_events.clear()
