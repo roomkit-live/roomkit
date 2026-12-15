@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from collections.abc import Callable
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -608,3 +609,93 @@ class TestAVVideoBridgeCapacity:
 
         await kit.join("r1", "av", participant_id="dave")
         await kit.close()
+
+
+class _CallbackAvatar(MockAvatarProvider):
+    def __init__(self) -> None:
+        super().__init__(idle_color=None)
+        self.ready = threading.Event()
+        self.fed: list[bytes] = []
+
+    @property
+    def is_async(self) -> bool:
+        return True
+
+    def on_video(self, callback: Callable[[VideoFrame], Any]) -> None:
+        self.show = callback
+
+    def feed_audio(self, pcm_data: bytes, sample_rate: int = 16000) -> list[VideoFrame]:
+        self.fed.append(pcm_data)
+        self.ready.set()
+        return []
+
+
+async def test_async_avatar_remains_with_one_call_across_rooms_and_hangup() -> None:
+    kit = RoomKit()
+    avatar = _CallbackAvatar()
+    await avatar.start(b"", width=1, height=1)
+    backend = _CallsWithVideo()
+    channel = AudioVideoChannel(
+        "av",
+        backend=backend,
+        tts=MockTTSProvider(),
+        avatar=avatar,
+        avatar_encoder=_NalEncoder([b"A"]),
+    )
+    kit.register_channel(channel)
+    try:
+        for room in ("first", "other"):
+            await kit.create_room(room_id=room)
+            await kit.attach_channel(room, "av")
+        first = await kit.join("first", "av", participant_id="alice")
+        second = await kit.join("other", "av", participant_id="bob")
+        await channel.say(first, "Hello")
+        assert await asyncio.to_thread(avatar.ready.wait, 1.0)
+        await channel.say(second, "Other room")
+        frame = VideoFrame(data=b"RGB", width=1, height=1, codec="raw_rgb24")
+        await asyncio.to_thread(avatar.show, frame)
+        assert await asyncio.to_thread(backend.video.first_sent.wait, 1.0)
+        assert [sid for sid, _ in backend.video.sent] == [first.id]
+        await kit.leave(first)
+        third = await kit.join("first", "av", participant_id="carol")
+        await channel.say(third, "New call")
+        await asyncio.to_thread(avatar.show, frame)
+        assert [sid for sid, _ in backend.video.sent] == [first.id]
+        assert [sid for sid, _ in backend.sent_audio] == [first.id, second.id, third.id]
+        assert avatar.fed == [backend.sent_audio[0][1]]
+    finally:
+        await kit.close()
+
+
+async def test_async_avatar_cannot_be_rebound_by_a_second_channel() -> None:
+    avatar = _CallbackAvatar()
+    await avatar.start(b"", width=1, height=1)
+    async with RoomKit() as kit:
+        one = _CallsWithVideo(without_video=frozenset({"audio"}))
+        two = _CallsWithVideo()
+        first, second = [
+            AudioVideoChannel(
+                name,
+                backend=backend,
+                tts=MockTTSProvider(),
+                avatar=avatar,
+                avatar_encoder=_NalEncoder([b"A"]),
+            )
+            for name, backend in (("one", one), ("two", two))
+        ]
+        await kit.create_room(room_id="room")
+        for channel in (first, second):
+            kit.register_channel(channel)
+            await kit.attach_channel("room", channel.channel_id)
+        await kit.join("room", "one", participant_id="audio")
+        owner = await kit.join("room", "one", participant_id="alice")
+        other = await kit.join("room", "two", participant_id="bob")
+        await second.say(other, "Other channel")
+        await first.say(owner, "Hello")
+        assert await asyncio.to_thread(avatar.ready.wait, 1.0)
+        avatar.show(VideoFrame(data=b"RGB", width=1, height=1, codec="raw_rgb24"))
+        assert await asyncio.to_thread(one.video.first_sent.wait, 1.0)
+        assert [sid for sid, _ in one.video.sent] == [owner.id]
+        assert not two.video.sent
+        assert avatar.fed == [one.sent_audio[0][1]]
+        assert two.sent_audio[0][0] == other.id

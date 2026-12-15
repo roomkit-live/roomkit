@@ -166,10 +166,27 @@ class _Encoder(VideoEncoderProvider):
         return []
 
 
+class _AsyncAvatar(_Avatar):
+    """An avatar whose frames reach the channel through its callback only."""
+
+    @property
+    def is_async(self) -> bool:
+        return True
+
+    def on_video(self, callback: Callable[[VideoFrame], Any]) -> None:
+        self._deliver = callback
+
+    def feed_audio(self, pcm_data: bytes, sample_rate: int = 16000) -> list[VideoFrame]:
+        for frame in super().feed_audio(pcm_data, sample_rate):
+            self._deliver(frame)
+        return []
+
+
 @dataclass
 class AVFixture(VoiceFixture):
     transport: _CombinedTransport | None = None
     avatar: _Avatar | None = None
+    avatar_session: str | None = None
     settling: _Settling | None = None
 
 
@@ -184,7 +201,7 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
     transport = _CombinedTransport(spec, settling)
     avatar = None
     if spec.get("avatar", False):
-        avatar = _Avatar(settling)
+        avatar = _AsyncAvatar(settling) if spec["avatar"] == "async" else _Avatar(settling)
         await avatar.start(b"", width=1, height=1)
     tts = None if spec.get("tts", {}) is None else scripted_tts(spec.get("tts", {}), harness.gates)
     channel = AudioVideoChannel(
@@ -213,6 +230,8 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
     for participant in spec["participants"]:
         session = await kit.join(spec["room_id"], channel.channel_id, participant_id=participant)
         assert isinstance(session, VoiceSession)
+        if fixture.avatar_session is None and transport.video.get_session(session.id) is not None:
+            fixture.avatar_session = session.id
         fixture.sessions[participant] = session
         fixture.joined[participant] = [session]
 
@@ -254,7 +273,11 @@ async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict
     transport, avatar, settling = fixture.transport, fixture.avatar, fixture.settling
     assert transport is not None and settling is not None
     if avatar is not None:
-        spoken = sum(len(audio) for _, audio in transport.sent_audio)
+        spoken = sum(
+            len(audio)
+            for sid, audio in transport.sent_audio
+            if not avatar.is_async or sid == fixture.avatar_session
+        )
         await settling.until(lambda: len(avatar.fed) >= spoken)
         await settling.until(lambda: len(transport.video.sent) >= avatar.made)
     owners = {session.id: name for name, session in fixture.sessions.items()}

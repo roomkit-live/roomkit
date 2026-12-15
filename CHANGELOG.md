@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
+
 - An empty camera result clears the session's view even when an earlier vision hook is still running (RMK-2674).
 - A call that reuses an earlier call's ID is kept apart from it (RMK-2673): it cannot send audio or video to the earlier room's recorder, disconnecting the earlier call's video no longer hangs it up, and a late ready report from the earlier call no longer keeps it from announcing its start. A combined call announces its audio start once.
 - A standalone camera that reuses an earlier camera's ID is kept apart from it (RMK-2671): a late frame, callback or disconnect of the earlier camera cannot reach the new one, its room or its recording, even through a hook or filter that rebinds a camera while it is released. Standalone video backends must pass the session they opened to their callbacks. A pending video analysis is discarded when its pipeline resets.

@@ -113,9 +113,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             [self._feed_avatar_audio] if avatar is not None else []
         )
 
-        # For async avatar providers (cloud), wire on_video callback
-        if avatar is not None and avatar.is_async:
-            avatar.on_video(self._on_async_avatar_frame)
+        self._avatar_owner = object()
+        self._avatar_call: VoiceSession | None = None
 
         # Idle frame loop: sends avatar idle frames when TTS is not playing
         self._avatar_idle_tasks: dict[str, asyncio.Task[None]] = {}
@@ -256,8 +255,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             # decoder handles its own recovery via RTCP.
             self._video_backend.set_video_passthrough(session.id, True)
 
-        # Start avatar idle frame loop (shows reference image when not speaking)
-        self._start_avatar_idle_loop(session)
+        self._bind_avatar(session)
 
         with self._state_lock:
             was_ready_pending = session.id in self._session_ready_pending_video
@@ -336,6 +334,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         """Clean up video state before unbinding the voice session."""
         if self._bound_calls.get(session.id, session) is not session:
             return
+        if self._avatar_call is session:
+            self._avatar_call = None
         self._stop_avatar_idle_loop(session.id)
         self._avatar_frame_counts.pop(session.id, None)
         # Signal avatar worker to stop
@@ -369,7 +369,12 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         pool = getattr(self, "_avatar_pool", None)
         if pool is not None:
             pool.shutdown(wait=False)
-        if self._avatar:
+        self._avatar_call = None
+        if self._avatar and (
+            not self._avatar.is_async
+            or self._avatar._call_owner is self._avatar_owner
+            or self._avatar._claim_call(self._avatar_owner)
+        ):
             await self._avatar.close()
         # Cancelled and awaited, but the one running this close (a handler of
         # a session's end that closes the kit), which would wait for itself.
@@ -390,6 +395,22 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         await super().close()
 
     # -- Avatar idle frame loop ------------------------------------------------
+
+    def _bind_avatar(self, session: VoiceSession) -> None:
+        avatar = self._avatar
+        if avatar is None or self._avatar_encoder is None:
+            return
+        if avatar.is_async:
+            if not avatar._claim_call(self._avatar_owner):
+                return
+            self._avatar_call = session
+            try:
+                avatar.on_video(self._on_async_avatar_frame)
+            except Exception:
+                self._avatar_call = None
+                logger.exception("Could not register avatar video callback")
+                return
+        self._start_avatar_idle_loop(session)
 
     def _start_avatar_idle_loop(self, session: VoiceSession) -> None:
         """Start sending idle frames for a session (reference image visible)."""
@@ -455,6 +476,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             return
         self._note_event_loop()
 
+        if self._avatar.is_async and self._avatar_call is not session:
+            return
         q = self._avatar_queues.get(session.id)
         if q is None:
             q = _queue_mod.Queue()
@@ -473,7 +496,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
         For sync providers: feed_audio() returns frames, encode + send.
         For async providers: feed_audio() sends to cloud, returns [].
-        Video arrives via on_video callback (wired in __init__).
+        Video arrives through the callback registered on the first video call.
 
         Exits after 2 seconds of queue inactivity so the idle loop
         can resume.  A new worker is spawned on the next TTS response.
@@ -502,7 +525,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
                     total_frames += 1
             except Exception:
                 logger.warning("Avatar worker error", exc_info=True)
-        self._avatar_queues.pop(session.id, None)
+        if self._avatar_queues.get(session.id) is q:
+            self._avatar_queues.pop(session.id, None)
         logger.info(
             "Avatar worker stopped: session=%s, total_frames=%d",
             session.id[:8],
@@ -510,21 +534,10 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         )
 
     def _on_async_avatar_frame(self, frame: VideoFrame) -> None:
-        """Handle a video frame from an async avatar provider (cloud).
-
-        Encode and send to all active sessions.
-        """
-        for session_id in list(self._avatar_queues):
-            binding_info = self._session_bindings.get(session_id)
-            if binding_info is None:
-                continue
-            session = self._get_voice_session(session_id)
-            if session is not None:
-                self._send_avatar_frame_sync(session, frame)
-
-    def _get_voice_session(self, session_id: str) -> VoiceSession | None:
-        """Look up a VoiceSession by ID from the backend."""
-        return getattr(self._backend, "get_session", lambda _: None)(session_id)
+        """Route an untagged callback only to the original call."""
+        session = self._avatar_call
+        if session is not None and session.id in self._avatar_queues:
+            self._send_avatar_frame_sync(session, frame)
 
     def _ensure_avatar_pool(self) -> concurrent.futures.ThreadPoolExecutor:
         """Return or create the avatar thread pool."""
@@ -545,6 +558,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         §12.8.8); a call without video shows no avatar. Thread-safe: the send
         itself runs on the event loop, where the video bridge sends too."""
         video_session = self._get_video_session(session.id)
+        if self._bound_calls.get(session.id) is not session:
+            return
         loop = self._event_loop
         if video_session is None or loop is None or not loop.is_running():
             return
@@ -567,7 +582,10 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     def _send_to_call_video(self, video_session: VideoSession, frame: VideoFrame) -> None:
         """Send an encoded avatar frame through the call's video (on the loop)."""
-        if self._video_backend is None:
+        if (
+            self._video_backend is None
+            or self._get_video_session(video_session.id) is not video_session
+        ):
             return
         try:
             self._video_backend.send_video_sync(video_session, frame)

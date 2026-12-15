@@ -23,6 +23,7 @@ Pipeline integration::
 
 from __future__ import annotations
 
+import threading
 from abc import ABC, abstractmethod
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
@@ -42,6 +43,18 @@ class AvatarProvider(ABC):
         5. ``flush()`` → remaining frames after speech ends
         6. ``stop()`` — release resources / disconnect
     """
+
+    # Asynchronous frames carry no call id. Never recycle the owner, even
+    # after hangup: a callback from the previous call may still arrive.
+    _claim_lock = threading.Lock()
+    _call_owner: object | None = None
+
+    def _claim_call(self, owner: object) -> bool:
+        with self._claim_lock:
+            if self._call_owner is not None:
+                return False
+            self._call_owner = owner
+            return True
 
     @property
     @abstractmethod
