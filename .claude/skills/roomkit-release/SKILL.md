@@ -1,6 +1,6 @@
 ---
 name: roomkit-release
-description: Cut a roomkit release end to end — pre-flight state, version choice, full CHANGELOG review and promote, docs/derived artifacts, local gates, CI green on HEAD, `make release VERSION=x.y.z`, then verify tag + GitHub Release + SBOM + PyPI + next dev cycle all landed. Every decision is parked in Luge's HITL inbox, never asked in the terminal. Use for /roomkit-release, "release roomkit", "cut a release", "publish x.y.z".
+description: Cut a roomkit release end to end — pre-flight state, version choice, full CHANGELOG review and promote, docs/derived artifacts, local gates, CI green on HEAD, a pre-go code review of the range, `make release VERSION=x.y.z`, then verify tag + GitHub Release + SBOM + PyPI + next dev cycle all landed. Every decision is parked in Luge's HITL inbox, never asked in the terminal. Use for /roomkit-release, "release roomkit", "cut a release", "publish x.y.z".
 ---
 
 # Release roomkit
@@ -34,9 +34,11 @@ sanity-check, not an order — step 2 still runs.
   same `make release VERSION=…`. See *Resume states* at the end.
 - **Three decisions are the human's, and every one of them is asked through
   Luge's HITL inbox** — the version number (step 2), promoting the CHANGELOG
-  (step 3), and launching `make release` (step 7, the tail of which is
-  irreversible). Never `AskUserQuestion`, never a terminal prompt: the protocol
-  is *Asking through Luge* below. Everything else is autonomous.
+  (step 3), and launching `make release` (step 8, the tail of which is
+  irreversible) — plus a fourth when the pre-go review confirms a defect
+  (step 7: fix it before the tag, or ship and card it). Never
+  `AskUserQuestion`, never a terminal prompt: the protocol is *Asking through
+  Luge* below. Everything else is autonomous.
 - **The working tree must be empty in `git status --porcelain`, untracked files
   included** — the script only tolerates a dirty `src/roomkit/_version.py`. This
   skill's own file is tracked (`.claude/skills/` is the one exception to the
@@ -51,19 +53,20 @@ sanity-check, not an order — step 2 still runs.
 The run must show where it stands at every moment.
 
 1. Load the task tools once: `ToolSearch("select:TaskCreate,TaskUpdate,TaskList")`.
-2. Create the nine tasks below **before step 1**, in order:
+2. Create the ten tasks below **before step 1**, in order:
    `1. State of play` · `2. Version number` · `3. CHANGELOG review` ·
    `4. Docs and derived artifacts` · `5. Local gates` · `6. Push + CI green` ·
-   `7. make release` · `8. Post-release verification` · `9. Follow-ups`
+   `7. Pre-go review` · `8. make release` · `9. Post-release verification` ·
+   `10. Follow-ups`
 3. Exactly one task `in_progress` at a time; mark it `completed` before starting
    the next.
 4. Close every step with one line in the transcript, in this shape:
 
    ```
-   ✅ Step 3/9 — CHANGELOG: 11 commits since v0.41.4, 9 covered, 2 chore skipped. Promoted to [0.42.0] — 2026-08-06.
-   ⚠️  Step 4/9 — Docs: llms-full.txt regenerated (docs/c7 had drifted), to commit.
-   ⛔ Step 6/9 — CI: run 1234 red on test_voice_pipeline. Release stopped.
-   ⏸ Step 7/9 — Go: HITL 3f2a… unanswered after 5h. Parked — prep pushed, CI green, nothing released.
+   ✅ Step 3/10 — CHANGELOG: 11 commits since v0.41.4, 9 covered, 2 chore skipped. Promoted to [0.42.0] — 2026-08-06.
+   ⚠️  Step 4/10 — Docs: llms-full.txt regenerated (docs/c7 had drifted), to commit.
+   ⛔ Step 6/10 — CI: run 1234 red on test_voice_pipeline. Release stopped.
+   ⏸ Step 8/10 — Go: HITL 3f2a… unanswered after 5h. Parked — prep pushed, CI green, nothing released.
    ```
 
    A skipped step gets a line too, saying why it was skipped; a step parked on
@@ -84,7 +87,7 @@ luge-cli --profile prod auth show       # the inbox lives on prod, like the team
 ```
 
 **Three asks, two kinds.** The version (step 2) is a `choice` — the candidates
-enumerate, the human taps. The CHANGELOG promote (step 3) and the go (step 7)
+enumerate, the human taps. The CHANGELOG promote (step 3) and the go (step 8)
 are `approval`s — approve, or reject with a comment. **An approval body carries
 no question mark and offers no alternative**: `approve`/`reject` cannot answer
 "OK, or would you rather…", and the only way out is a rejection that reads as a
@@ -309,10 +312,10 @@ State in the step's closing line which lane ran.
 
 The fast lane is sound because what it drops runs twice more anyway: CI covers the
 suite and both `pip-audit` passes on the prep commit at step 6, and `release.sh`
-re-runs `ty` + `pytest` at step 7. It keeps the two things those cover too late —
+re-runs `ty` + `pytest` at step 8. It keeps the two things those cover too late —
 lint/format, which would fail CI at step 6 and cost a full cycle, and
 `check-models`, which no test can replace (a catalog a release behind is still
-self-consistent) and which aborts `make release` at step 7. `check-models` exit 1
+self-consistent) and which aborts `make release` at step 8. `check-models` exit 1
 = stale catalogs, fix `providers/*/models.py`; exit 2 = mirror unreachable, warning
 only.
 
@@ -340,12 +343,52 @@ gh run watch <id> --exit-status                          # blocks until it settl
 Red CI stops the release. Only the `CI` workflow counts — the guard filters on
 `--workflow CI`, so a failing *Dependabot Updates* run on main is not a blocker.
 
-## 7. `make release VERSION=X.Y.Z`
+## 7. Pre-go review
+
+CI, the gates and `release.sh`'s own pytest only catch what a test already
+covers. A review of the code the release ships catches the rest: at 0.120.0 and
+0.121.0 it found 6 and 9 real defects before the tag. 0.123.0 shipped without it,
+and the review had to run after the publish. Run it on every release whose range
+touches `src/`; a range with no `src/` change skips it, with a line saying so.
+
+**When:** start it as soon as the prep commit is pushed. It runs while CI runs
+on that commit (step 6), and the go (step 8) waits for both.
+
+**How:** three lanes, split by the areas the range touches (for example video ·
+realtime and voice · MCP), each one an agent in its own git worktree (`isolation:
+worktree`). Give each lane the commits of its area (`git log --oneline
+vPREV..HEAD -- <paths>`), the files, the CHANGELOG entries that state their
+contracts, and these rules:
+
+- create the worktree's venv with `uv sync --extra dev --python 3.13`, run
+  targeted tests only, never a full suite, and delete the venv at the end;
+- no commit, no push, never touch the shared checkout;
+- every finding is **CONFIRMED by a probe test that fails on HEAD**, or reported
+  PLAUSIBLE; each says whether the defect is a regression (absent at `vPREV`)
+  or pre-existing, and whether it is *should-fix* or a *nit*.
+
+**Then:** read each report and check every confirmed finding yourself (run the
+probe, read the code) before you trust it.
+
+- **Confirmed should-fix:** park a `choice` ask listing each one (statement,
+  failure scenario, regression or pre-existing): fix before the tag, or ship and
+  card it. To fix, each finding gets its own commit with the probe as its test,
+  red without the fix. A light review checks each fix against its finding. Then
+  re-run step 5 (full lane: the prep now touches `src/`), push, and wait for CI
+  on the new HEAD (step 6). Add each fix's CHANGELOG entry under the promoted
+  section.
+- **Nits, PLAUSIBLE findings and pre-existing defects not fixed now:** one RMK
+  card each (or a comment on the card that already owns it), before the go.
+- **Nothing confirmed:** close the step with the areas checked.
+
+The go body (step 8) names the review's outcome.
+
+## 8. `make release VERSION=X.Y.Z`
 
 The go is an `approval` ask — everything from the PyPI upload on is
 irreversible. The body states the version, HEAD's sha and the CI run that is
-green on it, the lane that ran at step 5, the CHANGELOG section the script will
-lift, and that approving launches PyPI + tag + GitHub Release in one command.
+green on it, the lane that ran at step 5, the pre-go review's outcome (step 7),
+the CHANGELOG section the script will lift, and that approving launches PyPI + tag + GitHub Release in one command.
 Rejected: stop — the comment is the instruction, and nothing has been published.
 
 ```bash
@@ -368,7 +411,7 @@ with the user's agreement, and say so in the final report.
 On failure: read the error, fix the cause, re-run the identical command. Do not
 improvise around it.
 
-## 8. Post-release verification
+## 9. Post-release verification
 
 Prove all five faces agree — do not take the script's last line as proof:
 
@@ -385,7 +428,7 @@ The GitHub Release must carry the `roomkit-X.Y.Z.cdx.json` SBOM asset. Report th
 final table: tag ✅ · Release + SBOM ✅ · PyPI ✅ · main on `A.B.0.dev0` ✅ ·
 CHANGELOG ✅. Any ✗ is stated plainly with what is missing.
 
-## 9. Follow-ups
+## 10. Follow-ups
 
 - **Downstream consumers that pin roomkit**: if the release ships an API they
   already call, bump the pin and relock in the same commit — required, not
