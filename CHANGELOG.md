@@ -7,24 +7,37 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.123.0] — 2026-12-15
+
 ### Added
 
-- `SIPVoiceBackend.blind_transfer()` sends REFER on an outbound call and waits for a final NOTIFY. The caller can disconnect the original leg once the transfer succeeds.
+- **`SIPVoiceBackend.blind_transfer(session, target, *, timeout=30.0)` hands an outbound call to another party**: it sends a REFER on the call's dialog and waits for the final NOTIFY, then returns its SIP status, or `None` when the confirmation was lost. The caller disconnects the original leg once the transfer succeeds. A target that is no `sip:` or `sips:` URI raises `ValueError`; a session with no active outbound call raises `RuntimeError`. `SIPVideoBackend` has it too.
+
+### Changed
+
+- The `mcp` extra installs `regress` 2026.9.1 or later, the ECMA-262 engine the output-schema check reads patterns with (RMK-2327).
 
 ### Removed
 
-- **BREAKING** Use the video API on `backend.video` for combined calls. Use `get_session`, `list_sessions` and `capabilities` there for video lookups. The deprecated shortcuts on `AudioVideoBackend` have been removed (RMK-2673).
+- **BREAKING — a combined audio-video backend serves its video on `backend.video` only** (RMK-2673): the shortcuts deprecated on `AudioVideoBackend`, `FastRTCVideoBackend`, `RTPVideoBackend` and `SIPVideoBackend` are removed (`send_video`, `send_video_sync`, `on_video_received`, `add_video_tap`, `request_keyframe`, `set_video_passthrough`, `get_video_session`, `list_video_sessions`, `video_capabilities`). Migration: write `backend.video.send_video(session, video)` where you wrote `backend.send_video(session, video)`, and the same for the others; `get_video_session`, `list_video_sessions` and `video_capabilities` are `get_session`, `list_sessions` and `capabilities` there.
 
-- **BREAKING** Removed the no-op `setup_video_vision()` (delete the call), `connect_video()` and `disconnect_video()`. Use `await kit.join(room_id, channel_id, participant_id=participant_id, metadata=metadata)` and `await kit.leave(session)` (RMK-2671).
+- **BREAKING — a standalone video session joins and leaves a room as any other session does** (RMK-2671): the deprecated `kit.connect_video()` and `kit.disconnect_video()` are removed, and so is `setup_video_vision()`, which did nothing. Migration: write `await kit.join(room_id, channel_id, participant_id=participant_id, metadata=metadata)` where you wrote `await kit.connect_video(room_id, participant_id, channel_id, metadata=metadata)`, `await kit.leave(session)` where you wrote `await kit.disconnect_video(session)`, and delete the `setup_video_vision()` call.
 
 ### Fixed
 
 - An empty camera result clears the session's view even when an earlier vision hook is still running (RMK-2674).
-- A new call that reuses a session ID cannot send audio or video to the previous room's recorder. Combined calls announce their audio start once (RMK-2673).
-- Disconnecting the video of a previous call no longer hangs up a new call with the same ID (RMK-2673).
-- Standalone video backends must pass the original session to callbacks. A late frame or disconnect cannot affect a new camera with the same identifier (RMK-2671).
-- Discard pending video analysis after resetting a pipeline, even when the next session reuses the same ID (RMK-2671).
-
+- A call that reuses an earlier call's ID is kept apart from it (RMK-2673): it cannot send audio or video to the earlier room's recorder, disconnecting the earlier call's video no longer hangs it up, and a late ready report from the earlier call no longer keeps it from announcing its start. A combined call announces its audio start once.
+- A standalone camera that reuses an earlier camera's ID is kept apart from it (RMK-2671): a late frame, callback or disconnect of the earlier camera cannot reach the new one, its room or its recording, even through a hook or filter that rebinds a camera while it is released. Standalone video backends must pass the session they opened to their callbacks. A pending video analysis is discarded when its pipeline resets.
+- A video join refused by its recorder, or whose camera disconnects while its recording starts, is rolled back and receives no bridged frame: a keyframe requested for it could reach it before the refusal (RMK-2671).
+- A camera's disconnect and the video channel's `close()` wait for the frame its recorder is writing, and stop the recording after it (RMK-2671).
+- **A realtime voice channel runs a session's media hooks in the order the audio produced them, and fires `ON_VAD_SILENCE` and `ON_VAD_AUDIO_LEVEL`** (RFC §9.3, RMK-2662): a later speech, barge-in, speaker or VAD observation waits for the hooks of the one before it, where it could overtake a hook still suspended. The silence and level events of the pipeline's VAD reached no hook; on a full-duplex session they interrupt nothing.
+- `RealtimeVoiceChannel.reconfigure_session()` keeps the session's sample rates and turn detection (RMK-2662): the provider's default `reconfigure()` reconnected with its own defaults, so a session whose pipeline ran the VAD switched to server VAD, at the provider's rates.
+- Full-duplex sessions discard leading silence during ringing and preserve pauses after the first audible frame or transport readiness. GPT-Live flushes the recipient's last transcript when the call ends.
+- SIP realtime playback paces its initial buffer in 20 ms frames, where it sent it in one burst, and sends no audio once the call has ended. Final statistics include incoming RTP loss and late drops when available.
+- Outbound SIP calls use distinct RTP timestamps for successive DTMF events so repeated digits reach the receiving menu.
+- Resetting or closing an audio pipeline now ends open speech segment spans as `cancelled` without reporting incomplete measurements. Ending a session still reports its segment normally.
+- Downloads of `kokoro-int8-multi-lang-v1_0` and `parakeet-tdt-0.6b-v3-int8` work again after Sherpa-ONNX replaced both archives. After upgrading RoomKit, run `python -m roomkit.local_models list` to see which local models need an update. The list marks them with `!` and prints the download command.
+- Conference re-joins discard stale assertions even when the replacement attribute exceeds the storage limit (RMK-2665).
 - An MCP output schema is read where its dialect applies a subschema, as roomkit-rs reads it: an `additionalItems` beside no array of `items`, which Draft 4 to 2019-09 ignore, refuses nothing, where its reference naming nothing invalidated the schema, and checks no item beside a boolean `items`, where each result holding an array failed the call as an invalid schema (`TypeError`); and a place under an unknown keyword that a reference reaches is read as a subschema, so Draft 3 named there, a reference to its meta-schema or one that is no URI reference invalidates the schema, where it was read, Draft 3's keywords included (RMK-2327).
 - An MCP output schema's patterns are read as ECMA-262 regular expressions with the u flag, as JSON Schema writes them and roomkit-rs reads them, by `regress`, which the `mcp` extra now brings: `\w` and `\d` are ASCII (`^\w+$` refuses "été"), `$` takes no final line break, `\p{L}` is read, where Python's `re` read them its own way; a pattern ECMA-262 refuses (`[`, `a\Z`, `\a`), or one past the engine's limits (more than 32 groups nested, 256 `|` or 64 property escapes), invalidates the schema as it is read, wherever the dialect applies it, where it failed only a result that reached it (RMK-2327).
 - An MCP output-schema check keeps at most its 350,000 most recent verdicts of what a value satisfied, about 100 MB, where it kept them all, 300 MB for a large result before its budget stopped it; a closing reads the verdicts kept just before it, so a closed recursive model still costs a check once per value (RMK-2616).
@@ -32,14 +45,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - An MCP output schema's `multipleOf` is checked exactly, each number read as the decimal JSON writes, as roomkit-rs checks it: a result of 0.07 under `multipleOf: 0.01`, 0.3 under 0.1 or 7 under 0.07 failed the call, a float division finding 7.000000000000001, 2.9999999999999996 or 99.99999999999999. A NaN or an infinity is a multiple of nothing, where it failed the call as an invalid schema (RMK-2327).
 - An MCP output schema's failed `anyOf` or `oneOf` keeps, of its branches' errors, the two the error shown reads: a result breaking it hundreds of thousands of times took gigabytes until its check ended, and now takes what one error does; the error shown is the same (RMK-2616).
 - The `mcp` extra asks for `referencing` 0.32 or later: with an older one, which `mcp` and `jsonschema` allow, every tool's output schema read as invalid and each result of a tool declaring one failed the call (RMK-2619).
-- Conference re-joins discard stale assertions even when the replacement attribute exceeds the storage limit.
-- Outbound SIP calls use distinct RTP timestamps for successive DTMF events so repeated digits reach the receiving menu.
-- Full-duplex sessions discard leading silence during ringing and preserve pauses after the first audible frame or transport readiness. GPT-Live flushes the recipient's last transcript when the call ends.
-- SIP realtime playback can pace buffered audio in 20 ms frames and stops sending audio once the call ends. Final statistics include incoming RTP loss and late drops when available.
-
-- Downloads of `kokoro-int8-multi-lang-v1_0` and `parakeet-tdt-0.6b-v3-int8` work again after Sherpa-ONNX replaced both archives. After upgrading RoomKit, run `python -m roomkit.local_models list` to see which local models need an update. The list marks them with `!` and prints the download command.
-
-- Resetting or closing an audio pipeline now ends open speech segment spans as `cancelled` without reporting incomplete measurements. Ending a session still reports its segment normally.
 
 ## [0.122.0] — 2026-12-11
 
@@ -21014,7 +21019,9 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.121.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.123.0...HEAD
+[0.123.0]: https://github.com/roomkit-live/roomkit/compare/v0.122.0...v0.123.0
+[0.122.0]: https://github.com/roomkit-live/roomkit/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/roomkit-live/roomkit/compare/v0.120.0...v0.121.0
 [0.120.0]: https://github.com/roomkit-live/roomkit/compare/v0.119.0...v0.120.0
 [0.119.0]: https://github.com/roomkit-live/roomkit/compare/v0.118.0...v0.119.0
