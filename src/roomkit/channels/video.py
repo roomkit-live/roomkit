@@ -238,13 +238,11 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         directory it cannot create), refuses it before anything is bound to
         the room (RFC §12.8.9, §12.8.10).
         """
-        if (
-            session.room_id != room_id
-            or session.channel_id != self.channel_id
-            or binding.room_id != room_id
-            or binding.channel_id != self.channel_id
-        ):
-            raise ValueError("Video session does not match binding")
+        # The binding decides, not the session's own fields: a call's video,
+        # served by a combined backend's facet, carries its call's channel
+        # and room (RFC §12.8.3).
+        if binding.room_id != room_id or binding.channel_id != self.channel_id:
+            raise ValueError("Video binding does not match this channel and room")
         self._admit(session, room_id, binding)
         if self._bridge is not None:
             self._bridge._activate(session, room_id)

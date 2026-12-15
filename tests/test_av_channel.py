@@ -10,7 +10,16 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 
-from roomkit import AudioVideoChannel, ChannelType, HookExecution, HookTrigger, RoomKit, _clock
+from roomkit import (
+    AudioVideoChannel,
+    ChannelType,
+    HookExecution,
+    HookTrigger,
+    RoomKit,
+    VideoChannel,
+    VoiceChannel,
+    _clock,
+)
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelMediaType
 from roomkit.recorder.base import (
@@ -390,7 +399,6 @@ async def test_reusing_a_call_id_never_records_the_next_room(
     monkeypatch: pytest.MonkeyPatch,
     combined: bool,
 ) -> None:
-    from roomkit import VoiceChannel
     from roomkit.voice.audio_frame import AudioFrame
 
     kit = RoomKit()
@@ -449,6 +457,40 @@ async def test_repeated_ready_reports_the_call_once(monkeypatch: pytest.MonkeyPa
     await settled(channel)
     assert started == [call, incoming]
     await kit.close()
+
+
+async def test_a_call_video_joins_and_leaves_a_video_channel_on_the_facet() -> None:
+    # VideoChannel("cam", backend=backend.video): the facet's session carries
+    # its call's channel and room, not the video channel's. Its join was
+    # refused as a mismatch, and its leave() went to the call's channel,
+    # which left it bound to the video channel.
+    kit = RoomKit()
+    backend = _CallsWithVideo()
+    cam = VideoChannel("cam", backend=backend.video)
+    kit.register_channel(VoiceChannel("phone", backend=backend))
+    kit.register_channel(cam)
+    await kit.create_room(room_id="room")
+    await kit.attach_channel("room", "phone")
+    await kit.attach_channel("room", "cam")
+    seen: list[bytes] = []
+    cam.add_media_tap(lambda session, frame: seen.append(frame.data))
+    try:
+        # The transport answered the call before the app chose its room.
+        call = await backend.connect("lobby", "alice", "phone")
+        await kit.join("room", "phone", session=call)
+        video = backend.video.get_session(call.id)
+        assert video is not None
+        await kit.join("room", "cam", session=video)
+        backend.video._deliver(call.id, VideoFrame(data=b"live"))
+        await kit.leave(video)
+        backend.video._deliver(call.id, VideoFrame(data=b"after"))
+        assert seen == [b"live"]
+        assert cam.resolve_trace_room(call.id) is None
+        # The facet's disconnect ends its call (RFC §12.8.3).
+        ended = backend.get_session(call.id)
+        assert ended is not None and ended.state is VoiceSessionState.ENDED
+    finally:
+        await kit.close()
 
 
 class _NalEncoder(VideoEncoderProvider):

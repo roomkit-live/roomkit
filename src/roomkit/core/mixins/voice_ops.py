@@ -8,6 +8,7 @@ from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 from uuid import uuid4
 
 from roomkit.channels._session_ending import session_ended_data
+from roomkit.channels.video import VideoChannel
 from roomkit.channels.voice import VoiceChannel
 from roomkit.core._participant_channels import record_reached
 from roomkit.core.exceptions import (
@@ -18,6 +19,7 @@ from roomkit.core.exceptions import (
 )
 from roomkit.core.mixins.helpers import HelpersMixin
 from roomkit.video.backends.av import AudioVideoBackend
+from roomkit.video.base import VideoSession
 
 if TYPE_CHECKING:
     from roomkit.channels.base import Channel
@@ -26,7 +28,6 @@ if TYPE_CHECKING:
     from roomkit.models.event import AudioContent
     from roomkit.recorder._room_recorder_manager import RoomRecorderManager
     from roomkit.store.base import ConversationStore
-    from roomkit.video.base import VideoSession
     from roomkit.voice.backends.base import VoiceBackend
     from roomkit.voice.base import TranscriptionResult, VoiceSession
     from roomkit.voice.stt.base import STTProvider
@@ -184,8 +185,6 @@ class VoiceOpsMixin(HelpersMixin):
                 metadata=metadata,
             )
 
-        from roomkit.channels.video import VideoChannel
-
         if isinstance(channel, VideoChannel):
             return await self._join_video(
                 room_id,
@@ -336,7 +335,7 @@ class VoiceOpsMixin(HelpersMixin):
         Args:
             session: The session to leave.
         """
-        channel = self._channels.get(session.channel_id)
+        channel = self._channel_holding(session)
 
         if isinstance(channel, VoiceChannel):
             await self._leave_voice(session, channel)  # ty: ignore[invalid-argument-type]
@@ -347,8 +346,6 @@ class VoiceOpsMixin(HelpersMixin):
         if isinstance(channel, RealtimeVoiceChannel):
             await channel.end_session(session)  # ty: ignore[invalid-argument-type]
             return
-
-        from roomkit.channels.video import VideoChannel
 
         if isinstance(channel, VideoChannel):
             await self._leave_video(session, channel)
@@ -361,6 +358,17 @@ class VoiceOpsMixin(HelpersMixin):
             channel_type,
             session.id,
         )
+
+    def _channel_holding(self, session: VoiceSession | VideoSession) -> Channel | None:
+        """The channel *session* leaves through: the video channel holding this
+        very session, else the channel its ``channel_id`` names. A call's
+        video, served by a combined backend's ``video`` facet, carries its
+        call's channel id while a video channel holds it (RFC §12.8.3)."""
+        if isinstance(session, VideoSession):
+            for channel in self._channels.values():
+                if isinstance(channel, VideoChannel) and channel._owns_session(session):
+                    return channel
+        return self._channels.get(session.channel_id)
 
     async def _leave_voice(self, session: VoiceSession, channel: VoiceChannel) -> None:
         """Leave a voice session (internal)."""
