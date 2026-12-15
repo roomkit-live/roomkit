@@ -222,6 +222,7 @@ async def _incoming_video(
         call.state is VoiceSessionState.ENDED
         and transport.video.get_session(call.id) is None
         and voice.resolve_trace_room(call.id) is None
+        and channel.resolve_trace_room(call.id) is None
     )
     return {"frames": frames, "call_ended": ended}
 

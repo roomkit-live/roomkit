@@ -19,6 +19,7 @@ import logging
 from abc import abstractmethod
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
+from weakref import WeakValueDictionary
 
 from roomkit.video.backends.base import VideoBackend
 from roomkit.video.base import (
@@ -73,6 +74,7 @@ class CallVideoBackend(VideoBackend):
     def __init__(self, owner: AudioVideoBackend) -> None:
         self._owner = owner
         self._sessions: dict[str, VideoSession] = {}
+        self._calls: WeakValueDictionary[str, VoiceSession] = WeakValueDictionary()
         self._received_callback: VideoReceivedCallback | None = None
         self._taps: list[VideoReceivedCallback] = []
         self._ready_callbacks: list[VideoSessionReadyCallback] = []
@@ -86,6 +88,13 @@ class CallVideoBackend(VideoBackend):
 
     def _add(self, session: VideoSession) -> None:
         """Hold the video session of a call, not yet reported live."""
+        # The owner may reuse an id for an audio-only call before a late
+        # disconnect. Keep the original identity without prolonging its life.
+        call = self._owner.get_session(session.id)
+        if call is None:
+            self._calls.pop(session.id, None)
+        else:
+            self._calls[session.id] = call
         self._sessions[session.id] = session
 
     def _ready(self, session_id: str) -> None:
@@ -106,6 +115,7 @@ class CallVideoBackend(VideoBackend):
 
     def _ended(self, session_id: str) -> VideoSession | None:
         """End the video of a call that ended, and report it."""
+        self._calls.pop(session_id, None)
         session = self._sessions.pop(session_id, None)
         if session is None:
             return None
@@ -120,6 +130,7 @@ class CallVideoBackend(VideoBackend):
     def _forget(self) -> None:
         """Drop what is left once the owner closed: its calls, ended first,
         reported their video ended."""
+        self._calls.clear()
         self._sessions.clear()
 
     def _has_consumers(self) -> bool:
@@ -140,7 +151,8 @@ class CallVideoBackend(VideoBackend):
     def _call_for_video(self, session: VideoSession) -> VoiceSession | None:
         if self.get_session(session.id) is not session:
             return None
-        return self._owner.get_session(session.id)
+        call = self._calls.get(session.id)
+        return call if call is not None and self._owner.get_session(session.id) is call else None
 
     async def disconnect(self, session: VideoSession) -> None:
         """End the call this video belongs to."""

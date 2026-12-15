@@ -394,6 +394,22 @@ async def test_a_retired_video_session_cannot_hang_up_a_new_call_with_the_same_i
     await backend.close()
 
 
+async def test_old_video_cannot_hang_up_a_new_audio_only_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = _CallsWithVideo(without_video=frozenset(["bob"]))
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+    first = await backend.connect("room", "alice", "phone")
+    old = backend.video.get_session(first.id)
+    assert old is not None
+    # The transport reuses the id before reporting the old video ended.
+    await backend.disconnect(first)
+    current = await backend.connect("room", "bob", "phone")
+    await backend.video.disconnect(old)
+    assert backend.get_session(current.id) is current
+    await backend.close()
+
+
 async def test_hangup_preserves_a_replacement_added_during_disconnect(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
