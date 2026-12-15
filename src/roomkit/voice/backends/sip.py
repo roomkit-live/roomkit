@@ -399,10 +399,17 @@ class SIPVoiceBackend(SIPAuthMixin, SIPCallingMixin, SIPAudioMixin, VoiceBackend
     ) -> int | None:
         """Send REFER on an established outbound call and wait for final NOTIFY.
 
-        Return the final SIP status, or None if confirmation was lost. The caller
-        owns the original leg and should disconnect it on confirmed success.
-        Resolve and authorize the SIP URI before calling. One attempt per dialog
-        because the progress callback identifies only the dialog.
+        Return the final SIP status the NOTIFY reports, or None when no final
+        NOTIFY arrived within *timeout* or the call ended first. A peer that
+        refuses the REFER itself (403, 405, 501, ...) also yields None, and only
+        once the full *timeout* has passed: the SIP stack does not report a
+        REFER's final response. None therefore covers definite refusals too,
+        and is no sign that the transfer may have happened: only a 2xx status
+        confirms it.
+
+        The caller owns the original leg and should disconnect it on confirmed
+        success. Resolve and authorize the SIP URI before calling. One attempt
+        per dialog because the progress callback identifies only the dialog.
         """
         if (
             not target.startswith(("sip:", "sips:"))
