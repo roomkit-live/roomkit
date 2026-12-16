@@ -1495,9 +1495,7 @@ async def _pcm16_only(chunks: AsyncIterator[AudioChunk]) -> AsyncIterator[AudioC
     """
     async for chunk in chunks:
         require_pcm16(chunk, "VoiceChannel")
-        # Stream exhaustion already marks the end of playback.
-        if chunk.data or not chunk.is_final:
-            yield chunk
+        yield chunk
 
 
 async def _observed_chunks(

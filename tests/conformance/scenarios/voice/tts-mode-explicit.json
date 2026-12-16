@@ -225,6 +225,11 @@
               },
               {
                 "data": "AQIDBA=="
+              },
+              {
+                "data": "",
+                "format": "pcm_s16le",
+                "sample_rate": 16000
               }
             ]
           },
