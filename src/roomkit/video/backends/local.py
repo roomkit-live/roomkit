@@ -81,7 +81,8 @@ class LocalVideoBackend(VideoBackend):
         self._width = width
         self._height = height
 
-        self._closing = asyncio.Lock()
+        self._closing = 0
+        self._drain = asyncio.Lock()
         self._sessions: dict[str, VideoSession] = {}
         self._captures: dict[str, _Capture] = {}
         self._notifications: set[asyncio.Task[None]] = set()
@@ -110,7 +111,7 @@ class LocalVideoBackend(VideoBackend):
         *,
         metadata: dict[str, Any] | None = None,
     ) -> VideoSession:
-        if self._closing.locked():
+        if self._closing:
             raise RuntimeError("Camera backend is closing")
         session_id = uuid4().hex
         session_meta = {
@@ -169,7 +170,19 @@ class LocalVideoBackend(VideoBackend):
         ]
 
     async def close(self) -> None:
-        async with self._closing:
+        # A disconnect listener may itself call close. Keep admission closed
+        # until all callers finish, without holding the drain lock over callbacks.
+        self._closing += 1
+        try:
+            await self._stop_readers()
+            if self._notifications and asyncio.current_task() not in self._notifications:
+                await asyncio.gather(*(asyncio.shield(task) for task in self._notifications))
+        finally:
+            self._closing -= 1
+        logger.info("LocalVideoBackend closed")
+
+    async def _stop_readers(self) -> None:
+        async with self._drain:
             for capture in self._captures.values():
                 capture.stop.set()
             sessions = list(self._sessions.values())
@@ -180,9 +193,6 @@ class LocalVideoBackend(VideoBackend):
                 if isinstance(result, BaseException):
                     raise result
             self._sessions.clear()
-        if self._notifications and asyncio.current_task() not in self._notifications:
-            await asyncio.gather(*self._notifications)
-        logger.info("LocalVideoBackend closed")
 
     # -------------------------------------------------------------------------
     # Capture control
@@ -191,7 +201,7 @@ class LocalVideoBackend(VideoBackend):
     def _active_capture(self, session: VideoSession) -> _Capture:
         capture = self._captures.get(session.id)
         if (
-            self._closing.locked()
+            self._closing
             or self._sessions.get(session.id) is not session
             or session.state == VideoSessionState.ENDED
             or capture is None
@@ -210,12 +220,15 @@ class LocalVideoBackend(VideoBackend):
             logger.warning("Capture already active for session %s", session.id[:8])
             return
 
+        # A stopped reader may still have several joiners. Give the next one
+        # its own release result while keeping the same frame timeline.
+        capture = _Capture(started=capture.started, sequence=capture.sequence)
+        self._captures[session.id] = capture
         self._start_reader(session, capture)
-        stop = capture.stop
         for callback in tuple(self._session_ready_callbacks):
             if (
-                capture.stop is not stop
-                or stop.is_set()
+                self._captures.get(session.id) is not capture
+                or capture.stop.is_set()
                 or session.state == VideoSessionState.ENDED
             ):
                 return
@@ -228,8 +241,6 @@ class LocalVideoBackend(VideoBackend):
         cap = self._cv2.VideoCapture(self._device)
         try:
             width, height = self._configure(cap)
-            capture.stop = threading.Event()
-            capture.release_error = None
             capture.thread = threading.Thread(
                 target=self._capture_loop,
                 args=(session, cap, capture, width, height, asyncio.get_running_loop()),
@@ -281,8 +292,8 @@ class LocalVideoBackend(VideoBackend):
             raise RuntimeError("Camera worker did not stop within three seconds")
         if capture.thread is thread:
             capture.thread = None
-            if capture.release_error is not None:
-                raise RuntimeError("Camera release failed") from capture.release_error
+        if capture.release_error is not None:
+            raise RuntimeError("Camera release failed") from capture.release_error
         logger.info("Capture stopped for session %s", session.id[:8])
 
     def _camera_lost(self, session: VideoSession, stop: threading.Event) -> None:

@@ -56,8 +56,9 @@ class TestLocalVideoBackendSession:
 
     async def test_close_clears_sessions(self) -> None:
         backend = LocalVideoBackend()
-        await backend.connect("room-1", "user-1", "video-1")
+        session = await backend.connect("room-1", "user-1", "video-1")
         await backend.close()
+        assert backend.get_session(session.id) is None
         assert backend.list_sessions("room-1") == []
 
 
@@ -211,6 +212,63 @@ class TestLocalVideoBackendCapture:
         finally:
             resume.set()
             await close
+
+    async def test_close_keeps_admission_closed_until_disconnect_callbacks_return(
+        self, cv2: MagicMock
+    ) -> None:
+        backend = LocalVideoBackend()
+        session = await backend.connect("room", "alice", "camera")
+        entered, resume = asyncio.Event(), asyncio.Event()
+
+        async def on_loss(_):
+            entered.set()
+            await resume.wait()
+            await backend.close()
+
+        backend.on_client_disconnected(on_loss)
+        cv2.VideoCapture.return_value.read.return_value = (False, None)
+        await backend.start_capture(session)
+        await asyncio.wait_for(entered.wait(), 1)
+        close = asyncio.create_task(backend.close())
+        try:
+            async with asyncio.timeout(1):
+                while backend.get_session(session.id) is not None:
+                    await asyncio.sleep(0)
+            with pytest.raises(RuntimeError, match="closing"):
+                await backend.connect("room", "bob", "another")
+        finally:
+            resume.set()
+            await asyncio.wait_for(close, 1)
+
+    async def test_concurrent_stop_and_close_share_the_release_error(self, cv2: MagicMock) -> None:
+        backend = LocalVideoBackend()
+        session = await backend.connect("room", "alice", "camera")
+        releasing, resume = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def release():
+            loop.call_soon_threadsafe(releasing.set)
+            resume.wait(timeout=2)
+            raise OSError("release failed")
+
+        device = cv2.VideoCapture.return_value
+        device.release.side_effect = release
+        device.read.return_value = (True, object())
+        cv2.cvtColor.return_value.tobytes.return_value = b"rgb"
+        await backend.start_capture(session)
+        stop = asyncio.create_task(backend.stop_capture(session))
+        await asyncio.wait_for(releasing.wait(), 1)
+        close = asyncio.create_task(backend.close())
+        try:
+            async with asyncio.timeout(1):
+                while session.state != VideoSessionState.ENDED:
+                    await asyncio.sleep(0)
+        finally:
+            resume.set()
+        results = await asyncio.gather(stop, close, return_exceptions=True)
+        assert all(isinstance(result, RuntimeError) for result in results)
+        device.release.assert_called_once()
+        await backend.close()
 
     async def test_close_reports_release_failure_after_stopping_both_readers(
         self, cv2: MagicMock
