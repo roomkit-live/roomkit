@@ -225,6 +225,10 @@ class SherpaOnnxTTSProvider(TTSProvider):
         self._load_lock = threading.Lock()
 
     @property
+    def supports_sentence_synthesis(self) -> bool:
+        return True
+
+    @property
     def name(self) -> str:
         return "SherpaOnnxTTS"
 

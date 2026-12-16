@@ -1,0 +1,272 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/tts-mode-explicit",
+  "title": "Explicit adaptation authorizes successive complete-text calls",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-105",
+    "RK-12.2-106"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "deltas": [
+                "Your table by the window ",
+                "is ready now. The kitchen ",
+                "closes at ten."
+              ]
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "sentence",
+        "trigger": "before_tts",
+        "execution": "sync"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "session_ids": {
+        "alice": "s-alice"
+      },
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "transcripts": [
+        "Book a table"
+      ],
+      "postprocessors": [
+        {
+          "name": "post",
+          "output": "AQIDBA=="
+        }
+      ],
+      "tts_mode": "adapted",
+      "tts": {
+        "supports_streaming_input": false,
+        "supports_sentence_synthesis": false
+      }
+    },
+    {
+      "call": "voice.feed",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "frames": [
+        "AQI=",
+        "AQI="
+      ]
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "stages": [
+        "post"
+      ],
+      "calls": [
+        "process"
+      ],
+      "expect": {
+        "result": {
+          "synthesized": [
+            "Your table by the window is ready now.",
+            "The kitchen closes at ten."
+          ],
+          "stages": [
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            },
+            {
+              "stage": "post",
+              "call": "process",
+              "stream": "s-alice"
+            }
+          ],
+          "chunks": {
+            "alice": [
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              },
+              {
+                "data": "AQIDBA=="
+              }
+            ]
+          },
+          "tts_contexts": [
+            null,
+            null
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "sentence": [
+        {
+          "voice": {
+            "text": "Your table by the window is ready now."
+          }
+        },
+        {
+          "voice": {
+            "text": "The kitchen closes at ten."
+          }
+        }
+      ]
+    },
+    "timeline": {
+      "r1": [
+        {
+          "content": {
+            "body": "Book a table"
+          }
+        },
+        {
+          "content": {
+            "body": "Your table by the window is ready now. The kitchen closes at ten."
+          },
+          "source": {
+            "channel_id": "agent"
+          }
+        }
+      ]
+    }
+  }
+}

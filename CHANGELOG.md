@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Voice channels select synthesis with `tts_mode` (auto, native, adapted or batch). Local engines can opt into sentence synthesis with `supports_sentence_synthesis`. The default stream for opted-in clip providers accepts inline mono PCM16 WAV.
 - Voice channels select recognition with `stt_mode` (auto, batch, native or adapted). Auto keeps native streams and enables local VAD previews only for batch providers declaring `supports_batch_previews`. Offline Sherpa-ONNX models opt in.
 
 - `StreamingSTTAdapter` gives batch speech recognizers live previews from growing audio prefixes or a second streaming recognizer. A full pass at the end of each utterance supplies the final transcript.

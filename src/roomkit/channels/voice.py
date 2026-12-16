@@ -50,6 +50,7 @@ from roomkit.voice.base import VoiceCapability
 from roomkit.voice.bridge import AudioBridge, AudioBridgeConfig, BridgeFrameFilter
 from roomkit.voice.interruption import InterruptionConfig, InterruptionDecision
 from roomkit.voice.stt.base import STTMode, diarizes, requires_stream_end
+from roomkit.voice.tts.base import TTSMode
 from roomkit.voice.tts.context import TTSContextConfig, TTSContextLevel, TTSContextStore
 from roomkit.voice.utils import rms_db
 
@@ -88,6 +89,26 @@ def _validate_transport_output(pipeline: AudioPipelineConfig | None) -> None:
             "VoiceChannel requires 16-bit PCM transport output (sample_width=2), "
             f"got sample_width={width}"
         )
+
+
+def _select_tts(tts: TTSProvider | None, mode: TTSMode) -> TTSProvider | None:
+    """Select a delivery strategy without changing a shared provider."""
+    if tts is None:
+        if mode != TTSMode.AUTO:
+            raise ValueError("tts_mode requires a TTS provider")
+        return None
+    native = getattr(tts, "supports_streaming_input", False) is True
+    if mode == TTSMode.NATIVE and not native:
+        raise ValueError("native TTS requires streaming text input")
+    if mode == TTSMode.ADAPTED or (
+        mode == TTSMode.AUTO
+        and not native
+        and getattr(tts, "supports_sentence_synthesis", False) is True
+    ):
+        from roomkit.voice.tts.streaming import StreamingTTSAdapter
+
+        return StreamingTTSAdapter(tts)
+    return tts
 
 
 def _select_stt(
@@ -374,6 +395,7 @@ class VoiceChannel(
         stt: STTProvider | None = None,
         stt_mode: STTMode | str = STTMode.AUTO,
         tts: TTSProvider | None = None,
+        tts_mode: TTSMode | str = TTSMode.AUTO,
         backend: VoiceBackend | None = None,
         pipeline: AudioPipelineConfig | None = None,
         streaming: bool = True,
@@ -419,7 +441,8 @@ class VoiceChannel(
         )
         self._passage_sessions: dict[str, PassageBinding] = {}
         self._stt = stt
-        self._tts = tts
+        self._tts_mode = TTSMode(tts_mode)
+        self._tts = _select_tts(tts, self._tts_mode)
         # The dialogue a context-aware TTS hears (RFC §12.2.2); absent for a
         # provider that consumes none, so nothing is kept on its behalf.
         # A duck-typed provider without the attribute consumes none.
@@ -1846,6 +1869,7 @@ class VoiceChannel(
         """Whether this channel can accept streaming text delivery."""
         return (
             self._tts is not None
+            and self._tts_mode != TTSMode.BATCH
             and getattr(self._tts, "supports_streaming_input", False)
             and self._backend is not None
         )

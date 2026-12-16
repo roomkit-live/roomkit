@@ -111,6 +111,10 @@ class NeuTTSProvider(TTSProvider):
             delattr(perth_mod, "PerthImplicitWatermarker")
 
     @property
+    def supports_sentence_synthesis(self) -> bool:
+        return True
+
+    @property
     def name(self) -> str:
         return "NeuTTS"
 

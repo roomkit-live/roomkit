@@ -84,6 +84,10 @@ class PhononTTSProvider(TTSProvider):
         self._catalog: list[VoiceInfo] | None = None
 
     @property
+    def supports_sentence_synthesis(self) -> bool:
+        return True
+
+    @property
     def name(self) -> str:
         return "PhononTTS"
 

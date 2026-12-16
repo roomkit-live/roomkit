@@ -9,7 +9,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from roomkit._lazy import lazy_exports
-from roomkit.voice.tts.base import TTSProvider
+from roomkit.voice.tts.base import TTSMode, TTSProvider
 from roomkit.voice.tts.context import (
     ConversationTurn,
     TTSContext,
@@ -26,6 +26,7 @@ from roomkit.voice.tts.filters import (
     filtered_stream,
 )
 from roomkit.voice.tts.sentence_splitter import split_sentences
+from roomkit.voice.tts.streaming import StreamingTTSAdapter
 
 if TYPE_CHECKING:
     from roomkit.voice.tts.azure_speech import (
@@ -152,6 +153,8 @@ __all__ = [
     "TTSContextConfig",
     "TTSContextLevel",
     "TTSFilterChain",
+    "StreamingTTSAdapter",
+    "TTSMode",
     "TTSProvider",
     "TTSStreamFilter",
     "VUI_TAGS",

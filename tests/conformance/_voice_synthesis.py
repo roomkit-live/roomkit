@@ -14,6 +14,7 @@ import base64
 from collections.abc import AsyncIterator, Mapping
 from typing import TYPE_CHECKING, Any
 
+from roomkit.models.event import AudioContent
 from roomkit.voice import (
     AudioChunk,
     DialogueTurn,
@@ -22,7 +23,7 @@ from roomkit.voice import (
     TTSContextLevel,
     VoiceInfo,
 )
-from roomkit.voice.tts import MockTTSProvider
+from roomkit.voice.tts import MockTTSProvider, TTSProvider
 
 if TYPE_CHECKING:
     from roomkit import RoomKit
@@ -64,6 +65,17 @@ class ScriptedTTS(MockTTSProvider):
         return bool(self._spec.get("supports_streaming_input", True))
 
     @property
+    def supports_sentence_synthesis(self) -> bool:
+        return self._spec.get("supports_sentence_synthesis") is True
+
+    async def synthesize(self, text: str, *, voice: str | None = None) -> AudioContent:
+        if "inline_clip" not in self._spec:
+            return await super().synthesize(text, voice=voice)
+        self.calls.append({"text": text, "voice": voice or self.default_voice})
+        self.voices.append(voice)
+        return AudioContent(url=self._spec["inline_clip"], mime_type="audio/wav")
+
+    @property
     def max_dialogue_speakers(self) -> int:
         return int(self._spec.get("max_dialogue_speakers", 0))
 
@@ -71,6 +83,12 @@ class ScriptedTTS(MockTTSProvider):
         self, text: str, *, voice: str | None = None, context: TTSContext | None = None
     ) -> AsyncIterator[AudioChunk]:
         self.contexts.append(context)
+        if "inline_clip" in self._spec:
+            async for chunk in TTSProvider.synthesize_stream(
+                self, text, voice=voice, context=context
+            ):
+                yield chunk
+            return
         async for chunk in self._sentence(text, voice):
             yield chunk
 

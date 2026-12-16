@@ -1,0 +1,66 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/tts-mode-inline-clip",
+  "title": "A clip-only provider plays the PCM samples of its WAV at their original rate",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-107"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "tts": {
+        "supports_streaming_input": false,
+        "supports_sentence_synthesis": true,
+        "inline_clip": "data:audio/wav;base64,UklGRigAAABXQVZFZm10IBAAAAABAAEAwF0AAIC7AAACABAAZGF0YQQAAAABAgME"
+      }
+    },
+    {
+      "call": "voice.say",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "text": "Hi there."
+    },
+    {
+      "call": "voice.settle",
+      "channel_id": "phone"
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "Hi there."
+          ],
+          "chunks": {
+            "alice": [
+              {
+                "data": "AQIDBA==",
+                "sample_rate": 24000,
+                "format": "pcm_s16le"
+              }
+            ]
+          }
+        }
+      }
+    }
+  ]
+}

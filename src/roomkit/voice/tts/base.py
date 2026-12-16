@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Mapping, Sequence
+from enum import StrEnum
 from typing import TYPE_CHECKING
 
 from roomkit.voice.tts.context import TTSContextLevel
@@ -13,6 +14,15 @@ if TYPE_CHECKING:
     from roomkit.models.event import AudioContent
     from roomkit.voice.base import AudioChunk
     from roomkit.voice.tts.context import TTSContext
+
+
+class TTSMode(StrEnum):
+    """How a voice channel feeds a streamed reply to its synthesizer."""
+
+    AUTO = "auto"
+    NATIVE = "native"
+    ADAPTED = "adapted"
+    BATCH = "batch"
 
 
 class TTSProvider(ABC):
@@ -105,6 +115,11 @@ class TTSProvider(ABC):
         ...
 
     @property
+    def supports_sentence_synthesis(self) -> bool:
+        """Allow separate synthesis requests for approved sentences (possibly billable)."""
+        return False
+
+    @property
     def supports_streaming_input(self) -> bool:
         """Whether this TTS accepts streaming text input."""
         return False
@@ -150,13 +165,18 @@ class TTSProvider(ABC):
         Override for providers that support streaming. ``context`` is the
         session's dialogue so far, passed only when ``context_level`` is not
         NONE.
-        Default: synthesizes full audio and yields single chunk.
+        Providers opting into sentence synthesis may return an inline mono
+        PCM16 WAV from synthesize() and use this implementation.
         """
-        raise NotImplementedError(
-            f"{self.name} does not support streaming synthesis. Use synthesize() instead."
-        )
-        # Make this an async generator (unreachable, but required for type)
-        yield  # pragma: no cover
+        if not self.supports_sentence_synthesis:
+            raise NotImplementedError(
+                f"{self.name} does not support streaming synthesis. Use synthesize() instead."
+            )
+        if context is not None:
+            raise ValueError("Inline WAV synthesis cannot accept conversation context")
+        from roomkit.voice.tts.audio_utils import decode_inline_wav
+
+        yield decode_inline_wav(await self.synthesize(text, voice=voice))
 
     async def warmup(self) -> None:  # noqa: B027
         """Pre-load models so the first call is fast. Override in subclasses."""

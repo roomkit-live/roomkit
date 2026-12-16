@@ -38,6 +38,39 @@ def wrap_wav(pcm_data: bytes, sample_rate: int, num_channels: int = 1) -> bytes:
     return header + pcm_data
 
 
+def decode_inline_wav(clip: AudioContent) -> AudioChunk:
+    """Extract one mono PCM16 clip locally. Never resolve a provider's URL."""
+    prefix = "data:audio/wav;base64,"
+    if not clip.url.startswith(prefix):
+        raise ValueError("Expected an inline base64 WAV")
+    raw = base64.b64decode(clip.url[len(prefix) :], validate=True)
+    if (
+        raw[:4] != b"RIFF"
+        or raw[8:12] != b"WAVE"
+        or int.from_bytes(raw[4:8], "little") + 8 != len(raw)
+    ):
+        raise ValueError("Invalid RIFF WAV")
+    offset = 12
+    rate = 0
+    while offset + 8 <= len(raw):
+        tag, size = struct.unpack_from("<4sI", raw, offset)
+        offset += 8
+        if offset + size > len(raw):
+            raise ValueError("Truncated WAV")
+        if tag == b"fmt ":
+            if size < 16:
+                raise ValueError("Invalid WAV format")
+            codec, channels, rate, _, align, bits = struct.unpack_from("<HHIIHH", raw, offset)
+            if (codec, channels, align, bits) != (1, 1, 2, 16) or not rate:
+                raise ValueError("Expected uncompressed mono PCM16 WAV")
+        elif tag == b"data":
+            if not rate or not size or size % 2:
+                raise ValueError("Invalid PCM16 sample data")
+            return AudioChunk(data=raw[offset : offset + size], sample_rate=rate, is_final=True)
+        offset += size + size % 2
+    raise ValueError("Missing WAV data")
+
+
 async def collect_wav_content(
     chunks: AsyncIterator[AudioChunk], *, text: str, sample_rate: int
 ) -> AudioContent:

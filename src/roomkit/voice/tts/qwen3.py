@@ -83,6 +83,10 @@ class Qwen3TTSProvider(TTSProvider):
         self._cached_prompts: dict[str, Any] = {}
 
     @property
+    def supports_sentence_synthesis(self) -> bool:
+        return True
+
+    @property
     def name(self) -> str:
         return "Qwen3TTS"
 

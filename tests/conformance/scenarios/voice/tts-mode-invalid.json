@@ -1,0 +1,91 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/tts-mode-invalid",
+  "title": "Incompatible synthesis modes fail when opening the channel",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-105"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "bad-0",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "tts": {
+        "supports_streaming_input": false
+      },
+      "tts_mode": "native",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "bad-1",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "tts": {},
+      "tts_mode": "adapted",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "bad-2",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "tts": null,
+      "tts_mode": "batch",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "bad-3",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "tts": null,
+      "tts_mode": "native",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    },
+    {
+      "call": "voice.open",
+      "channel_id": "bad-4",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "tts": null,
+      "tts_mode": "adapted",
+      "expect": {
+        "error": "invalid_argument"
+      }
+    }
+  ],
+  "expect": {}
+}

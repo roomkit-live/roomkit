@@ -313,6 +313,7 @@ OPEN_ARGUMENTS = {
     "stt",
     "batch_mode",
     "stt_mode",
+    "tts_mode",
     "pipeline_speakers",
     "turn_decisions",
     "turn_incomplete_wait_ms",

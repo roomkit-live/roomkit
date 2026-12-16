@@ -81,6 +81,10 @@ class PocketTTSProvider(TTSProvider):
         self._lock = asyncio.Lock()
 
     @property
+    def supports_sentence_synthesis(self) -> bool:
+        return True
+
+    @property
     def name(self) -> str:
         return "PocketTTS"
 
