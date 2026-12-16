@@ -16,7 +16,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
-from roomkit.core.task_utils import spared_by_close, wait_for_unspared
+from roomkit.core.task_utils import (
+    awaited_by_the_current_task,
+    spared_by_close,
+    wait_for_unspared,
+)
 from roomkit.video.backends.base import VideoBackend
 from roomkit.video.base import (
     VideoCapability,
@@ -316,9 +320,12 @@ class LocalVideoBackend(VideoBackend):
     async def _notify_disconnect(self, session: VideoSession) -> None:
         for callback in tuple(self._disconnect_callbacks):
             try:
-                result = callback(session)
-                if hasattr(result, "__await__"):
-                    await result
+                # A close() a listener runs in a task it awaits (gather) must
+                # not wait for this notification, which waits for it.
+                with awaited_by_the_current_task():
+                    result = callback(session)
+                    if hasattr(result, "__await__"):
+                        await result
             except Exception:
                 logger.exception("Camera disconnect callback failed for %s", session.id[:8])
 

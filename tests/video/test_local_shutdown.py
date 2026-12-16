@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
+from typing import Any
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -97,6 +98,27 @@ class TestLocalCameraShutdown:
         finally:
             resume.set()
             await asyncio.wait_for(close, 1)
+
+    @pytest.mark.parametrize(
+        "through",
+        [lambda work: asyncio.gather(work), asyncio.create_task],
+        ids=["gather", "task"],
+    )
+    async def test_a_listener_may_close_the_backend_from_a_task_it_awaits(
+        self, cv2: MagicMock, through: Any
+    ) -> None:
+        backend = LocalVideoBackend()
+        session = await backend.connect("room", "alice", "camera")
+        closed = asyncio.Event()
+
+        async def on_loss(_):
+            await through(backend.close())
+            closed.set()
+
+        backend.on_client_disconnected(on_loss)
+        cv2.VideoCapture.return_value.read.return_value = (False, None)
+        await backend.start_capture(session)
+        await asyncio.wait_for(closed.wait(), 1)
 
     async def test_disconnect_can_join_kit_close(self, cv2: MagicMock) -> None:
         backend = LocalVideoBackend()
