@@ -7,24 +7,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.124.0] — 2026-12-16
+
 ### Added
 
-- Voice channels select synthesis with `tts_mode` (auto, native, adapted or batch). Local engines can opt into sentence synthesis with `supports_sentence_synthesis`. The default stream for opted-in clip providers accepts inline mono PCM16 WAV.
-- Voice channels select recognition with `stt_mode` (auto, batch, native or adapted). Auto keeps native streams and enables local VAD previews only for batch providers declaring `supports_batch_previews`. Offline Sherpa-ONNX models opt in.
-
-- `StreamingSTTAdapter` gives batch speech recognizers live previews from growing audio prefixes or a second streaming recognizer. A full pass at the end of each utterance supplies the final transcript.
+- **A voice channel chooses how its synthesizer receives a streamed reply, with `tts_mode`** (`TTSMode`: `"auto"`, `"native"`, `"adapted"` or `"batch"`): a local engine that synthesizes only complete text (Sherpa-ONNX, NeuTTS, Phonon, Pocket, Qwen3) started speaking once the whole reply had arrived. These engines now declare `supports_sentence_synthesis`, and the default `"auto"` hands them each approved sentence as it arrives, one synthesis request per sentence, through `StreamingTTSAdapter`; a provider that takes streaming text keeps its own stream. `"batch"` keeps whole-reply synthesis, `"native"` requires streaming text input and `"adapted"` asks for one request per sentence. A mode other than `"auto"` without a TTS, or `"native"` on a provider without streaming input, raises `ValueError`. A provider declaring `supports_sentence_synthesis` may return an inline mono PCM16 WAV from `synthesize()` and inherit the default `synthesize_stream()`.
+- **A voice channel chooses how it recognizes speech, with `stt_mode`** (`STTMode`: `"auto"`, `"batch"`, `"native"` or `"adapted"`): a batch recognizer behind a local VAD gave no text until the speaker stopped, so nothing could show or act on a partial transcript. With a VAD, the default `"auto"` keeps a recognizer's own stream and adapts a batch recognizer only when it declares `supports_batch_previews`, which offline Sherpa-ONNX models now do: the channel then re-reads the growing utterance for previews, at a CPU cost during speech. `"batch"` keeps one pass per segment, `"native"` requires the provider's stream and `"adapted"` forces previews on a plain batch recognizer. A combination the channel cannot honour raises `ValueError` when it is built: a mode other than `"auto"` without an STT, `"batch"` or `"adapted"` without a VAD, `"native"` or `"adapted"` with `batch_mode=True`, and a provider declaring `requires_stream_end` with neither a VAD nor `batch_mode=True`.
+- **`StreamingSTTAdapter(provider, *, preview=None, config=None)` gives a batch recognizer live previews**: it re-reads the growing utterance each time `StreamingSTTConfig.interval_ms` (600) of new audio has arrived, or takes its previews from a separate streaming recognizer passed as `preview`; only a full pass over the whole utterance supplies the final transcript. An utterance longer than `max_segment_ms` (30,000) is refused. Each stream needs an end of input, which a local VAD gives in `VoiceChannel`, and the adapter owns and closes both providers.
+- Muse Ember 1.1 (`muse-ember-1.1`), which Meta recommends for new work, is in the Meta model catalog with its 1,048,576-token window and rates ($0.07 input, $0.35 output, $0.002 cached input per million). Unlike Ember 1.0, it charges the same rate at any context length.
 
 ### Fixed
 
-- Local webcam sessions keep frame numbers and timestamps across pauses and notify disconnect listeners once when the camera is lost.
+- Local webcam sessions keep frame numbers and timestamps across pauses and notify disconnect listeners once when the camera is lost. `LocalVideoBackend.stop_capture()` and `close()` raise `RuntimeError` when a camera reader does not stop within three seconds or the camera cannot be released, where a reader left running was only logged; a closing backend refuses new connections, and `list_sessions()` omits ended sessions.
 - With local VAD, a blank STT final now withdraws the last provisional text before the channel chooses a transcript.
 - The classic CLI filters terminal controls in incoming messages, streamed text and tool activity without modifying room history (RMK-2240).
 - The classic CLI sends each line to the room passed to `run`, even when several rooms share the terminal (RMK-2240).
-- Leaving a call's video track also releases the separate voice channel after a local hangup. New camera connections must match the requested room and channel (RMK-2690).
+- The classic CLI keeps a command's arguments out of the terminal and the log when the `visibility` callable refuses the line: a `ValueError` quoting the line (`/login secret`) was printed and logged as it was; for a command it now reads `invalid visibility` (RMK-2240).
+- Leaving a call's video track also releases the separate voice channel after a local hangup, and a late disconnect of an earlier call's video no longer hangs up a newer audio-only call that reuses its ID. New camera connections must match the requested room and channel (RMK-2690).
 - A video session fires its start hook once, even if the camera reports readiness before and after binding (RMK-2691).
 - An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
 - **A call's video joins a video channel on its combined backend's `video` facet again** (RMK-2678): `VideoChannel("cam", backend=backend.video)` then `await kit.join(room_id, "cam", session=backend.video.get_session(call.id))` raised `ValueError` in 0.123.0, because the channel compared the session's own channel and room, which are its call's, with its own. The binding decides now. `await kit.leave(video)` reaches the video channel holding that session, and, as in 0.122.0, ends the call through the facet.
-- A camera that reuses an earlier camera's ID announces its start (`ON_VIDEO_SESSION_STARTED`) even when the earlier camera reports ready late, where in 0.123.0 the late report took the new camera's place (RMK-2679). Voice calls behave so since 0.123.0.
+- A camera that reuses an earlier camera's ID announces its start (`ON_VIDEO_SESSION_STARTED`) even when the earlier camera reports ready late or has not reported its disconnect yet, where in 0.123.0 the late report took the new camera's place and the new camera's early report was dropped (RMK-2679, RMK-2689). Voice calls behave so since 0.123.0.
 - **A realtime session's media hooks run for every observation made before it ended** (RFC §9.3, RMK-2680): in 0.123.0, a speech, barge-in, speaker or VAD observation waiting behind a hook still running was dropped when the session ended, GPT-Live's end-of-call `ON_SPEECH_END` among them. Each observation now keeps the room and the order it was made in.
 - **The `mcp` extra's floor `referencing>=0.32` holds** (RMK-2681): with referencing 0.32 to 0.35.0, every reference naming a whole document (`{"$ref": "#"}`, as zod writes a recursive model, an embedded resource by its identifier, the root a `$dynamicRef` resolves to) failed each result that reached it with `a reference names a document not held ('')`.
 - The documentation of `SIPVoiceBackend.blind_transfer()` says that a peer refusing the REFER (403, 405, 501...) also returns `None`, and only once the whole `timeout` has passed, because the SIP stack does not report a REFER's final response: `None` never means the transfer may have happened, only a 2xx confirms it (RMK-2683).
@@ -21041,7 +21044,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.123.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.124.0...HEAD
+[0.124.0]: https://github.com/roomkit-live/roomkit/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/roomkit-live/roomkit/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/roomkit-live/roomkit/compare/v0.121.0...v0.122.0
 [0.121.0]: https://github.com/roomkit-live/roomkit/compare/v0.120.0...v0.121.0
