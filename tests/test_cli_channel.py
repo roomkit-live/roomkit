@@ -493,6 +493,26 @@ class TestSpeakerLabel:
 
 
 class TestRun:
+    async def test_run_routes_to_the_requested_room_when_the_terminal_is_shared(self) -> None:
+        kit = RoomKit()
+        cli = CLIChannel("cli", use_color=False)
+        kit.register_channel(cli)
+        try:
+            for room_id in ("first", "second"):
+                await kit.create_room(room_id=room_id)
+                await kit.attach_channel(room_id, "cli")
+            with patch("builtins.input", side_effect=["hello", "quit"]):
+                await cli.run(kit, room_id="second")
+            messages = [
+                (room_id, row.content.body)
+                for room_id in ("first", "second")
+                for row in await kit.get_timeline(room_id)
+                if isinstance(row.content, TextContent) and row.type == EventType.MESSAGE
+            ]
+            assert messages == [("second", "hello")]
+        finally:
+            await kit.close()
+
     async def test_processes_input_and_exits_on_quit(self) -> None:
         cli = CLIChannel("cli", use_color=False)
         kit = AsyncMock()

@@ -503,6 +503,7 @@ class CLIChannel(Channel):
 
         await self._run_classic(
             kit,
+            room_id=room_id,
             sender_id=sender_id,
             content_factory=content_factory,
             commands=commands,
@@ -514,6 +515,7 @@ class CLIChannel(Channel):
         self,
         kit: RoomKit,
         *,
+        room_id: str,
         sender_id: str,
         content_factory: Callable[[str], EventContent | None] | None,
         commands: Mapping[str, CommandHandler] | None = None,
@@ -586,7 +588,8 @@ class CLIChannel(Channel):
                         # together.
                         visibility=scope or Visibility.ALL,
                         response_visibility=scope,
-                    )
+                    ),
+                    room_id=room_id,
                 )
             except asyncio.CancelledError:
                 break
