@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import threading
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 import pytest
 
@@ -141,28 +141,29 @@ class TestLocalCameraShutdown:
         cv2.VideoCapture.side_effect = devices
         devices[0].read.return_value = (False, None)
         devices[1].read.return_value = (True, object())
-        failed = asyncio.Event()
-        loop = asyncio.get_running_loop()
-
-        def release():
-            loop.call_soon_threadsafe(failed.set)
-            raise OSError("release failed")
-
-        devices[1].release.side_effect = release
+        devices[1].release.side_effect = OSError("release failed")
         await backend.start_capture(first)
         await asyncio.wait_for(entered.wait(), 1)
         await backend.start_capture(second)
-        close = asyncio.create_task(backend.close())
+        drain = backend._stop_readers
+
+        async def drain_then_resume():
+            try:
+                return await drain()
+            finally:
+                # Wake the listener without giving it a chance to run before
+                # close decides whether to propagate the failure immediately.
+                resume.set()
+
         try:
-            await asyncio.wait_for(failed.wait(), 1)
-            done, _ = await asyncio.wait({close}, timeout=0.02)
+            with patch.object(backend, "_stop_readers", drain_then_resume):
+                with pytest.raises(RuntimeError, match="release"):
+                    async with asyncio.timeout(1):
+                        await backend.close()
+                assert finished.is_set()
         finally:
             resume.set()
-            with pytest.raises(RuntimeError, match="release"):
-                await close
             await backend.close()
-        assert not done
-        assert finished.is_set()
 
     async def test_concurrent_stop_and_close_share_the_release_error(self, cv2: MagicMock) -> None:
         backend = LocalVideoBackend()
