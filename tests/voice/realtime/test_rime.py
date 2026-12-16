@@ -106,6 +106,7 @@ async def test_tools_continue_once_after_parent_done_and_every_result_ack(
     finish_first: bool,
 ) -> None:
     completed = asyncio.Event()
+    calls_read = asyncio.Event()
     calls = []
     outputs = []
     continuations = []
@@ -128,6 +129,9 @@ async def test_tools_continue_once_after_parent_done_and_every_result_ack(
                 name="lookup",
                 arguments='{"city":"Paris"}',
             )
+        # Keep both ids in flight until the client reads the duplicate. Once
+        # a result goes out the same id names a new call (RK-12.4-031).
+        await send(ws, type="response.text.delta", delta="Checking")
         if finish_first:
             await send(ws, type="response.done", response={"id": "parent", "status": "completed"})
         for _ in range(2):
@@ -153,11 +157,14 @@ async def test_tools_continue_once_after_parent_done_and_every_result_ack(
 
         async def tool(_: VoiceSession, call_id: str, name: str, args: Any) -> None:
             calls.append((call_id, name, args))
+            await calls_read.wait()
             await rt.submit_tool_result(s, call_id, '{"closes":"16:00"}')
             await rt.submit_tool_result(s, call_id, "duplicate result")
 
         rt.on_tool_call(tool)
-        rt.on_transcription(lambda _, text, role, final: completed.set() if final else None)
+        rt.on_transcription(
+            lambda _, text, role, final: completed.set() if final else calls_read.set()
+        )
         try:
             await rt.connect(
                 s,
