@@ -403,9 +403,10 @@ class SIPVoiceBackend(SIPAuthMixin, SIPCallingMixin, SIPAudioMixin, VoiceBackend
         NOTIFY arrived within *timeout* or the call ended first. A peer that
         refuses the REFER itself (403, 405, 501, ...) also yields None, and only
         once the full *timeout* has passed: the SIP stack does not report a
-        REFER's final response. None therefore covers definite refusals too,
-        and is no sign that the transfer may have happened: only a 2xx status
-        confirms it.
+        REFER's final response. None therefore means the outcome is unknown:
+        the peer may have refused the transfer, or carried it out and ended
+        the call before its final NOTIFY arrived. Only a 2xx status confirms
+        it.
 
         The caller owns the original leg and should disconnect it on confirmed
         success. Resolve and authorize the SIP URI before calling. One attempt
