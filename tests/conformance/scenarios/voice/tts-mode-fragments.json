@@ -1,0 +1,66 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/tts-mode-fragments",
+  "title": "Adapted synthesis groups model tokens into sentences without a hook or budget",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-027",
+    "RK-12.2-106"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "phone",
+      "room_id": "r1",
+      "participants": [
+        "alice"
+      ],
+      "tts": {
+        "supports_streaming_input": false,
+        "supports_sentence_synthesis": true
+      }
+    },
+    {
+      "call": "voice.stream",
+      "channel_id": "phone",
+      "chunks": [
+        "Hi",
+        ". The tem",
+        "perature is 21",
+        ".",
+        "5 degrees.",
+        " It is",
+        " sunny"
+      ]
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "phone",
+      "expect": {
+        "result": {
+          "synthesized": [
+            "Hi. The temperature is 21.5 degrees.",
+            "It is sunny"
+          ],
+          "tts_contexts": [
+            null,
+            null
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
