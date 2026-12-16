@@ -35,6 +35,11 @@ def keeps_stream(stt: object) -> bool:
     return diarizes(stt) or getattr(stt, "keeps_stream_across_turns", False) is True
 
 
+def requires_stream_end(stt: object) -> bool:
+    """Whether only a complete utterance can supply this provider's final text."""
+    return getattr(stt, "requires_stream_end", False) is True
+
+
 class DiarizationSession(Protocol):
     """Recognition state owned by one binding and released with it."""
 
@@ -56,6 +61,15 @@ class STTProvider(ABC):
     @property
     def supports_streaming(self) -> bool:
         """Whether this provider supports streaming transcription."""
+        return False
+
+    @property
+    def requires_stream_end(self) -> bool:
+        """Whether the provider needs input to end before it can confirm a turn.
+
+        Such a stream needs local segmentation. Its previews alone can never
+        supply a turn, even if recognition fails or times out.
+        """
         return False
 
     @property

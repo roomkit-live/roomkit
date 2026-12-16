@@ -30,6 +30,7 @@ if TYPE_CHECKING:
     from roomkit.voice.stt.qwen3 import Qwen3ASRConfig, Qwen3ASRProvider
     from roomkit.voice.stt.rime import RimeSTTConfig, RimeSTTError, RimeSTTProvider
     from roomkit.voice.stt.sherpa_onnx import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
+    from roomkit.voice.stt.streaming import StreamingSTTAdapter, StreamingSTTConfig
     from roomkit.voice.stt.voxtral import (
         VoxtralSTTConfig,
         VoxtralSTTProvider,
@@ -65,6 +66,8 @@ else:
             "RimeSTTProvider": "roomkit.voice.stt.rime",
             "SherpaOnnxSTTConfig": "roomkit.voice.stt.sherpa_onnx",
             "SherpaOnnxSTTProvider": "roomkit.voice.stt.sherpa_onnx",
+            "StreamingSTTAdapter": "roomkit.voice.stt.streaming",
+            "StreamingSTTConfig": "roomkit.voice.stt.streaming",
             "VoxtralSTTConfig": "roomkit.voice.stt.voxtral",
             "VoxtralSTTError": "roomkit.voice.stt.voxtral_protocol",
             "VoxtralSTTProvider": "roomkit.voice.stt.voxtral",
@@ -100,6 +103,8 @@ __all__ = [
     "STTProvider",
     "SherpaOnnxSTTConfig",
     "SherpaOnnxSTTProvider",
+    "StreamingSTTAdapter",
+    "StreamingSTTConfig",
     "VoxtralSTTConfig",
     "VoxtralSTTError",
     "VoxtralSTTProvider",

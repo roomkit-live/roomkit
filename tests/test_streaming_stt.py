@@ -1,0 +1,359 @@
+"""One voice provider contract for prefix decoding and native previews (RFC §12.2)."""
+
+from __future__ import annotations
+
+import asyncio
+from collections.abc import AsyncIterator
+from contextlib import aclosing
+from typing import Any
+from unittest.mock import AsyncMock
+
+import pytest
+
+from roomkit import HookExecution, HookResult, HookTrigger, RoomKit, VoiceChannel
+from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.backends.mock import MockVoiceBackend
+from roomkit.voice.base import AudioChunk, TranscriptionResult
+from roomkit.voice.pipeline import AudioPipelineConfig, MockVADProvider
+from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
+from roomkit.voice.stt import MockSTTProvider, StreamingSTTAdapter, StreamingSTTConfig
+from tests.channel_tasks import settled
+
+
+async def chunks(*items: AudioChunk) -> AsyncIterator[AudioChunk]:
+    for item in items:
+        yield item
+
+
+async def queued(queue: asyncio.Queue[AudioChunk | None]) -> AsyncIterator[AudioChunk]:
+    while (item := await queue.get()) is not None:
+        yield item
+
+
+def block(value: int = 1) -> AudioChunk:
+    # 100 ms, stereo at 8 kHz.
+    return AudioChunk(bytes([value]) * 3200, 8000, 2, "pcm", timestamp_ms=17)
+
+
+async def test_prefixes_advance_in_audio_time_and_preserve_the_final() -> None:
+    provider = MockSTTProvider(["bon", "bonjour", "bonjour"], languages=["fr", None, "fr-CA"])
+    stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(interval_ms=200))
+    assert stt.supports_streaming and stt.requires_stream_end and stt.supports_language_override
+    queue: asyncio.Queue[AudioChunk | None] = asyncio.Queue()
+    async with asyncio.timeout(3):
+        results = stt.transcribe_stream(queued(queue), language="fr")
+        for i, text in enumerate(("bon", "bonjour")):
+            queue.put_nowait(block(1))
+            queue.put_nowait(block(2))
+            result = await anext(results)
+            assert (result.text, result.is_final, result.language) == (
+                text,
+                False,
+                ["fr", None][i],
+            )
+        queue.put_nowait(AudioChunk(b"", is_final=True))
+        assert [r async for r in results] == [TranscriptionResult("bonjour", language="fr-CA")]
+    assert provider.languages_requested == ["fr"] * 3
+    data = block().data + block(2).data
+    assert provider.calls == [
+        AudioChunk(data, 8000, 2, "pcm", 17),
+        AudioChunk(data * 2, 8000, 2, "pcm", 17),
+        AudioChunk(data * 2, 8000, 2, "pcm", 17, is_final=True),
+    ]
+
+
+async def test_a_busy_preview_coalesces_audio_and_is_cancelled_at_eof() -> None:
+    provider = MockSTTProvider()
+    started = asyncio.Event()
+    stalled = asyncio.Event()
+    release = asyncio.Event()
+    cancelled = asyncio.Event()
+    sizes = []
+
+    async def decode(chunk: AudioChunk) -> TranscriptionResult:
+        sizes.append(len(chunk.data))
+        if chunk.is_final:
+            assert cancelled.is_set()
+            return TranscriptionResult("final", words=[{"word": "final"}])
+        if not started.is_set():
+            started.set()
+            await release.wait()
+            return TranscriptionResult("first")
+        stalled.set()
+        try:
+            await asyncio.Future()
+        finally:
+            cancelled.set()
+
+    async def audio() -> AsyncIterator[AudioChunk]:
+        yield block()
+        await started.wait()
+        for _ in range(5):
+            yield block()
+        release.set()
+        await stalled.wait()
+        yield AudioChunk(b"1234", 8000, 2, is_final=True)
+        pytest.fail("read past the explicit end of audio")
+
+    provider.transcribe = AsyncMock(side_effect=decode)
+    stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(interval_ms=100))
+    async with asyncio.timeout(3):
+        results = [r async for r in stt.transcribe_stream(audio())]
+    assert sizes == [3200, 19200, 19204]
+    assert results[-1] == TranscriptionResult("final", words=[{"word": "final"}])
+
+
+class _Native(MockSTTProvider):
+    def __init__(self) -> None:
+        super().__init__(streaming=True)
+        self.stopped = asyncio.Event()
+
+    async def transcribe_stream(
+        self, audio_stream: AsyncIterator[AudioChunk], *, language: str | None = None
+    ) -> AsyncIterator[TranscriptionResult]:
+        self.languages_requested.append(language)
+        try:
+            async for chunk in audio_stream:
+                self.calls.append(chunk)
+                yield TranscriptionResult(" ", is_speech_start=True)
+                yield TranscriptionResult("brouillon", confidence=0.4, is_speech_end=True)
+                yield TranscriptionResult("brouillon", is_final=False)
+                raise RuntimeError("preview unavailable")
+        finally:
+            self.stopped.set()
+
+
+async def test_native_endpoint_is_only_a_preview_and_failure_does_not_lose_audio() -> None:
+    provider = MockSTTProvider(["bonjour"])
+    preview = _Native()
+    stt = StreamingSTTAdapter(provider, preview=preview)
+    queue: asyncio.Queue[AudioChunk | None] = asyncio.Queue()
+    results = stt.transcribe_stream(queued(queue), language="fr")
+    async with asyncio.timeout(3):
+        queue.put_nowait(block())
+        assert await anext(results) == TranscriptionResult(
+            "brouillon", is_final=False, confidence=0.4
+        )
+        await preview.stopped.wait()
+        assert provider.calls == []
+        queue.put_nowait(block(2))
+        queue.put_nowait(None)
+        assert [r async for r in results] == [TranscriptionResult("bonjour")]
+    assert preview.languages_requested == provider.languages_requested == ["fr"]
+    assert preview.calls == [block()]
+    assert provider.calls == [AudioChunk(block().data + block(2).data, 8000, 2, "pcm", 17, True)]
+
+
+@pytest.mark.parametrize("cancel", [True, False])
+async def test_cancellation_and_early_close_release_input_without_a_final(cancel: bool) -> None:
+    stopped = asyncio.Event()
+
+    async def source() -> AsyncIterator[AudioChunk]:
+        try:
+            yield block()
+            await asyncio.Future()
+        finally:
+            stopped.set()
+
+    provider = MockSTTProvider()
+    stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(interval_ms=100))
+    async with asyncio.timeout(3), aclosing(stt.transcribe_stream(source())) as results:
+        assert not (await anext(results)).is_final
+        if cancel:
+            pending = asyncio.ensure_future(anext(results))
+            await asyncio.sleep(0)
+            pending.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await pending
+    assert stopped.is_set()
+    assert len(provider.calls) == 1
+
+
+async def test_streams_are_isolated_and_empty_audio_never_calls_stt() -> None:
+    provider = MockSTTProvider()
+    stt = StreamingSTTAdapter(provider)
+
+    async def run(i: int) -> None:
+        results = [r async for r in stt.transcribe_stream(chunks(block(i)), language=str(i))]
+        assert len(results) == 1 and results[0].is_final
+
+    await asyncio.gather(run(1), run(2))
+    assert [r async for r in stt.transcribe_stream(chunks(AudioChunk(b"")))] == []
+    assert sorted(
+        (lang, c.data)
+        for lang, c in zip(provider.languages_requested, provider.calls, strict=True)
+    ) == [("1", block(1).data), ("2", block(2).data)]
+
+
+@pytest.mark.parametrize(
+    "bad",
+    [
+        AudioChunk(b"x", 8000, 2),
+        AudioChunk(b"1234", 0, 2),
+        AudioChunk(b"1234", 8000, 0),
+        AudioChunk(b"1234", 8000, 2, "opus"),
+        AudioChunk(b"1234", 16000, 2),
+        AudioChunk(b"1234", 8000, 1),
+        block(2),
+    ],
+)
+async def test_invalid_or_oversized_audio_is_never_finalized(bad: AudioChunk) -> None:
+    provider = MockSTTProvider()
+    stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(max_segment_ms=150))
+    with pytest.raises(ValueError):
+        await anext(stt.transcribe_stream(chunks(block(), bad)))
+    assert not provider.calls
+
+
+async def test_source_and_final_errors_propagate() -> None:
+    async def failed() -> AsyncIterator[AudioChunk]:
+        yield block()
+        raise OSError("source")
+
+    provider = MockSTTProvider()
+    stt = StreamingSTTAdapter(provider)
+    with pytest.raises(OSError, match="source"):
+        await anext(stt.transcribe_stream(failed()))
+    provider.transcribe = AsyncMock(
+        return_value=TranscriptionResult("unconfirmed", is_final=False)
+    )
+    with pytest.raises(ValueError, match="final"):
+        await anext(stt.transcribe_stream(chunks(block())))
+    provider.transcribe = AsyncMock(side_effect=RuntimeError("decoder"))
+    with pytest.raises(RuntimeError, match="decoder"):
+        await anext(stt.transcribe_stream(chunks(block())))
+
+
+async def test_capabilities_validation_and_lifecycle() -> None:
+    class Legacy(MockSTTProvider):
+        supports_language_override = False
+
+        async def transcribe(self, audio: Any) -> TranscriptionResult:
+            return TranscriptionResult("ok")
+
+    provider = Legacy()
+    preview = _Native()
+    with pytest.raises(ValueError, match="preview"):
+        StreamingSTTAdapter(provider, preview=MockSTTProvider())
+    with pytest.raises(ValueError, match="preview"):
+        StreamingSTTAdapter(preview, preview=preview)
+    with pytest.raises(ValueError, match="interval_ms"):
+        StreamingSTTConfig(interval_ms=0)
+    with pytest.raises(ValueError, match="max_segment_ms"):
+        StreamingSTTConfig(max_segment_ms=-1)
+    stt = StreamingSTTAdapter(provider, preview=preview)
+    assert not stt.supports_language_override
+    with pytest.raises(ValueError, match="language"):
+        await anext(stt.transcribe_stream(chunks(block()), language="fr"))
+    assert (await stt.transcribe(block())).text == "ok"
+    for engine in (provider, preview):
+        engine.warmup = AsyncMock()
+        engine.close = AsyncMock()
+    preview.close.side_effect = RuntimeError("cleanup")
+    await stt.warmup()
+    with pytest.raises(RuntimeError, match="cleanup"):
+        await stt.close()
+    await stt.close()
+    for engine in (provider, preview):
+        engine.warmup.assert_awaited_once()
+        engine.close.assert_awaited_once()
+
+
+@pytest.mark.parametrize("final", ["", "bonjour"])
+async def test_only_full_audio_can_supply_the_voice_turn(final: str) -> None:
+    backend = MockVoiceBackend()
+    provider = MockSTTProvider(["brouillon", final, "unexpected retry"])
+    stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(interval_ms=100))
+    with pytest.raises(ValueError, match="local VAD"):
+        VoiceChannel("continuous", backend=backend, stt=stt)
+    vad = MockVADProvider(
+        events=[
+            VADEvent(type=VADEventType.SPEECH_START),
+            None,
+            VADEvent(type=VADEventType.SPEECH_END, audio_bytes=bytes(3200)),
+        ]
+    )
+    channel = VoiceChannel(
+        "voice", stt=stt, backend=backend, pipeline=AudioPipelineConfig(vad=vad)
+    )
+    kit = RoomKit(stt=stt, voice=backend)
+    kit.register_channel(channel)
+    seen = []
+    preview = asyncio.Event()
+
+    @kit.hook(HookTrigger.ON_PARTIAL_TRANSCRIPTION, execution=HookExecution.ASYNC)
+    async def on_preview(event, ctx):
+        seen.append(event.text)
+        preview.set()
+
+    @kit.hook(HookTrigger.ON_TRANSCRIPTION)
+    async def on_final(event, ctx):
+        seen.append(event.text)
+        return HookResult.allow()
+
+    try:
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "voice")
+        session = await kit.connect_voice(room.id, "one", "voice")
+        async with asyncio.timeout(3):
+            for _ in range(2):
+                await backend.simulate_audio_received(session, AudioFrame(data=bytes(3200)))
+            await preview.wait()
+            await backend.simulate_audio_received(session, AudioFrame(data=bytes(3200)))
+            await settled(channel)
+        assert seen == (["brouillon", final] if final else ["brouillon"])
+        assert len(provider.calls) == 2
+    finally:
+        await kit.close()
+
+
+@pytest.mark.parametrize(
+    ("requires_end", "empty_final", "expected"),
+    [(True, True, ""), (True, False, None), (False, True, None), (False, False, "preview")],
+)
+async def test_blank_final_retracts_a_preview_and_only_legacy_streams_can_end_on_one(
+    requires_end: bool, empty_final: bool, expected: str | None
+) -> None:
+    class Recognizer(MockSTTProvider):
+        @property
+        def requires_stream_end(self) -> bool:
+            return requires_end
+
+        async def transcribe_stream(
+            self, audio_stream: AsyncIterator[AudioChunk], *, language: str | None = None
+        ) -> AsyncIterator[TranscriptionResult]:
+            async for _ in audio_stream:
+                pass
+            yield TranscriptionResult("preview", is_final=False)
+            if empty_final:
+                yield TranscriptionResult("")
+
+    stt = Recognizer(streaming=True)
+    backend = MockVoiceBackend()
+    channel = VoiceChannel(
+        "voice", stt=stt, backend=backend, pipeline=AudioPipelineConfig(vad=MockVADProvider())
+    )
+    kit = RoomKit(stt=stt, voice=backend)
+    kit.register_channel(channel)
+    try:
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "voice")
+        session = await kit.connect_voice(room.id, "one", "voice")
+        channel._start_stt_stream(session, room.id)
+        state = channel._end_stt_stream(session.id)
+        assert state is not None and state.task is not None
+        await state.task
+        assert not state.error
+        assert (
+            state.final_text if state.final_text is not None else state.partial_text
+        ) == expected
+    finally:
+        await kit.close()
+
+
+async def test_batch_retry_cannot_bypass_the_pcm_limit() -> None:
+    provider = MockSTTProvider()
+    stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(max_segment_ms=99))
+    with pytest.raises(ValueError, match="max_segment_ms"):
+        await stt.transcribe(AudioFrame(data=bytes(3200)))
+    assert not provider.calls

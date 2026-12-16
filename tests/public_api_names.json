@@ -1907,6 +1907,8 @@
     "STTProvider",
     "SherpaOnnxSTTConfig",
     "SherpaOnnxSTTProvider",
+    "StreamingSTTAdapter",
+    "StreamingSTTConfig",
     "VoxtralSTTConfig",
     "VoxtralSTTError",
     "VoxtralSTTProvider",

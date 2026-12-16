@@ -28,7 +28,7 @@ from roomkit.voice.base import AudioChunk, SpeakerSegment, TranscriptionResult
 from roomkit.voice.events import SpeakerChangeEvent, TranscriptionEvent
 from roomkit.voice.interruption import echoes, echoes_nearly
 from roomkit.voice.stt._utterance import Utterance
-from roomkit.voice.stt.base import diarizes, keeps_stream
+from roomkit.voice.stt.base import diarizes, keeps_stream, requires_stream_end
 from roomkit.voice.utils import pcm16_rms
 
 _NOOP = NoopTelemetryProvider()
@@ -505,6 +505,8 @@ class VoiceSTTMixin:
                     return
                 yield chunk
 
+        needs_end = requires_stream_end(self._stt)
+
         async def consume(state: _STTStreamState) -> None:
             try:
                 if self._stt is None:
@@ -514,9 +516,16 @@ class VoiceSTTMixin:
                 ):
                     if state.cancelled:
                         return
-                    if result.is_final and result.text:
+                    if result.is_final and result.text.strip():
                         state.final_text = result.text
                         state.final_result = result
+                    elif result.is_final and not result.is_speech_start:
+                        # A blank final withdraws the preview. A recognizer that
+                        # already read the whole utterance needs no batch retry.
+                        state.partial_text = state.partial_result = None
+                        if needs_end and state.final_text is None:
+                            state.final_text = ""
+                            state.final_result = result
                     elif not result.is_final and result.text:
                         state.partial_text = result.text
                         state.partial_result = result
@@ -540,6 +549,9 @@ class VoiceSTTMixin:
             except Exception:
                 logger.exception("STT stream error for session %s", session.id)
                 state.error = True
+            finally:
+                if needs_end:
+                    state.partial_text = state.partial_result = None
 
         state = _STTStreamState(queue=queue)
         self._stt_streams[session.id] = state
@@ -1826,13 +1838,13 @@ class VoiceSTTMixin:
                 try:
                     if stream_state.task is not None:
                         await _await_stream_end(stream_state.task, session.id)
-                    if stream_state.final_text:
+                    if stream_state.final_text is not None:
                         text, result = stream_state.final_text, stream_state.final_result
                     else:
                         text, result = stream_state.partial_text, stream_state.partial_result
                     if text:
                         logger.debug("STT stream result for %s: %s", session.id, redact(text))
-                    else:
+                    elif text is None:
                         logger.debug(
                             "STT stream returned no text for %s, falling back to batch",
                             session.id,

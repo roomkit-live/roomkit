@@ -49,7 +49,7 @@ from roomkit.telemetry.redaction import log_content
 from roomkit.voice.base import VoiceCapability
 from roomkit.voice.bridge import AudioBridge, AudioBridgeConfig, BridgeFrameFilter
 from roomkit.voice.interruption import InterruptionConfig, InterruptionDecision
-from roomkit.voice.stt.base import diarizes
+from roomkit.voice.stt.base import diarizes, requires_stream_end
 from roomkit.voice.tts.context import TTSContextConfig, TTSContextLevel, TTSContextStore
 from roomkit.voice.utils import rms_db
 
@@ -357,6 +357,12 @@ class VoiceChannel(
         self._endings = SessionEndings(session_ending, self)
         _validate_transport_output(pipeline)
         _refuse_diarizing_stt(stt, pipeline, batch_mode=batch_mode)
+        if (
+            not batch_mode
+            and (pipeline is None or pipeline.vad is None)
+            and requires_stream_end(stt)
+        ):
+            raise ValueError("This STT provider requires a local VAD or batch_mode=True")
         if pipeline_speakers:
             _refuse_pipeline_speakers(pipeline, batch_mode=batch_mode)
         # The pipeline stage's speakers, by audio heard, per session (RFC §12.2.3)

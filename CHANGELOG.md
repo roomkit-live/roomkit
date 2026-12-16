@@ -7,8 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `StreamingSTTAdapter` gives batch speech recognizers live previews from growing audio prefixes or a second streaming recognizer. A full pass at the end of each utterance supplies the final transcript.
+
 ### Fixed
 
+- With local VAD, a blank STT final now withdraws the last provisional text before the channel chooses a transcript.
 - The classic CLI filters terminal controls in incoming messages, streamed text and tool activity without modifying room history (RMK-2240).
 - The classic CLI sends each line to the room passed to `run`, even when several rooms share the terminal (RMK-2240).
 - Leaving a call's video track also releases the separate voice channel after a local hangup. New camera connections must match the requested room and channel (RMK-2690).
