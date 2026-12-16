@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from roomkit.core.task_utils import spared_by_close, wait_for_unspared
 from roomkit.video.backends.base import VideoBackend
 from roomkit.video.base import (
     VideoCapability,
@@ -174,14 +175,18 @@ class LocalVideoBackend(VideoBackend):
         # until all callers finish, without holding the drain lock over callbacks.
         self._closing += 1
         try:
-            await self._stop_readers()
-            if self._notifications and asyncio.current_task() not in self._notifications:
-                await asyncio.gather(*(asyncio.shield(task) for task in self._notifications))
+            failure = await self._stop_readers()
+            if asyncio.current_task() not in self._notifications:
+                # A listener may join an already running kit.close(). Recheck
+                # its callers on each wake so it never waits for itself.
+                await wait_for_unspared(lambda: self._notifications - spared_by_close())
+            if failure is not None:
+                raise failure
         finally:
             self._closing -= 1
         logger.info("LocalVideoBackend closed")
 
-    async def _stop_readers(self) -> None:
+    async def _stop_readers(self) -> BaseException | None:
         async with self._drain:
             for capture in self._captures.values():
                 capture.stop.set()
@@ -191,8 +196,9 @@ class LocalVideoBackend(VideoBackend):
             )
             for result in results:
                 if isinstance(result, BaseException):
-                    raise result
+                    return result
             self._sessions.clear()
+            return None
 
     # -------------------------------------------------------------------------
     # Capture control
