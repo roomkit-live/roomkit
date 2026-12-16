@@ -49,7 +49,7 @@ from roomkit.telemetry.redaction import log_content
 from roomkit.voice.base import VoiceCapability
 from roomkit.voice.bridge import AudioBridge, AudioBridgeConfig, BridgeFrameFilter
 from roomkit.voice.interruption import InterruptionConfig, InterruptionDecision
-from roomkit.voice.stt.base import diarizes, requires_stream_end
+from roomkit.voice.stt.base import STTMode, diarizes, requires_stream_end
 from roomkit.voice.tts.context import TTSContextConfig, TTSContextLevel, TTSContextStore
 from roomkit.voice.utils import rms_db
 
@@ -88,6 +88,39 @@ def _validate_transport_output(pipeline: AudioPipelineConfig | None) -> None:
             "VoiceChannel requires 16-bit PCM transport output (sample_width=2), "
             f"got sample_width={width}"
         )
+
+
+def _select_stt(
+    stt: STTProvider | None, mode: STTMode, *, vad: bool, batch_mode: bool
+) -> STTProvider | None:
+    """Select once before binding a session. Never infer consent from a missing stream."""
+    if stt is None:
+        if mode != STTMode.AUTO:
+            raise ValueError("stt_mode requires an STT provider")
+        return None
+    if batch_mode:
+        if mode not in (STTMode.AUTO, STTMode.BATCH):
+            raise ValueError("batch_mode requires auto or batch STT")
+        return stt
+    native = getattr(stt, "supports_streaming", False) is True
+    if mode == STTMode.NATIVE:
+        if not native or (vad and diarizes(stt)):
+            raise ValueError("native STT requires a streaming recognizer for this input")
+    elif mode == STTMode.BATCH:
+        if not vad:
+            raise ValueError("batch STT requires a local VAD or batch_mode=True")
+    elif mode == STTMode.ADAPTED or (
+        vad
+        and not native
+        and not diarizes(stt)
+        and getattr(stt, "supports_batch_previews", False) is True
+    ):
+        if not vad or native or diarizes(stt):
+            raise ValueError("adapted STT requires a local VAD and a plain batch recognizer")
+        from roomkit.voice.stt import StreamingSTTAdapter
+
+        return StreamingSTTAdapter(stt)
+    return stt
 
 
 def _refuse_diarizing_stt(
@@ -279,6 +312,12 @@ class VoiceChannel(
       Caller controls when to transcribe via :meth:`flush_stt`.  Useful for
       dictation, voicemail, and audio-file transcription with offline models.
 
+    With a VAD, ``stt_mode="auto"`` prefers the recognizer's own stream and
+    adapts a batch recognizer only if it declares ``supports_batch_previews``.
+    Choose ``"batch"`` for a single pass per segment, ``"native"`` to require the
+    provider's stream, or ``"adapted"`` to request repeated batch passes.
+    ``streaming`` controls reply delivery separately.
+
     When a VoiceBackend and AudioPipelineConfig are configured, the channel:
     - Registers for raw audio frames from the backend via on_audio_received
     - Routes frames through the AudioPipeline inbound chain:
@@ -333,6 +372,7 @@ class VoiceChannel(
         channel_id: str,
         *,
         stt: STTProvider | None = None,
+        stt_mode: STTMode | str = STTMode.AUTO,
         tts: TTSProvider | None = None,
         backend: VoiceBackend | None = None,
         pipeline: AudioPipelineConfig | None = None,
@@ -356,6 +396,13 @@ class VoiceChannel(
         super().__init__(channel_id)
         self._endings = SessionEndings(session_ending, self)
         _validate_transport_output(pipeline)
+        self._stt_mode = STTMode(stt_mode)
+        stt = _select_stt(
+            stt,
+            self._stt_mode,
+            vad=pipeline is not None and pipeline.vad is not None,
+            batch_mode=batch_mode,
+        )
         _refuse_diarizing_stt(stt, pipeline, batch_mode=batch_mode)
         if (
             not batch_mode
@@ -2065,6 +2112,7 @@ class VoiceChannel(
         return (
             self._stt is not None
             and self._stt.supports_streaming
+            and self._stt_mode != STTMode.BATCH
             and not (self._continuous_stt or self._segmented_diarization)
         )
 

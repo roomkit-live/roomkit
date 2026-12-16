@@ -137,6 +137,11 @@ class SherpaOnnxSTTProvider(STTProvider):
         return bool(self._config.stream_language)
 
     @property
+    def supports_batch_previews(self) -> bool:
+        """Offline recognizers can decode independent local PCM prefixes."""
+        return not self.supports_streaming
+
+    @property
     def supports_streaming(self) -> bool:
         # NeMo TDT models are offline-only (no streaming support).
         if self._config.model_type:

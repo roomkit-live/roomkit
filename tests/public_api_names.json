@@ -1904,6 +1904,7 @@
     "RimeSTTConfig",
     "RimeSTTError",
     "RimeSTTProvider",
+    "STTMode",
     "STTProvider",
     "SherpaOnnxSTTConfig",
     "SherpaOnnxSTTProvider",

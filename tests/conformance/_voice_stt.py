@@ -81,7 +81,11 @@ class ScriptedSTT(STTProvider):
 
     @property
     def supports_streaming(self) -> bool:
-        return True
+        return self._spec.get("supports_streaming", True) is True
+
+    @property
+    def supports_batch_previews(self) -> bool:
+        return self._spec.get("supports_batch_previews") is True
 
     @property
     def supports_diarization(self) -> bool:
@@ -308,6 +312,7 @@ STT_ARGUMENTS = {
 OPEN_ARGUMENTS = {
     "stt",
     "batch_mode",
+    "stt_mode",
     "pipeline_speakers",
     "turn_decisions",
     "turn_incomplete_wait_ms",

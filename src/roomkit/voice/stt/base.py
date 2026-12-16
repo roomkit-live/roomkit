@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator
+from enum import StrEnum
 from typing import TYPE_CHECKING, Protocol
 
 from roomkit.voice.base import AudioChunk, TranscriptionResult
@@ -50,6 +51,15 @@ class DiarizationSession(Protocol):
         ...
 
 
+class STTMode(StrEnum):
+    """How a voice channel recognizes speech, independently of reply delivery."""
+
+    AUTO = "auto"
+    BATCH = "batch"
+    NATIVE = "native"
+    ADAPTED = "adapted"
+
+
 class STTProvider(ABC):
     """Speech-to-text provider."""
 
@@ -61,6 +71,15 @@ class STTProvider(ABC):
     @property
     def supports_streaming(self) -> bool:
         """Whether this provider supports streaming transcription."""
+        return False
+
+    @property
+    def supports_batch_previews(self) -> bool:
+        """Allow automatic repeated recognition of growing PCM16 prefixes.
+
+        Off by default. Each preview can incur compute, traffic or charges.
+        A provider that streams directly always uses its own stream in auto mode.
+        """
         return False
 
     @property

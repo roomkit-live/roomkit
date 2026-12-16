@@ -229,6 +229,7 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
         backend=backend,
         tts=tts,
         stt=stt,
+        stt_mode=spec.get("stt_mode", "auto"),
         pipeline=pipeline,
         interruption=config,
         **legacy_interruption(spec),

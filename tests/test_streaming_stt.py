@@ -357,3 +357,65 @@ async def test_batch_retry_cannot_bypass_the_pcm_limit() -> None:
     with pytest.raises(ValueError, match="max_segment_ms"):
         await stt.transcribe(AudioFrame(data=bytes(3200)))
     assert not provider.calls
+
+
+class _PreviewDecoder(MockSTTProvider):
+    @property
+    def supports_batch_previews(self) -> bool:
+        return True
+
+
+async def test_auto_previews_are_channel_local_and_preserve_ownership() -> None:
+    decoder = _PreviewDecoder()
+    decoder.close = AsyncMock()
+    live = VoiceChannel(
+        "live",
+        stt=decoder,
+        pipeline=AudioPipelineConfig(vad=MockVADProvider()),
+        streaming=False,
+        close_providers=False,
+    )
+    once = VoiceChannel(
+        "once",
+        stt=decoder,
+        stt_mode="batch",
+        pipeline=AudioPipelineConfig(vad=MockVADProvider()),
+        close_providers=False,
+    )
+    manual = VoiceChannel("manual", stt=decoder, batch_mode=True)
+    assert isinstance(live._stt, StreamingSTTAdapter)
+    assert once._stt is decoder and manual._stt is decoder
+    assert not decoder.supports_streaming
+    await live.close()
+    await once.close()
+    decoder.close.assert_not_awaited()
+    await manual.close()
+    decoder.close.assert_awaited_once()
+
+
+def test_auto_keeps_native_streams_and_explicit_adapters() -> None:
+    for provider in (_PreviewDecoder(streaming=True), StreamingSTTAdapter(_PreviewDecoder())):
+        channel = VoiceChannel(
+            "v", stt=provider, pipeline=AudioPipelineConfig(vad=MockVADProvider())
+        )
+        assert channel._stt is provider
+    with pytest.raises(ValueError):
+        VoiceChannel("v", stt=MockSTTProvider(), stt_mode="typo")
+
+
+def test_offline_sherpa_offers_previews_but_its_transducer_uses_its_stream(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    import sys
+    from types import ModuleType
+
+    from roomkit.voice.stt import SherpaOnnxSTTConfig, SherpaOnnxSTTProvider
+
+    monkeypatch.setitem(sys.modules, "sherpa_onnx", ModuleType("sherpa_onnx"))
+    for mode in ("whisper", "transducer"):
+        decoder = SherpaOnnxSTTProvider(SherpaOnnxSTTConfig(mode=mode))
+        assert decoder.supports_batch_previews == (mode == "whisper")
+        channel = VoiceChannel(
+            "v", stt=decoder, pipeline=AudioPipelineConfig(vad=MockVADProvider())
+        )
+        assert isinstance(channel._stt, StreamingSTTAdapter) == (mode == "whisper")
