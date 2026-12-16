@@ -611,6 +611,27 @@ class TestRun:
 
         assert kit.process_inbound.call_args[0][0].content.body == "hello"
 
+    async def test_invalid_command_visibility_keeps_arguments_private(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        cli = CLIChannel("cli", use_color=False)
+        kit = AsyncMock()
+        handler = AsyncMock()
+
+        def reject(line: str) -> str:
+            raise ValueError(line)
+
+        with (
+            patch("builtins.input", side_effect=iter(["/do private", "quit"])),
+            patch("sys.stdout", new_callable=StringIO) as output,
+        ):
+            await cli.run(kit, room_id="room-1", commands={"/do": handler}, visibility=reject)
+
+        handler.assert_not_awaited()
+        kit.process_inbound.assert_not_awaited()
+        assert "not sent" in output.getvalue()
+        assert "private" not in output.getvalue() + caplog.text
+
     async def test_addressed_to_names_the_recipient(self) -> None:
         cli = CLIChannel("cli", use_color=False)
         kit = AsyncMock()

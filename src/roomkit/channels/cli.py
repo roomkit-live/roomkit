@@ -573,7 +573,12 @@ class CLIChannel(Channel):
             try:
                 scope = resolve_visibility(visibility, stripped)
             except ValueError as exc:
-                message = _terminal_text(str(exc))
+                # A visibility hook may include the entire command in its error.
+                message = (
+                    "invalid visibility"
+                    if match_command(commands, stripped) is not None
+                    else _terminal_text(str(exc))
+                )
                 logger.warning("Line not sent, its visibility is invalid: %s", message)
                 print(f"\n(not sent: {message})\n")
                 continue
