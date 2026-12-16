@@ -385,6 +385,7 @@ async def test_auto_previews_are_channel_local_and_preserve_ownership() -> None:
     manual = VoiceChannel("manual", stt=decoder, batch_mode=True)
     assert isinstance(live._stt, StreamingSTTAdapter)
     assert once._stt is decoder and manual._stt is decoder
+    assert live.info["stt"] == decoder.name
     assert not decoder.supports_streaming
     await live.close()
     await once.close()

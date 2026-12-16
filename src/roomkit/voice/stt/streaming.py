@@ -134,6 +134,10 @@ class StreamingSTTAdapter(STTProvider):
         self._closed = False
 
     @property
+    def name(self) -> str:
+        return self._provider.name
+
+    @property
     def supports_streaming(self) -> bool:
         return True
 
