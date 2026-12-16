@@ -168,12 +168,18 @@ class TestProvider:
 
 class TestCatalog:
     @pytest.mark.parametrize(
-        ("cached_tokens", "cost"), [(100_000, 0.0109), (100_001, 0.032700012)]
+        ("model", "cached_tokens", "cost"),
+        [
+            ("muse-ember-1.0", 100_000, 0.0109),
+            ("muse-ember-1.0", 100_001, 0.032700012),
+            # Ember 1.1 has no long-context rates.
+            ("muse-ember-1.1", 100_001, 0.007550002),
+        ],
     )
     def test_ember_prices_the_whole_request_above_200k_including_cache(
-        self, cached_tokens: int, cost: float
+        self, model: str, cached_tokens: int, cost: float
     ) -> None:
-        ember = next(m for m in MODELS if m.id == "muse-ember-1.0")
+        ember = next(m for m in MODELS if m.id == model)
         assert ember.pricing is not None
         assert ember.pricing.cost_for(
             {

@@ -8,7 +8,8 @@ account's ``/v1/models`` for what is live.
 Sourced from the Meta Model API docs (dev.meta.ai/docs/models and
 /docs/pricing-rate-limits), verified 2026-09-27 (Muse Wonder 2026-10-12), and
 the ids against a live ``GET /v1/models`` the same days. Muse Ember's id,
-window and rates were read from its model and pricing pages on 2026-11-09.
+window and rates were read from its model and pricing pages on 2026-11-09,
+Muse Ember 1.1's on 2026-12-16.
 
 Every model reads images (and video, PDF and audio, which roomkit's AI parts do
 not carry), calls tools and always reasons — ``"thinking"`` is on every entry,
@@ -19,8 +20,9 @@ Standard mode only: it has no contributor id.
 
 The ``-contributor`` ids are the same models at a fraction of the price,
 because Meta trains its models on their traffic. Spark and Wonder have no
-long-context premium. Ember is Standard-only and triples all token rates
-above 200,000 input tokens, cached tokens included.
+long-context premium. Ember is Standard-only; Ember 1.0 triples all token
+rates above 200,000 input tokens, cached tokens included, and Ember 1.1 charges
+the same rate at any context length.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ from roomkit.providers.ai.base import ModelInfo, ModelPricing
 _VERIFIED = date(2026, 9, 27)
 _WONDER_VERIFIED = date(2026, 10, 12)
 _EMBER_VERIFIED = date(2026, 11, 9)
+_EMBER_11_VERIFIED = date(2026, 12, 16)
 _WINDOW = 1_048_576
 _CAPS = ["tools", "thinking"]
 
@@ -56,6 +59,12 @@ _EMBER = ModelPricing(
     long_context_output_multiplier=3.0,
     verified=_EMBER_VERIFIED,
 )
+_EMBER_11 = ModelPricing(
+    input_per_million=0.07,
+    output_per_million=0.35,
+    cache_read_per_million=0.002,
+    verified=_EMBER_11_VERIFIED,
+)
 _CONTRIBUTOR = ModelPricing(
     input_per_million=0.10,
     output_per_million=0.20,
@@ -64,6 +73,14 @@ _CONTRIBUTOR = ModelPricing(
 )
 
 MODELS: list[ModelInfo] = [
+    ModelInfo(
+        id="muse-ember-1.1",
+        display_name="Muse Ember 1.1",
+        context_window=_WINDOW,
+        supports_vision=True,
+        capabilities=_CAPS,
+        pricing=_EMBER_11,
+    ),
     ModelInfo(
         id="muse-ember-1.0",
         display_name="Muse Ember 1.0",
