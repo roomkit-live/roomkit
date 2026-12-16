@@ -26,7 +26,9 @@ class StreamingSTTConfig:
     interval_ms: int = 600
     """Minimum new audio between prefix decodes. A native preview sets its own pace."""
     max_segment_ms: int = 30_000
-    """Reject longer utterances before copying any excess audio."""
+    """Stop recording and previewing past this much audio, before copying the
+    excess. The stream then refuses its own final pass: only a complete pass
+    of the whole utterance, as a voice channel makes, can confirm it."""
 
     def __post_init__(self) -> None:
         for name in ("interval_ms", "max_segment_ms"):
@@ -35,8 +37,8 @@ class StreamingSTTConfig:
                 raise ValueError(f"{name} must be a positive integer")
 
 
-def _check_pcm(audio: AudioChunk | AudioFrame, limit_ms: int, buffered: int = 0) -> None:
-    """Apply the same bound when a channel retries the utterance in batch."""
+def _check_pcm(audio: AudioChunk | AudioFrame) -> None:
+    """Refuse audio that is not complete PCM16 frames."""
     if isinstance(audio, AudioChunk):
         require_pcm16(audio, "StreamingSTTAdapter")
     elif audio.sample_width != 2:
@@ -47,9 +49,6 @@ def _check_pcm(audio: AudioChunk | AudioFrame, limit_ms: int, buffered: int = 0)
         or len(audio.data) % (2 * audio.channels)
     ):
         raise ValueError("Expected complete mono or stereo PCM16 frames at 1 to 192000 Hz")
-    frames = (buffered + len(audio.data)) // (2 * audio.channels)
-    if frames * 1000 > limit_ms * audio.sample_rate:
-        raise ValueError("STT utterance exceeds max_segment_ms")
 
 
 async def _decode_out(decode: asyncio.Task[TranscriptionResult] | None) -> None:
@@ -84,13 +83,22 @@ class _Utterance:
         self.ended = False
         self.decoding: asyncio.Task[TranscriptionResult] | None = None
         """The latest prefix decode, which runs to its end once started."""
+        self.overflowed = False
+        """The utterance ran past ``max_segment_ms``: recorded and previewed no more."""
 
     def _append(self, chunk: AudioChunk) -> None:
-        _check_pcm(chunk, self.config.max_segment_ms, len(self.pcm))
+        _check_pcm(chunk)
         if self.first is None:
             self.first = replace(chunk, data=b"")
         if (chunk.sample_rate, chunk.channels) != (self.first.sample_rate, self.first.channels):
             raise ValueError("Cannot change sample rate or channels within an STT utterance")
+        frames = (len(self.pcm) + len(chunk.data)) // (2 * chunk.channels)
+        if self.overflowed or frames * 1000 > self.config.max_segment_ms * chunk.sample_rate:
+            # The speech goes on: the recording stops, before copying the
+            # excess, and so do the previews. Only a complete pass of the
+            # utterance elsewhere, a voice channel's, can confirm it.
+            self.overflowed = True
+            return
         self.pcm.extend(chunk.data)
         self.updated.set()
 
@@ -189,7 +197,7 @@ class StreamingSTTAdapter(STTProvider):
         self, audio: AudioContent | AudioChunk | AudioFrame, *, language: str | None = None
     ) -> TranscriptionResult:
         if isinstance(audio, (AudioChunk, AudioFrame)):
-            _check_pcm(audio, self._config.max_segment_ms)
+            _check_pcm(audio)
         result = await self._provider.transcribe(audio, **self._kwargs(language))
         if not result.is_final:
             raise ValueError("The batch STT provider did not return a final transcript")
@@ -249,6 +257,8 @@ class StreamingSTTAdapter(STTProvider):
         finally:
             await cancel_and_wait(reader, preview, log_errors_to=logger)
             await _decode_out(turn.decoding)
+        if turn.overflowed:
+            raise ValueError("STT utterance exceeds max_segment_ms")
         if turn.first is not None:
             audio = replace(turn.first, data=bytes(turn.pcm), is_final=True)
             yield await self.transcribe(audio, language=language)

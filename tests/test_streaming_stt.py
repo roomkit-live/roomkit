@@ -401,12 +401,24 @@ async def test_blank_final_retracts_a_preview_and_only_legacy_streams_can_end_on
         await kit.close()
 
 
-async def test_batch_retry_cannot_bypass_the_pcm_limit() -> None:
-    provider = MockSTTProvider()
-    stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(max_segment_ms=99))
-    with pytest.raises(ValueError, match="max_segment_ms"):
-        await stt.transcribe(AudioFrame(data=bytes(3200)))
-    assert not provider.calls
+async def test_past_the_recording_bound_previews_stop_and_a_batch_call_reads_it_all() -> None:
+    provider = MockSTTProvider(["bon", "bonjour tout le monde"])
+    config = StreamingSTTConfig(interval_ms=100, max_segment_ms=150)
+    stt = StreamingSTTAdapter(provider, config=config)
+    queue: asyncio.Queue[AudioChunk | None] = asyncio.Queue()
+    async with asyncio.timeout(3):
+        results = stt.transcribe_stream(queued(queue))
+        queue.put_nowait(block())
+        assert (await anext(results)).text == "bon"
+        for _ in range(3):
+            queue.put_nowait(block())  # past 150 ms: recorded no more, previewed no more
+        queue.put_nowait(None)
+        # Only a complete pass elsewhere, the channel's, can confirm the utterance.
+        with pytest.raises(ValueError, match="max_segment_ms"):
+            await anext(results)
+    assert len(provider.calls) == 1
+    whole = AudioFrame(data=bytes(3200 * 4), sample_rate=8000, channels=2)
+    assert (await stt.transcribe(whole)).text == "bonjour tout le monde"
 
 
 class _PreviewDecoder(MockSTTProvider):
