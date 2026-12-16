@@ -10,7 +10,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - The classic CLI sends each line to the room passed to `run`, even when several rooms share the terminal (RMK-2240).
-
 - Leaving a call's video track also releases the separate voice channel after a local hangup. New camera connections must match the requested room and channel (RMK-2690).
 - A video session fires its start hook once, even if the camera reports readiness before and after binding (RMK-2691).
 - An asynchronous avatar stays with its first video call. Other callers keep their audio and never receive that avatar’s frames (RMK-2675).
