@@ -234,6 +234,11 @@ class _STTStreamState:
     error: bool = False
     cancelled: bool = False
     streams_opened: int = 0  # continuous mode: the next stream's label epoch (RFC §12.2.3)
+    previews_only: bool = False
+    """An adapted stream: it ends with its speech, and the channel confirms the
+    utterance with a complete recognition of the VAD segment (RFC §12.2)."""
+    confirmed: bool = False
+    """``final_text`` is that complete recognition, made already."""
 
 
 @dataclass

@@ -12,6 +12,8 @@ from unittest.mock import AsyncMock
 import pytest
 
 from roomkit import HookExecution, HookResult, HookTrigger, RoomKit, VoiceChannel
+from roomkit.channels import _voice_stt
+from roomkit.core.task_utils import cancel_and_wait
 from roomkit.telemetry import MockTelemetryProvider
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
@@ -357,18 +359,87 @@ async def test_only_full_audio_can_supply_the_voice_turn(final: str) -> None:
         await kit.close()
 
 
+class _Recognizer(MockSTTProvider):
+    """Previews every prefix; keeps the audio of each complete recognition,
+    which takes *delay* seconds."""
+
+    def __init__(self, delay: float = 0.0) -> None:
+        super().__init__(["bonjour"])
+        self.delay = delay
+        self.complete: list[bytes] = []
+
+    async def transcribe(self, audio: Any, **kwargs: Any) -> TranscriptionResult:
+        if isinstance(audio, AudioFrame) or audio.is_final:
+            self.complete.append(bytes(audio.data))
+            await asyncio.sleep(self.delay)
+        return TranscriptionResult("bonjour")
+
+
 @pytest.mark.parametrize(
-    ("requires_end", "empty_final", "expected"),
-    [(True, True, ""), (True, False, None), (False, True, None), (False, False, "preview")],
+    ("max_segment_ms", "delay", "spoken"),
+    [(150, 0.0, 0), (30_000, 0.05, 0), (30_000, 0.0, 1)],
+    ids=["past-the-recording-bound", "slower-than-the-stream-deadline", "the-vad-segment"],
 )
-async def test_blank_final_retracts_a_preview_and_only_legacy_streams_can_end_on_one(
-    requires_end: bool, empty_final: bool, expected: str | None
+async def test_an_adapted_turn_is_one_complete_recognition_of_the_vad_segment(
+    max_segment_ms: int, delay: float, spoken: int, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    async def stream_deadline(task: asyncio.Task[None], session_id: str) -> None:
+        # The 5 s a channel gives a stream to end, on the test's scale.
+        await asyncio.wait({task}, timeout=0.02)
+        await cancel_and_wait(task)
+
+    monkeypatch.setattr(_voice_stt, "_await_stream_end", stream_deadline)
+    decoder = _Recognizer(delay)
+    config = StreamingSTTConfig(interval_ms=100, max_segment_ms=max_segment_ms)
+    stt = StreamingSTTAdapter(decoder, config=config)
+    # 400 ms at 16 kHz. The VAD's segment, once *spoken* differs, is not the
+    # audio the stream was fed: only the segment is the utterance.
+    segment = bytes([spoken, 0]) * 6400
+    vad = MockVADProvider(
+        events=[
+            VADEvent(type=VADEventType.SPEECH_START),
+            None,
+            None,
+            VADEvent(type=VADEventType.SPEECH_END, audio_bytes=segment),
+        ]
+    )
+    backend = MockVoiceBackend()
+    channel = VoiceChannel(
+        "voice", stt=stt, backend=backend, pipeline=AudioPipelineConfig(vad=vad)
+    )
+    kit = RoomKit(voice=backend)
+    kit.register_channel(channel)
+    seen: list[str] = []
+    errors: list[Any] = []
+
+    @kit.hook(HookTrigger.ON_TRANSCRIPTION)
+    async def on_final(event, ctx):
+        seen.append(event.text)
+        return HookResult.allow()
+
+    @kit.on("stt_error")
+    async def on_error(event):
+        errors.append(event)
+
+    try:
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "voice")
+        session = await kit.connect_voice(room.id, "one", "voice")
+        async with asyncio.timeout(3):
+            for _ in range(4):
+                await backend.simulate_audio_received(session, AudioFrame(data=bytes(3200)))
+            await settled(channel)
+    finally:
+        await kit.close()
+    assert (seen, errors) == (["bonjour"], [])
+    assert decoder.complete == [segment]
+
+
+@pytest.mark.parametrize(("empty_final", "expected"), [(True, None), (False, "preview")])
+async def test_blank_final_retracts_a_native_preview(
+    empty_final: bool, expected: str | None
 ) -> None:
     class Recognizer(MockSTTProvider):
-        @property
-        def requires_stream_end(self) -> bool:
-            return requires_end
-
         async def transcribe_stream(
             self, audio_stream: AsyncIterator[AudioChunk], *, language: str | None = None
         ) -> AsyncIterator[TranscriptionResult]:

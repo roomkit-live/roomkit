@@ -33,6 +33,7 @@ from roomkit.voice.pipeline.backchannel.base import (
 )
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
+from roomkit.voice.stt import MockSTTProvider, StreamingSTTAdapter, StreamingSTTConfig
 from roomkit.voice.stt.base import STTProvider
 from tests.channel_tasks import settled
 
@@ -427,9 +428,10 @@ class TestHeldSpeechEndingBeforeItsWords:
         bot_still_talking: bool = True,
         is_final: bool = True,
         detector: BackchannelDetector | None = None,
+        stt: STTProvider | None = None,
     ) -> tuple:
         kit, channel, session, _, seen = await _room(
-            _FinalOnlySTT(final, is_final=is_final),
+            stt or _FinalOnlySTT(final, is_final=is_final),
             detector=detector or PhraseBackchannelDetector(),
             transcript_wait_ms=2000,
         )
@@ -486,6 +488,19 @@ class TestHeldSpeechEndingBeforeItsWords:
         assert seen["transcription"] == []
         assert seen["backchannel"] == []
         assert session.id in channel._playing_sessions  # noqa: SLF001
+        await kit.close()
+
+    async def test_an_adapted_recognizer_judges_it_on_one_complete_recognition(self) -> None:
+        """Its previews stop with the speech; the segment is recognized once,
+        to judge its words and to be the turn they make (RFC §12.2)."""
+        decoder = MockSTTProvider(["Stop"])
+        kit, channel, session, seen = await self._speak_and_stop(
+            "", stt=StreamingSTTAdapter(decoder, config=StreamingSTTConfig(interval_ms=100))
+        )
+
+        assert len(seen["barge_in"]) == 1
+        assert [e.text for e in seen["transcription"]] == ["Stop"]
+        assert [bytes(call.data) for call in decoder.calls] == [b"\x11\x22" * 160]
         await kit.close()
 
     async def test_words_after_the_bot_finished_are_a_plain_turn(self) -> None:

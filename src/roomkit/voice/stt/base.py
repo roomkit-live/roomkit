@@ -84,10 +84,12 @@ class STTProvider(ABC):
 
     @property
     def requires_stream_end(self) -> bool:
-        """Whether the provider needs input to end before it can confirm a turn.
+        """Whether only a complete recognition of the utterance can confirm a turn.
 
-        Such a stream needs local segmentation. Its previews alone can never
-        supply a turn, even if recognition fails or times out.
+        Such a stream only previews, and needs local segmentation: a
+        :class:`~roomkit.channels.VoiceChannel` stops it when the speech ends
+        and recognizes the VAD's segment with ``transcribe``. Its previews
+        alone never supply a turn, even if that recognition fails.
         """
         return False
 

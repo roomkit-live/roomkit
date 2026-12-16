@@ -138,9 +138,11 @@ class StreamingSTTAdapter(STTProvider):
     """Turn a batch recognizer into a streaming STT for bounded utterances.
 
     By default the provider re-reads growing prefixes. An optional streaming
-    provider can supply the previews instead. Only the full recording goes
-    into the final transcript. Each stream needs an end of input (local VAD
-    in VoiceChannel). The adapter owns and closes both providers.
+    provider can supply the previews instead. Only a complete recognition of
+    the utterance is a final transcript: in a VoiceChannel, which segments it
+    with its local VAD, the channel stops the previews when the speech ends
+    and recognizes the segment with :meth:`transcribe`. The adapter owns and
+    closes both providers.
     """
 
     def __init__(
