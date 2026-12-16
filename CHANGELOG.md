@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Local webcam sessions keep frame numbers and timestamps across pauses and notify disconnect listeners once when the camera is lost.
 - With local VAD, a blank STT final now withdraws the last provisional text before the channel chooses a transcript.
 - The classic CLI filters terminal controls in incoming messages, streamed text and tool activity without modifying room history (RMK-2240).
 - The classic CLI sends each line to the room passed to `run`, even when several rooms share the terminal (RMK-2240).
