@@ -138,6 +138,11 @@ class StreamingSTTAdapter(STTProvider):
         return self._provider.name
 
     @property
+    def _wrapped(self) -> tuple[STTProvider, ...]:
+        """The recognizers this adapter drives, which the channel instruments too."""
+        return (self._provider,) if self._preview is None else (self._provider, self._preview)
+
+    @property
     def supports_streaming(self) -> bool:
         return True
 

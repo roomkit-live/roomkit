@@ -96,6 +96,11 @@ class StreamingTTSAdapter(TTSProvider):
         return self._provider.name
 
     @property
+    def _wrapped(self) -> tuple[TTSProvider, ...]:
+        """The synthesizer this adapter drives, which the channel instruments too."""
+        return (self._provider,)
+
+    @property
     def default_voice(self) -> str | None:
         return self._provider.default_voice
 

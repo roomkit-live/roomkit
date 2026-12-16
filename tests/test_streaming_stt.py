@@ -11,12 +11,14 @@ from unittest.mock import AsyncMock
 import pytest
 
 from roomkit import HookExecution, HookResult, HookTrigger, RoomKit, VoiceChannel
+from roomkit.telemetry import MockTelemetryProvider
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline import AudioPipelineConfig, MockVADProvider
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.stt import MockSTTProvider, StreamingSTTAdapter, StreamingSTTConfig
+from roomkit.voice.tts import MockTTSProvider
 from tests.channel_tasks import settled
 
 
@@ -392,6 +394,46 @@ async def test_auto_previews_are_channel_local_and_preserve_ownership() -> None:
     decoder.close.assert_not_awaited()
     await manual.close()
     decoder.close.assert_awaited_once()
+
+
+async def test_wrapped_providers_record_the_kits_telemetry() -> None:
+    # A provider reads the telemetry the kit hands its channel, as the
+    # Sherpa-ONNX and ElevenLabs providers do for their inference metrics.
+    class Recording:
+        def record(self, name: str) -> None:
+            telemetry = getattr(self, "_telemetry", None)
+            if telemetry is not None:
+                telemetry.record_metric(name, 1.0)
+
+    class Decoder(Recording, _PreviewDecoder):
+        async def transcribe(self, audio: Any, **kwargs: Any) -> TranscriptionResult:
+            self.record("stt.inner")
+            return await super().transcribe(audio, **kwargs)
+
+    class Engine(Recording, MockTTSProvider):
+        supports_sentence_synthesis = True
+
+        async def synthesize(self, text: str, *, voice: str | None = None) -> Any:
+            self.record("tts.inner")
+            return await super().synthesize(text, voice=voice)
+
+    telemetry = MockTelemetryProvider()
+    kit = RoomKit(telemetry=telemetry)
+    channel = VoiceChannel(
+        "v",
+        stt=Decoder(),
+        tts=Engine(),
+        backend=MockVoiceBackend(),
+        pipeline=AudioPipelineConfig(vad=MockVADProvider()),
+    )
+    kit.register_channel(channel)
+    try:
+        assert isinstance(channel._stt, StreamingSTTAdapter)
+        await channel._stt.transcribe(AudioFrame(data=bytes(320)))
+        await channel._tts.synthesize("Bonjour.")
+        assert {"stt.inner", "tts.inner"} <= {m["name"] for m in telemetry.metrics}
+    finally:
+        await kit.close()
 
 
 def test_auto_keeps_native_streams_and_explicit_adapters() -> None:

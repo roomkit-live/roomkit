@@ -144,6 +144,13 @@ def _select_stt(
     return stt
 
 
+def _instrumented(provider: object | None) -> tuple[object, ...]:
+    """A provider and those an adapter wraps: each records the kit's telemetry."""
+    if provider is None:
+        return ()
+    return (provider, *getattr(provider, "_wrapped", ()))
+
+
 def _refuse_diarizing_stt(
     stt: STTProvider | None, pipeline: AudioPipelineConfig | None, *, batch_mode: bool
 ) -> None:
@@ -1428,10 +1435,8 @@ class VoiceChannel(
         # Propagate telemetry to STT, TTS providers and backend
         telemetry = getattr(self, "_telemetry", None)
         if telemetry is not None:
-            if self._stt is not None:
-                self._stt._telemetry = telemetry  # ty: ignore[unresolved-attribute]
-            if self._tts is not None:
-                self._tts._telemetry = telemetry  # ty: ignore[unresolved-attribute]
+            for provider in (*_instrumented(self._stt), *_instrumented(self._tts)):
+                provider._telemetry = telemetry  # ty: ignore[unresolved-attribute]
             if self._backend is not None:
                 self._backend._telemetry = telemetry  # ty: ignore[unresolved-attribute]
         # Bridge trace emitter to backend when framework wiring enables it
