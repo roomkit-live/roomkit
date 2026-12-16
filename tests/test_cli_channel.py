@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from io import StringIO
 from unittest.mock import AsyncMock, call, patch
 
@@ -128,6 +129,22 @@ class TestHandleInbound:
 
 
 class TestDeliver:
+    @pytest.mark.parametrize("color", [False, True])
+    async def test_classic_output_filters_terminal_controls_only_on_display(
+        self, color: bool
+    ) -> None:
+        cli = CLIChannel(
+            "cli", use_color=color, agent_color="\x1b[36m", agent_label=lambda _: "Writ\x1ber"
+        )
+        body = "Bon\rjour\n\tQuébec\x07\x9b"
+        event = _make_event(body=body)
+        with patch("sys.stdout", new_callable=StringIO) as output:
+            await cli.deliver(event, _make_binding(), _make_context())
+
+        prefix = "\x1b[36mWriter:\x1b[0m" if color else "Writer:"
+        assert output.getvalue() == f"\n{prefix} Bonjour\n\tQuébec\n\n"
+        assert cli.extract_text(event) == body
+
     async def test_prints_agent_response(self) -> None:
         cli = CLIChannel("cli", use_color=False)
         event = _make_event(body="The article is ready.")
@@ -195,6 +212,30 @@ class TestDeliver:
 
 
 class TestDeliverStream:
+    async def test_classic_stream_filters_controls_in_each_delta_and_tool(self) -> None:
+        cli = CLIChannel(
+            "cli", use_color=False, show_thinking=True, agent_label=lambda _: "Writ\x1ber"
+        )
+        event = _make_event(body="")
+        tool = ToolCallContent(tool_name="fi\x08nd", tool_id="id", arguments={"query": "a\x9bb"})
+
+        async def chunks() -> AsyncIterator[ThinkingDeltaMarker | RoomEvent | str]:
+            yield ThinkingDeltaMarker(thinking="\x1b")
+            yield ThinkingDeltaMarker(thinking="  pl\x7fan")
+            yield RoomEvent(
+                room_id="room-1", type=EventType.TOOL_CALL_START, source=event.source, content=tool
+            )
+            yield "\x1b"
+            yield "  Bon\r"
+            yield "jour\n\tQuébec\x07"
+
+        with patch("sys.stdout", new_callable=StringIO) as output:
+            await cli.deliver_stream(chunks(), event, _make_binding(), _make_context())
+
+        assert output.getvalue() == (
+            '\n💭 plan\n\n🔧 find {"query": "ab"}\n\nWriter: Bonjour\n\tQuébec\n\n'
+        )
+
     async def test_streams_chunks_to_stdout(self) -> None:
         cli = CLIChannel("cli", use_color=False)
         event = _make_event(body="")
@@ -552,16 +593,21 @@ class TestRun:
         assert order == ["read", "command:pick", "read", "read"]
         assert kit.process_inbound.call_args[0][0].content.body == "hello"
 
-    async def test_command_failure_does_not_end_the_loop(self) -> None:
+    async def test_command_failure_does_not_end_the_loop(
+        self, caplog: pytest.LogCaptureFixture
+    ) -> None:
         cli = CLIChannel("cli", use_color=False)
         kit = AsyncMock()
         kit.process_inbound = AsyncMock()
 
-        async def boom(_argument: str) -> None:
-            raise RuntimeError("nope")
+        async def boom(argument: str) -> None:
+            raise RuntimeError(argument)
 
-        with patch("builtins.input", side_effect=iter(["/boom", "hello", "quit"])):
+        with patch("builtins.input", side_effect=iter(["/boom private\x1b", "hello", "quit"])):
             await cli.run(kit, room_id="room-1", commands={"/boom": boom})
+
+        assert "/boom" in caplog.text and "RuntimeError" in caplog.text
+        assert "private" not in caplog.text
 
         assert kit.process_inbound.call_args[0][0].content.body == "hello"
 

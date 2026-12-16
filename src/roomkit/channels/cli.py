@@ -112,11 +112,24 @@ def match_command(
     return handler, argument.strip()
 
 
+# C0, DEL and C1, except for horizontal tabs and line feeds.
+_TERMINAL_CONTROLS = dict.fromkeys(
+    code for code in range(160) if (code < 32 or code >= 127) and code not in (9, 10)
+)
+
+
+def _terminal_text(value: str) -> str:
+    """Filter external text before adding the host's own ANSI formatting."""
+    return value.translate(_TERMINAL_CONTROLS)
+
+
 class CLIChannel(Channel):
     """Interactive terminal channel.
 
     Reads user input from stdin and prints agent responses to stdout
-    with optional ANSI color formatting.
+    with optional ANSI color formatting. In classic mode the terminal
+    strips control characters from incoming text, except tabs and newlines.
+    The original room events are unchanged.
 
     Args:
         channel_id: Unique channel identifier.
@@ -286,7 +299,7 @@ class CLIChannel(Channel):
         if self._console or self._markdown:
             return await self._deliver_rendered_stream(text_stream, label, event.source.channel_id)
 
-        agent_prefix = self._colorize(self._agent_color, f"{label}: ")
+        agent_prefix = self._colorize(self._agent_color, f"{_terminal_text(label)}: ")
 
         thinking_open = False
         thinking_has_text = False
@@ -298,7 +311,9 @@ class CLIChannel(Channel):
                 # Trim whitespace before the first reasoning character so the
                 # 💭 sits on the same line as the text — reasoning models
                 # (qwen, etc.) open their <think> block with a newline.
-                text = chunk.thinking if thinking_has_text else chunk.thinking.lstrip()
+                text = _terminal_text(chunk.thinking)
+                if not thinking_has_text:
+                    text = text.lstrip()
                 if not text:
                     continue
                 if not thinking_open:
@@ -309,7 +324,7 @@ class CLIChannel(Channel):
                 sys.stdout.flush()
             elif isinstance(chunk, str):
                 if thinking_open:
-                    sys.stdout.write(f"{self._reset}\n")
+                    sys.stdout.write("\n")
                     thinking_open = False
                     # Next thinking block (e.g. after a tool round) trims its
                     # own leading whitespace, so an empty one shows no icon.
@@ -318,7 +333,9 @@ class CLIChannel(Channel):
                 # tool-call round emits a whitespace-only delta before the
                 # final answer; printing "Assistant:" on it would dangle the
                 # prefix above the next thinking block.
-                text = chunk if answer_started else chunk.lstrip()
+                text = _terminal_text(chunk)
+                if not answer_started:
+                    text = text.lstrip()
                 if not text:
                     continue
                 if not answer_started:
@@ -328,14 +345,14 @@ class CLIChannel(Channel):
                 sys.stdout.flush()
             elif isinstance(chunk, RoomEvent) and isinstance(chunk.content, ToolCallContent):
                 if thinking_open:
-                    sys.stdout.write(f"{self._reset}\n")
+                    sys.stdout.write("\n")
                     thinking_open = False
                     thinking_has_text = False
                 self._print_tool_event(chunk)
                 tool_activity_rendered = True
 
         if thinking_open:
-            sys.stdout.write(f"{self._reset}\n")
+            sys.stdout.write("\n")
         if not answer_started and not tool_activity_rendered:
             # No text — at least put the prefix so the user sees something.
             sys.stdout.write(f"\n{agent_prefix}")
@@ -556,8 +573,9 @@ class CLIChannel(Channel):
             try:
                 scope = resolve_visibility(visibility, stripped)
             except ValueError as exc:
-                logger.warning("Line not sent, its visibility is invalid: %s", exc)
-                print(f"\n(not sent: {exc})\n")
+                message = _terminal_text(str(exc))
+                logger.warning("Line not sent, its visibility is invalid: %s", message)
+                print(f"\n(not sent: {message})\n")
                 continue
             match = match_command(commands, stripped)
             if match is not None:
@@ -566,8 +584,10 @@ class CLIChannel(Channel):
                     await handler(argument)
                 except asyncio.CancelledError:
                     break
-                except Exception:
-                    logger.exception("Console command failed: %s", stripped)
+                except Exception as exc:
+                    # A handler may include private arguments in its exception message.
+                    command = _terminal_text(stripped.partition(" ")[0])
+                    logger.error("Console command failed: %s (%s)", command, type(exc).__name__)
                 continue
 
             if content_factory:
@@ -604,7 +624,10 @@ class CLIChannel(Channel):
         return text
 
     def _print_agent(self, label: str, text: str) -> None:
-        prefix = self._colorize(self._agent_color, f"{label}:")
+        text = _terminal_text(text)
+        if not text:
+            return
+        prefix = self._colorize(self._agent_color, f"{_terminal_text(label)}:")
         print(f"\n{prefix} {text}\n")
 
     def _print_tool_event(self, event: RoomEvent) -> None:
@@ -612,9 +635,10 @@ class CLIChannel(Channel):
         if not isinstance(content, ToolCallContent):
             return
 
+        name = _terminal_text(content.tool_name)
         if event.type == EventType.TOOL_CALL_START:
-            arguments = _format_tool_arguments(content.arguments)
-            sys.stdout.write(f"\n🔧 {content.tool_name}{arguments}\n")
+            arguments = _terminal_text(_format_tool_arguments(content.arguments))
+            sys.stdout.write(f"\n🔧 {name}{arguments}\n")
         elif event.type == EventType.TOOL_CALL_END:
             symbol = "✗" if content.status == "failed" else "✓"
             duration = (
@@ -622,7 +646,7 @@ class CLIChannel(Channel):
                 if content.duration_ms is not None and content.duration_ms > 0
                 else ""
             )
-            sys.stdout.write(f"\n{symbol} {content.tool_name}{duration}\n")
+            sys.stdout.write(f"\n{symbol} {name}{duration}\n")
         sys.stdout.flush()
 
 
