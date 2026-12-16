@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import threading
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 from typing import Any
@@ -64,28 +65,30 @@ async def test_prefixes_advance_in_audio_time_and_preserve_the_final() -> None:
     ]
 
 
-async def test_a_busy_preview_coalesces_audio_and_is_cancelled_at_eof() -> None:
+async def test_a_busy_preview_coalesces_audio_and_ends_before_the_final() -> None:
     provider = MockSTTProvider()
     started = asyncio.Event()
     stalled = asyncio.Event()
     release = asyncio.Event()
-    cancelled = asyncio.Event()
+    finish = asyncio.Event()
+    ended = asyncio.Event()
     sizes = []
 
     async def decode(chunk: AudioChunk) -> TranscriptionResult:
         sizes.append(len(chunk.data))
         if chunk.is_final:
-            assert cancelled.is_set()
+            # A decode the preview abandoned ends before the final pass starts:
+            # in a thread it could not be stopped, and would run beside it.
+            assert ended.is_set()
             return TranscriptionResult("final", words=[{"word": "final"}])
         if not started.is_set():
             started.set()
             await release.wait()
             return TranscriptionResult("first")
         stalled.set()
-        try:
-            await asyncio.Future()
-        finally:
-            cancelled.set()
+        await finish.wait()
+        ended.set()
+        return TranscriptionResult("abandoned")
 
     async def audio() -> AsyncIterator[AudioChunk]:
         yield block()
@@ -100,9 +103,54 @@ async def test_a_busy_preview_coalesces_audio_and_is_cancelled_at_eof() -> None:
     provider.transcribe = AsyncMock(side_effect=decode)
     stt = StreamingSTTAdapter(provider, config=StreamingSTTConfig(interval_ms=100))
     async with asyncio.timeout(3):
-        results = [r async for r in stt.transcribe_stream(audio())]
+        results = stt.transcribe_stream(audio())
+        assert (await anext(results)).text == "first"
+        final = asyncio.ensure_future(anext(results))
+        await asyncio.sleep(0)
+        assert not final.done()
+        finish.set()
+        assert await final == TranscriptionResult("final", words=[{"word": "final"}])
+        assert [r async for r in results] == []
     assert sizes == [3200, 19200, 19204]
-    assert results[-1] == TranscriptionResult("final", words=[{"word": "final"}])
+
+
+async def test_a_cancelled_stream_waits_for_a_prefix_decode_running_in_a_thread() -> None:
+    running = 0
+    peak = 0
+    entered = threading.Event()
+    go = threading.Event()
+
+    def decode_in_thread() -> TranscriptionResult:
+        nonlocal running, peak
+        running += 1
+        peak = max(peak, running)
+        entered.set()
+        go.wait(2)
+        running -= 1
+        return TranscriptionResult("prefix")
+
+    class ThreadDecoder(MockSTTProvider):
+        async def transcribe(self, audio: Any, **kwargs: Any) -> TranscriptionResult:
+            return await asyncio.to_thread(decode_in_thread)
+
+    stt = StreamingSTTAdapter(ThreadDecoder(), config=StreamingSTTConfig(interval_ms=100))
+    queue: asyncio.Queue[AudioChunk | None] = asyncio.Queue()
+    queue.put_nowait(block())
+
+    async def consume() -> None:
+        async for _ in stt.transcribe_stream(queued(queue)):
+            pass
+
+    task = asyncio.create_task(consume())
+    async with asyncio.timeout(3):
+        await asyncio.to_thread(entered.wait, 2)
+        task.cancel()
+        # The stream holds until the thread's decode ends, which only go allows.
+        await asyncio.wait({task}, timeout=0.05)
+        assert not task.done()
+        go.set()
+        await asyncio.wait({task})
+    assert task.cancelled() and running == 0 and peak == 1
 
 
 class _Native(MockSTTProvider):

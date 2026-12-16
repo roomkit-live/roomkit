@@ -52,6 +52,25 @@ def _check_pcm(audio: AudioChunk | AudioFrame, limit_ms: int, buffered: int = 0)
         raise ValueError("STT utterance exceeds max_segment_ms")
 
 
+async def _decode_out(decode: asyncio.Task[TranscriptionResult] | None) -> None:
+    """Wait for a prefix decode the preview stopped reading, without cutting it.
+
+    A cancellation of the caller waits for it too, then is raised.
+    """
+    if decode is None:
+        return
+    cancelled: asyncio.CancelledError | None = None
+    while not decode.done():
+        try:
+            await asyncio.wait({decode})
+        except asyncio.CancelledError as exc:
+            cancelled = cancelled or exc
+    if not decode.cancelled() and (error := decode.exception()) is not None:
+        logger.debug("An abandoned STT preview failed: %s", error)
+    if cancelled is not None:
+        raise cancelled
+
+
 class _Utterance:
     """One bounded recording shared by the input and preview tasks."""
 
@@ -63,6 +82,8 @@ class _Utterance:
         self.ready = asyncio.Event()
         self.latest: TranscriptionResult | None = None
         self.ended = False
+        self.decoding: asyncio.Task[TranscriptionResult] | None = None
+        """The latest prefix decode, which runs to its end once started."""
 
     def _append(self, chunk: AudioChunk) -> None:
         _check_pcm(chunk, self.config.max_segment_ms, len(self.pcm))
@@ -178,7 +199,12 @@ class StreamingSTTAdapter(STTProvider):
         self, turn: _Utterance, kwargs: dict[str, str]
     ) -> AsyncIterator[TranscriptionResult]:
         async for chunk in turn.chunks(prefixes=True):
-            yield await self._provider.transcribe(chunk, **kwargs)
+            # Shielded: a decode in a worker thread cannot be stopped, so a
+            # stopped preview lets it end rather than run beside the next one.
+            turn.decoding = asyncio.create_task(
+                self._provider.transcribe(chunk, **kwargs), name="stt_prefix_decode"
+            )
+            yield await asyncio.shield(turn.decoding)
 
     async def _previews(self, turn: _Utterance, kwargs: dict[str, str]) -> None:
         if turn.ended:
@@ -222,6 +248,7 @@ class StreamingSTTAdapter(STTProvider):
             await reader  # Propagate input failures before attempting a final.
         finally:
             await cancel_and_wait(reader, preview, log_errors_to=logger)
+            await _decode_out(turn.decoding)
         if turn.first is not None:
             audio = replace(turn.first, data=bytes(turn.pcm), is_final=True)
             yield await self.transcribe(audio, language=language)
