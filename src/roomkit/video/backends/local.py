@@ -55,6 +55,7 @@ class _Capture:
     sequence: int = 0
     thread: threading.Thread | None = None
     stop: threading.Event = field(default_factory=threading.Event)
+    release_error: Exception | None = None
 
 
 class LocalVideoBackend(VideoBackend):
@@ -80,6 +81,7 @@ class LocalVideoBackend(VideoBackend):
         self._width = width
         self._height = height
 
+        self._closing = asyncio.Lock()
         self._sessions: dict[str, VideoSession] = {}
         self._captures: dict[str, _Capture] = {}
         self._notifications: set[asyncio.Task[None]] = set()
@@ -108,6 +110,8 @@ class LocalVideoBackend(VideoBackend):
         *,
         metadata: dict[str, Any] | None = None,
     ) -> VideoSession:
+        if self._closing.locked():
+            raise RuntimeError("Camera backend is closing")
         session_id = uuid4().hex
         session_meta = {
             "device": self._device,
@@ -158,12 +162,24 @@ class LocalVideoBackend(VideoBackend):
         return self._sessions.get(session_id)
 
     def list_sessions(self, room_id: str) -> list[VideoSession]:
-        return [s for s in self._sessions.values() if s.room_id == room_id]
+        return [
+            s
+            for s in self._sessions.values()
+            if s.room_id == room_id and s.state != VideoSessionState.ENDED
+        ]
 
     async def close(self) -> None:
-        for session in list(self._sessions.values()):
-            await self.disconnect(session)
-        self._sessions.clear()
+        async with self._closing:
+            for capture in self._captures.values():
+                capture.stop.set()
+            sessions = list(self._sessions.values())
+            results = await asyncio.gather(
+                *(self.disconnect(session) for session in sessions), return_exceptions=True
+            )
+            for result in results:
+                if isinstance(result, BaseException):
+                    raise result
+            self._sessions.clear()
         if self._notifications and asyncio.current_task() not in self._notifications:
             await asyncio.gather(*self._notifications)
         logger.info("LocalVideoBackend closed")
@@ -175,7 +191,8 @@ class LocalVideoBackend(VideoBackend):
     def _active_capture(self, session: VideoSession) -> _Capture:
         capture = self._captures.get(session.id)
         if (
-            self._sessions.get(session.id) is not session
+            self._closing.locked()
+            or self._sessions.get(session.id) is not session
             or session.state == VideoSessionState.ENDED
             or capture is None
         ):
@@ -194,7 +211,14 @@ class LocalVideoBackend(VideoBackend):
             return
 
         self._start_reader(session, capture)
-        for callback in self._session_ready_callbacks:
+        stop = capture.stop
+        for callback in tuple(self._session_ready_callbacks):
+            if (
+                capture.stop is not stop
+                or stop.is_set()
+                or session.state == VideoSessionState.ENDED
+            ):
+                return
             result = callback(session)
             if hasattr(result, "__await__"):
                 await result
@@ -205,6 +229,7 @@ class LocalVideoBackend(VideoBackend):
         try:
             width, height = self._configure(cap)
             capture.stop = threading.Event()
+            capture.release_error = None
             capture.thread = threading.Thread(
                 target=self._capture_loop,
                 args=(session, cap, capture, width, height, asyncio.get_running_loop()),
@@ -256,6 +281,8 @@ class LocalVideoBackend(VideoBackend):
             raise RuntimeError("Camera worker did not stop within three seconds")
         if capture.thread is thread:
             capture.thread = None
+            if capture.release_error is not None:
+                raise RuntimeError("Camera release failed") from capture.release_error
         logger.info("Capture stopped for session %s", session.id[:8])
 
     def _camera_lost(self, session: VideoSession, stop: threading.Event) -> None:
@@ -326,7 +353,8 @@ class LocalVideoBackend(VideoBackend):
         finally:
             try:
                 cap.release()
-            except Exception:
+            except Exception as exc:
+                capture.release_error = exc
                 logger.exception("Camera release failed for session %s", session.id[:8])
             if not stop.is_set() and not loop.is_closed():
                 loop.call_soon_threadsafe(self._camera_lost, session, stop)

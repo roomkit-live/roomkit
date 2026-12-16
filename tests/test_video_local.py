@@ -1,17 +1,25 @@
-"""Tests for LocalVideoBackend (requires opencv-python-headless)."""
+"""Local webcam lifecycle against an in-memory capture device."""
 
 from __future__ import annotations
 
 import asyncio
+import threading
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-cv2 = pytest.importorskip("cv2", reason="opencv-python-headless not installed")
+from roomkit import RoomKit, VideoChannel
+from roomkit.video.backends.local import LocalVideoBackend
+from roomkit.video.base import VideoSessionState
+from roomkit.video.video_frame import VideoFrame
 
-from roomkit.video.backends.local import LocalVideoBackend  # noqa: E402
-from roomkit.video.base import VideoSessionState  # noqa: E402
-from roomkit.video.video_frame import VideoFrame  # noqa: E402
+
+@pytest.fixture(autouse=True)
+def cv2(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
+    """Replace the optional OpenCV import even in a camera-equipped environment."""
+    module = MagicMock(CAP_PROP_FRAME_WIDTH=3, CAP_PROP_FRAME_HEIGHT=4, CAP_PROP_FPS=5)
+    monkeypatch.setattr("roomkit.video.backends.local._import_cv2", lambda: module)
+    return module
 
 
 class TestLocalVideoBackendSession:
@@ -54,22 +62,14 @@ class TestLocalVideoBackendSession:
 
 
 class TestLocalVideoBackendCapture:
-    async def test_start_capture_with_mock_camera(self) -> None:
-        """Test capture with a mocked cv2.VideoCapture."""
-        import numpy as np
-
+    async def test_start_capture_with_mock_camera(self, cv2: MagicMock) -> None:
         backend = LocalVideoBackend(fps=10, width=320, height=240)
         session = await backend.connect("room-1", "user-1", "video-1")
 
-        received_frames: list[VideoFrame] = []
-
-        def on_frame(sess, frame):
-            received_frames.append(frame)
-
-        backend.on_video_received(on_frame)
-
-        # Mock VideoCapture
-        fake_frame = np.zeros((240, 320, 3), dtype=np.uint8)
+        received_frames: asyncio.Queue[VideoFrame] = asyncio.Queue()
+        backend.on_video_received(lambda _, frame: received_frames.put_nowait(frame))
+        fake_frame = MagicMock()
+        fake_frame.tobytes.return_value = bytes(240 * 320 * 3)
         mock_cap = MagicMock()
         mock_cap.isOpened.return_value = True
         mock_cap.get.side_effect = lambda prop: {
@@ -84,21 +84,16 @@ class TestLocalVideoBackendCapture:
             patch.object(backend._cv2, "cvtColor", return_value=fake_frame),
         ):
             await backend.start_capture(session)
-            # Wait for a few frames
-            await asyncio.sleep(0.3)
+            frame = await asyncio.wait_for(received_frames.get(), 1)
             await backend.stop_capture(session)
 
-        assert len(received_frames) > 0
-        frame = received_frames[0]
         assert frame.codec == "raw_rgb24"
         assert frame.width == 320
         assert frame.height == 240  # actual from mock get()
         assert frame.sequence == 0
         assert frame.keyframe is True
 
-    async def test_resume_preserves_the_session_clock_in_a_room(self) -> None:
-        from roomkit import RoomKit, VideoChannel
-
+    async def test_resume_preserves_the_session_clock_in_a_room(self, cv2: MagicMock) -> None:
         camera = LocalVideoBackend()
         channel = VideoChannel("video", backend=camera)
         lost = asyncio.Event()
@@ -139,7 +134,9 @@ class TestLocalVideoBackendCapture:
             await kit.close()
 
     @pytest.mark.parametrize("raises", [False, True])
-    async def test_read_failure_releases_and_disconnects_once(self, raises: bool) -> None:
+    async def test_read_failure_releases_and_disconnects_once(
+        self, cv2: MagicMock, raises: bool
+    ) -> None:
         backend = LocalVideoBackend()
         session = await backend.connect("room", "alice", "camera")
         lost = asyncio.Event()
@@ -149,7 +146,7 @@ class TestLocalVideoBackendCapture:
         device = MagicMock()
         device.get.return_value = 1
         if raises:
-            device.read.side_effect = cv2.error("camera unplugged")
+            device.read.side_effect = OSError("camera unplugged")
         else:
             device.read.return_value = (False, None)
         try:
@@ -158,6 +155,7 @@ class TestLocalVideoBackendCapture:
                 await asyncio.wait_for(lost.wait(), 1)
                 assert backend.get_session(session.id) is session
                 assert session.state == VideoSessionState.ENDED
+                assert not backend.list_sessions("room")
                 with pytest.raises(RuntimeError, match="unavailable"):
                     await backend.start_capture(session)
                 await backend.disconnect(session)
@@ -165,6 +163,75 @@ class TestLocalVideoBackendCapture:
             await backend.close()
         notified.assert_awaited_once_with(session)
         device.release.assert_called_once()
+
+    async def test_camera_loss_during_ready_stops_later_ready_callbacks(
+        self, cv2: MagicMock
+    ) -> None:
+        backend = LocalVideoBackend()
+        session = await backend.connect("room", "alice", "camera")
+        lost = asyncio.Event()
+        order = []
+
+        async def on_ready(_):
+            order.append("ready")
+            await asyncio.wait_for(lost.wait(), 1)
+
+        def on_loss(_):
+            order.append("lost")
+            lost.set()
+
+        backend.on_session_ready(on_ready)
+        backend.on_session_ready(lambda _: order.append("late"))
+        backend.on_client_disconnected(on_loss)
+        cv2.VideoCapture.return_value.read.return_value = (False, None)
+        try:
+            await backend.start_capture(session)
+            assert order == ["ready", "lost"]
+        finally:
+            await backend.close()
+
+    async def test_close_rejects_new_connections_while_releasing(self, cv2: MagicMock) -> None:
+        backend = LocalVideoBackend()
+        session = await backend.connect("room", "alice", "camera")
+        releasing, resume = asyncio.Event(), threading.Event()
+        loop = asyncio.get_running_loop()
+
+        def release():
+            loop.call_soon_threadsafe(releasing.set)
+            resume.wait(timeout=2)
+
+        cv2.VideoCapture.return_value.release.side_effect = release
+        cv2.VideoCapture.return_value.read.return_value = (False, None)
+        await backend.start_capture(session)
+        close = asyncio.create_task(backend.close())
+        try:
+            await asyncio.wait_for(releasing.wait(), 1)
+            with pytest.raises(RuntimeError, match="closing"):
+                await backend.connect("room", "bob", "another")
+        finally:
+            resume.set()
+            await close
+
+    async def test_close_reports_release_failure_after_stopping_both_readers(
+        self, cv2: MagicMock
+    ) -> None:
+        backend = LocalVideoBackend()
+        first = await backend.connect("room", "alice", "one")
+        second = await backend.connect("room", "bob", "two")
+        devices = [MagicMock(), MagicMock()]
+        cv2.VideoCapture.side_effect = devices
+        for device in devices:
+            device.read.return_value = (True, object())
+        cv2.cvtColor.return_value.tobytes.return_value = b"rgb"
+        devices[0].release.side_effect = OSError("release failed")
+        await backend.start_capture(first)
+        await backend.start_capture(second)
+        with pytest.raises(RuntimeError, match="release"):
+            await backend.close()
+        for device in devices:
+            device.release.assert_called_once()
+        assert second.state == VideoSessionState.ENDED
+        await backend.close()
 
     async def test_stop_capture_releases_camera(self) -> None:
         backend = LocalVideoBackend()
@@ -177,7 +244,6 @@ class TestLocalVideoBackendCapture:
 
         with patch.object(backend._cv2, "VideoCapture", return_value=mock_cap):
             await backend.start_capture(session)
-            await asyncio.sleep(0.1)
             await backend.stop_capture(session)
 
         mock_cap.release.assert_called_once()
@@ -196,7 +262,6 @@ class TestLocalVideoBackendCapture:
 
         with patch.object(backend._cv2, "VideoCapture", return_value=mock_cap):
             await backend.start_capture(session)
-            await asyncio.sleep(0.05)
             await backend.stop_capture(session)
 
         assert len(ready_sessions) == 1
@@ -227,6 +292,7 @@ class TestLocalVideoBackendCapture:
         with patch.object(backend._cv2, "VideoCapture", return_value=mock_cap):
             await backend.start_capture(session)
             await backend.start_capture(session)  # no-op
+            backend._cv2.VideoCapture.assert_called_once()
             await backend.stop_capture(session)
 
 
