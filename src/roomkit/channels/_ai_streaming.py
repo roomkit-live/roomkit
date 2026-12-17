@@ -53,6 +53,7 @@ from roomkit.models.streaming import (
     reports_counters,
 )
 from roomkit.models.tool_call import AIResponseEvent, ToolRoundEvent, response_transcript
+from roomkit.observations import ObservationPolicy, _ObservationCursor
 from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
@@ -116,6 +117,7 @@ class _StreamTurnState:
     saw_tool_call: bool = False
     early: list[ToolCallStartMarker] = field(default_factory=list)
     early_round: int = 0
+    views: _ObservationCursor = field(default_factory=_ObservationCursor)
     observations: Observations = field(default_factory=Observations)
     # A call of the last round served a tool whose call ends the turn.
     submitted: bool = False
@@ -253,6 +255,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
     derives from for the type checker only.
     """
 
+    _observations: ObservationPolicy | None
     _tool_schedule: ToolSchedule
     _max_tool_rounds: int
     _tool_loop_timeout_seconds: float | None
@@ -613,6 +616,8 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         schedule = self._get_loop_ctx().tool_schedule or self._tool_schedule
         if schedule.invalidation:
             turn.observations.record(context, results, schedule)
+        if self._observations:
+            turn.views.served = tuple(r.name for r in results if r.outcome == "served")
         turn.count_round(calls)
         # A delegation's result tool, served once ON_TOOL_CALL let it
         # stand, ends the turn (RFC §23.3).
@@ -733,7 +738,15 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         try:
             async with aclosing(
                 round_.stream(
-                    self._generate_stream_with_retry(context, received=round_.state.note_received)
+                    self._generate_stream_with_retry(
+                        context,
+                        received=round_.state.note_received,
+                        sample=partial(
+                            turn.views.sample, self._observations, turn.room_id, self.channel_id
+                        )
+                        if self._observations
+                        else None,
+                    )
                 )
             ) as deltas:
                 async for delta in deltas:

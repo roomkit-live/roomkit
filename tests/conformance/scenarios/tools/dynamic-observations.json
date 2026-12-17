@@ -1,0 +1,243 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/dynamic-observations",
+  "title": "A generation sees only a current view and history keeps none",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-567",
+    "RK-6.4-568"
+  ],
+  "notes": "An old view after a write is omitted. A later read gets a fresh sample. The next turn replays neither view.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c0",
+                  "name": "click",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "read",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Opened."
+            },
+            {
+              "text": "Yes."
+            }
+          ]
+        },
+        "tools": [
+          {
+            "name": "click",
+            "description": "click",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "done"
+          },
+          {
+            "name": "read",
+            "description": "read",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "done"
+          }
+        ],
+        "observations": {
+          "invalidate_after": [
+            "click"
+          ],
+          "samples": [
+            {
+              "sequence": 42,
+              "description": "view 42"
+            },
+            {
+              "sequence": 42,
+              "description": "view 42"
+            },
+            {
+              "sequence": 43,
+              "description": "view 43"
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "Open it."
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "And now?"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "Open it."
+            },
+            {
+              "role": "user",
+              "text": "view 42"
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "Open it."
+            },
+            {
+              "role": "assistant",
+              "text": ""
+            },
+            {
+              "role": "tool",
+              "text": ""
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "Open it."
+            },
+            {
+              "role": "assistant",
+              "text": ""
+            },
+            {
+              "role": "tool",
+              "text": ""
+            },
+            {
+              "role": "assistant",
+              "text": ""
+            },
+            {
+              "role": "tool",
+              "text": ""
+            },
+            {
+              "role": "user",
+              "text": "view 43"
+            }
+          ]
+        },
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "Open it."
+            },
+            {
+              "role": "assistant",
+              "text": ""
+            },
+            {
+              "role": "tool",
+              "text": ""
+            },
+            {
+              "role": "assistant",
+              "text": ""
+            },
+            {
+              "role": "tool",
+              "text": ""
+            },
+            {
+              "role": "assistant",
+              "text": "Opened."
+            },
+            {
+              "role": "user",
+              "text": "And now?"
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

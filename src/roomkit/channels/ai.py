@@ -84,6 +84,7 @@ from roomkit.models.enums import (
     EventType,
 )
 from roomkit.models.event import RoomEvent, is_tool_call_record
+from roomkit.observations import ObservationPolicy
 from roomkit.providers.ai.base import (
     AIImagePart,
     AIProvider,
@@ -221,6 +222,7 @@ class AIChannel(
         *,
         tool_concurrency: Mapping[str, ToolConcurrency] | None = None,
         early_tools: Collection[str] | None = None,
+        observations: ObservationPolicy | None = None,
         tool_invalidation: Mapping[str, Collection[str]] | None = None,
         capability_prompt: str | None = None,
         replay_stored_tool_images: bool = False,
@@ -262,6 +264,9 @@ class AIChannel(
             max_tool_rounds, tool_loop_warn_after, max_empty_retries, continuation
         )
         self._store_tool_bounds(tool_loop_timeout_seconds, tool_timeout_seconds, tool_timeouts)
+        self._observations = observations
+        if observations and early_tools:
+            early_tools = set(early_tools).difference(observations.invalidate_after)
         self._tool_schedule = ToolSchedule(tool_concurrency, tool_invalidation, early_tools)
         # Reasoning-stream coalescing window — see _ThinkingCoalescer. Per-token
         # thinking deltas are batched into one realtime publish per window so a

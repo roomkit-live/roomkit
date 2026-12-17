@@ -254,6 +254,7 @@ from roomkit.models.tool_call import (
 )
 from roomkit.models.verification import Verification, VerificationPolicy, VerificationRequest
 from roomkit.models.voice_delivery import VoiceDeliveryRecord
+from roomkit.observations import ModelObservation, ObservationPolicy, ObservationRequest
 from roomkit.orchestration import (
     HANDOFF_TOOL,
     SUBMIT_RESULT,
@@ -572,6 +573,9 @@ __all__ = [
     "AgentIdentity",
     "AgentPresence",
     "AIChannel",
+    "ModelObservation",
+    "ObservationPolicy",
+    "ObservationRequest",
     "AIChannelTurnConfig",
     "AIRouter",
     "FallbackRouter",

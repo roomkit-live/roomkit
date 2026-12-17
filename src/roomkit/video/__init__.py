@@ -45,6 +45,7 @@ from roomkit.video.recorder import (
     VideoRecordingHandle,
     VideoRecordingResult,
 )
+from roomkit.video.selection import FrameSelection, FrameTrigger
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import FaceDetection, VisionProvider, VisionResult
 from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
@@ -69,6 +70,8 @@ __all__ = [
     "VideoCapability",
     "VideoChunk",
     "VideoFrame",
+    "FrameSelection",
+    "FrameTrigger",
     "VideoSession",
     "VideoSessionState",
     # Callback types

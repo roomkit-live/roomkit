@@ -14,7 +14,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from collections.abc import AsyncIterator, Callable, Iterable, Sequence
+    from collections.abc import AsyncIterator, Awaitable, Callable, Iterable, Sequence
 
     from roomkit.channels._ai_resilience import _StreamRetryBoundary
     from roomkit.channels._ai_router import RouteRequest
@@ -147,6 +147,7 @@ class _AIChannelContract:
         self,
         context: AIContext,
         *,
+        sample: Callable[[], Awaitable[AIMessage | None]] | None = None,
         received: Callable[[], None] | None = None,
     ) -> AsyncIterator[StreamEvent | _StreamRetryBoundary]: ...
 

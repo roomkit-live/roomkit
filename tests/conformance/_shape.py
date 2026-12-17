@@ -264,6 +264,7 @@ CHANNEL = {
     "tool_concurrency",
     "early_tools",
     "tool_invalidation",
+    "observations",
     "turn_budget_tokens",
     "reasoning_effort",
     "response_schema",

@@ -124,6 +124,7 @@ from roomkit.voice.pipeline import (
     WavFileRecorder,
     WebRTCNoiseSuppressorProvider,
 )
+from roomkit.voice.speech_gate import SpeechGate
 from roomkit.voice.stt.base import STTProvider
 from roomkit.voice.stt.language import STTLanguageLock
 from roomkit.voice.testing import ScenarioVoiceBackend, VoiceTrace
@@ -194,6 +195,7 @@ __all__ = [
     # Base types
     "AudioChunk",
     "AudioFrame",
+    "SpeechGate",
     "SessionEndReason",
     "SessionEnding",
     "SpeakerSegment",

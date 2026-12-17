@@ -2872,6 +2872,19 @@ because of invalidation. The default mapping is empty. This option affects
 model replay within the current turn, independently of `changes_state`.
 Run `uv run python examples/desktop_observations.py` for a simulated desktop.
 
+### A fresh observation for each generation
+
+Use `observations=ObservationPolicy(observe, invalidate_after=frozenset({"click"}))`
+on an `AIChannel` or `Agent`. The asynchronous `observe(request)` receives
+the room and channel ids, the previous sequence in this turn, the names
+of served local tools and `needs_fresh`. Return a `ModelObservation` with
+a sequence and a description or an `AIImagePart`. Scope the source by room
+and channel. Only the text and image accompany the next provider request.
+A retry reuses that sample. Neither history nor compaction keeps the view.
+After a served click, only a strictly newer sequence qualifies. A missing
+sample or timeout (two seconds by default) omits the observation. This
+works independently of invalidating tool results.
+
 ### A call's intent for the person (`tool_call_intents`)
 
 With `tool_call_intents=True`, the model writes, with each call, one short

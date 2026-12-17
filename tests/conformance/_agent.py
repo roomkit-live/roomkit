@@ -951,6 +951,17 @@ def scripted_agent(
         says = spec["describe_empty_event"]["says"]
         kwargs["describe_empty_event"] = lambda event: says
     kwargs.update(tool_schedule(spec))
+    if "observations" in spec:
+        from roomkit import ModelObservation, ObservationPolicy, ObservationRequest
+
+        config = spec["observations"]
+        samples = iter(config["samples"])
+
+        async def observe(request: ObservationRequest) -> ModelObservation | None:
+            item = next(samples, None)
+            return ModelObservation(**item) if item else None
+
+        kwargs["observations"] = ObservationPolicy(observe, frozenset(config["invalidate_after"]))
     if "early_tools" in spec:
         kwargs["early_tools"] = spec["early_tools"]
     if "tool_timeouts_ms" in spec:

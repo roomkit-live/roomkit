@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, AsyncIterator, Callable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
@@ -151,6 +151,7 @@ class AIResilienceMixin(_AIChannelContract):
         self,
         context: AIContext,
         *,
+        sample: Callable[[], Awaitable[AIMessage | None]] | None = None,
         received: Callable[[], None] | None = None,
     ) -> AsyncIterator[StreamEvent | _StreamRetryBoundary]:
         """Stream on the turn's provider with compaction and retry, then, once
@@ -174,6 +175,7 @@ class AIResilienceMixin(_AIChannelContract):
           and mutates ``context.messages`` in place so a tool loop builds its
           next rounds on the compacted history.
         """
+        observation = await sample() if sample else None
         provider = self._turn_provider()
         loop_ctx = self._get_loop_ctx()
         loop_ctx.serving = None
@@ -186,7 +188,9 @@ class AIResilienceMixin(_AIChannelContract):
             shown = _Shown()
             # A provider the turn moved to that cannot hold a tool unseen
             # receives what the turn made callable declared plainly (RFC §6.4).
-            stream = self._structured_stream(provider, declared_for(provider, context), received)
+            stream = self._structured_stream(
+                provider, declared_for(provider, context), received, observation
+            )
             try:
                 async for event in stream:
                     shown.note(event)
@@ -240,7 +244,7 @@ class AIResilienceMixin(_AIChannelContract):
         other = await self._rerouted(provider, last_error)
         if other is None:
             raise last_error
-        rerouted = self._rerouted_stream(other, context, last_error, received)
+        rerouted = self._rerouted_stream(other, context, last_error, received, observation)
         # It serves the generation from here, a cut included (RFC §6.4).
         loop_ctx.serving = other
         async with aclosing(rerouted) as events:
@@ -270,6 +274,7 @@ class AIResilienceMixin(_AIChannelContract):
         context: AIContext,
         error: Exception,
         received: Callable[[], None] | None = None,
+        observation: AIMessage | None = None,
     ) -> AsyncGenerator[StreamEvent | _StreamRetryBoundary, None]:
         """*provider*'s stream, the one attempt the router handed it once the
         turn's provider spent its retries on *error* with nothing delivered.
@@ -279,7 +284,9 @@ class AIResilienceMixin(_AIChannelContract):
         provider.
         """
         logger.warning("Retries spent (%s); the router hands the generation over.", error)
-        stream = self._structured_stream(provider, declared_for(provider, context), received)
+        stream = self._structured_stream(
+            provider, declared_for(provider, context), received, observation
+        )
         shown = _Shown()
         try:
             async for event in stream:
@@ -300,6 +307,7 @@ class AIResilienceMixin(_AIChannelContract):
         provider: AIProvider,
         context: AIContext,
         received: Callable[[], None] | None = None,
+        observation: AIMessage | None = None,
     ) -> AsyncIterator[StreamEvent]:
         """The provider's structured stream on *context* as the model is shown
         it, its text held back until checked when the turn is constrained to a
@@ -322,6 +330,8 @@ class AIResilienceMixin(_AIChannelContract):
                     before_request=True,
                 )
             )
+        if observation is not None:
+            context = context.model_copy(update={"messages": [*context.messages, observation]})
         stream = provider.generate_structured_stream(self._shown_to_model(context))
         if received is not None:
             stream = _noted(stream, received)
