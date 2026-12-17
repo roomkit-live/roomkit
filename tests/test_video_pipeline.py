@@ -412,6 +412,33 @@ class TestPyAVVideoResizer:
         assert result.height == 24
         assert result.metadata.get("resizer") == "PyAVVideoResizer"
 
+    @pytest.mark.parametrize("codec", ["raw_rgb24", "raw_bgr24", "raw_yuv420p", "raw_nv12"])
+    def test_resizes_the_declared_pixel_layout(self, codec: str) -> None:
+        from roomkit.video.pipeline.resizer.pyav import PyAVVideoResizer
+
+        def pixels(area: int) -> bytes:
+            if codec == "raw_yuv420p":
+                return bytes([80]) * area + bytes([90]) * (area // 4) + bytes([180]) * (area // 4)
+            if codec == "raw_nv12":
+                return bytes([80]) * area + bytes([90, 180]) * (area // 4)
+            return bytes([80, 90, 180]) * area
+
+        frame = VideoFrame(
+            data=pixels(68 * 36),
+            codec=codec,
+            width=68,
+            height=36,
+            sequence=7,
+            timestamp_ms=125.0,
+            metadata={"source": "camera"},
+        )
+        result = PyAVVideoResizer(width=34, height=18).resize(frame)
+        assert (result.width, result.height, result.codec) == (34, 18, codec)
+        assert result.data == pixels(34 * 18)
+        assert (result.sequence, result.timestamp_ms) == (7, 125.0)
+        assert result.metadata == {"source": "camera", "resizer": "PyAVVideoResizer"}
+        assert frame.metadata == {"source": "camera"}
+
     def test_no_resize_if_within_target(self) -> None:
         """Frame already within target dimensions is returned unchanged."""
         from roomkit.video.pipeline.resizer.pyav import PyAVVideoResizer

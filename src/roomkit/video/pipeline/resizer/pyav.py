@@ -113,7 +113,12 @@ class PyAVVideoResizer(VideoResizerProvider):
         import av
         import numpy as np
 
-        arr = np.frombuffer(frame.data, dtype=np.uint8).reshape(frame.height, frame.width, 3)
+        # PyAV stacks the chroma planes below luma in both 4:2:0 layouts.
+        arr = np.frombuffer(frame.data, dtype=np.uint8)
+        if pix_fmt in {"yuv420p", "nv12"}:
+            arr = arr.reshape(frame.height * 3 // 2, frame.width)
+        else:
+            arr = arr.reshape(frame.height, frame.width, 3)
         av_frame = av.VideoFrame.from_ndarray(arr, format=pix_fmt)
 
         resized = av_frame.reformat(width=new_w, height=new_h, format=pix_fmt)

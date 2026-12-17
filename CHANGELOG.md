@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `AIChannel` and `Agent` accept `tool_concurrency` by tool name. Calls run in parallel by default. Use `"sequential"` for a barrier within a round or share an `ExclusiveToolGroup` across tools and rooms that use one resource.
 - Video filters can call `FilterContext.report_objects` to emit one `on_video_detection` event per newly visible category. The YOLO filter reports the strongest box for each appearance, including after an absence.
 
+### Fixed
+
+- `PyAVVideoResizer` now scales YUV420P and NV12 frames while preserving their chroma layout.
+
 ## [0.124.0] — 2026-12-16
 
 ### Added
