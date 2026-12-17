@@ -1,0 +1,251 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/concurrency-within-a-round",
+  "title": "A shared desktop serializes its calls while other resources overlap and a sequential call separates the round",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-557",
+    "RK-6.4-558",
+    "RK-6.4-559",
+    "RK-6.4-560"
+  ],
+  "notes": "Hold the first action until the independent calls have entered. The second action must enter after both. Results reach the next generation in call order even though the independent calls can finish first.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "click",
+            "description": "Run click.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "click",
+            "returns": "click done"
+          },
+          {
+            "name": "type_text",
+            "description": "Run type_text.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "type_text",
+            "returns": "type_text done"
+          },
+          {
+            "name": "lookup",
+            "description": "Run lookup.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "lookup",
+            "returns": "lookup done"
+          },
+          {
+            "name": "read_file",
+            "description": "Run read_file.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "read_file",
+            "returns": "read_file done"
+          },
+          {
+            "name": "commit",
+            "description": "Run commit.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "commit",
+            "returns": "commit done"
+          },
+          {
+            "name": "verify",
+            "description": "Run verify.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "verify",
+            "returns": "verify done"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "t1",
+                  "name": "click",
+                  "arguments": {}
+                },
+                {
+                  "id": "t2",
+                  "name": "type_text",
+                  "arguments": {}
+                },
+                {
+                  "id": "t3",
+                  "name": "lookup",
+                  "arguments": {}
+                },
+                {
+                  "id": "t4",
+                  "name": "read_file",
+                  "arguments": {}
+                },
+                {
+                  "id": "t5",
+                  "name": "commit",
+                  "arguments": {}
+                },
+                {
+                  "id": "t6",
+                  "name": "verify",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "done"
+            }
+          ]
+        },
+        "tool_concurrency": {
+          "click": {
+            "exclusive": "desktop"
+          },
+          "type_text": {
+            "exclusive": "desktop"
+          },
+          "lookup": "parallel",
+          "read_file": {
+            "exclusive": "files"
+          },
+          "commit": "sequential"
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Go."
+        }
+      },
+      "defer_delivery": true,
+      "as": "a"
+    },
+    {
+      "wait_for": "click"
+    },
+    {
+      "wait_for": "lookup"
+    },
+    {
+      "wait_for": "read_file"
+    },
+    {
+      "open": "lookup"
+    },
+    {
+      "open": "read_file"
+    },
+    {
+      "open": "click"
+    },
+    {
+      "wait_for": "type_text",
+      "after": "read_file"
+    },
+    {
+      "open": "type_text"
+    },
+    {
+      "wait_for": "commit",
+      "after": "type_text"
+    },
+    {
+      "open": "commit"
+    },
+    {
+      "wait_for": "verify",
+      "after": "commit"
+    },
+    {
+      "open": "verify"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "t1",
+              "content": "click done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t2",
+              "content": "type_text done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t3",
+              "content": "lookup done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t4",
+              "content": "read_file done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t5",
+              "content": "commit done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t6",
+              "content": "verify done",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

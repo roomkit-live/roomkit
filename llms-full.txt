@@ -2795,6 +2795,30 @@ tools=[
 ]
 ```
 
+### Tool concurrency within a round
+
+`AIChannel` and `Agent` run independent local tool calls in parallel by
+default. Set `tool_concurrency` by name to order calls that share state.
+
+```python
+from roomkit import Agent
+from roomkit.tools import ExclusiveToolGroup
+
+desktop = ExclusiveToolGroup()
+agent = Agent(
+    "assistant", provider=provider, tools=tools,
+    tool_concurrency={"click": desktop, "type_text": desktop, "save": "sequential"},
+)
+```
+
+`click` and `type_text` take turns in model order while an independent lookup
+can run alongside them. Share the same group instance across channels and
+rooms on one event loop to give them exclusive access to one resource.
+A `"sequential"` call waits for every earlier call in its round and finishes
+before any later call starts. Unlisted tools and `"parallel"` tools obey
+those barriers too. Results stay in call order. Waiting takes none of the
+handler's timeout. `changes_state` controls the repeat guard separately.
+
 ### A call's intent for the person (`tool_call_intents`)
 
 With `tool_call_intents=True`, the model writes, with each call, one short

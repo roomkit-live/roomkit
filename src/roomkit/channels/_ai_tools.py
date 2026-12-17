@@ -72,6 +72,7 @@ from roomkit.telemetry.base import SpanKind, TelemetryProvider, span_error
 from roomkit.telemetry.redaction import redact
 from roomkit.tools._outcome import OutcomeKind, ToolOutcome, kept_in_tool_memory, read_outcome
 from roomkit.tools._turn_calls import AnnouncedCall, reporting
+from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency, tool_batches
 from roomkit.tools.context import ToolCallContext, _current_loop_ctx, _current_tool_call
 from roomkit.tools.result import (
     CHANNEL_CLOSED,
@@ -202,6 +203,7 @@ class AIToolsMixin(_AIChannelContract):
     _registry: ChannelRegistry
     _latent_search_tools: dict[str, ToolEntry]
     _tool_timeouts: ToolTimeouts
+    _tool_concurrency: dict[str, ToolConcurrency]
     _realtime: RealtimeBackend | None
     _plan_updated_hook: PlanUpdatedCallback | None
     _tool_call_hook: ToolCallCallback | None
@@ -422,7 +424,7 @@ class AIToolsMixin(_AIChannelContract):
         declared_tools: list[AITool] | None = None,
         parent_span_id: str | None = None,
     ) -> list[AIToolResultPart]:
-        """Execute tool calls concurrently and return result parts.
+        """Execute one round under its concurrency policy, in result order.
 
         A channel without a handler still serves its calls through its own
         dispatcher: past the gate, a call nothing serves is unserved, which
@@ -441,11 +443,24 @@ class AIToolsMixin(_AIChannelContract):
             parent_span_id=parent_span_id,
         )
         calls = self._get_loop_ctx().calls
+        entries = [calls.entry_of(tc) or calls.announce(tc) for tc in tool_calls]
+        policy = self._tool_concurrency
+        if not policy:
+            return await self._serve_batch(entries, scope, policy)
+        parts: list[AIToolResultPart] = []
+        for batch in tool_batches(entries, policy):
+            parts.extend(await self._serve_batch(batch, scope, policy))
+        return parts
+
+    async def _serve_batch(
+        self,
+        entries: list[AnnouncedCall],
+        scope: _CallRound,
+        policy: Mapping[str, ToolConcurrency],
+    ) -> list[AIToolResultPart]:
         tasks = [
-            asyncio.create_task(
-                self._serve_announced(tc, calls.entry_of(tc) or calls.announce(tc), scope)
-            )
-            for tc in tool_calls
+            asyncio.create_task(self._serve_announced(entry, scope, policy.get(entry.call.name)))
+            for entry in entries
         ]
         for task in tasks:
             # Each runs a call of the turn: a close it awaits itself lets the
@@ -465,12 +480,13 @@ class AIToolsMixin(_AIChannelContract):
         return list(results)
 
     async def _serve_announced(
-        self, tc: Any, entry: AnnouncedCall, scope: _CallRound
+        self, entry: AnnouncedCall, scope: _CallRound, policy: ToolConcurrency | None
     ) -> AIToolResultPart:
         """One call of a round as a call of its own: its reports are its, a
         duplicate of its id is refused, the channel's close cuts it, and its
         end rides its start marker as soon as it is known, so a turn cut
         later closes it as it ended."""
+        tc = entry.call
         loop_ctx = self._get_loop_ctx()
         started = time.monotonic()
         with reporting(entry), loop_ctx.cut_by_close():
@@ -478,7 +494,12 @@ class AIToolsMixin(_AIChannelContract):
                 part = await self._closed_call_part(loop_ctx, entry)
             else:
                 try:
-                    part = await self._serve_entry(tc, entry, scope)
+                    # A close cuts a queued call. Its handler timeout starts later.
+                    if isinstance(policy, ExclusiveToolGroup):
+                        async with policy._lock:
+                            part = await self._serve_entry(tc, entry, scope)
+                    else:
+                        part = await self._serve_entry(tc, entry, scope)
                 except asyncio.CancelledError:
                     if not loop_ctx.absorb_close_cut():
                         raise

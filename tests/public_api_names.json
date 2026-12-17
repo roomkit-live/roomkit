@@ -1272,6 +1272,7 @@
     "check_turn_registry"
   ],
   "roomkit.tools": [
+    "ExclusiveToolGroup",
     "ExternalToolHandler",
     "FENCED_TAGS",
     "HumanInputHandler",
@@ -1284,6 +1285,7 @@
     "RoleOverride",
     "Tool",
     "ToolCallContext",
+    "ToolConcurrency",
     "ToolDecision",
     "ToolPolicy",
     "ToolSource",

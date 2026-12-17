@@ -97,6 +97,7 @@ from roomkit.providers.ai.json_schema import check_portable_schema
 from roomkit.realtime.base import RealtimeBackend
 from roomkit.tools._human_input_channel import ChannelHumanInput, warn_plain_handler
 from roomkit.tools.compose import compose_tool_handlers
+from roomkit.tools.concurrency import ToolConcurrency, tool_concurrency_policy
 from roomkit.tools.context import _current_loop_ctx, _ToolLoopContext
 from roomkit.tools.policy import ToolPolicy
 from roomkit.tools.timeout import ToolTimeouts
@@ -217,6 +218,7 @@ class AIChannel(
         text_coalesce_ms: float = 80.0,
         text_coalesce_chars: int = 256,
         *,
+        tool_concurrency: Mapping[str, ToolConcurrency] | None = None,
         capability_prompt: str | None = None,
         replay_stored_tool_images: bool = False,
         publish_thinking_text: bool = False,
@@ -257,6 +259,7 @@ class AIChannel(
             max_tool_rounds, tool_loop_warn_after, max_empty_retries, continuation
         )
         self._store_tool_bounds(tool_loop_timeout_seconds, tool_timeout_seconds, tool_timeouts)
+        self._tool_concurrency = tool_concurrency_policy(tool_concurrency)
         # Reasoning-stream coalescing window — see _ThinkingCoalescer. Per-token
         # thinking deltas are batched into one realtime publish per window so a
         # long reasoning trace costs 10-100x fewer ephemeral events + WS sends

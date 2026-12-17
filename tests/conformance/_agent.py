@@ -75,6 +75,7 @@ from roomkit.tools import (
     current_tool_requester,
 )
 from roomkit.tools.compose import compose_tool_handlers
+from roomkit.tools.concurrency import ExclusiveToolGroup
 from roomkit.tools.human_input import HumanInputToolHandler
 from roomkit.tools.policy import ToolPolicy
 from tests.conformance._acp_handler import ScriptedExternalHandler
@@ -945,6 +946,14 @@ def scripted_agent(
     if "describe_empty_event" in spec:
         says = spec["describe_empty_event"]["says"]
         kwargs["describe_empty_event"] = lambda event: says
+    if "tool_concurrency" in spec:
+        groups: dict[str, ExclusiveToolGroup] = {}
+        kwargs["tool_concurrency"] = {
+            name: groups.setdefault(mode["exclusive"], ExclusiveToolGroup())
+            if isinstance(mode, dict)
+            else mode
+            for name, mode in spec["tool_concurrency"].items()
+        }
     if "tool_timeouts_ms" in spec:
         kwargs["tool_timeouts"] = {
             name: _seconds(bound) for name, bound in spec["tool_timeouts_ms"].items()

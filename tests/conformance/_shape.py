@@ -261,6 +261,7 @@ CHANNEL = {
     "tool_loop_timeout_ms",
     "tool_timeout_ms",
     "tool_timeouts_ms",
+    "tool_concurrency",
     "turn_budget_tokens",
     "reasoning_effort",
     "response_schema",
