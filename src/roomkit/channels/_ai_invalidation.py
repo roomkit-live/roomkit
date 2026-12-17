@@ -2,42 +2,10 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 
 from roomkit.providers.ai.base import AIContext, AIToolResultPart
-from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency
-
-_STALE = "[stale_tool_result] State changed. Read again before relying on this observation."
-
-
-def invalidation_policy(
-    mapping: Mapping[str, Collection[str]] | None,
-) -> dict[str, frozenset[str]]:
-    """Freeze the host configuration. Empty target sets have no effect."""
-    policy = {}
-    for writer, reads in (mapping or {}).items():
-        if (
-            not isinstance(writer, str)
-            or not writer
-            or isinstance(reads, (str, bytes))
-            or not isinstance(reads, Collection)
-            or any(not isinstance(name, str) or not name for name in reads)
-        ):
-            raise ValueError("tool_invalidation maps writer names to collections of read names")
-        if reads:
-            policy[writer] = frozenset(reads)
-    return policy
-
-
-def _ordered_after(reader: int, writer: int, modes: list[ToolConcurrency | None]) -> bool:
-    """Only the scheduler can establish order within a batch."""
-    if reader <= writer:
-        return False
-    mode = modes[writer]
-    if isinstance(mode, ExclusiveToolGroup) and modes[reader] is mode:
-        return True
-    return "sequential" in modes[writer : reader + 1]
+from roomkit.tools._execution import STALE_TOOL_RESULT, ToolSchedule, ordered_after
 
 
 @dataclass(frozen=True, slots=True)
@@ -59,10 +27,10 @@ class Observations:
         self,
         context: AIContext,
         results: list[AIToolResultPart],
-        policy: dict[str, frozenset[str]],
-        concurrency: dict[str, ToolConcurrency],
+        schedule: ToolSchedule,
     ) -> None:
         """Replace payloads on replay copies without editing hook or event data."""
+        policy = schedule.invalidation
         reads = [
             _Read(i - len(results), r.tool_call_id, r.name)
             for i, r in enumerate(results)
@@ -76,7 +44,7 @@ class Observations:
         ]
         if not writers:
             return
-        modes = [concurrency.get(r.name) for r in results]
+        modes = [schedule.concurrency.get(r.name) for r in results]
         messages = context.messages
         rounds = reversed(self._rounds)
         for index in range(len(messages) - 1, -1, -1):
@@ -99,11 +67,11 @@ class Observations:
                 i = len(results) + read.position
                 if any(
                     read.name in targets
-                    and (group is not reads or (i != j and not _ordered_after(i, j, modes)))
+                    and (group is not reads or (i != j and not ordered_after(i, j, modes)))
                     for j, targets in writers
                 ):
                     revised[read.position] = part.model_copy(
-                        update={"result": _STALE, "structured_content": None}
+                        update={"result": STALE_TOOL_RESULT, "structured_content": None}
                     )
             if revised != content:
                 messages[index] = message.model_copy(update={"content": revised})

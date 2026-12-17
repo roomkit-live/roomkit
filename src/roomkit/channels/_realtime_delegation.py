@@ -45,6 +45,7 @@ from roomkit.core._fallback import FALLBACK_FAILED
 from roomkit.core.task_utils import shielded
 from roomkit.telemetry.base import SpanKind
 from roomkit.telemetry.context import reset_span
+from roomkit.tools._execution import session_schedule
 from roomkit.tools._outcome import OutcomeKind, ToolOutcome
 from roomkit.tools.result import result_text
 from roomkit.voice.base import VoiceSession, VoiceSessionState
@@ -312,7 +313,11 @@ class RealtimeDelegationMixin:
                 )
 
         try:
-            await asyncio.wait_for(_relay(), timeout=self._reasoning_timeout_s)
+            token = session_schedule.set(self._tool_calls.schedule)
+            try:
+                await asyncio.wait_for(_relay(), timeout=self._reasoning_timeout_s)
+            finally:
+                session_schedule.reset(token)
         except _MissingCallerQuestionError:
             await self._fallback(session, delegation_id, "Please repeat your question.")
         except TimeoutError:

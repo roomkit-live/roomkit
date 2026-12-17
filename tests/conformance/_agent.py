@@ -950,18 +950,9 @@ def scripted_agent(
     if "describe_empty_event" in spec:
         says = spec["describe_empty_event"]["says"]
         kwargs["describe_empty_event"] = lambda event: says
-    if "tool_invalidation" in spec:
-        kwargs["tool_invalidation"] = spec["tool_invalidation"]
+    kwargs.update(tool_schedule(spec))
     if "early_tools" in spec:
         kwargs["early_tools"] = spec["early_tools"]
-    if "tool_concurrency" in spec:
-        groups: dict[str, ExclusiveToolGroup] = {}
-        kwargs["tool_concurrency"] = {
-            name: groups.setdefault(mode["exclusive"], ExclusiveToolGroup())
-            if isinstance(mode, dict)
-            else mode
-            for name, mode in spec["tool_concurrency"].items()
-        }
     if "tool_timeouts_ms" in spec:
         kwargs["tool_timeouts"] = {
             name: _seconds(bound) for name, bound in spec["tool_timeouts_ms"].items()
@@ -1250,3 +1241,19 @@ def thinking_context(context: AIContext) -> dict[str, Any]:
         "tools": [tool.name for tool in context.tools or []],
         **provider_room_context(context),
     }
+
+
+def tool_schedule(spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Shared per-channel scheduling settings for AI and realtime fixtures."""
+    kwargs: dict[str, Any] = {}
+    if "tool_invalidation" in spec:
+        kwargs["tool_invalidation"] = spec["tool_invalidation"]
+    if "tool_concurrency" in spec:
+        groups: dict[str, ExclusiveToolGroup] = {}
+        kwargs["tool_concurrency"] = {
+            name: groups.setdefault(mode["exclusive"], ExclusiveToolGroup())
+            if isinstance(mode, dict)
+            else mode
+            for name, mode in spec["tool_concurrency"].items()
+        }
+    return kwargs

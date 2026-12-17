@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from roomkit.models.tool_call import DeclaredTool
     from roomkit.providers.ai.base import AIMessage, AIProvider, AITool
     from roomkit.skills.registry import SkillRegistry
+    from roomkit.tools._execution import ToolSchedule
     from roomkit.tools.timeout import ToolTimeouts
 
 
@@ -168,6 +169,7 @@ class _ToolLoopContext:
     # channel's merged under them, inherited like its handler. None reads the
     # channel's.
     tool_timeouts: ToolTimeouts | None = None
+    tool_schedule: ToolSchedule | None = None
     # Names withdrawn for the rest of the turn (``withdraw``).
     # ``all_context_tools`` has already lost them; this keeps the channel's
     # per-round injections (the eviction re-read) from bringing one back.
@@ -444,6 +446,7 @@ class _ToolLoopContext:
             ctx.source_routes = parent.source_routes
             ctx.skills = parent.skills
             ctx.tool_timeouts = parent.tool_timeouts
+            ctx.tool_schedule = parent.tool_schedule
             ctx.admits = parent.admits
             ctx.alias_admits = parent.alias_admits
             ctx.withdrawn_tools = parent.withdrawn_tools

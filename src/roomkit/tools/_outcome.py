@@ -13,8 +13,14 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from roomkit.models.tool_call import ToolCallVerdict
 from roomkit.providers.ai.base import AIToolResultPart
-from roomkit.tools.result import ToolResult, VerdictReading
+from roomkit.tools.result import (
+    ToolResult,
+    VerdictReading,
+    read_tool_call_verdict,
+    unserved_tool_error,
+)
 
 
 class OutcomeKind(StrEnum):
@@ -96,3 +102,29 @@ def read_outcome(reading: VerdictReading) -> OutcomeKind:
     if reading.blocked:
         return OutcomeKind.BLOCKED
     return OutcomeKind.SERVED if reading.served else OutcomeKind.UNSERVED
+
+
+def judged_outcome(
+    name: str,
+    verdict: ToolCallVerdict | None,
+    served: ToolResult | None,
+    *,
+    recorded: ToolResult | None = None,
+    structured: dict[str, Any] | None = None,
+) -> ToolOutcome:
+    """Project the hook verdict onto the handler's answer before delivery (§9.3).
+
+    Blocking and replacement cover images and the structured copy too. Only
+    the caller owns the report claim and the destination's result bound.
+    """
+    reading = read_tool_call_verdict(name, verdict, served)
+    kind = read_outcome(reading)
+    if kind is OutcomeKind.UNSERVED:
+        detail = verdict.error_detail if verdict is not None else None
+        return ToolOutcome(kind, unserved_tool_error(name), detail=detail)
+    if kind is OutcomeKind.BLOCKED:
+        return ToolOutcome(kind, reading.result, recorded=reading.result)
+    if verdict is not None and verdict.replaces_structured:
+        structured = verdict.structured_content
+    original = reading.result if reading.replaced else recorded
+    return ToolOutcome(kind, reading.result, recorded=original, structured=structured)

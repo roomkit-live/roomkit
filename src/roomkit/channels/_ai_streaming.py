@@ -65,7 +65,7 @@ from roomkit.providers.ai.tool_intent import INTENT_ALIAS, owning_tools, take_in
 from roomkit.realtime.base import EphemeralEventType
 from roomkit.telemetry.base import Attr, SpanKind, TelemetryProvider, span_error
 from roomkit.telemetry.context import get_current_span
-from roomkit.tools.concurrency import ToolConcurrency
+from roomkit.tools._execution import ToolSchedule
 from roomkit.tools.context import _current_loop_ctx, _ToolLoopContext
 
 if TYPE_CHECKING:
@@ -253,9 +253,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
     derives from for the type checker only.
     """
 
-    _early_tools: frozenset[str]
-    _tool_invalidation: dict[str, frozenset[str]]
-    _tool_concurrency: dict[str, ToolConcurrency]
+    _tool_schedule: ToolSchedule
     _max_tool_rounds: int
     _tool_loop_timeout_seconds: float | None
     _tool_loop_warn_after: int
@@ -612,10 +610,9 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             answered=answered,
         )
         turn.early.clear()
-        if self._tool_invalidation:
-            turn.observations.record(
-                context, results, self._tool_invalidation, self._tool_concurrency
-            )
+        schedule = self._get_loop_ctx().tool_schedule or self._tool_schedule
+        if schedule.invalidation:
+            turn.observations.record(context, results, schedule)
         turn.count_round(calls)
         # A delegation's result tool, served once ON_TOOL_CALL let it
         # stand, ends the turn (RFC §23.3).
@@ -928,7 +925,9 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             take_intent=self._intent_taker(context, turn.loop_ctx),
             early_read=(
                 partial(self._early_read, turn, context, rules, index)
-                if self._early_tools and rules.budget is None and index < self._max_tool_rounds
+                if self._tool_schedule.early
+                and rules.budget is None
+                and index < self._max_tool_rounds
                 else None
             ),
         )
@@ -947,12 +946,10 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         if (
             position != len(turn.early)
             or position >= self._MAX_TOOL_CALLS_PER_ROUND
-            or call.name not in self._early_tools
-            or call.name in self._tool_invalidation
+            or not (loop.tool_schedule or self._tool_schedule).can_start_early(call.name)
             or call.partial
             or call.garbled
             or call.served is not None
-            or self._tool_concurrency.get(call.name, "parallel") != "parallel"
             or loop.calls.holds(call.id)
             or loop.force_stop
             or rules.limit_passed() is not None

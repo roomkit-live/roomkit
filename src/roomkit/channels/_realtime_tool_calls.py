@@ -27,6 +27,7 @@ from roomkit.providers.ai.tool_calls import (
     tool_arguments,
     unreadable_call_error,
 )
+from roomkit.tools._execution import LiveCall, LiveCalls, ToolSchedule
 from roomkit.tools.result import call_id_in_flight_error
 from roomkit.voice.utils import pcm16_has_activity
 
@@ -74,6 +75,7 @@ class RealtimeToolCall:
     after delivery without reviving a tool from a replaced catalogue."""
     invalid_arguments: bool = False
     """Its gate admitted the tool but rejected the model's arguments."""
+    ticket: LiveCall | None = field(default=None, repr=False)
     task: asyncio.Task[Any] | None = field(default=None, repr=False)
     carrier: asyncio.Task[Any] | None = field(default=None, repr=False)
     """The task that holds the call's task, when another one does (a
@@ -155,7 +157,11 @@ class ToolCallBook:
     reports the abandonment.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, schedule: ToolSchedule | None = None) -> None:
+        self.schedule = (
+            schedule if schedule and (schedule.concurrency or schedule.invalidation) else None
+        )
+        self._live: dict[str, LiveCalls] = {}
         self._calls: dict[str, dict[str, list[RealtimeToolCall]]] = {}
         self._awaiting: set[str] = set()
 
@@ -173,10 +179,17 @@ class ToolCallBook:
             call.unanswerable = call_id_in_flight_error(call.call_id)
             return False
         calls[call.call_id] = [*held, call]
+        if self.schedule is not None:
+            session = call.session.id
+            if session not in self._live:
+                self._live[session] = LiveCalls(self.schedule)
+            call.ticket = self._live[session].reserve(call.name)
         return True
 
     def close(self, call: RealtimeToolCall) -> None:
         """Forget *call*, whatever call its id names now."""
+        if call.ticket is not None:
+            call.ticket.close()
         calls = self._calls.get(call.session.id)
         held = calls.get(call.call_id) if calls is not None else None
         if calls is None or held is None or call not in held:
@@ -188,6 +201,7 @@ class ToolCallBook:
             del calls[call.call_id]
         if not calls:
             del self._calls[call.session.id]
+            self._live.pop(call.session.id, None)
 
     def holds(self, call: RealtimeToolCall) -> bool:
         """Whether *call* is still on the books."""
@@ -245,6 +259,7 @@ class ToolCallBook:
         """Every call in flight on the session, off the books: the session ends."""
         calls = self._all(session_id)
         self._calls.pop(session_id, None)
+        self._live.pop(session_id, None)
         self._awaiting.discard(session_id)
         return calls
 

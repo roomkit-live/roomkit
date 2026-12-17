@@ -44,6 +44,7 @@ from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.skills.registry import SkillRegistry
 from roomkit.telemetry.base import Attr, SpanKind
 from roomkit.telemetry.mock import MockTelemetryProvider
+from roomkit.tools import ExclusiveToolGroup
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 from roomkit.voice.realtime.reasoning import (
@@ -112,10 +113,11 @@ class _ScriptedBackend(ReasoningBackend):
 async def _channel(
     backend: ReasoningBackend | None,
     *,
-    tools: list[dict[str, Any]] | None = None,
+    tools: list[Any] | None = None,
     tool_handler: Any = None,
     timeout: float = 1.0,
     full_duplex: bool = True,
+    **options: Any,
 ) -> tuple[RoomKit, RealtimeVoiceChannel, MockRealtimeProvider, VoiceSession]:
     provider = MockRealtimeProvider(full_duplex=full_duplex)
     channel = RealtimeVoiceChannel(
@@ -126,6 +128,7 @@ async def _channel(
         tool_handler=tool_handler,
         reasoning_backend=backend,
         reasoning_timeout_s=timeout,
+        **options,
     )
     kit = RoomKit()
     kit.register_channel(channel)
@@ -853,6 +856,16 @@ class TestAgentBackendAsAnAgent:
             execute_tool_call=served,
         )
 
+    async def test_delegation_keeps_the_state_change_flag(self) -> None:
+        """A voice writer still guards early execution and resets repeats (§6.4)."""
+        provider = MockAIProvider(ai_responses=[AIResponse(content="done")])
+        backend = AgentReasoningBackend(Agent("reasoner", provider=provider))
+        request = self._request()
+        request.tools[:] = [dict(LOOKUP, changes_state=True)]
+        _ = [o async for o in backend.run(request)]
+        tool = next(t for t in provider.calls[0].tools or () if t.name == "lookup")
+        assert tool.changes_state
+
     async def test_its_turn_budget_holds(self) -> None:
         rounds = [
             AIResponse(
@@ -991,6 +1004,64 @@ class TestAgentBackendAsAnAgent:
         assert [o[-1].text for o in outputs] == ["first", "second"]
         roles = [m.role for m in provider.calls[-1].messages]
         assert roles == ["user", "assistant", "tool", "assistant", "user"]
+
+
+async def test_session_owns_the_shared_group_and_agent_invalidates_replay() -> None:
+    group = ExclusiveToolGroup()
+    calls: list[str] = []
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        calls.append(name)
+        return "found"
+
+    class Click:
+        definition = {"name": "click", "description": "Open", "changes_state": True}
+
+        async def handler(self, name: str, arguments: dict[str, Any]) -> str:
+            return await handler(name, arguments)
+
+    model = MockAIProvider(
+        ai_responses=[
+            AIResponse(
+                content="",
+                tool_calls=[
+                    AIToolCall(id="a", name="lookup", arguments={"flight": "X"}),
+                    AIToolCall(id="b", name="click", arguments={}),
+                ],
+            ),
+            AIResponse(content="Found it."),
+        ]
+    )
+    backend = AgentReasoningBackend(
+        Agent("reasoner", provider=model, tool_concurrency={"lookup": group})
+    )
+    kit, channel, provider, session = await _channel(
+        backend,
+        tools=[LOOKUP, Click()],
+        tool_handler=handler,
+        tool_concurrency={"lookup": group, "click": "sequential"},
+        tool_invalidation={"click": {"lookup"}},
+    )
+    try:
+        await provider.simulate_transcription(session, "Check X", "user", False)
+        await provider.simulate_delegation(session, "d1", "integrator")
+        await _spoken(provider)
+        await _settle(channel)
+        assert calls == ["lookup", "click"]
+        assert len(model.calls) == 2
+        click = next(t for t in model.calls[0].tools or () if t.name == "click")
+        assert click.changes_state
+        results = [
+            part.as_text()
+            for message in model.calls[1].messages
+            if isinstance(message.content, list)
+            for part in message.content
+            if isinstance(part, AIToolResultPart)
+        ]
+        assert results[0].startswith("[stale_tool_result]")
+        assert results[1] == "found"
+    finally:
+        await kit.close()
 
 
 class TestAgentBackendOnTheChannel:

@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `RealtimeVoiceChannel` accepts `tool_concurrency` and `tool_invalidation`. Local calls use session admission order and share exclusive groups with AI turns. A served writer can invalidate a pending read before delivery. Agent delegations preserve `changes_state` and inherit the session's scheduling defaults and invalidation rules.
 - `AIChannel` and `Agent` now support `tool_invalidation`. Map a local writer to the observations made obsolete by its successful execution. Subsequent requests in the same turn see a stale notice, while hooks and stored events keep the real results.
 
 - `AIChannel` and `Agent` accept `early_tools` for explicitly safe reads. During structured streaming, eligible calls at the start of a round can run as soon as their arguments are complete. The option defaults to empty. Tool definitions from binding metadata and dictionary schemas now preserve `changes_state`.

@@ -9,7 +9,7 @@ import inspect
 import logging
 import threading
 import time
-from collections.abc import Awaitable, Callable, Coroutine, Mapping, Set
+from collections.abc import Awaitable, Callable, Collection, Coroutine, Mapping, Set
 from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 from dataclasses import dataclass, field
@@ -119,8 +119,10 @@ from roomkit.models.event import EventSource, RoomEvent
 from roomkit.telemetry.base import Attr, SpanKind
 from roomkit.telemetry.context import SpanToken, reset_span
 from roomkit.telemetry.noop import NoopTelemetryProvider
+from roomkit.tools._execution import ToolSchedule
 from roomkit.tools._human_input_channel import ChannelHumanInput, warn_plain_handler
 from roomkit.tools.base import ToolSource
+from roomkit.tools.concurrency import ToolConcurrency
 from roomkit.tools.human_input import HumanInputToolHandler
 from roomkit.tools.timeout import ToolTimeouts
 from roomkit.voice.backends.base import VoiceBackend
@@ -300,6 +302,8 @@ class RealtimeVoiceChannel(
         reasoning_timeout_s: float = 120.0,
         tool_policy: ToolPolicy | None = None,
         session_ending: SessionEnding | None = None,
+        tool_concurrency: Mapping[str, ToolConcurrency] | None = None,
+        tool_invalidation: Mapping[str, Collection[str]] | None = None,
     ) -> None:
         """Initialize realtime voice channel.
 
@@ -358,6 +362,10 @@ class RealtimeVoiceChannel(
                 waits on another agent (orchestration's) keeps its own bound.
             tool_timeouts: A bound per tool name, above the default (``None``
                 for a tool that may take as long as it needs).
+            tool_concurrency: Per-tool scheduling within each session. An exclusive
+                group can also protect a resource shared with an AI channel.
+            tool_invalidation: Served writers and the still-running observations
+                they invalidate in this session. Submitted results cannot be recalled.
             tool_policy: Allow/deny rules for the session's tools, with the
                 meaning they have on an ``AIChannel`` (RFC §21.1). A tool the
                 policy denies is not declared to the session, is never named
@@ -610,7 +618,7 @@ class RealtimeVoiceChannel(
         self._provider_idle: dict[str, bool] = {}
         # The tool calls in flight, per session, each with its one delivery
         # and its one report (RFC §12.4).
-        self._tool_calls = ToolCallBook()
+        self._tool_calls = ToolCallBook(ToolSchedule(tool_concurrency, tool_invalidation))
         # The calls an ending spared (their handler caused it) that may still
         # run off the books: waited for, or cut, at the channel's close.
         self._spared_calls = SparedCalls()
@@ -707,6 +715,7 @@ class RealtimeVoiceChannel(
                         "description": t.description,
                         "parameters": t.parameters,
                         "tags": getattr(t, "tags", []) or [],
+                        **({"changes_state": True} if t.changes_state else {}),
                     }
                     for t in ai_tools
                 ]

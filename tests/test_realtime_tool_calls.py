@@ -50,7 +50,7 @@ class _Gated:
 async def _channel(
     handler: Any, **kwargs: Any
 ) -> tuple[RoomKit, RealtimeVoiceChannel, MockRealtimeProvider, Any, list[ToolCallEvent]]:
-    provider = MockRealtimeProvider()
+    provider = MockRealtimeProvider(tool_result_images=kwargs.pop("tool_result_images", False))
     kwargs.setdefault("tools", TOOLS)
     channel = RealtimeVoiceChannel(
         "rt",

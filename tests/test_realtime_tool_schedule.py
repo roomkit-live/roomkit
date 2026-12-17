@@ -1,0 +1,135 @@
+"""A live session shares the agent's local tool policy (RFC §6.4, §12.4)."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import pytest
+
+from roomkit.providers.ai import AIImagePart
+from roomkit.tools import ExclusiveToolGroup
+from tests.test_realtime_tool_calls import _channel, _Gated, until
+
+
+async def test_invalidation_is_local_to_overlapping_reads_in_one_session() -> None:
+    handler = _Gated()
+    kit, channel, provider, first, reports = await _channel(
+        handler, tool_invalidation={"lookup": {"slow"}}
+    )
+    try:
+        second = await channel.start_session("r1", "u2", "other")
+        for session in first, second:
+            await provider.simulate_tool_call(session, "read", "slow", {})
+        await until(lambda: handler.started == 2)
+        await provider.simulate_tool_call(first, "write", "lookup", {})
+        await until(lambda: len(provider.tool_results) == 1)
+        handler.release.set()
+        await until(lambda: len(provider.tool_results) == len(reports) == 3)
+        results = {(sid, key): value for sid, key, value in provider.tool_results}
+        assert results[first.id, "read"].startswith("[stale_tool_result]")
+        assert results[second.id, "read"] == "slow done"
+        assert [r.result for r in reports if r.name == "slow"] == ["slow done", "slow done"]
+        await provider.simulate_tool_call(first, "read", "slow", {})
+        await until(lambda: len(provider.tool_results) == 4)
+        assert provider.tool_results[-1][2] == "slow done"
+    finally:
+        handler.release.set()
+        await kit.close()
+
+
+@pytest.mark.parametrize("mode", ["sequential", "exclusive"])
+async def test_a_waiter_can_be_cancelled_before_the_gate(mode: str) -> None:
+    handler = _Gated()
+    group = ExclusiveToolGroup()
+    policy = {"lookup": "sequential"} if mode == "sequential" else dict(slow=group, lookup=group)
+    kit, _, provider, session, reports = await _channel(handler, tool_concurrency=policy)
+    try:
+        await provider.simulate_tool_call(session, "reading", "slow", {})
+        await until(lambda: handler.started == 1)
+        await provider.simulate_tool_call(session, "queued", "lookup", {})
+        await asyncio.sleep(0)
+        assert handler.started == 1
+        await provider.simulate_tool_call_cancellation(session, ["queued"])
+        await until(lambda: len(reports) == 1)
+        assert reports[0].cancelled and reports[0].tool_call_id == "queued"
+        handler.release.set()
+        await until(lambda: len(provider.tool_results) == 1)
+        await provider.simulate_tool_call(session, "queued", "lookup", {})
+        await until(lambda: len(provider.tool_results) == 2)
+        assert handler.started == 2
+        assert [row[1] for row in provider.tool_results] == ["reading", "queued"]
+    finally:
+        handler.release.set()
+        await kit.close()
+
+
+async def test_failed_writer_leaves_a_pending_read_alone() -> None:
+    handler = _Gated()
+
+    async def failing(name: str, args: dict[str, Any]) -> str:
+        if name == "lookup":
+            raise ValueError("write failed")
+        return await handler(name, args)
+
+    kit, _, provider, session, _ = await _channel(failing, tool_invalidation={"lookup": {"slow"}})
+    try:
+        await provider.simulate_tool_call(session, "reading", "slow", {})
+        await until(lambda: handler.started == 1)
+        await provider.simulate_tool_call(session, "write", "lookup", {})
+        await until(lambda: len(provider.tool_results) == 1)
+        handler.release.set()
+        await until(lambda: len(provider.tool_results) == 2)
+        assert provider.tool_results[-1][2] == "slow done"
+    finally:
+        handler.release.set()
+        await kit.close()
+
+
+async def test_a_stale_screenshot_stays_in_the_hook_only() -> None:
+    started, release = asyncio.Event(), asyncio.Event()
+    image = AIImagePart(url="data:image/png;base64,AAAA")
+
+    async def capture(name: str, args: dict[str, Any]) -> Any:
+        if name == "slow":
+            started.set()
+            await release.wait()
+            return [image]
+        return "ack"
+
+    kit, _, provider, session, reports = await _channel(
+        capture, tool_result_images=True, tool_invalidation={"lookup": {"slow"}}
+    )
+    try:
+        await provider.simulate_tool_call(session, "read", "slow", {})
+        await asyncio.wait_for(started.wait(), 3)
+        await provider.simulate_tool_call(session, "write", "lookup", {})
+        await until(lambda: bool(provider.tool_results))
+        release.set()
+        await until(lambda: len(provider.tool_results) == len(reports) == 2)
+        assert provider.tool_parts == []
+        assert provider.tool_results[-1][2].startswith("[stale_tool_result]")
+        assert next(r.result for r in reports if r.name == "slow") == [image]
+    finally:
+        release.set()
+        await kit.close()
+
+
+async def test_a_writer_recovered_from_speech_invalidates_an_inflight_capture() -> None:
+    handler = _Gated()
+    kit, _, provider, session, reports = await _channel(
+        handler, tool_invalidation={"lookup": {"slow"}}
+    )
+    try:
+        await provider.simulate_tool_call(session, "capture", "slow", {})
+        await until(lambda: handler.started == 1)
+        await provider.simulate_transcription(session, "call:lookup{}", "assistant")
+        await until(lambda: bool(provider.injected_texts))
+        handler.release.set()
+        await until(lambda: bool(provider.tool_results) and len(reports) == 2)
+        assert len(provider.tool_results) == 1
+        assert provider.tool_results[0][2].startswith("[stale_tool_result]")
+        assert next(r.result for r in reports if r.name == "slow") == "slow done"
+    finally:
+        handler.release.set()
+        await kit.close()

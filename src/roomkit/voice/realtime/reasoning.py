@@ -407,6 +407,7 @@ class AgentReasoningBackend(ReasoningBackend):
                 name=t["name"],
                 description=t.get("description", ""),
                 parameters=t.get("parameters", {}),
+                changes_state=bool(t.get("changes_state")),
             )
             for t in request.tools
             if isinstance(t, dict) and t.get("name")
@@ -416,7 +417,9 @@ class AgentReasoningBackend(ReasoningBackend):
         binding = ChannelBinding(
             channel_id=agent.channel_id, room_id=room_id or "", channel_type=agent.channel_type
         )
-        loop_ctx = _ToolLoopContext(room_id=room_id)
+        loop_ctx = _ToolLoopContext(
+            room_id=room_id, tool_schedule=agent._tool_schedule.for_delegation()
+        )
         # The agent's policy resolves for the session's participant, as in a
         # room (RFC §12.4.1, §19.5).
         loop_ctx.current_participant_role = request.participant_role

@@ -70,9 +70,15 @@ from roomkit.skills.mcp.catalog import SkillChangedError
 from roomkit.skills.models import missing_required_tools, missing_tools_error
 from roomkit.telemetry.base import SpanKind, TelemetryProvider, span_error
 from roomkit.telemetry.redaction import redact
-from roomkit.tools._outcome import OutcomeKind, ToolOutcome, kept_in_tool_memory, read_outcome
+from roomkit.tools._execution import ToolSchedule
+from roomkit.tools._outcome import (
+    OutcomeKind,
+    ToolOutcome,
+    judged_outcome,
+    kept_in_tool_memory,
+)
 from roomkit.tools._turn_calls import AnnouncedCall, reporting
-from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency, tool_batches
+from roomkit.tools.concurrency import tool_batches
 from roomkit.tools.context import ToolCallContext, _current_loop_ctx, _current_tool_call
 from roomkit.tools.result import (
     CHANNEL_CLOSED,
@@ -84,11 +90,9 @@ from roomkit.tools.result import (
     declined_answer,
     failure_detail,
     pre_execution_denial,
-    read_tool_call_verdict,
     result_text,
     tool_failure,
     unknown_tool_error,
-    unserved_tool_error,
 )
 from roomkit.tools.timeout import ToolTimeouts, answer_within
 from roomkit.tools.validation import (
@@ -203,7 +207,7 @@ class AIToolsMixin(_AIChannelContract):
     _registry: ChannelRegistry
     _latent_search_tools: dict[str, ToolEntry]
     _tool_timeouts: ToolTimeouts
-    _tool_concurrency: dict[str, ToolConcurrency]
+    _tool_schedule: ToolSchedule
     _realtime: RealtimeBackend | None
     _plan_updated_hook: PlanUpdatedCallback | None
     _tool_call_hook: ToolCallCallback | None
@@ -440,7 +444,7 @@ class AIToolsMixin(_AIChannelContract):
     ) -> None:
         """Start through the same gate, report and timeout as an ordinary call."""
         scope = self._call_scope(telemetry, declared_tools, parent_span_id)
-        entry.early_task = asyncio.create_task(self._serve_announced(entry, scope, "parallel"))
+        entry.early_task = asyncio.create_task(self._serve_announced(entry, scope))
         mark_turn_call(entry.early_task)
 
     async def _execute_tools_parallel(
@@ -464,26 +468,24 @@ class AIToolsMixin(_AIChannelContract):
         if not entries or entries[0].early_task is None:
             loop_ctx.tool_rounds += 1
         scope = self._call_scope(telemetry, declared_tools, parent_span_id)
-        policy = self._tool_concurrency
+        policy = (loop_ctx.tool_schedule or self._tool_schedule).concurrency
         if not policy:
-            return await self._serve_batch(entries, scope, policy)
+            return await self._serve_batch(entries, scope)
         parts: list[AIToolResultPart] = []
         for batch in tool_batches(entries, policy):
-            parts.extend(await self._serve_batch(batch, scope, policy))
+            parts.extend(await self._serve_batch(batch, scope))
         return parts
 
     async def _serve_batch(
         self,
         entries: list[AnnouncedCall],
         scope: _CallRound,
-        policy: Mapping[str, ToolConcurrency],
     ) -> list[AIToolResultPart]:
         tasks = []
         for entry in entries:
             task, entry.early_task = entry.early_task, None
             if task is None:
-                mode = policy.get(entry.call.name)
-                task = asyncio.create_task(self._serve_announced(entry, scope, mode))
+                task = asyncio.create_task(self._serve_announced(entry, scope))
                 mark_turn_call(task)
             tasks.append(task)
         try:
@@ -499,9 +501,7 @@ class AIToolsMixin(_AIChannelContract):
             raise
         return list(results)
 
-    async def _serve_announced(
-        self, entry: AnnouncedCall, scope: _CallRound, policy: ToolConcurrency | None
-    ) -> AIToolResultPart:
+    async def _serve_announced(self, entry: AnnouncedCall, scope: _CallRound) -> AIToolResultPart:
         """One call of a round as a call of its own: its reports are its, a
         duplicate of its id is refused, the channel's close cuts it, and its
         end rides its start marker as soon as it is known, so a turn cut
@@ -515,10 +515,8 @@ class AIToolsMixin(_AIChannelContract):
             else:
                 try:
                     # A close cuts a queued call. Its handler timeout starts later.
-                    if isinstance(policy, ExclusiveToolGroup):
-                        async with policy._lock:
-                            part = await self._serve_entry(tc, entry, scope)
-                    else:
+                    schedule = loop_ctx.tool_schedule or self._tool_schedule
+                    async with schedule.admission(tc.name):
                         part = await self._serve_entry(tc, entry, scope)
                 except asyncio.CancelledError:
                     if not loop_ctx.absorb_close_cut():
@@ -1472,26 +1470,15 @@ class AIToolsMixin(_AIChannelContract):
         shaped = None if result is None else self._shape_for_model(tc.name, result, tc.id)
         structured = None if result is None else call_ctx.structured_content
         verdict = await self._tool_call_verdict(tc, arguments, shaped, structured, room_id)
-        reading = read_tool_call_verdict(tc.name, verdict, shaped)
-        kind = read_outcome(reading)
-        if kind is not OutcomeKind.UNSERVED:
-            # Judged, so reported by the chain's observers: claimed, if the
-            # chain did not claim it itself, so the turn's end reports it no
-            # second time.
+        outcome = judged_outcome(tc.name, verdict, shaped, recorded=result, structured=structured)
+        if outcome.kind is OutcomeKind.UNSERVED:
+            await self._fire_tool_refusal(
+                tc, arguments, result_text(outcome.result), room_id, detail=outcome.detail
+            )
+        else:
+            # The chain reported the outcome. A later cut must not report it again.
             self._get_loop_ctx().claim_report(tc.id)
-        if kind is OutcomeKind.BLOCKED:
-            # The memory keeps the hook's reason, before eviction swaps a placeholder in.
-            return ToolOutcome(kind, reading.result, recorded=reading.result)
-        if verdict is not None and verdict.replaces_structured:
-            structured = verdict.structured_content
-        if kind is OutcomeKind.UNSERVED:
-            body = unserved_tool_error(tc.name)
-            detail = verdict.error_detail if verdict is not None else None
-            await self._fire_tool_refusal(tc, arguments, body, room_id, detail=detail)
-            return ToolOutcome(kind, body)
-        # The memory keeps the answer itself, before eviction swaps a placeholder in.
-        recorded = reading.result if reading.replaced else result
-        return ToolOutcome(kind, reading.result, recorded=recorded, structured=structured)
+        return outcome
 
     async def _tool_call_verdict(
         self,

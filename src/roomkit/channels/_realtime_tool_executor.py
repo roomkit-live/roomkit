@@ -23,7 +23,8 @@ from roomkit.core._reentrance import within_turn
 from roomkit.core.exceptions import ToolFailedError, ToolRefusedError, UnservedToolCallError
 from roomkit.core.task_utils import shielded
 from roomkit.models.tool_call import ToolCallVerdict
-from roomkit.tools._outcome import OutcomeKind, ToolOutcome, read_outcome
+from roomkit.tools._execution import STALE_TOOL_RESULT
+from roomkit.tools._outcome import OutcomeKind, ToolOutcome, judged_outcome
 from roomkit.tools.context import ToolCallContext, _installed, _ToolLoopContext
 from roomkit.tools.result import (
     GateRefusal,
@@ -31,7 +32,6 @@ from roomkit.tools.result import (
     cancelled_tool_error,
     failure_detail,
     holds_image,
-    read_tool_call_verdict,
     result_text,
     tool_failure,
     unserved_tool_error,
@@ -176,7 +176,15 @@ async def _run_tool_call(
 ) -> ToolOutcome:
     """:func:`run_tool_call`'s steps: the outcome, then its delivery."""
     try:
-        outcome = await _decide(host, call, door)
+        if call.ticket is None:
+            outcome = await _decide(host, call, door)
+        else:
+            async with call.ticket.admission():
+                outcome = await _decide(host, call, door)
+                if outcome.kind is OutcomeKind.SERVED and call.ticket.served():
+                    # The hook has the original. Drop images and structured data
+                    # before applying the delivery bound to the model's copy.
+                    outcome = replace(outcome, result=STALE_TOOL_RESULT, structured=None)
     except asyncio.CancelledError:
         raise
     except Exception as exc:
@@ -307,12 +315,7 @@ async def judge_tool_call(
         )
         # Don't fuse hook dispatch with the delivery into one loop step.
         await asyncio.sleep(0)
-    reading = read_tool_call_verdict(call.name, verdict, served)
-    kind = read_outcome(reading)
-    if kind is OutcomeKind.UNSERVED:
-        detail = verdict.error_detail if verdict is not None else None
-        return ToolOutcome(kind, unserved_tool_error(call.name), detail=detail)
-    return ToolOutcome(kind, reading.result)
+    return judged_outcome(call.name, verdict, served)
 
 
 async def finish_tool_call(

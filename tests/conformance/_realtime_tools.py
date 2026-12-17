@@ -19,7 +19,7 @@ from roomkit import (
     ToolPolicy,
 )
 from roomkit.recorder import ChannelRecordingConfig
-from tests.conformance._agent import human_input_handler, scripted_agent
+from tests.conformance._agent import human_input_handler, scripted_agent, tool_schedule
 from tests.conformance._handler_scripts import SCRIPT_MEMBERS
 from tests.conformance._realtime_reads import session_names
 from tests.conformance._script_executor import ScriptedScriptExecutor
@@ -54,6 +54,8 @@ REALTIME = {
     "native_tools",
     "tool_timeout_ms",
     "tool_timeouts_ms",
+    "tool_concurrency",
+    "tool_invalidation",
     "skill_delivery_mode",
 }
 REALTIME_TOOL = {
@@ -141,6 +143,7 @@ def channel_options(channel_id: str, spec: Mapping[str, Any], harness: Harness) 
     if "skill_delivery_mode" in spec:
         options["skill_delivery_mode"] = spec["skill_delivery_mode"]
     options.update(_tool_bounds(spec))
+    options.update(tool_schedule(spec))
     if spec.get("recording"):
         # A room that records records its sessions' audio (README, "Scripted
         # realtime sessions").

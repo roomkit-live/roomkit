@@ -5980,9 +5980,33 @@ realtime = RealtimeVoiceChannel(
 )
 ```
 
+### Scheduling live tool calls
+
+`RealtimeVoiceChannel` accepts the same `tool_concurrency` and
+`tool_invalidation` maps as `AIChannel`. Both default to empty. A session
+receives complete tool calls individually. A sequential call waits for
+earlier calls in that session to finish execution and holds later ones.
+A shared exclusive group protects one resource across sessions and AI
+turns. Waiting precedes the authorization gate and the handler timeout.
+
+A served writer can invalidate a read running in that session. The
+provider receives `[stale_tool_result]` with a request to read again.
+The hook keeps the actual answer, including any image. A failed writer
+changes nothing. A later read starts fresh. Once delivery begins, the
+channel cannot recall that result from the provider.
+
+An agent handling a delegation inherits the session's scheduling defaults
+and adds its own invalidation rules to the session's. The session acquires
+a shared group once at its gate. Set `early_tools` on the agent for reads
+during structured generation. A tool declaring `changes_state=True`
+keeps that flag through delegation.
+
+Run `uv run python examples/realtime_desktop_observations.py` for a
+simulated voice session with a delayed capture, a click and a fresh read.
+
 ### Images in a tool's result
 
-A handler may return text and images, as for an `AIChannel`. A provider whose model reads images declares `supports_tool_result_images`, and its model reads the image itself: `OpenAILiveProvider` with `HostedReasoning`, `OpenAIRealtimeProvider` on `gpt-realtime-2.1` or `gpt-realtime-2.1-mini`, and `GeminiLiveProvider` on the 3.8 models. Any other provider gets the text, each image replaced by an `[image]` mark. `tool_result_max_length` bounds the text only, and `ON_TOOL_CALL` hooks receive what the model receives.
+A handler may return text and images, as for an `AIChannel`. A provider whose model reads images declares `supports_tool_result_images`, and its model reads the image itself: `OpenAILiveProvider` with `HostedReasoning`, `OpenAIRealtimeProvider` on `gpt-realtime-2.1` or `gpt-realtime-2.1-mini`, and `GeminiLiveProvider` on the 3.8 models. Any other provider gets the text, each image replaced by an `[image]` mark. `tool_result_max_length` bounds the text only, and `ON_TOOL_CALL` hooks see the actual answer before invalidation.
 
 ```python
 from roomkit.providers.ai import AIImagePart, AITextPart
