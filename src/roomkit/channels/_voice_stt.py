@@ -109,6 +109,16 @@ def _note_unattributed(hook_event: Any) -> None:
         )
 
 
+class _SpeechEndedError(Exception):
+    """Raised to an adapted stream from its input when its speech ends: its
+    previews stop, a preview decode under way ends, and it makes no complete
+    pass of its own beside the channel's (RFC §12.2)."""
+
+
+_PREVIEWS_STOP = object()
+"""The queue item that ends an adapted stream's input with :class:`_SpeechEndedError`."""
+
+
 _CARRY_OVER_MAX_S = 5.0
 """Audio carried from one continuous STT stream into the next at most (RFC
 §12.2): a reconnect that waits on a silent service gathers a backlog the next
@@ -503,15 +513,16 @@ class VoiceSTTMixin:
                 chunk = await queue.get()
                 if chunk is None:
                     return
+                if chunk is _PREVIEWS_STOP:
+                    raise _SpeechEndedError
                 yield chunk
 
         async def consume(state: _STTStreamState) -> None:
             try:
                 if self._stt is None:
                     raise RuntimeError("STT provider not configured")
-                # Closed before the task ends, wherever it stops: a stopped
-                # adapter waits there for its decode under way, so the
-                # channel's complete recognition never runs beside it.
+                # Closed before the task ends, wherever it stops: a cancelled
+                # adapter cuts its decode under way there, not later.
                 results = aiter(
                     self._stt.transcribe_stream(audio_gen(), **self._stt_call_kwargs(session.id))
                 )
@@ -522,6 +533,8 @@ class VoiceSTTMixin:
                         await close()
             except asyncio.CancelledError:
                 state.cancelled = True
+            except _SpeechEndedError:
+                pass
             except Exception:
                 logger.exception("STT stream error for session %s", session.id)
                 state.error = True
@@ -578,10 +591,14 @@ class VoiceSTTMixin:
         """
         state = self._stt_streams.pop(session_id, None)
         if state is not None and state.previews_only:
-            # Its previews stop with the speech: no end of input, so it makes
-            # no complete pass of its own beside the channel's.
-            if state.task is not None:
-                state.task.cancel()
+            # Its previews stop with the speech, the hooks they are handed
+            # to finishing; no end of input, so no complete pass of its own.
+            try:
+                state.queue.put_nowait(_PREVIEWS_STOP)
+            except asyncio.QueueFull:
+                logger.warning("STT stream queue full on stop for %s: cut", session_id)
+                if state.task is not None:
+                    state.task.cancel()
         elif state is not None:
             self._flush_stt_buffer(state, session_id)
             try:
@@ -1632,9 +1649,16 @@ class VoiceSTTMixin:
         return None
 
     async def _recognize_utterance(
-        self, session: VoiceSession, audio: bytes, room_id: str, sample_rate: int
+        self,
+        session: VoiceSession,
+        audio: bytes,
+        room_id: str,
+        sample_rate: int,
+        *,
+        mode: str = "batch",
     ) -> TranscriptionResult:
-        """One complete recognition of a VAD segment, timed and traced."""
+        """One complete recognition of a VAD segment, timed and traced as *mode*:
+        ``"adapted"`` when it confirms an adapted stream's previews."""
         stt = self._stt
         if stt is None:
             raise RuntimeError("STT provider not configured")
@@ -1645,12 +1669,12 @@ class VoiceSTTMixin:
         parent = getattr(self, "_voice_session_spans", {}).get(session.id)
         span_id = telemetry.start_span(
             SpanKind.STT_TRANSCRIBE,
-            "stt.batch",
+            f"stt.{mode}",
             parent_id=parent,
             room_id=room_id,
             session_id=session.id,
             channel_id=self.channel_id,
-            attributes={Attr.PROVIDER: stt.name, Attr.STT_MODE: "batch"},
+            attributes={Attr.PROVIDER: stt.name, Attr.STT_MODE: mode},
         )
         try:
             result = await stt.transcribe(audio_frame, **self._stt_call_kwargs(session.id))
@@ -1666,8 +1690,11 @@ class VoiceSTTMixin:
                 Attr.DURATION_MS: round(ttfb_ms, 1),
             },
         )
+        attributes = {Attr.PROVIDER: stt.name}
+        if mode != "batch":
+            attributes[Attr.STT_MODE] = mode
         telemetry.record_metric(
-            "roomkit.stt.duration_ms", ttfb_ms, unit="ms", attributes={Attr.PROVIDER: stt.name}
+            "roomkit.stt.duration_ms", ttfb_ms, unit="ms", attributes=attributes
         )
         return result
 
@@ -1695,7 +1722,7 @@ class VoiceSTTMixin:
         )
         try:
             result = await self._recognize_utterance(
-                session, audio, room_id, self._pipeline_audio_rate(session)
+                session, audio, room_id, self._pipeline_audio_rate(session), mode="adapted"
             )
         except Exception as exc:
             logger.exception("Error confirming held speech")
@@ -1952,6 +1979,7 @@ class VoiceSTTMixin:
             # Try to collect streaming STT result; fall back to batch
             text: str | None = None
             result: TranscriptionResult | None = None
+            adapted = stream_state is not None and stream_state.previews_only
             stream_state = await self._previews_ended(stream_state)
             if stream_state is not None and not stream_state.error and not stream_state.cancelled:
                 try:
@@ -1993,7 +2021,9 @@ class VoiceSTTMixin:
                         reason,
                         len(audio),
                     )
-                result = await self._recognize_utterance(session, audio, room_id, sample_rate)
+                result = await self._recognize_utterance(
+                    session, audio, room_id, sample_rate, mode="adapted" if adapted else "batch"
+                )
                 text = result.text
 
             if text is None:

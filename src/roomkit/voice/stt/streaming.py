@@ -51,19 +51,25 @@ def _check_pcm(audio: AudioChunk | AudioFrame) -> None:
         raise ValueError("Expected complete mono or stereo PCM16 frames at 1 to 192000 Hz")
 
 
-async def _decode_out(decode: asyncio.Task[TranscriptionResult] | None) -> None:
-    """Wait for a prefix decode the preview stopped reading, without cutting it.
+async def _end_decode(decode: asyncio.Task[TranscriptionResult] | None, *, cut: bool) -> None:
+    """Have the prefix decode a stopped preview leaves behind end.
 
-    A cancellation of the caller waits for it too, then is raised.
+    Once the input ended or failed, it runs to its end, never beside the
+    next decode: in a worker thread it could not be stopped. A *cut* stream,
+    cancelled or closed, cuts it; so does a cancellation that reaches the
+    caller while it waits, which is then raised.
     """
     if decode is None:
         return
+    if cut:
+        decode.cancel()
     cancelled: asyncio.CancelledError | None = None
     while not decode.done():
         try:
             await asyncio.wait({decode})
         except asyncio.CancelledError as exc:
             cancelled = cancelled or exc
+            decode.cancel()
     if not decode.cancelled() and (error := decode.exception()) is not None:
         logger.debug("An abandoned STT preview failed: %s", error)
     if cancelled is not None:
@@ -249,6 +255,7 @@ class StreamingSTTAdapter(STTProvider):
         turn = _Utterance(self._config)
         reader = asyncio.create_task(turn.read(audio_stream))
         preview = asyncio.create_task(self._previews(turn, kwargs))
+        cut = False
         try:
             while not turn.ended:
                 await turn.ready.wait()
@@ -256,9 +263,17 @@ class StreamingSTTAdapter(STTProvider):
                 if not turn.ended and turn.latest is not None:
                     yield turn.latest
             await reader  # Propagate input failures before attempting a final.
+        except (asyncio.CancelledError, GeneratorExit):
+            cut = True  # Cancelled or closed: nothing waits for a decode under way.
+            raise
         finally:
-            await cancel_and_wait(reader, preview, log_errors_to=logger)
-            await _decode_out(turn.decoding)
+            try:
+                await cancel_and_wait(reader, preview, log_errors_to=logger)
+            except asyncio.CancelledError:
+                cut = True  # Cancelled while its tasks stopped: the same.
+                raise
+            finally:
+                await _end_decode(turn.decoding, cut=cut)
         if turn.overflowed:
             raise ValueError("STT utterance exceeds max_segment_ms")
         if turn.first is not None:

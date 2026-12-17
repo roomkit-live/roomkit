@@ -14,7 +14,7 @@ import pytest
 from roomkit import HookExecution, HookResult, HookTrigger, RoomKit, VoiceChannel
 from roomkit.channels import _voice_stt
 from roomkit.core.task_utils import cancel_and_wait
-from roomkit.telemetry import MockTelemetryProvider
+from roomkit.telemetry import Attr, MockTelemetryProvider, SpanKind
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
 from roomkit.voice.base import AudioChunk, TranscriptionResult
@@ -116,11 +116,12 @@ async def test_a_busy_preview_coalesces_audio_and_ends_before_the_final() -> Non
     assert sizes == [3200, 19200, 19204]
 
 
-async def test_a_cancelled_stream_waits_for_a_prefix_decode_running_in_a_thread() -> None:
+async def test_a_failed_input_waits_for_a_prefix_decode_running_in_a_thread() -> None:
     running = 0
     peak = 0
     entered = threading.Event()
     go = threading.Event()
+    fail = asyncio.Event()
 
     def decode_in_thread() -> TranscriptionResult:
         nonlocal running, peak
@@ -135,7 +136,44 @@ async def test_a_cancelled_stream_waits_for_a_prefix_decode_running_in_a_thread(
         async def transcribe(self, audio: Any, **kwargs: Any) -> TranscriptionResult:
             return await asyncio.to_thread(decode_in_thread)
 
+    async def audio() -> AsyncIterator[AudioChunk]:
+        yield block()
+        await fail.wait()
+        raise OSError("source")
+
     stt = StreamingSTTAdapter(ThreadDecoder(), config=StreamingSTTConfig(interval_ms=100))
+
+    async def consume() -> None:
+        async for _ in stt.transcribe_stream(audio()):
+            pass
+
+    task = asyncio.create_task(consume())
+    async with asyncio.timeout(3):
+        await asyncio.to_thread(entered.wait, 2)
+        fail.set()
+        # The stream holds until the thread's decode ends, which only go allows.
+        await asyncio.wait({task}, timeout=0.05)
+        assert not task.done()
+        go.set()
+        with pytest.raises(OSError, match="source"):
+            await task
+    assert running == 0 and peak == 1
+
+
+async def test_a_cancelled_stream_cuts_a_prefix_decode_that_never_ends() -> None:
+    entered = asyncio.Event()
+    cut = asyncio.Event()
+
+    class HungDecoder(MockSTTProvider):
+        async def transcribe(self, audio: Any, **kwargs: Any) -> TranscriptionResult:
+            entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cut.set()
+            raise AssertionError("unreachable")
+
+    stt = StreamingSTTAdapter(HungDecoder(), config=StreamingSTTConfig(interval_ms=100))
     queue: asyncio.Queue[AudioChunk | None] = asyncio.Queue()
     queue.put_nowait(block())
 
@@ -145,14 +183,10 @@ async def test_a_cancelled_stream_waits_for_a_prefix_decode_running_in_a_thread(
 
     task = asyncio.create_task(consume())
     async with asyncio.timeout(3):
-        await asyncio.to_thread(entered.wait, 2)
+        await entered.wait()
         task.cancel()
-        # The stream holds until the thread's decode ends, which only go allows.
-        await asyncio.wait({task}, timeout=0.05)
-        assert not task.done()
-        go.set()
         await asyncio.wait({task})
-    assert task.cancelled() and running == 0 and peak == 1
+    assert task.cancelled() and cut.is_set()
 
 
 class _Native(MockSTTProvider):
@@ -375,6 +409,47 @@ class _Recognizer(MockSTTProvider):
         return TranscriptionResult("bonjour")
 
 
+class _AdaptedRoom:
+    """A voice channel over an adapted *stt*, its VAD cutting *segment* from
+    four 100 ms frames, and what reached the room."""
+
+    def __init__(self, stt: StreamingSTTAdapter, segment: bytes, telemetry: Any = None) -> None:
+        vad = MockVADProvider(
+            events=[
+                VADEvent(type=VADEventType.SPEECH_START),
+                None,
+                None,
+                VADEvent(type=VADEventType.SPEECH_END, audio_bytes=segment),
+            ]
+        )
+        self.backend = MockVoiceBackend()
+        self.channel = VoiceChannel(
+            "voice", stt=stt, backend=self.backend, pipeline=AudioPipelineConfig(vad=vad)
+        )
+        self.kit = RoomKit(voice=self.backend, telemetry=telemetry)
+        self.kit.register_channel(self.channel)
+        self.seen: list[str] = []
+        self.errors: list[Any] = []
+
+        @self.kit.hook(HookTrigger.ON_TRANSCRIPTION)
+        async def on_final(event, ctx):
+            self.seen.append(event.text)
+            return HookResult.allow()
+
+        @self.kit.on("stt_error")
+        async def on_error(event):
+            self.errors.append(event)
+
+    async def connect(self) -> Any:
+        room = await self.kit.create_room()
+        await self.kit.attach_channel(room.id, "voice")
+        return await self.kit.connect_voice(room.id, "one", "voice")
+
+    async def speak(self, session: Any, frames: int) -> None:
+        for _ in range(frames):
+            await self.backend.simulate_audio_received(session, AudioFrame(data=bytes(3200)))
+
+
 @pytest.mark.parametrize(
     ("max_segment_ms", "delay", "spoken"),
     [(150, 0.0, 0), (30_000, 0.05, 0), (30_000, 0.0, 1)],
@@ -391,48 +466,112 @@ async def test_an_adapted_turn_is_one_complete_recognition_of_the_vad_segment(
     monkeypatch.setattr(_voice_stt, "_await_stream_end", stream_deadline)
     decoder = _Recognizer(delay)
     config = StreamingSTTConfig(interval_ms=100, max_segment_ms=max_segment_ms)
-    stt = StreamingSTTAdapter(decoder, config=config)
     # 400 ms at 16 kHz. The VAD's segment, once *spoken* differs, is not the
     # audio the stream was fed: only the segment is the utterance.
     segment = bytes([spoken, 0]) * 6400
-    vad = MockVADProvider(
-        events=[
-            VADEvent(type=VADEventType.SPEECH_START),
-            None,
-            None,
-            VADEvent(type=VADEventType.SPEECH_END, audio_bytes=segment),
-        ]
-    )
-    backend = MockVoiceBackend()
-    channel = VoiceChannel(
-        "voice", stt=stt, backend=backend, pipeline=AudioPipelineConfig(vad=vad)
-    )
-    kit = RoomKit(voice=backend)
-    kit.register_channel(channel)
-    seen: list[str] = []
-    errors: list[Any] = []
+    telemetry = MockTelemetryProvider()
+    room = _AdaptedRoom(StreamingSTTAdapter(decoder, config=config), segment, telemetry)
+    try:
+        session = await room.connect()
+        async with asyncio.timeout(3):
+            await room.speak(session, 4)
+            await settled(room.channel)
+    finally:
+        await room.kit.close()
+    assert (room.seen, room.errors) == (["bonjour"], [])
+    assert decoder.complete == [segment]
+    recognitions = [s for s in telemetry.spans if s.kind == SpanKind.STT_TRANSCRIBE]
+    assert [(s.name, s.attributes[Attr.STT_MODE]) for s in recognitions] == [
+        ("stt.adapted", "adapted")
+    ]
 
-    @kit.hook(HookTrigger.ON_TRANSCRIPTION)
-    async def on_final(event, ctx):
-        seen.append(event.text)
-        return HookResult.allow()
 
-    @kit.on("stt_error")
-    async def on_error(event):
-        errors.append(event)
+async def test_a_preview_hook_under_way_when_the_speech_ends_runs_to_its_end() -> None:
+    decoder = _Recognizer()
+    stt = StreamingSTTAdapter(decoder, config=StreamingSTTConfig(interval_ms=100))
+    room = _AdaptedRoom(stt, bytes(6400))
+    entered, release = asyncio.Event(), asyncio.Event()
+    finished: list[str] = []
+
+    @room.kit.hook(HookTrigger.ON_PARTIAL_TRANSCRIPTION, execution=HookExecution.ASYNC)
+    async def on_preview(event, ctx):
+        entered.set()
+        await release.wait()
+        finished.append(event.text)
 
     try:
-        room = await kit.create_room()
-        await kit.attach_channel(room.id, "voice")
-        session = await kit.connect_voice(room.id, "one", "voice")
+        session = await room.connect()
         async with asyncio.timeout(3):
-            for _ in range(4):
-                await backend.simulate_audio_received(session, AudioFrame(data=bytes(3200)))
-            await settled(channel)
+            await room.speak(session, 2)
+            await entered.wait()
+            await room.speak(session, 2)  # the speech ends while the hook runs
+            release.set()
+            await settled(room.channel)
     finally:
-        await kit.close()
-    assert (seen, errors) == (["bonjour"], [])
-    assert decoder.complete == [segment]
+        await room.kit.close()
+    assert finished and set(finished) == {"bonjour"}
+    assert room.seen == ["bonjour"]
+
+
+async def test_closing_the_kit_cuts_a_preview_decode_that_never_ends() -> None:
+    entered = asyncio.Event()
+    cut = asyncio.Event()
+
+    class HungPreviews(MockSTTProvider):
+        async def transcribe(self, audio: Any, **kwargs: Any) -> TranscriptionResult:
+            if isinstance(audio, AudioFrame):
+                return TranscriptionResult("bonjour")
+            entered.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cut.set()
+            raise AssertionError("unreachable")
+
+    stt = StreamingSTTAdapter(HungPreviews(), config=StreamingSTTConfig(interval_ms=100))
+    room = _AdaptedRoom(stt, bytes(6400))
+    session = await room.connect()
+    async with asyncio.timeout(3):
+        await room.speak(session, 2)
+        await entered.wait()
+        await room.speak(session, 2)  # the turn waits for the decode under way
+        await room.kit.close()
+    assert cut.is_set() and room.seen == []
+
+
+async def test_closing_the_kit_during_a_preview_hook_cuts_the_decode_under_way() -> None:
+    hooked = asyncio.Event()
+    decoding = asyncio.Event()
+    cut = asyncio.Event()
+
+    class SecondPrefixHangs(MockSTTProvider):
+        async def transcribe(self, audio: Any, **kwargs: Any) -> TranscriptionResult:
+            if not hooked.is_set():
+                return TranscriptionResult("bon")
+            decoding.set()
+            try:
+                await asyncio.Future()
+            finally:
+                cut.set()
+            raise AssertionError("unreachable")
+
+    stt = StreamingSTTAdapter(SecondPrefixHangs(), config=StreamingSTTConfig(interval_ms=100))
+    room = _AdaptedRoom(stt, bytes(6400))
+
+    @room.kit.hook(HookTrigger.ON_PARTIAL_TRANSCRIPTION, execution=HookExecution.ASYNC)
+    async def on_preview(event, ctx):
+        hooked.set()
+        await asyncio.Future()  # the channel hands its previews on here
+
+    session = await room.connect()
+    async with asyncio.timeout(3):
+        await room.speak(session, 1)
+        await hooked.wait()
+        await room.speak(session, 1)
+        await decoding.wait()
+        await room.kit.close()
+    # Closed with the stream, not left to the garbage collector.
+    assert cut.is_set()
 
 
 @pytest.mark.parametrize(("empty_final", "expected"), [(True, None), (False, "preview")])
