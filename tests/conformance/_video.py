@@ -12,6 +12,7 @@ from roomkit.models.framework_event import FrameworkEvent
 from roomkit.models.vision_event import VisionEvent
 from roomkit.video.base import VideoSession
 from roomkit.video.events import BridgeVideoEvent, VideoDetectionEvent
+from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
 from roomkit.video.pipeline.filter.mock_face_touch import MockFaceTouchFilter
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import FaceDetection
@@ -51,10 +52,33 @@ class VideoFixture:
             self.results.append(dict(event.data))
 
 
+class _Objects(VideoFilterProvider):
+    """Replay raw detections, leaving the SDK to compute appearances."""
+
+    name = "objects"
+
+    def __init__(self, frames: dict[str, list[dict[str, Any]]]) -> None:
+        self.frames = frames
+        self.previous: dict[str, set[str]] = {}
+
+    def filter(self, frame: VideoFrame, context: FilterContext) -> VideoFrame:
+        if (hits := self.frames.get(str(frame.sequence))) is not None:
+            previous = self.previous.get(context.session_id, set())
+            context.report_objects(frame.sequence, hits, previous)
+            self.previous[context.session_id] = context.labels_detected.copy()
+        return frame
+
+    def reset_session(self, session_id: str) -> None:
+        self.previous.pop(session_id, None)
+
+    def reset(self) -> None:
+        self.previous.clear()
+
+
 async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     channel_id, room_id = spec["channel_id"], spec["room_id"]
     backend = ScriptedVideoTransport()
-    detections: list[MockFaceTouchFilter] = []
+    detections: list[VideoFilterProvider] = []
     if "detections" in spec:
         by_frame: dict[int, list[VideoDetectionEvent]] = {}
         for detection in spec["detections"]:
@@ -62,6 +86,8 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
                 VideoDetectionEvent(**detection)
             )
         detections.append(MockFaceTouchFilter(by_frame))
+    if "object_frames" in spec:
+        detections.append(_Objects(spec["object_frames"]))
     stages = video_stages(spec)
     vision = None
     if "vision" in spec:
@@ -70,7 +96,7 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
     channel = VideoChannel(
         channel_id,
         backend=backend,
-        pipeline=stages.config(list(detections)),
+        pipeline=stages.config(detections),
         bridge=video_bridge(spec),
         vision=vision,
         vision_interval_ms=spec.get("vision_interval_ms", 0),
@@ -188,7 +214,15 @@ VIDEO_CALLS = {
     **VIDEO_PIPELINE_CALLS,
 }
 VIDEO_ARGUMENTS = {
-    "video.open": {"channel_id", "room_id", "participants", "bridge", "vision", "detections"}
+    "video.open": {
+        "channel_id",
+        "room_id",
+        "participants",
+        "bridge",
+        "vision",
+        "detections",
+        "object_frames",
+    }
     | VIDEO_STAGE_ARGUMENTS,
     "video.frame": {"channel_id", "participant_id", "sequence", "data", "keyframe"},
     "video.replace": {"channel_id", "participant_id", "replaces"},

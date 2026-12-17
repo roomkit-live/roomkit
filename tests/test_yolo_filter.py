@@ -487,3 +487,39 @@ def test_throttled_detections_are_isolated_between_sessions() -> None:
     filt.reset_session("a")
     filt.filter(_raw_frame(), second)
     assert second.labels_detected == {"car"}
+
+
+def test_appearances_are_scoped_to_one_session_and_real_observations() -> None:
+    person = {"cls_id": 0, "conf": 0.95, "box": (4, 2, 36, 42)}
+    weaker = {"cls_id": 0, "conf": 0.7, "box": (1, 2, 5, 7)}
+    detector = YOLODetectorFilter(every_n_frames=2)
+    detector._model = _make_mock_model(
+        [[weaker, person], [person], [person], [], [weaker], [person]]
+    )
+    first, second = FilterContext(session_id="a"), FilterContext(session_id="b")
+    for seq in range(1, 8):
+        detector.filter(_raw_frame(seq=seq), first)
+        if seq == 1:
+            detector.filter(_raw_frame(seq=seq), second)
+        if seq == 2:
+            assert len(first.metadata["detections"]) == 2
+        if seq == 5:
+            assert first.labels_detected == set()
+    assert [event.data.frame_sequence for event in first.events] == [1, 7]
+    hit = first.events[0].data
+    assert hit.kind == "object" and hit.labels == ["person"]
+    assert hit.confidence == 0.95 and hit.metadata == {"box": [4, 2, 36, 42]}
+    assert len(second.events) == 1
+    detector.reset_session("a")
+    detector.filter(_raw_frame(seq=8), first)
+    assert first.events[-1].data.frame_sequence == 8
+
+
+def test_invalid_detection_does_not_publish_a_partial_observation() -> None:
+    ctx = FilterContext(labels_detected={"car"})
+    box = {"label": "person", "confidence": 0.9, "box": [1, 2, 3, 4]}
+    for invalid in ({"label": ""}, {"confidence": float("nan")}, {"box": [2, 3]}):
+        with pytest.raises(ValueError):
+            ctx.report_objects(9, [box, {**box, **invalid}], {"car"})
+    assert ctx.labels_detected == {"car"}
+    assert not ctx.events

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- Video filters can call `FilterContext.report_objects` to emit one `on_video_detection` event per newly visible category. The YOLO filter reports the strongest box for each appearance, including after an absence.
+
 ## [0.124.0] — 2026-12-16
 
 ### Added

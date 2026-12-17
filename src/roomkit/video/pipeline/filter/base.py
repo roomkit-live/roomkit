@@ -6,7 +6,11 @@ from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from roomkit.video.events import VideoDetectionEvent
+
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from roomkit.video.video_frame import VideoFrame
     from roomkit.video.vision.base import VisionResult
 
@@ -62,6 +66,58 @@ class FilterContext:
     Filters append :class:`FilterEvent` instances here; the channel
     dispatches them to the appropriate hook triggers.
     """
+
+    def report_objects(
+        self,
+        frame_sequence: int,
+        detections: Sequence[dict[str, Any]],
+        previous_labels: set[str],
+    ) -> None:
+        """Publish one successful observation, including an empty one.
+
+        Pass the same detector's previous labels for this session. Skipped
+        frames must not report an observation. Each new category emits its
+        strongest box, with the first box winning ties.
+        """
+        best: dict[str, dict[str, Any]] = {}
+        for item in detections:
+            _validate_object(item)
+            label = item["label"]
+            if label not in best or item["confidence"] > best[label]["confidence"]:
+                best[label] = item
+
+        self.labels_detected = set(best)
+        self.metadata["detections"] = list(detections)
+        for label in sorted(self.labels_detected - previous_labels):
+            hit = best[label]
+            event = VideoDetectionEvent(
+                kind="object",
+                labels=[label],
+                confidence=hit["confidence"],
+                metadata={"box": list(hit["box"])},
+                frame_sequence=frame_sequence,
+            )
+            self.events.append(FilterEvent(kind="object", data=event))
+
+
+def _validate_object(item: dict[str, Any]) -> None:
+    label, confidence, box = item.get("label"), item.get("confidence"), item.get("box")
+    if not isinstance(label, str) or not label.strip():
+        raise ValueError("Expected a nonempty object label")
+    if (
+        not isinstance(confidence, (int, float))
+        or isinstance(confidence, bool)
+        or not 0 <= confidence <= 1
+    ):
+        raise ValueError("Expected an object confidence between 0 and 1")
+    if (
+        not isinstance(box, (list, tuple))
+        or len(box) != 4
+        or any(type(v) is not int or not 0 <= v <= 0xFFFFFFFF for v in box)
+        or box[0] > box[2]
+        or box[1] > box[3]
+    ):
+        raise ValueError("Expected an ordered pixel box [left, top, right, bottom]")
 
 
 class VideoFilterProvider(ABC):

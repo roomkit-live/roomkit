@@ -1,0 +1,251 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/an-object-category-appears-only-once-until-absent",
+  "title": "A detector reports the strongest box for a new category and rearms on absence",
+  "rules": [
+    "§9.2",
+    "§12.8"
+  ],
+  "requirements": [
+    "RK-12.8.5-014",
+    "RK-12.8.11-007"
+  ],
+  "requires_features": [
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "detected",
+        "trigger": "on_video_detection",
+        "execution": "async",
+        "reactions": []
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "video.open",
+      "room_id": "r1",
+      "channel_id": "camera",
+      "participants": [
+        "alice",
+        "bob"
+      ],
+      "object_frames": {
+        "1": [
+          {
+            "label": "person",
+            "confidence": 0.8,
+            "box": [
+              10,
+              20,
+              60,
+              90
+            ]
+          },
+          {
+            "label": "person",
+            "confidence": 0.9,
+            "box": [
+              3,
+              5,
+              40,
+              80
+            ]
+          }
+        ],
+        "2": [
+          {
+            "label": "person",
+            "confidence": 0.8,
+            "box": [
+              10,
+              20,
+              60,
+              90
+            ]
+          },
+          {
+            "label": "cup",
+            "confidence": 0.78,
+            "box": [
+              12,
+              24,
+              35,
+              45
+            ]
+          }
+        ],
+        "4": [
+          {
+            "label": "person",
+            "confidence": 0.8,
+            "box": [
+              10,
+              20,
+              60,
+              90
+            ]
+          }
+        ],
+        "5": [],
+        "6": [
+          {
+            "label": "person",
+            "confidence": 0.8,
+            "box": [
+              10,
+              20,
+              60,
+              90
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "alice",
+      "sequence": 1,
+      "data": "AQID"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "bob",
+      "sequence": 1,
+      "data": "AQID"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "alice",
+      "sequence": 2,
+      "data": "AQID"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "alice",
+      "sequence": 3,
+      "data": "AQID"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "alice",
+      "sequence": 4,
+      "data": "AQID"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "alice",
+      "sequence": 5,
+      "data": "AQID"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "alice",
+      "sequence": 6,
+      "data": "AQID"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "bob",
+      "sequence": 6,
+      "data": "AQID"
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "detected": [
+        {
+          "video": {
+            "participant_id": "alice",
+            "frame_sequence": 1,
+            "kind": "object",
+            "labels": [
+              "person"
+            ],
+            "confidence": 0.9,
+            "metadata": {
+              "box": [
+                3,
+                5,
+                40,
+                80
+              ]
+            }
+          }
+        },
+        {
+          "video": {
+            "participant_id": "bob",
+            "frame_sequence": 1,
+            "kind": "object",
+            "labels": [
+              "person"
+            ],
+            "confidence": 0.9,
+            "metadata": {
+              "box": [
+                3,
+                5,
+                40,
+                80
+              ]
+            }
+          }
+        },
+        {
+          "video": {
+            "participant_id": "alice",
+            "frame_sequence": 2,
+            "kind": "object",
+            "labels": [
+              "cup"
+            ],
+            "confidence": 0.78,
+            "metadata": {
+              "box": [
+                12,
+                24,
+                35,
+                45
+              ]
+            }
+          }
+        },
+        {
+          "video": {
+            "participant_id": "alice",
+            "frame_sequence": 6,
+            "kind": "object",
+            "labels": [
+              "person"
+            ],
+            "confidence": 0.8,
+            "metadata": {
+              "box": [
+                10,
+                20,
+                60,
+                90
+              ]
+            }
+          }
+        }
+      ]
+    }
+  }
+}

@@ -104,10 +104,9 @@ class YOLODetectorFilter(VideoFilterProvider):
         detections = self._parse_results(results)
 
         state = self._sessions.setdefault(context.session_id, _DetectionState())
+        context.report_objects(frame.sequence, detections, state.labels)
         state.detections = detections
-        state.labels = {d["label"] for d in detections}
-
-        self._apply_cached(context)
+        state.labels = context.labels_detected.copy()
 
         if not self._logged_first and detections:
             logger.info(

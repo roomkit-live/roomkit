@@ -6498,7 +6498,8 @@
     "reset_session": ["def", "session_id"]
   },
   "roomkit.video.pipeline.FilterContext": {
-    "__init__": ["def", "session_id=''", "last_vision_result=None", "labels_detected=<factory>", "censoring=False", "metadata=<factory>", "events=<factory>"]
+    "__init__": ["def", "session_id=''", "last_vision_result=None", "labels_detected=<factory>", "censoring=False", "metadata=<factory>", "events=<factory>"],
+    "report_objects": ["def", "frame_sequence", "detections", "previous_labels"]
   },
   "roomkit.video.pipeline.FilterEvent": {
     "__init__": ["def", "kind", "data=None"]
