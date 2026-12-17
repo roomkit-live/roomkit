@@ -14,9 +14,11 @@ from __future__ import annotations
 import logging
 import os
 import time
+from pathlib import Path
 from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 
+from roomkit.video.pipeline._pixels import raw_image
 from roomkit.video.recorder.base import (
     VideoRecorder,
     VideoRecordingConfig,
@@ -27,8 +29,6 @@ from roomkit.video.recorder.base import (
 )
 
 if TYPE_CHECKING:
-    import numpy as np
-
     from roomkit.video.base import VideoSession
     from roomkit.video.video_frame import VideoFrame
 
@@ -59,31 +59,64 @@ def _pick_codec(config: VideoRecordingConfig, av_mod: Any) -> str:
     return codec
 
 
-def _to_ndarray(frame: VideoFrame) -> np.ndarray[Any, Any]:
-    """Convert VideoFrame raw bytes to numpy ndarray."""
-    import numpy as _np
+def _create_stream(av: Any, path: str, codec: str, fps: float) -> tuple[Any, Any]:
+    container = av.open(path, mode="w")
+    try:
+        stream = container.add_stream(codec, rate=int(fps))
+        stream.pix_fmt = "yuv420p"
+        stream.width = stream.height = 0
+        return container, stream
+    except Exception:
+        container.close()
+        raise
 
-    return _np.frombuffer(frame.data, dtype=_np.uint8).reshape(frame.height, frame.width, 3)
+
+def _open_encoder(stream: Any, width: int, height: int) -> None:
+    stream.width, stream.height = width, height
+    stream.codec_context.open()
 
 
 class _ActiveRecording:
-    __slots__ = ("container", "stream", "frame_count", "start_time", "path", "av", "config")
+    __slots__ = (
+        "container",
+        "stream",
+        "frame_count",
+        "start_time",
+        "path",
+        "av",
+        "config",
+        "auto_nvenc",
+    )
 
     def __init__(
         self,
-        container: Any,
-        stream: Any,
+        codec: str,
         path: str,
         av_mod: Any,
         config: VideoRecordingConfig,
     ) -> None:
-        self.container = container
-        self.stream = stream
+        self.container, self.stream = _create_stream(av_mod, path, codec, config.fps)
+        self.auto_nvenc = config.codec == "auto" and codec == "h264_nvenc"
         self.path = path
         self.av = av_mod
         self.config = config
         self.frame_count = 0
         self.start_time = time.monotonic()
+
+    def open_encoder(self, frame: VideoFrame) -> None:
+        # Codec discovery does not prove that a device can encode this resolution.
+        try:
+            _open_encoder(self.stream, frame.width, frame.height)
+        except self.av.error.FFmpegError:
+            if not self.auto_nvenc:
+                raise
+            logger.warning("NVENC could not start, using libx264 for this recording")
+            self.container.close()
+            self.auto_nvenc = False
+            self.container, self.stream = _create_stream(
+                self.av, self.path, "libx264", self.config.fps
+            )
+            _open_encoder(self.stream, frame.width, frame.height)
 
 
 def _flush_and_close(active: _ActiveRecording) -> None:
@@ -127,27 +160,16 @@ class PyAVVideoRecorder(VideoRecorder):
     def start(self, session: VideoSession, config: VideoRecordingConfig) -> VideoRecordingHandle:
         rec_id = uuid4().hex[:12]
         fmt_override = "mp4" if config.format == "mp4v" else None
-        path = build_recording_path(session, config, format_override=fmt_override)
-
+        base = Path(build_recording_path(session, config, format_override=fmt_override))
+        path = str(base.with_stem(f"{base.stem}_{rec_id}"))
         codec = _pick_codec(config, self._av)
-        container = self._av.open(path, mode="w")
-        try:
-            stream = container.add_stream(codec, rate=int(config.fps))
-            stream.pix_fmt = "yuv420p"
-            # Dimensions set on first frame (lazy)
-            stream.width = 0
-            stream.height = 0
-        except Exception:
-            container.close()
-            raise
-
         handle = VideoRecordingHandle(
             id=rec_id,
             session_id=session.id,
             path=path,
         )
         self._active[rec_id] = _ActiveRecording(
-            container=container, stream=stream, path=path, av_mod=self._av, config=config
+            codec=codec, path=path, av_mod=self._av, config=config
         )
         logger.info("Recording started: %s → %s (codec=%s)", rec_id, path, codec)
         return handle
@@ -180,25 +202,12 @@ class PyAVVideoRecorder(VideoRecorder):
 
     def tap_frame(self, handle: VideoRecordingHandle, frame: VideoFrame) -> None:
         active = self._active.get(handle.id)
-        if active is None:
+        if active is None or not frame.is_raw:
             return
 
-        av = active.av
-
-        # Set dimensions on first frame
-        if active.stream.width == 0:
-            active.stream.width = frame.width
-            active.stream.height = frame.height
-
-        # Build av.VideoFrame from raw pixels
-        if frame.codec == "raw_rgb24":
-            av_frame = av.VideoFrame.from_ndarray(_to_ndarray(frame), format="rgb24")
-        elif frame.codec == "raw_bgr24":
-            av_frame = av.VideoFrame.from_ndarray(_to_ndarray(frame), format="bgr24")
-        else:
-            logger.debug("Skipping encoded frame (codec=%s)", frame.codec)
-            return
-
+        av_frame = raw_image(frame)
+        if not active.stream.codec_context.is_open:
+            active.open_encoder(frame)
         av_frame.pts = active.frame_count
         for packet in active.stream.encode(av_frame):
             active.container.mux(packet)

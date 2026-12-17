@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `PyAVVideoRecorder` records YUV420P and NV12, gives each recording a distinct filename and falls back to libx264 when automatic NVENC startup fails.
 - PyAV decodes individual H.264 NAL units, encodes all four raw pixel formats and starts a fresh stream after reset or flush.
 - `PyAVVideoResizer` now scales YUV420P and NV12 frames while preserving their chroma layout.
 
