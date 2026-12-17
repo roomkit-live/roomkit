@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import os
 import threading
 import time
@@ -35,6 +36,9 @@ from roomkit.voice.pipeline.recorder.base import encrypt_finished_recording
 
 logger = logging.getLogger("roomkit.recorder.pyav")
 
+# A recording cipher only receives the path returned for one artifact.
+_SINGLE_FILE_FORMATS = {"mp4", "mov", "mkv", "avi", "webm", "wav", "m4a", "ogg", "flac", "mp3"}
+
 
 @dataclass
 class _TrackState:
@@ -50,6 +54,8 @@ class _TrackState:
     decoder: Any = None  # codec context for decoding encoded video
     pending: list[tuple[bytes, float | None]] = field(default_factory=list)
     t0_ms: float = 0.0  # per-track timestamp origin
+    ended: bool = False
+    wrote_packet: bool = False
     mux_error_logged: bool = False  # per-track first-error suppression flag
 
 
@@ -64,10 +70,18 @@ class _RecordingState:
     path: str = ""
     started_at: datetime = field(default_factory=lambda: datetime.now(UTC))
     encoding_started: bool = False
+    closed: bool = False
+    owns_file: bool = False
 
 
 class PyAVMediaRecorder(MediaRecorder):
     """Muxes audio (AAC) and video (H.264/VP9) into a single MP4 via PyAV.
+
+    Storage is a local directory (default ``./recordings``). Each recording
+    owns one file. Supported extensions are MP4, MOV, MKV, AVI, WebM, WAV,
+    M4A, Ogg, FLAC and MP3. Choose codecs compatible with the container.
+    Use a recording cipher or declare storage encrypted at rest. Both stop
+    and close protect the file, even when the container trailer fails.
 
     MP4 requires all streams to exist before any data is muxed.
     Streams are created when all registered tracks are "ready":
@@ -78,7 +92,9 @@ class PyAVMediaRecorder(MediaRecorder):
 
     If only some tracks have data, frames are buffered until all tracks
     are ready.  Once ready, all streams are created and buffered frames
-    are flushed.
+    are flushed. Screen shares use the same video path as cameras. At stop,
+    tracks that sent no frames cannot keep other tracks from being written.
+    Only tracks that wrote packets are reported, including those already ended.
 
     A/V sync strategy: both audio and video PTS are derived from each
     frame's capture timestamp (set at acquisition time), so playback
@@ -107,6 +123,8 @@ class PyAVMediaRecorder(MediaRecorder):
                 "storage_encrypted_at_rest=True"
             )
         fmt = validate_recording_format(config.format)
+        if fmt.lower() not in _SINGLE_FILE_FORMATS:
+            raise ValueError("Room recordings require a single-file format")
         handle_id = uuid4().hex[:12]
         ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
         storage = config.storage or os.path.join(os.getcwd(), "recordings")
@@ -131,43 +149,52 @@ class PyAVMediaRecorder(MediaRecorder):
         if state is None:
             return MediaRecordingResult(id=handle.id)
 
-        result_tracks: list[RecordingTrack] = []
         with state.lock:
-            if state.container is not None:
-                for ts in state.tracks.values():
-                    result_tracks.append(ts.track)
-                    if ts.stream is not None and ts.frame_count > 0:
-                        try:
-                            for packet in ts.stream.encode(None):
-                                state.container.mux(packet)
-                        except Exception:
-                            logger.debug("Flush error for track %s", ts.track.id)
-                    ts.decoder = None
-                frame_counts = {
-                    t.id: state.tracks[t.id].frame_count
-                    for t in result_tracks
-                    if t.id in state.tracks
-                }
-                logger.info(
-                    "Closing container %s (%d tracks, %s frames)",
-                    state.path,
-                    len(result_tracks),
-                    frame_counts,
-                )
-                state.container.close()
-                state.container = None
-
-        handle.state = "stopped"
-        duration = (datetime.now(UTC) - state.started_at).total_seconds()
-        url, size_bytes = self._store_at_rest(state)
+            state.closed = True
+            try:
+                self._finish(state)
+            finally:
+                handle.state = "stopped"
+                url, size_bytes = self._store_at_rest(state)
         return MediaRecordingResult(
             id=handle.id,
             url=url,
-            duration_seconds=duration,
-            tracks=result_tracks,
+            duration_seconds=(datetime.now(UTC) - state.started_at).total_seconds(),
+            tracks=[ts.track for ts in state.tracks.values() if ts.wrote_packet],
             format=state.config.format,
             size_bytes=size_bytes,
         )
+
+    def _finish(self, state: _RecordingState) -> None:
+        try:
+            if not state.owns_file and any(t.pending for t in state.tracks.values()):
+                self._start_encoding(state)
+            for ts in state.tracks.values():
+                self._flush_track(state, ts)
+        finally:
+            if state.container is not None:
+                state.container.close()
+                state.container = None
+
+    def _flush_track(self, state: _RecordingState, ts: _TrackState) -> None:
+        if ts.stream is None:
+            return
+        if ts.decoder is not None:
+            try:
+                for frame in ts.decoder.decode(None):
+                    self._mux_video_frame(state, ts, frame, None)
+            except Exception:
+                logger.warning("Decoder flush failed for track %s", ts.track.id, exc_info=True)
+            ts.decoder = None
+        try:
+            if ts.frame_count:
+                for packet in ts.stream.encode(None):
+                    state.container.mux(packet)
+                    ts.wrote_packet = True
+        except Exception:
+            logger.warning("Encoder flush failed for track %s", ts.track.id, exc_info=True)
+        finally:
+            ts.stream = None
 
     @staticmethod
     def _store_at_rest(state: _RecordingState) -> tuple[str, int]:
@@ -177,8 +204,10 @@ class PyAVMediaRecorder(MediaRecorder):
         storage was declared encrypted and the file stays as written. A file
         the cipher could not encrypt is deleted, and no path is returned.
         """
+        if not state.owns_file:
+            return ("", 0) if os.path.exists(state.path) else (state.path, 0)
         if not os.path.exists(state.path):
-            return state.path, 0
+            return "", 0
         path: str | None = state.path
         if state.config.encryption is not None:
             path = encrypt_finished_recording(state.config.encryption, state.path)
@@ -193,24 +222,21 @@ class PyAVMediaRecorder(MediaRecorder):
         if state is None:
             return
         with state.lock:
-            ts = _TrackState(track=track)
-            if track.kind == "audio":
-                # Once, here: the declaration is complete by the time a track is
-                # registered, and every frame that follows is in it.
-                ts.audio = audio_track_format(track)
-            state.tracks[track.id] = ts
-
-            # If encoding already started, we can't add streams to an MP4
-            # container after muxing. Log a warning — to fix, ensure all
-            # channels connect before video capture starts, or increase
-            # the encoding_delay_seconds on MediaRecordingConfig.
-            if state.encoding_started and state.container is not None:
+            if state.closed:
+                return
+            if state.owns_file:
                 logger.warning(
-                    "Late track %s (%s) added after encoding started — "
-                    "audio won't be recorded. Connect voice before video capture.",
+                    "Late track %s (%s) cannot be recorded after the container header",
                     track.id,
                     track.kind,
                 )
+                return
+            if track.kind not in {"audio", "video", "screen_share"}:
+                raise ValueError("Unsupported recording track")
+            ts = _TrackState(track=track)
+            if track.kind == "audio":
+                ts.audio = audio_track_format(track)
+            state.tracks[track.id] = ts
 
         logger.debug("Track registered: %s (%s)", track.id, track.kind)
 
@@ -219,13 +245,16 @@ class PyAVMediaRecorder(MediaRecorder):
         if state is None:
             return
         with state.lock:
-            ts = state.tracks.pop(track.id, None)
-            if ts and ts.stream and state.container and ts.frame_count > 0:
-                try:
-                    for packet in ts.stream.encode(None):
-                        state.container.mux(packet)
-                except Exception:
-                    logger.debug("Flush error on track removal: %s", track.id)
+            ts = state.tracks.get(track.id)
+            if state.closed or ts is None or ts.ended:
+                return
+            ts.ended = True
+            if state.encoding_started:
+                self._flush_track(state, ts)
+            elif not ts.pending:
+                del state.tracks[track.id]
+                if self._all_tracks_ready(state) and any(t.pending for t in state.tracks.values()):
+                    self._start_encoding(state)
 
     # -- data ingestion ------------------------------------------------------
 
@@ -242,11 +271,23 @@ class PyAVMediaRecorder(MediaRecorder):
 
         with state.lock:
             ts = state.tracks.get(track.id)
-            if ts is None:
+            if state.closed or ts is None or ts.ended or not data:
                 return
 
+            if timestamp_ms is not None and not math.isfinite(timestamp_ms):
+                raise ValueError("Invalid recording timestamp")
             if not state.encoding_started:
+                if state.owns_file:
+                    raise RuntimeError("Room recording header failed")
+                if ts.track.kind in {"video", "screen_share"}:
+                    ts.track.codec = ts.track.codec or track.codec
+                    ts.track.width = ts.track.width or track.width
+                    ts.track.height = ts.track.height or track.height
                 ts.pending.append((data, timestamp_ms))
+                if ts.track.codec in ENCODED_VIDEO_CODECS and not self._track_ready(ts):
+                    dims = probe_encoded_dimensions(self._av, ts.pending, ts.track.codec)
+                    if dims:
+                        ts.track.width, ts.track.height = dims
                 if self._all_tracks_ready(state):
                     logger.info(
                         "Encoding started: %d tracks, pending=%s",
@@ -263,81 +304,44 @@ class PyAVMediaRecorder(MediaRecorder):
 
     @staticmethod
     def _track_ready(ts: _TrackState) -> bool:
-        if ts.track.kind != "video":
+        if ts.track.kind == "audio" or (ts.track.width and ts.track.height):
             return True
-        if ts.track.codec:
-            return True
-        if ts.track.width is not None and ts.track.height is not None:
-            return True
-        return bool(ts.pending)
+        if ts.track.codec in ENCODED_VIDEO_CODECS:
+            return False
+        return bool(ts.track.codec or ts.pending)
 
     def _all_tracks_ready(self, state: _RecordingState) -> bool:
         return all(self._track_ready(ts) for ts in state.tracks.values())
 
     def _start_encoding(self, state: _RecordingState) -> None:
-        # Probe dimensions for encoded video tracks
-        for ts in state.tracks.values():
-            if (
-                ts.track.kind == "video"
-                and ts.track.codec in ENCODED_VIDEO_CODECS
-                and ts.track.width is None
-                and ts.pending
-            ):
-                dims = probe_encoded_dimensions(
-                    self._av,
-                    ts.pending,
-                    ts.track.codec,
-                )
-                if dims:
-                    ts.track.width, ts.track.height = dims
-                    logger.info(
-                        "Probed video %s: %s %dx%d",
-                        ts.track.id,
-                        ts.track.codec,
-                        dims[0],
-                        dims[1],
-                    )
-
-        # Skip video tracks whose dimensions are still unknown
-        skipped: set[str] = set()
-        for ts in state.tracks.values():
-            if (
-                ts.track.kind == "video"
-                and ts.track.codec in ENCODED_VIDEO_CODECS
-                and (ts.track.width is None or ts.track.height is None)
-            ):
-                skipped.add(ts.track.id)
-                logger.warning(
-                    "Skipping video track %s — unknown dimensions",
-                    ts.track.id,
-                )
-
+        # At shutdown write the available tracks even if one camera never started.
+        if state.closed:
+            state.tracks = {
+                key: ts for key, ts in state.tracks.items() if ts.pending and self._track_ready(ts)
+            }
+        if not state.tracks:
+            return
         # Disable strict interleaving — video encoders (libx264) buffer
         # frames, so audio can advance well ahead before any video packets
         # are produced.  Without this, the MP4 muxer rejects audio with
         # EINVAL once the interleave gap exceeds ~1 second.
+        fd = os.open(state.path, os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o600)
+        state.owns_file = True
+        os.close(fd)
         state.container = self._av.open(
             state.path,
             mode="w",
             options={"max_interleave_delta": "0"},
         )
         for ts in state.tracks.values():
-            if ts.track.id not in skipped:
-                ts.stream = create_stream(
-                    state.container,
-                    ts.track,
-                    state.config,
-                )
-                if ts.track.kind == "video":
-                    ts.video_fps = state.config.video_fps
+            ts.stream = create_stream(state.container, ts.track, state.config)
+            if ts.track.kind in {"video", "screen_share"}:
+                ts.video_fps = state.config.video_fps
 
         state.encoding_started = True
 
-        # Per-track t0: each stream starts at PTS=0 from its own first
-        # frame.  Camera init is slower than mic so audio pending frames
-        # captured before the first video frame are dropped.  This keeps
-        # both streams aligned — PTS=0 is the moment the LAST track
-        # became ready (typically the camera).
+        # Use one origin for all streams. Discard microphone pre-roll from
+        # before the last source (typically the camera) became ready.
         now = time.monotonic() * 1000
         latest_first: float | None = None
         for ts in state.tracks.values():
@@ -378,6 +382,8 @@ class PyAVMediaRecorder(MediaRecorder):
                     # must not drop every subsequent buffered frame.
                     continue
             ts.pending.clear()
+            if ts.ended:
+                self._flush_track(state, ts)
 
     def _encode_frame(
         self,
@@ -387,7 +393,7 @@ class PyAVMediaRecorder(MediaRecorder):
         data: bytes,
         timestamp_ms: float | None,
     ) -> None:
-        if track.kind == "video":
+        if track.kind in {"video", "screen_share"}:
             self._write_video(state, ts, data, timestamp_ms)
         elif track.kind == "audio":
             self._write_audio(state, ts, data, timestamp_ms)
@@ -413,14 +419,24 @@ class PyAVMediaRecorder(MediaRecorder):
         data: bytes,
         timestamp_ms: float | None,
     ) -> None:
-        import numpy as np
+        from roomkit.video.pipeline._pixels import raw_image
+        from roomkit.video.video_frame import VideoFrame
 
-        w, h = ts.stream.width, ts.stream.height
-        expected = w * h * 3
-        if len(data) < expected:
-            data = data + b"\x00" * (expected - len(data))
-        arr = np.frombuffer(data[:expected], dtype=np.uint8).reshape(h, w, 3)
-        frame = self._av.VideoFrame.from_ndarray(arr, format="rgb24")
+        codec = ts.track.codec or "raw_rgb24"
+        w, h = ts.track.width or 640, ts.track.height or 480
+        # Some callers have already cropped odd dimensions for the encoder.
+        if (
+            codec in {"raw_rgb24", "raw_bgr24"}
+            and len(data) == ts.stream.width * ts.stream.height * 3
+        ):
+            w, h = ts.stream.width, ts.stream.height
+        frame = raw_image(VideoFrame(data=data, codec=codec, width=w, height=h))
+        self._mux_video_frame(state, ts, frame, timestamp_ms)
+
+    @staticmethod
+    def _mux_video_frame(
+        state: _RecordingState, ts: _TrackState, frame: Any, timestamp_ms: float | None
+    ) -> None:
         frame.pts = compute_pts(
             timestamp_ms,
             ts.t0_ms,
@@ -435,7 +451,7 @@ class PyAVMediaRecorder(MediaRecorder):
             frame,
             ts,
             state.path,
-            label="raw_video",
+            label=ts.track.codec or "raw_rgb24",
         )
 
     def _write_encoded_video(
@@ -459,22 +475,7 @@ class PyAVMediaRecorder(MediaRecorder):
             return
 
         for decoded_frame in decoded_frames:
-            decoded_frame.pts = compute_pts(
-                timestamp_ms,
-                ts.t0_ms,
-                ts.video_fps,
-                ts.last_pts,
-                ts.frame_count,
-            )
-            ts.last_pts = decoded_frame.pts
-            safe_mux(
-                ts.stream,
-                state.container,
-                decoded_frame,
-                ts,
-                state.path,
-                label=f"encoded_video:{ts.track.codec}",
-            )
+            self._mux_video_frame(state, ts, decoded_frame, timestamp_ms)
 
     def _write_audio(
         self,
@@ -574,9 +575,7 @@ class PyAVMediaRecorder(MediaRecorder):
 
     def close(self) -> None:
         for handle_id in list(self._recordings):
-            state = self._recordings.pop(handle_id, None)
-            if state is not None and state.container is not None:
-                with state.lock:
-                    if state.container is not None:
-                        state.container.close()
-                        state.container = None
+            try:
+                self.on_recording_stop(MediaRecordingHandle(id=handle_id, room_id=""))
+            except Exception:
+                logger.exception("Failed to close room recording %s", handle_id)

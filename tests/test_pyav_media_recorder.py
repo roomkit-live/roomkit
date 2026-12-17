@@ -73,6 +73,152 @@ def _record_one_second(config: MediaRecordingConfig):
     return recorder.on_recording_stop(handle)
 
 
+@pytest.mark.parametrize("kind", ["video", "screen_share"])
+@pytest.mark.parametrize("codec", ["raw_rgb24", "raw_bgr24", "raw_yuv420p", "raw_nv12"])
+def test_red_track_keeps_its_color(tmp_path: Path, kind: str, codec: str) -> None:
+    recorder = _get_recorder()
+    handle = recorder.on_recording_start(_declared_config(storage=str(tmp_path)))
+    track = RecordingTrack(
+        id="picture", kind=kind, channel_id="camera", codec=codec, width=68, height=36
+    )
+    recorder.on_track_added(handle, track)
+    area = 68 * 36
+    red = {
+        "raw_rgb24": bytes([255, 0, 0]) * area,
+        "raw_bgr24": bytes([0, 0, 255]) * area,
+        "raw_yuv420p": bytes([81]) * area + bytes([90]) * (area // 4) + bytes([240]) * (area // 4),
+        "raw_nv12": bytes([81]) * area + bytes([90, 240]) * (area // 4),
+    }
+    recorder.on_data(handle, track, red[codec], 0.0)
+    result = recorder.on_recording_stop(handle)
+    assert result.size_bytes > 0
+    with av.open(result.url) as container:
+        rgb = next(container.decode(video=0)).to_ndarray(format="rgb24")
+        r, g, b = rgb.mean(axis=(0, 1))
+        assert r > 230 and g < 20 and b < 20, (r, g, b)
+
+
+def test_close_encrypts_every_recording(tmp_path: Path) -> None:
+    recorder = _get_recorder()
+    cipher = _ReversingEncryption()
+    config = MediaRecordingConfig(storage=str(tmp_path), encryption=cipher)
+    track = RecordingTrack(id="voice", kind="audio", channel_id="voice")
+    handles = [recorder.on_recording_start(config) for _ in range(2)]
+    for handle in handles:
+        recorder.on_track_added(handle, track)
+        recorder.on_data(handle, track, bytes(6400), 0.0)
+    recorder.close()
+    assert not list(tmp_path.glob("*.mp4"))
+    assert sorted(cipher.calls) == sorted(h.path for h in handles)
+
+
+@pytest.mark.parametrize("camera", [True, False])
+def test_stop_preserves_audio_from_an_ended_track(tmp_path: Path, camera: bool) -> None:
+    recorder = _get_recorder()
+    handle = recorder.on_recording_start(_declared_config(storage=str(tmp_path)))
+    voice = RecordingTrack(id="voice", kind="audio", channel_id="voice", participant_id="speaker")
+    recorder.on_track_added(handle, voice)
+    if camera:
+        recorder.on_track_added(
+            handle, RecordingTrack(id="video", kind="video", channel_id="camera")
+        )
+    recorder.on_data(handle, voice, bytes(6400), 0.0)
+    recorder.on_track_removed(handle, voice)
+    recorder.on_track_added(handle, RecordingTrack(id="other", kind="audio", channel_id="voice"))
+    result = recorder.on_recording_stop(handle)
+    assert result.size_bytes > 0
+    assert result.tracks == [voice]
+    with av.open(result.url) as container:
+        assert len(container.streams.audio) == 1
+        assert sum(frame.samples for frame in container.decode(audio=0)) >= 3200
+
+
+async def test_room_feeds_share_a_clock(tmp_path: Path) -> None:
+    kit = RoomKit()
+    cfg = _declared_config(storage=str(tmp_path), video_fps=10)
+    await kit.create_room(room_id="meeting", recorders=[RoomRecorderBinding(_get_recorder(), cfg)])
+    mic = RecordingTrack(
+        id="mic",
+        kind="audio",
+        channel_id="voice",
+        participant_id="one",
+        channels=2,
+        sample_rate=16000,
+    )
+    camera = RecordingTrack(
+        id="camera",
+        kind="video",
+        channel_id="camera",
+        participant_id="two",
+        codec="raw_nv12",
+        width=68,
+        height=36,
+    )
+    audio = await kit.add_room_recording_track("meeting", mic)
+    video = await kit.add_room_recording_track("meeting", camera)
+    assert audio and video
+    # The tone resumes at the same time as the second image, after 300 ms of silence.
+    tone = np.tile(np.array([8000, 0, -8000, 0], dtype="<i2"), 800).tobytes()
+    red = bytes([81]) * (68 * 36) + bytes([90, 240]) * (68 * 36 // 4)
+    for at in (2100, 2500):
+        audio.feed(tone, at)
+        video.feed(red, at)
+    audio.close()
+    video.close()
+    (result,) = await kit.stop_room_recording("meeting")
+    await kit.close()
+    assert result.tracks == [mic, camera]
+    assert result.size_bytes == Path(result.url).stat().st_size
+    with av.open(result.url) as container:
+        assert len(container.streams) == 2
+        assert [frame.time for frame in container.decode(video=0)] == pytest.approx([0.0, 0.4])
+    with av.open(result.url) as container:
+        audio_samples = np.concatenate(
+            [frame.to_ndarray() for frame in container.decode(audio=0)], axis=1
+        )
+    assert audio_samples.shape[0] == 2
+    assert np.abs(audio_samples[:, 400:1200]).mean() > 0.05
+    assert np.abs(audio_samples[:, 3200:4800]).max() < 0.01
+    assert np.abs(audio_samples[:, 6800:7600]).mean() > 0.05
+
+
+def test_failed_trailer_still_encrypts(tmp_path: Path) -> None:
+    recorder = _get_recorder()
+    cipher = _ReversingEncryption()
+    handle = recorder.on_recording_start(
+        MediaRecordingConfig(storage=str(tmp_path), encryption=cipher)
+    )
+    track = RecordingTrack(id="mic", kind="audio", channel_id="voice")
+    recorder.on_track_added(handle, track)
+    recorder.on_data(handle, track, bytes(6400), 0.0)
+    state = recorder._recordings[handle.id]
+    container = state.container
+
+    class BrokenTrailer:
+        mux = container.mux
+
+        def close(self) -> None:
+            container.close()
+            raise OSError("trailer error")
+
+    state.container = BrokenTrailer()
+    with pytest.raises(OSError, match="trailer error"):
+        recorder.on_recording_stop(handle)
+    assert not Path(handle.path).exists()
+    assert cipher.calls == [handle.path]
+
+
+def test_encrypted_recording_rejects_playlist_output(tmp_path: Path) -> None:
+    recorder = _get_recorder()
+    config = MediaRecordingConfig(
+        storage=str(tmp_path), format="m3u8", encryption=_ReversingEncryption()
+    )
+    with pytest.raises(ValueError, match="single-file"):
+        recorder.on_recording_start(config)
+    with pytest.raises(ValueError, match="single-file"):
+        recorder.on_recording_start(_declared_config(storage=str(tmp_path), format="m3u8"))
+
+
 class TestEncryptionAtRest:
     """RFC §17.6 — "Audio recordings MUST be encrypted at rest"."""
 
@@ -370,6 +516,27 @@ class TestPyAVMediaRecorder:
         )
         recorder.on_track_added(handle, track)
         assert track.codec == "h264"
+
+    def test_audio_before_h264_preserves_both_tracks(self, tmp_path: Path) -> None:
+        recorder = _get_recorder()
+        handle = recorder.on_recording_start(_declared_config(storage=str(tmp_path)))
+        audio = RecordingTrack(id="mic", kind="audio", channel_id="voice")
+        video = RecordingTrack(id="camera", kind="video", channel_id="camera", codec="h264")
+        recorder.on_track_added(handle, audio)
+        recorder.on_track_added(handle, video)
+        recorder.on_data(handle, audio, bytes(640), 0.0)
+        enc = av.CodecContext.create("libx264", "w")
+        enc.width, enc.height, enc.pix_fmt = 64, 48, "yuv420p"
+        enc.time_base = Fraction(1, 30)
+        frame = av.VideoFrame.from_ndarray(np.zeros((48, 64, 3), dtype=np.uint8), format="rgb24")
+        for packet in [*enc.encode(frame), *enc.encode(None)]:
+            recorder.on_data(handle, video, bytes(packet), 20.0)
+        recorder.on_data(handle, audio, bytes(6400), 20.0)
+        result = recorder.on_recording_stop(handle)
+        assert result.tracks == [audio, video]
+        with av.open(result.url) as container:
+            assert len(container.streams.audio) == 1
+            assert len(list(container.decode(video=0))) == 1
 
     def test_stop_without_data(self, tmp_path: object) -> None:
         """Stop a recording that never received any data."""

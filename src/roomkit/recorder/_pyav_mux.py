@@ -199,6 +199,7 @@ def safe_mux(
             pre_tb = packet.time_base
             try:
                 container.mux(packet)
+                track_state.wrote_packet = True
             except Exception:
                 if not track_state.mux_error_logged:
                     track_state.mux_error_logged = True
@@ -298,7 +299,7 @@ def create_stream(
     config: MediaRecordingConfig,
 ) -> Any:
     """Add a stream to the container with known parameters."""
-    if track.kind == "video":
+    if track.kind in {"video", "screen_share"}:
         w = _even(track.width or 640)
         h = _even(track.height or 480)
         codec = resolve_video_codec(config.video_codec)
