@@ -416,6 +416,21 @@ class AIToolsMixin(_AIChannelContract):
         await self._fire_tool_refusal(tc, arguments, body, room_id, detail=detail, refused=refused)
         return self._bound_tool_result(tc.name, body, tc.id)
 
+    def _call_scope(
+        self,
+        telemetry: TelemetryProvider,
+        declared_tools: list[AITool] | None,
+        parent_span_id: str | None,
+    ) -> _CallRound:
+        """Capture the current room before handing work to a task."""
+        return _CallRound(
+            handler=self._channel_tool_handler,
+            telemetry=telemetry,
+            room_id=self._get_loop_ctx().room_id,
+            declared_tools=declared_tools,
+            parent_span_id=parent_span_id,
+        )
+
     def _start_early_read(
         self,
         entry: AnnouncedCall,
@@ -424,13 +439,7 @@ class AIToolsMixin(_AIChannelContract):
         parent_span_id: str | None,
     ) -> None:
         """Start through the same gate, report and timeout as an ordinary call."""
-        scope = _CallRound(
-            handler=self._channel_tool_handler,
-            telemetry=telemetry,
-            room_id=self._get_loop_ctx().room_id,
-            declared_tools=declared_tools,
-            parent_span_id=parent_span_id,
-        )
+        scope = self._call_scope(telemetry, declared_tools, parent_span_id)
         entry.early_task = asyncio.create_task(self._serve_announced(entry, scope, "parallel"))
         mark_turn_call(entry.early_task)
 
@@ -454,16 +463,7 @@ class AIToolsMixin(_AIChannelContract):
         entries = [calls.entry_of(tc) or calls.announce(tc) for tc in tool_calls]
         if not entries or entries[0].early_task is None:
             loop_ctx.tool_rounds += 1
-        # Capture the invocation-scoped room once. The channel object is shared
-        # across rooms, while the loop context is copied into every task spawned
-        # by gather below.
-        scope = _CallRound(
-            handler=self._channel_tool_handler,
-            telemetry=telemetry,
-            room_id=self._get_loop_ctx().room_id,
-            declared_tools=declared_tools,
-            parent_span_id=parent_span_id,
-        )
+        scope = self._call_scope(telemetry, declared_tools, parent_span_id)
         policy = self._tool_concurrency
         if not policy:
             return await self._serve_batch(entries, scope, policy)

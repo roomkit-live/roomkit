@@ -12,6 +12,7 @@ from roomkit import Agent, AIChannel
 from roomkit.models.steering import Cancel
 from roomkit.providers.ai.base import (
     AIContext,
+    AITool,
     ProviderError,
     StreamDone,
     StreamEvent,
@@ -22,6 +23,7 @@ from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.tools import ExclusiveToolGroup
 from tests.test_tool_concurrency import _tools
 from tests.test_tool_policy_exemptions import _calls, _turn
+from tests.tool_loop_modes import run_tool_loop
 
 
 class _Paused(MockAIProvider):
@@ -161,3 +163,68 @@ def test_early_tools_rejects_a_single_string_or_empty_name() -> None:
     for names in ("read", [""]):
         with pytest.raises(ValueError, match="early_tools"):
             AIChannel("ai1", provider=MockAIProvider(), early_tools=names)
+
+
+async def test_a_cut_keeps_a_completed_read_and_cancels_its_sibling() -> None:
+    model = _Paused("ready", "pending")
+    entered = asyncio.Event()
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        if name == "pending":
+            entered.set()
+            await asyncio.Event().wait()
+        return name
+
+    channel = AIChannel(
+        "ai1", provider=model, early_tools={"ready", "pending"}, tool_handler=handler
+    )
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        run = tasks.create_task(_turn(channel, _tools("ready", "pending")))
+        await entered.wait()
+        await model.paused.wait()
+        channel.steer(Cancel(reason="stop"), room_id="r1")
+    ready, pending = run.result().calls
+    assert ready.result == "ready" and not ready.failed
+    assert pending.failed
+    assert len(model.calls) == 1
+
+
+@pytest.mark.parametrize("case", ["duplicate", "partial", "garbled", "deferred"])
+async def test_invalid_or_undeclared_calls_hold_the_tail(case: str) -> None:
+    class Invalid(_Paused):
+        async def _scripted_events(self, context: AIContext) -> AsyncIterator[StreamEvent]:
+            async for event in super()._scripted_events(context):
+                if isinstance(event, StreamToolCall) and event.name == "bad":
+                    if case == "duplicate":
+                        event.id = "c0"
+                    elif case in {"partial", "garbled"}:
+                        event.partial = True
+                        event.garbled = case == "garbled"
+                yield event
+
+    model = Invalid("read", "bad", "tail")
+    entered = asyncio.Event()
+    before_done: list[str] = []
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        if not model.finish.is_set():
+            before_done.append(name)
+        entered.set()
+        return name
+
+    names = ("read", "bad", "tail")
+    channel = AIChannel("ai1", provider=model, early_tools=names, tool_handler=handler)
+    tools = [
+        AITool(name=name, description=name, defer_loading=case == "deferred" and name == "bad")
+        for name in names
+    ]
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        run = tasks.create_task(run_tool_loop(channel, AIContext(tools=tools)))
+        await entered.wait()
+        await model.paused.wait()
+        if case == "deferred":
+            assert "bad" not in {t.name for t in model.calls[0].tools}
+        model.finish.set()
+    assert before_done == ["read"]
+    assert len(run.result().calls) == 3
+    assert run.result().calls[-1].result == "tail"

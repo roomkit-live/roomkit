@@ -27,6 +27,7 @@ from roomkit.channels._ai_loop_rules import (
     turn_span_status,
     warn_refused,
 )
+from roomkit.channels._ai_policy import declared_for
 from roomkit.channels._ai_router import messages_request
 from roomkit.channels._ai_stream_external_tools import _ExternalStreamTools
 from roomkit.channels._ai_stream_round import _StreamRound, _StreamRoundState
@@ -570,8 +571,8 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         _announce(turn.loop_ctx, remaining, starts)
         for marker in starts:
             yield marker
-        # A stop that came while the calls were announced: none of them runs,
-        # and the loop ends cancelled at its next check (RFC §21.3).
+        # A stop during announcement cuts pending reads and prevents the
+        # remaining calls from entering their gates (RFC §21.3).
         if turn.loop_ctx.cancel_event.is_set():
             async for end in self._end_reads(turn):
                 yield end
@@ -953,6 +954,11 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         tools = [t for t in context.tools or () if t.name == call.name]
         if not tools or any(t.changes_state for t in tools):
             return
+        # A fallback may have dropped deferred tools from this request.
+        if any(t.defer_loading for t in tools):
+            sent = declared_for(self._serving_provider(), context)
+            if not any(t.name == call.name for t in sent.tools):
+                return
         marker = _start_marker(call)
         entry = loop.calls.announce(call, marker=marker)
         turn.early_round = index
