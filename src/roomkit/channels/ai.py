@@ -16,7 +16,7 @@ responses using an AI provider.  Behaviour is composed from focused mixins:
 from __future__ import annotations
 
 import logging
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import Awaitable, Callable, Collection, Mapping
 from typing import TYPE_CHECKING, Any
 
 from roomkit.channels._ai_context import AIContextMixin
@@ -219,6 +219,7 @@ class AIChannel(
         text_coalesce_chars: int = 256,
         *,
         tool_concurrency: Mapping[str, ToolConcurrency] | None = None,
+        early_tools: Collection[str] | None = None,
         capability_prompt: str | None = None,
         replay_stored_tool_images: bool = False,
         publish_thinking_text: bool = False,
@@ -260,6 +261,11 @@ class AIChannel(
         )
         self._store_tool_bounds(tool_loop_timeout_seconds, tool_timeout_seconds, tool_timeouts)
         self._tool_concurrency = tool_concurrency_policy(tool_concurrency)
+        if isinstance(early_tools, (str, bytes)) or any(
+            not isinstance(name, str) or not name for name in early_tools or ()
+        ):
+            raise ValueError("early_tools must be a collection of non-empty tool names")
+        self._early_tools = frozenset(early_tools or ())
         # Reasoning-stream coalescing window — see _ThinkingCoalescer. Per-token
         # thinking deltas are batched into one realtime publish per window so a
         # long reasoning trace costs 10-100x fewer ephemeral events + WS sends

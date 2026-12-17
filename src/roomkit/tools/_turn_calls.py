@@ -16,8 +16,11 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
+    import asyncio
+
     from roomkit.models.streaming import ToolCallStartMarker
     from roomkit.models.tool_call import ToolCallEvent
+    from roomkit.providers.ai.base import AIToolResultPart
 
 
 @dataclass(eq=False)
@@ -39,6 +42,7 @@ class AnnouncedCall:
     """Its report, once the model read its outcome: one cut before its
     observers heard it owes them that outcome."""
     reported: bool = False
+    early_task: asyncio.Task[AIToolResultPart] | None = None
     # A retained callback may run under another turn's reporting context.
     _owner: object | None = field(default=None, repr=False)
 
@@ -91,6 +95,10 @@ class TurnCalls:
         """Free the ids of the round that ended: a call under one in the next
         round is a new call (RFC §12.4)."""
         self._holders.clear()
+
+    def holds(self, call_id: str) -> bool:
+        """Whether this round has already announced this id."""
+        return call_id in self._holders
 
     def entry_of(self, call: Any) -> AnnouncedCall | None:
         """The entry of *call* itself, the object the round announced."""

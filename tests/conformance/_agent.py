@@ -352,6 +352,8 @@ class ScriptedModel(AIProvider):
             return
         if "stream" in round_:
             for event in _stream_events(round_, self._labelled):
+                if isinstance(event, StreamDone) and "before_done_gate" in round_:
+                    await self._gates.hold(round_["before_done_gate"])
                 yield event
                 await asyncio.sleep(0)
             return
@@ -381,6 +383,8 @@ class ScriptedModel(AIProvider):
         for event in events:
             if isinstance(event, StreamDone) and round_.get("done") is False:
                 return
+            if isinstance(event, StreamDone) and "before_done_gate" in round_:
+                await self._gates.hold(round_["before_done_gate"])
             yield event
 
     def _next_round(self, context: AIContext, method: str) -> Mapping[str, Any]:
@@ -946,6 +950,8 @@ def scripted_agent(
     if "describe_empty_event" in spec:
         says = spec["describe_empty_event"]["says"]
         kwargs["describe_empty_event"] = lambda event: says
+    if "early_tools" in spec:
+        kwargs["early_tools"] = spec["early_tools"]
     if "tool_concurrency" in spec:
         groups: dict[str, ExclusiveToolGroup] = {}
         kwargs["tool_concurrency"] = {

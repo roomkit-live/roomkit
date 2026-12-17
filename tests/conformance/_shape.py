@@ -262,6 +262,7 @@ CHANNEL = {
     "tool_timeout_ms",
     "tool_timeouts_ms",
     "tool_concurrency",
+    "early_tools",
     "turn_budget_tokens",
     "reasoning_effort",
     "response_schema",
@@ -367,6 +368,7 @@ MODEL_ROUND = {
     "done",
     "gate",
     "refuses",
+    "before_done_gate",
     "failure_after_calls",
     "failure_after_done",
     "stream",
@@ -1188,6 +1190,7 @@ _STREAM_ONLY_FIELDS = (
     "stream",
     "done",
     "usage_at_start",
+    "before_done_gate",
     "failure_after_calls",
     "failure_after_done",
 )
@@ -1473,6 +1476,7 @@ def _model(model: Mapping[str, Any], path: str, found: list[str]) -> None:
                 "stream",
                 "done",
                 "usage_at_start",
+                "before_done_gate",
                 "failure_after_calls",
                 "failure_after_done",
             ):

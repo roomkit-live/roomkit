@@ -19,6 +19,7 @@ from roomkit.models.streaming import (
     StreamDelta,
     ThinkingDeltaMarker,
     ToolCallEndMarker,
+    ToolCallStartMarker,
     UsageMarker,
 )
 from roomkit.providers.ai.base import (
@@ -63,6 +64,7 @@ class _StreamRoundState:
     # message hands it back to the provider within the loop.
     replay: dict[str, Any] = field(default_factory=dict)
     cancelled: bool = False
+    early_started: bool = False
     # Whether the provider handed any event, a call the loop serves or text
     # a response schema holds included: its answer began, so it took the
     # request (RFC §6.4).
@@ -172,6 +174,9 @@ class _StreamRound:
     # A call the loop serves, its intent taken out of its arguments, when
     # the agent asks its model for one (RFC §6.4).
     take_intent: Callable[[StreamToolCall], StreamToolCall] | None = None
+    early_read: (
+        Callable[[StreamToolCall, int], AsyncGenerator[ToolCallStartMarker, None]] | None
+    ) = None
     state: _StreamRoundState = field(default_factory=_StreamRoundState, init=False)
     _composition: _ToolCallDeltaCoalescer = field(init=False)
     _dedup: _PrefixDeduplicator = field(init=False)
@@ -265,7 +270,13 @@ class _StreamRound:
             # Only a call the loop serves itself: the provider's own were
             # never shown the intent's property (RFC §6.4).
             taken = call if self.take_intent is None else self.take_intent(call)
+            position = len(self.state.tool_calls)
             self.state.tool_calls.append(taken)
+            if self.early_read is not None:
+                async with aclosing(self.early_read(taken, position)) as starts:
+                    async for marker in starts:
+                        self.state.early_started = True
+                        yield marker
             return
         async with aclosing(external.stream_call(call, self.index)) as deltas:
             async for delta in deltas:

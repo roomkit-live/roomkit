@@ -1,0 +1,200 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/early-reads-overlap-the-stream",
+  "title": "Leading reads run while the provider is held and join the remaining calls in model order",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-561",
+    "RK-6.4-562",
+    "RK-6.4-563"
+  ],
+  "notes": "Two handlers must enter before the model can finish. The state-changing call must be able to enter after generation while both reads remain pending. The next model request receives each result once.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "lookup",
+            "description": "Run lookup.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "lookup",
+            "returns": "lookup done"
+          },
+          {
+            "name": "preview",
+            "description": "Run preview.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "preview",
+            "returns": "preview done"
+          },
+          {
+            "name": "write",
+            "description": "Run write.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "write",
+            "returns": "write done",
+            "changes_state": true
+          },
+          {
+            "name": "tail",
+            "description": "Run tail.",
+            "parameters": {
+              "type": "object"
+            },
+            "gate": "tail",
+            "returns": "tail done"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "t1",
+                  "name": "lookup",
+                  "arguments": {}
+                },
+                {
+                  "id": "t2",
+                  "name": "preview",
+                  "arguments": {}
+                },
+                {
+                  "id": "t3",
+                  "name": "write",
+                  "arguments": {}
+                },
+                {
+                  "id": "t4",
+                  "name": "tail",
+                  "arguments": {}
+                }
+              ],
+              "before_done_gate": "stream"
+            },
+            {
+              "text": "done"
+            }
+          ]
+        },
+        "early_tools": [
+          "lookup",
+          "preview",
+          "write",
+          "tail"
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "ada",
+        "content": {
+          "type": "text",
+          "body": "Go."
+        }
+      },
+      "defer_delivery": true,
+      "as": "a"
+    },
+    {
+      "wait_for": "stream"
+    },
+    {
+      "wait_for": "lookup"
+    },
+    {
+      "wait_for": "preview"
+    },
+    {
+      "open": "stream"
+    },
+    {
+      "wait_for": "write",
+      "after": "stream"
+    },
+    {
+      "wait_for": "tail",
+      "after": "stream"
+    },
+    {
+      "open": "tail"
+    },
+    {
+      "open": "write"
+    },
+    {
+      "open": "preview"
+    },
+    {
+      "open": "lookup"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "t1",
+              "content": "lookup done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t2",
+              "content": "preview done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t3",
+              "content": "write done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t4",
+              "content": "tail done",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from roomkit.speaking.base import SpeakDecision
     from roomkit.speaking.thought import Thought
     from roomkit.telemetry.base import TelemetryProvider
+    from roomkit.tools._turn_calls import AnnouncedCall
     from roomkit.tools.context import _ToolLoopContext
     from roomkit.tools.policy import ToolPolicy
 
@@ -102,6 +103,14 @@ class _AIChannelContract:
     ) -> None: ...
 
     def _bound_provider_result(self, name: str, result: str, tool_call_id: str) -> str: ...
+
+    def _start_early_read(
+        self,
+        entry: AnnouncedCall,
+        telemetry: TelemetryProvider,
+        declared_tools: list[AITool] | None,
+        parent_span_id: str | None,
+    ) -> None: ...
 
     async def _execute_tools_parallel(
         self,

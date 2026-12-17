@@ -508,6 +508,7 @@ class AIContextMixin(_AIChannelContract):
                     name=t["name"],
                     description=t.get("description", ""),
                     parameters=t.get("parameters", {}),
+                    changes_state=bool(t.get("changes_state", False)),
                     tags=t.get("tags", []) or [],
                 )
                 for t in raw_tools

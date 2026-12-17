@@ -2819,6 +2819,32 @@ before any later call starts. Unlisted tools and `"parallel"` tools obey
 those barriers too. Results stay in call order. Waiting takes none of the
 handler's timeout. `changes_state` controls the repeat guard separately.
 
+### Read-only tools during streaming
+
+By default, local tools wait for the provider to finish. Set `early_tools`
+on `AIChannel` or `Agent` to let selected reads run during a structured stream.
+
+```python
+ai = AIChannel(
+    "ai",
+    provider=provider,
+    tools=[lookup, preview, save],
+    early_tools={"lookup", "preview"},
+    tool_concurrency={"save": "sequential"},
+)
+```
+
+For a round containing `lookup`, `preview`, then `save`, each read can
+start as soon as the provider sends its complete call. The first ineligible
+local call holds the rest until generation ends. Here `save` also waits for
+both reads to finish. Results reach the next request in model order.
+
+Only list reads that are safe even if the turn fails or is cancelled.
+A start marker and the ordinary tool hooks may now arrive during generation.
+RoomKit cancels pending work on interruption. A completed read keeps its outcome.
+Tools marked `changes_state`, exclusive or sequential calls and turns with
+token or cost budgets always wait. Whole-response providers keep their usual timing.
+
 ### A call's intent for the person (`tool_call_intents`)
 
 With `tool_call_intents=True`, the model writes, with each call, one short

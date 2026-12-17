@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `AIChannel` and `Agent` accept `early_tools` for explicitly safe reads. During structured streaming, eligible calls at the start of a round can run as soon as their arguments are complete. The option defaults to empty. Tool definitions from binding metadata and dictionary schemas now preserve `changes_state`.
+
 - `AIChannel` and `Agent` accept `tool_concurrency` by tool name. Calls run in parallel by default. Use `"sequential"` for a barrier within a round or share an `ExclusiveToolGroup` across tools and rooms that use one resource.
 - Video filters can call `FilterContext.report_objects` to emit one `on_video_detection` event per newly visible category. The YOLO filter reports the strongest box for each appearance, including after an absence.
 

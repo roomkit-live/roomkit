@@ -540,12 +540,16 @@ class AIToolLoopRulesMixin(_AIChannelContract):
         caller, which orders them around this helper.
         """
         if room_id:
-            await self._publish_tool_event(
-                EphemeralEventType.TOOL_CALL_START,
-                room_id,
-                tool_calls,
-                round_idx,
-            )
+            announced = self._get_loop_ctx().calls
+            remaining = [
+                call
+                for call in tool_calls
+                if (entry := announced.entry_of(call)) is None or entry.early_task is None
+            ]
+            if remaining:
+                await self._publish_tool_event(
+                    EphemeralEventType.TOOL_CALL_START, room_id, remaining, round_idx
+                )
         t0 = time.monotonic()
         try:
             result_parts = await self._execute_tools_parallel(

@@ -416,6 +416,24 @@ class AIToolsMixin(_AIChannelContract):
         await self._fire_tool_refusal(tc, arguments, body, room_id, detail=detail, refused=refused)
         return self._bound_tool_result(tc.name, body, tc.id)
 
+    def _start_early_read(
+        self,
+        entry: AnnouncedCall,
+        telemetry: TelemetryProvider,
+        declared_tools: list[AITool] | None,
+        parent_span_id: str | None,
+    ) -> None:
+        """Start through the same gate, report and timeout as an ordinary call."""
+        scope = _CallRound(
+            handler=self._channel_tool_handler,
+            telemetry=telemetry,
+            room_id=self._get_loop_ctx().room_id,
+            declared_tools=declared_tools,
+            parent_span_id=parent_span_id,
+        )
+        entry.early_task = asyncio.create_task(self._serve_announced(entry, scope, "parallel"))
+        mark_turn_call(entry.early_task)
+
     async def _execute_tools_parallel(
         self,
         tool_calls: list[Any],
@@ -431,7 +449,11 @@ class AIToolsMixin(_AIChannelContract):
         ON_TOOL_CALL's hooks may serve (RFC §9.3).
         """
         # A round of its own: the searches its calls serve share one reveal window.
-        self._get_loop_ctx().tool_rounds += 1
+        loop_ctx = self._get_loop_ctx()
+        calls = loop_ctx.calls
+        entries = [calls.entry_of(tc) or calls.announce(tc) for tc in tool_calls]
+        if not entries or entries[0].early_task is None:
+            loop_ctx.tool_rounds += 1
         # Capture the invocation-scoped room once. The channel object is shared
         # across rooms, while the loop context is copied into every task spawned
         # by gather below.
@@ -442,8 +464,6 @@ class AIToolsMixin(_AIChannelContract):
             declared_tools=declared_tools,
             parent_span_id=parent_span_id,
         )
-        calls = self._get_loop_ctx().calls
-        entries = [calls.entry_of(tc) or calls.announce(tc) for tc in tool_calls]
         policy = self._tool_concurrency
         if not policy:
             return await self._serve_batch(entries, scope, policy)
@@ -458,14 +478,14 @@ class AIToolsMixin(_AIChannelContract):
         scope: _CallRound,
         policy: Mapping[str, ToolConcurrency],
     ) -> list[AIToolResultPart]:
-        tasks = [
-            asyncio.create_task(self._serve_announced(entry, scope, policy.get(entry.call.name)))
-            for entry in entries
-        ]
-        for task in tasks:
-            # Each runs a call of the turn: a close it awaits itself lets the
-            # turn's work run on (RFC §12.10.4 step 3).
-            mark_turn_call(task)
+        tasks = []
+        for entry in entries:
+            task, entry.early_task = entry.early_task, None
+            if task is None:
+                mode = policy.get(entry.call.name)
+                task = asyncio.create_task(self._serve_announced(entry, scope, mode))
+                mark_turn_call(task)
+            tasks.append(task)
         try:
             results = await asyncio.gather(*tasks)
         except BaseException:

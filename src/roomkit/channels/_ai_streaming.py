@@ -3,6 +3,7 @@ streams and whether it carries tools (RFC §6.4)."""
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import time
 from collections.abc import AsyncGenerator, Callable
@@ -62,6 +63,7 @@ from roomkit.providers.ai.tool_intent import INTENT_ALIAS, owning_tools, take_in
 from roomkit.realtime.base import EphemeralEventType
 from roomkit.telemetry.base import Attr, SpanKind, TelemetryProvider, span_error
 from roomkit.telemetry.context import get_current_span
+from roomkit.tools.concurrency import ToolConcurrency
 from roomkit.tools.context import _current_loop_ctx, _ToolLoopContext
 
 if TYPE_CHECKING:
@@ -110,6 +112,8 @@ class _StreamTurnState:
     started_at: float = field(default_factory=time.monotonic)
     dedup_prefix: str = ""
     saw_tool_call: bool = False
+    early: list[ToolCallStartMarker] = field(default_factory=list)
+    early_round: int = 0
     # A call of the last round served a tool whose call ends the turn.
     submitted: bool = False
     # Each round's reasoning, for the turn's ON_AI_RESPONSE.
@@ -195,7 +199,7 @@ def _round_stop_reason(
     model's last event counts as one that came during it."""
     if state.cancelled or loop_ctx.cancel_event.is_set():
         return "cancelled"
-    return "force_stopped" if loop_ctx.force_stop else None
+    return "force_stopped" if loop_ctx.force_stop and not state.early_started else None
 
 
 async def _unrun_call_ends(calls: list[Any]) -> AsyncGenerator[StreamDelta, None]:
@@ -246,6 +250,8 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
     derives from for the type checker only.
     """
 
+    _early_tools: frozenset[str]
+    _tool_concurrency: dict[str, ToolConcurrency]
     _max_tool_rounds: int
     _tool_loop_timeout_seconds: float | None
     _tool_loop_warn_after: int
@@ -477,7 +483,11 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
                 await self._route_turn(loop_ctx, messages_request(context.messages, room_id))
             turn = self._new_turn_state(loop_ctx, room_id, parent_span_id)
             try:
-                yield turn
+                try:
+                    yield turn
+                finally:
+                    if turn.early:
+                        await shielded(self._abandon_reads(turn))
             except BaseException as exc:
                 await self._end_raised_turn(turn, exc)
                 raise
@@ -552,26 +562,24 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
                 metadata=dict(state.replay),
             )
         )
-        markers = [
-            ToolCallStartMarker(
-                tool_name=call.name, tool_id=call.id, arguments=call.arguments, intent=call.intent
-            )
-            for call in calls
-        ]
+        remaining = calls[len(turn.early) :]
+        starts = [_start_marker(call) for call in remaining]
+        markers = [*turn.early, *starts]
         # Announced before the first start goes out: whatever cuts the round
         # from here on, the turn's end reports each call no report claimed.
-        _announce(turn.loop_ctx, calls, markers)
-        for marker in markers:
+        _announce(turn.loop_ctx, remaining, starts)
+        for marker in starts:
             yield marker
         # A stop that came while the calls were announced: none of them runs,
         # and the loop ends cancelled at its next check (RFC §21.3).
-        ends = (
-            _unrun_call_ends(calls)
-            if turn.loop_ctx.cancel_event.is_set()
-            else self._run_announced_calls(
+        if turn.loop_ctx.cancel_event.is_set():
+            async for end in self._end_reads(turn):
+                yield end
+            ends = _unrun_call_ends(remaining)
+        else:
+            ends = self._run_announced_calls(
                 context, calls, markers, turn, index, state.provider_results
             )
-        )
         async with aclosing(ends) as deltas:
             async for delta in deltas:
                 yield delta
@@ -599,6 +607,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             parent_span_id=turn.span_id,
             answered=answered,
         )
+        turn.early.clear()
         turn.count_round(calls)
         # A delegation's result tool, served once ON_TOOL_CALL let it
         # stand, ends the turn (RFC §23.3).
@@ -726,6 +735,8 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
                     yield delta
         except Exception as exc:
             turn.generation_failed()
+            async for end in self._end_reads(turn):
+                yield end
             # A provider fails whatever it raises (RMK-1199); only its own
             # error can say it refused the content, before it handed anything.
             first = index == 0 and not round_.state.received
@@ -816,6 +827,8 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
                         yield SegmentBreakMarker()
                         continue
                 if outcome is not None:
+                    async for end in self._end_reads(turn):
+                        yield end
                     yield _answered_end(context, turn, outcome)
                     return
 
@@ -905,7 +918,89 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             prefix=turn.dedup_prefix,
             external_tools=external,
             take_intent=self._intent_taker(context, turn.loop_ctx),
+            early_read=(
+                partial(self._early_read, turn, context, rules, index)
+                if self._early_tools and rules.budget is None and index < self._max_tool_rounds
+                else None
+            ),
         )
+
+    async def _early_read(
+        self,
+        turn: _StreamTurnState,
+        context: AIContext,
+        rules: _ToolLoopState,
+        index: int,
+        call: StreamToolCall,
+        position: int,
+    ) -> AsyncGenerator[ToolCallStartMarker, None]:
+        """Only the eligible prefix can run without crossing an earlier call."""
+        loop = turn.loop_ctx
+        if (
+            position != len(turn.early)
+            or position >= self._MAX_TOOL_CALLS_PER_ROUND
+            or call.name not in self._early_tools
+            or call.partial
+            or call.garbled
+            or call.served is not None
+            or self._tool_concurrency.get(call.name, "parallel") != "parallel"
+            or loop.calls.holds(call.id)
+            or loop.force_stop
+            or rules.limit_passed() is not None
+            or not self._serving_provider().supports_structured_streaming
+        ):
+            return
+        tools = [t for t in context.tools or () if t.name == call.name]
+        if not tools or any(t.changes_state for t in tools):
+            return
+        marker = _start_marker(call)
+        entry = loop.calls.announce(call, marker=marker)
+        turn.early_round = index
+        turn.early.append(marker)
+        yield marker
+        if loop.cancel_event.is_set() or loop.closing:
+            return
+        if turn.room_id:
+            await self._publish_tool_event(
+                EphemeralEventType.TOOL_CALL_START, turn.room_id, [call], index
+            )
+        if position == 0:
+            loop.tool_rounds += 1
+        self._start_early_read(entry, turn.telemetry, context.tools, turn.span_id)
+
+    async def _abandon_reads(self, turn: _StreamTurnState) -> None:
+        """Cancel and join tasks not yet handed over to the ordinary batch."""
+        entries = [e for e in turn.loop_ctx.calls.entries if e.early_task is not None]
+        tasks = [e.early_task for e in entries if e.early_task is not None]
+        for entry, task in zip(entries, tasks, strict=True):
+            entry.early_task = None
+            if not task.done() and not task.cancelling():
+                task.cancel()
+        if tasks:
+            await asyncio.gather(*tasks, return_exceptions=True)
+            calls = [entry.call for entry in entries]
+            await self._publish_tool_event(
+                EphemeralEventType.TOOL_CALL_END,
+                turn.room_id,
+                cut_results(calls, self._ends_on_their_starts(calls)),
+                turn.early_round,
+                for_calls=calls,
+            )
+
+    async def _end_reads(self, turn: _StreamTurnState) -> AsyncGenerator[ToolCallEndMarker, None]:
+        if turn.early:
+            await self._abandon_reads(turn)
+            markers, turn.early = turn.early, []
+            for marker in markers:
+                yield marker.ended or ToolCallEndMarker(
+                    tool_name=marker.tool_name,
+                    tool_id=marker.tool_id,
+                    arguments=marker.arguments,
+                    intent=marker.intent,
+                    status="failed",
+                    error="cancelled",
+                    outcome="cancelled",
+                )
 
     def _intent_taker(
         self, context: AIContext, loop_ctx: _ToolLoopContext
@@ -979,6 +1074,12 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         if known is not None and name in {tool.name for tool in known}:
             return True
         return name in self._served_tool_names(loop_ctx.room_id)
+
+
+def _start_marker(call: StreamToolCall) -> ToolCallStartMarker:
+    return ToolCallStartMarker(
+        tool_name=call.name, tool_id=call.id, arguments=call.arguments, intent=call.intent
+    )
 
 
 def _announce(
