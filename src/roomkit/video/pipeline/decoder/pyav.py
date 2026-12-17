@@ -6,6 +6,7 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
+from roomkit.video._annexb import as_annex_b
 from roomkit.video.pipeline.decoder.base import VideoDecoderProvider
 
 if TYPE_CHECKING:
@@ -132,7 +133,8 @@ class PyAVVideoDecoder(VideoDecoderProvider):
         import av
 
         ctx = self._get_codec_context(frame.codec)
-        packet = av.Packet(frame.data)
+        # AudioVideoChannel sends a single NAL without its Annex B start code.
+        packet = av.Packet(as_annex_b(frame.data) if frame.codec == "h264" else frame.data)
         decoded_frames = ctx.decode(packet)
 
         for av_frame in decoded_frames:

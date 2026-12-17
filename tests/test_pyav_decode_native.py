@@ -78,3 +78,67 @@ def test_interleaved_sources_and_reset_are_isolated() -> None:
         assert pipeline.process_inbound("b", second[3]) is not None
     finally:
         pipeline.close()
+
+
+def test_single_nal_delta_frames_use_the_same_stream_as_the_keyframe() -> None:
+    from dataclasses import replace
+
+    from roomkit.video._annexb import access_unit, nal_units
+
+    frames = encoded_sequence(90)
+    decoder = PyAVVideoDecoder()
+    try:
+        assert decoder.decode(frames[0]) is not None
+        for delta in frames[1:]:
+            units = nal_units(delta.data)
+            assert len(units) == 1
+            assert decoder.decode(replace(delta, data=access_unit(units))) is not None
+    finally:
+        decoder.close()
+
+
+@pytest.mark.parametrize("codec", ["raw_rgb24", "raw_bgr24", "raw_yuv420p", "raw_nv12"])
+def test_encoder_preserves_red_in_each_pixel_layout(codec: str) -> None:
+    pytest.importorskip("av")
+    pytest.importorskip("numpy")
+    from roomkit.video._annexb import access_unit
+    from roomkit.video.pipeline.encoder.pyav import PyAVVideoEncoder
+
+    area = 68 * 36
+    data = {
+        "raw_rgb24": bytes([255, 0, 0]) * area,
+        "raw_bgr24": bytes([0, 0, 255]) * area,
+        "raw_yuv420p": bytes([81]) * area + bytes([90]) * (area // 4) + bytes([240]) * (area // 4),
+        "raw_nv12": bytes([81]) * area + bytes([90, 240]) * (area // 4),
+    }[codec]
+    source = VideoFrame(codec=codec, width=68, height=36, data=data)
+    encoder = PyAVVideoEncoder()
+    decoder = PyAVVideoDecoder()
+    try:
+        encoded = VideoFrame(data=access_unit(encoder.encode(source)), keyframe=True)
+        result = decoder.decode(encoded)
+        assert result is not None
+        assert (result.width, result.height) == (68, 36)
+        red, green, blue = result.data[:3]
+        assert red > 230 and green < 20 and blue < 20
+    finally:
+        decoder.close()
+        encoder.close()
+
+
+def test_encoder_restarts_with_a_keyframe_after_reset_and_flush() -> None:
+    pytest.importorskip("av")
+    pytest.importorskip("numpy")
+    from roomkit.video.pipeline.encoder.pyav import PyAVVideoEncoder
+
+    source = VideoFrame(codec="raw_rgb24", width=64, height=32, data=bytes(64 * 32 * 3))
+    encoder = PyAVVideoEncoder()
+    try:
+        assert encoder.encode(source)
+        encoder.reset()
+        assert any(nal[0] & 31 == 5 for nal in encoder.encode(source))
+        assert encoder.flush() == []
+        assert encoder.flush() == []
+        assert any(nal[0] & 31 == 5 for nal in encoder.encode(source))
+    finally:
+        encoder.close()

@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- PyAV decodes individual H.264 NAL units, encodes all four raw pixel formats and starts a fresh stream after reset or flush.
 - `PyAVVideoResizer` now scales YUV420P and NV12 frames while preserving their chroma layout.
 
 ## [0.124.0] — 2026-12-16

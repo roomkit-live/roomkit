@@ -5,6 +5,13 @@ from __future__ import annotations
 _START_CODES = (b"\x00\x00\x00\x01", b"\x00\x00\x01")
 
 
+def as_annex_b(data: bytes) -> bytes:
+    """Add a start code to a bare NAL before handing it to a decoder."""
+    if not data or data.startswith(_START_CODES):
+        return data
+    return _START_CODES[0] + data
+
+
 def split_annex_b(data: bytes) -> list[bytes]:
     """Split an Annex B byte stream into its NAL units (start codes removed)."""
     nals: list[bytes] = []

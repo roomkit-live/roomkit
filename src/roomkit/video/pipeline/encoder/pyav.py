@@ -7,6 +7,7 @@ from fractions import Fraction
 from typing import Any
 
 from roomkit.video._annexb import split_annex_b
+from roomkit.video.pipeline._pixels import raw_image
 from roomkit.video.pipeline.encoder.base import VideoEncoderProvider
 from roomkit.video.video_frame import ENCODED_CODECS, VideoFrame
 
@@ -27,7 +28,7 @@ def _import_deps() -> tuple[Any, Any]:
 
 
 class PyAVVideoEncoder(VideoEncoderProvider):
-    """Encode raw RGB frames to H.264 NAL units using PyAV/libx264.
+    """Encode raw RoomKit frames to H.264 NAL units using PyAV/libx264.
 
     Outputs individual NAL units (split from Annex B stream) suitable
     for RTP packetization.  Uses Constrained Baseline profile for
@@ -49,7 +50,7 @@ class PyAVVideoEncoder(VideoEncoderProvider):
         bitrate: int = 2_500_000,
         preset: str = "veryfast",
     ) -> None:
-        self._av, self._np = _import_deps()
+        self._av, _ = _import_deps()
         self._width = width
         self._height = height
         self._fps = fps
@@ -98,14 +99,8 @@ class PyAVVideoEncoder(VideoEncoderProvider):
         if frame.codec in ENCODED_CODECS:
             return [frame.data]
 
-        w = frame.width
-        h = frame.height
-        data = frame.data
-
-        self._ensure_ctx(w, h)
-
-        arr = self._np.frombuffer(data, dtype=self._np.uint8).reshape(h, w, 3)
-        av_frame = self._av.VideoFrame.from_ndarray(arr, format="rgb24")
+        av_frame = raw_image(frame)
+        self._ensure_ctx(frame.width, frame.height)
         av_frame.pts = self._pts
         self._pts += 1
 
@@ -118,9 +113,16 @@ class PyAVVideoEncoder(VideoEncoderProvider):
         if self._ctx is None:
             return []
         nals: list[bytes] = []
-        for pkt in self._ctx.encode(None):
+        ctx = self._ctx
+        self.reset()
+        for pkt in ctx.encode(None):
             nals.extend(split_annex_b(bytes(pkt)))
         return nals
 
-    def close(self) -> None:
+    def reset(self) -> None:
+        """Discard references so the next frame starts a new stream."""
         self._ctx = None
+        self._pts = 0
+
+    def close(self) -> None:
+        self.reset()

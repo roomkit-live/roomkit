@@ -6,20 +6,13 @@ import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
+from roomkit.video.pipeline._pixels import raw_image
 from roomkit.video.pipeline.resizer.base import VideoResizerProvider
 
 if TYPE_CHECKING:
     from roomkit.video.video_frame import VideoFrame
 
 logger = logging.getLogger("roomkit.video.pipeline.resizer")
-
-# Map raw codec names to PyAV pixel format identifiers.
-_RAW_CODEC_TO_PIX_FMT: dict[str, str] = {
-    "raw_rgb24": "rgb24",
-    "raw_bgr24": "bgr24",
-    "raw_yuv420p": "yuv420p",
-    "raw_nv12": "nv12",
-}
 
 
 class PyAVVideoResizer(VideoResizerProvider):
@@ -60,8 +53,7 @@ class PyAVVideoResizer(VideoResizerProvider):
     def resize(self, frame: VideoFrame) -> VideoFrame:
         """Resize a raw frame if it exceeds the target dimensions."""
         # Only resize raw frames.
-        pix_fmt = _RAW_CODEC_TO_PIX_FMT.get(frame.codec)
-        if pix_fmt is None:
+        if not frame.is_raw:
             logger.warning(
                 "Cannot resize encoded frame (codec=%s); pass through decoder first",
                 frame.codec,
@@ -77,7 +69,7 @@ class PyAVVideoResizer(VideoResizerProvider):
             return frame
 
         try:
-            return self._resize_with_pyav(frame, new_w, new_h, pix_fmt)
+            return self._resize_with_pyav(frame, new_w, new_h)
         except Exception:
             logger.exception(
                 "Resize error for %dx%d -> %dx%d; returning original",
@@ -107,21 +99,9 @@ class PyAVVideoResizer(VideoResizerProvider):
         frame: VideoFrame,
         new_w: int,
         new_h: int,
-        pix_fmt: str,
     ) -> VideoFrame:
         """Perform the actual resize via PyAV."""
-        import av
-        import numpy as np
-
-        # PyAV stacks the chroma planes below luma in both 4:2:0 layouts.
-        arr = np.frombuffer(frame.data, dtype=np.uint8)
-        if pix_fmt in {"yuv420p", "nv12"}:
-            arr = arr.reshape(frame.height * 3 // 2, frame.width)
-        else:
-            arr = arr.reshape(frame.height, frame.width, 3)
-        av_frame = av.VideoFrame.from_ndarray(arr, format=pix_fmt)
-
-        resized = av_frame.reformat(width=new_w, height=new_h, format=pix_fmt)
+        resized = raw_image(frame).reformat(width=new_w, height=new_h)
         raw_bytes = resized.to_ndarray().tobytes()
 
         return replace(
