@@ -121,6 +121,21 @@ class StreamingTTSAdapter(TTSProvider):
     ) -> list[VoiceInfo]:
         return await self._provider.list_voices(language=language, gender=gender, query=query)
 
+    @property
+    def supports_dialogue_streaming(self) -> bool:
+        """Accept both complete and incremental scripts for a streaming mix (RFC §12.2)."""
+        return self._provider.supports_dialogue_streaming
+
+    def synthesize_dialogue_stream(
+        self, turns: Sequence[DialogueTurn], voices: Mapping[str, str]
+    ) -> AsyncIterator[AudioChunk]:
+        return self._provider.synthesize_dialogue_stream(turns, voices)
+
+    def synthesize_dialogue_stream_input(
+        self, turns: AsyncIterator[DialogueTurn], voices: Mapping[str, str]
+    ) -> AsyncIterator[AudioChunk]:
+        return self._provider.synthesize_dialogue_stream_input(turns, voices)
+
     async def synthesize_dialogue(
         self, turns: Sequence[DialogueTurn], voices: Mapping[str, str]
     ) -> AudioContent:

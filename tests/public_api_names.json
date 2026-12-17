@@ -1662,6 +1662,8 @@
     "WavFileRecorder",
     "WebRTCNoiseSuppressorProvider",
     "auth_context",
+    "check_dialogue",
+    "dialogue_transcript",
     "filter_voices",
     "parse_voice_session",
     "speaker_label"
@@ -1953,6 +1955,7 @@
     "GeminiTTSProvider",
     "GeminiVoiceLibrary",
     "GeminiVoiceLibraryConfig",
+    "GradiumDialogueEvent",
     "GradiumTTSConfig",
     "GradiumTTSProvider",
     "GrokTTSConfig",

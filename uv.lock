@@ -6116,6 +6116,7 @@ gemini = [
 ]
 gradium = [
     { name = "gradium" },
+    { name = "websockets" },
 ]
 kimi = [
     { name = "openai" },
@@ -6524,6 +6525,7 @@ requires-dist = [
     { name = "websockets", marker = "extra == 'dev'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'elevenlabs'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'fish-audio'", specifier = ">=14.2" },
+    { name = "websockets", marker = "extra == 'gradium'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'meta-stt'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'mistral-voice'", specifier = ">=14.2" },
     { name = "websockets", marker = "extra == 'providers'", specifier = ">=14.2" },

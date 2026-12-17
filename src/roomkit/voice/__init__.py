@@ -144,7 +144,13 @@ from roomkit.voice.tts.filters import (
     TTSStreamFilter,
 )
 from roomkit.voice.tts.library import CustomVoice, VoiceConsentError, VoiceLibrary
-from roomkit.voice.voices import DialogueTurn, VoiceInfo, filter_voices
+from roomkit.voice.voices import (
+    DialogueTurn,
+    VoiceInfo,
+    check_dialogue,
+    dialogue_transcript,
+    filter_voices,
+)
 from roomkit.voice.wake import (
     SherpaOnnxWakeWordConfig,
     SherpaOnnxWakeWordDetector,
@@ -310,6 +316,8 @@ __all__ = [
     # Voices (RFC §12.2)
     "DialogueTurn",
     "VoiceInfo",
+    "check_dialogue",
+    "dialogue_transcript",
     "filter_voices",
     # TTS conversation context
     "ConversationTurn",

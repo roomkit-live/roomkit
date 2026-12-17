@@ -4,14 +4,16 @@ from __future__ import annotations
 
 import base64
 import logging
-from collections.abc import AsyncIterator
+from collections.abc import AsyncGenerator, AsyncIterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.voice.base import AudioChunk
-from roomkit.voice.tts.audio_utils import streamed_format
+from roomkit.voice.tts import _gradium_dialogue as dialogue
+from roomkit.voice.tts._gradium_dialogue import GradiumDialogueEvent
+from roomkit.voice.tts.audio_utils import collect_wav_content, streamed_format
 from roomkit.voice.tts.base import TTSProvider
-from roomkit.voice.voices import VoiceInfo, filter_voices
+from roomkit.voice.voices import DialogueTurn, VoiceInfo, dialogue_transcript, filter_voices
 
 if TYPE_CHECKING:
     from roomkit.models.event import AudioContent
@@ -52,6 +54,9 @@ class GradiumTTSConfig:
     rewrite_rules: str | None = None
     json_config: dict[str, Any] | None = field(default=None, repr=False)
 
+    # Maximum pause between dialogue speakers in 80 ms steps.
+    turn_gap: int | None = None
+
 
 class GradiumTTSProvider(TTSProvider):
     """Gradium text-to-speech provider with streaming support."""
@@ -72,6 +77,55 @@ class GradiumTTSProvider(TTSProvider):
     @property
     def supports_streaming_input(self) -> bool:
         return True
+
+    @property
+    def max_dialogue_speakers(self) -> int:
+        return 3
+
+    @property
+    def supports_dialogue_streaming(self) -> bool:
+        return True
+
+    async def synthesize_dialogue(
+        self, turns: Sequence[DialogueTurn], voices: Mapping[str, str]
+    ) -> AudioContent:
+        """Collect a two- or three-voice conversation in one mono PCM16 WAV."""
+        return await collect_wav_content(
+            self.synthesize_dialogue_stream(turns, voices),
+            text=dialogue_transcript(turns),
+            sample_rate=dialogue.rate(self._config),
+        )
+
+    def synthesize_dialogue_stream(
+        self, turns: Sequence[DialogueTurn], voices: Mapping[str, str]
+    ) -> AsyncGenerator[AudioChunk]:
+        """Stream a complete script after validating every speaker and style."""
+        script = [turn.model_copy() for turn in turns]
+        cast = dialogue.script(script, voices)
+
+        async def lines() -> AsyncIterator[DialogueTurn]:
+            for turn in script:
+                yield turn
+
+        return dialogue.mix(self._config, lines(), cast)
+
+    def synthesize_dialogue_stream_input(
+        self, turns: AsyncIterator[DialogueTurn], voices: Mapping[str, str]
+    ) -> AsyncGenerator[AudioChunk]:
+        """Stream a mix as lines arrive. Speaker IDs follow sorted speaker names."""
+        return dialogue.mix(self._config, turns, dict(sorted(voices.items())))
+
+    def dialogue_events(
+        self,
+        turns: AsyncIterator[DialogueTurn],
+        voices: Mapping[str, str],
+        *,
+        separate_output_streams: bool = False,
+    ) -> AsyncGenerator[GradiumDialogueEvent]:
+        """Yield timed words and either mixed or per-speaker PCM in one session."""
+        return dialogue.events(
+            self._config, turns, dict(sorted(voices.items())), separate_output_streams
+        )
 
     def _get_client(self) -> Any:
         if self._client is None:

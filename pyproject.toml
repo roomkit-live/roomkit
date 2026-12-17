@@ -159,7 +159,7 @@ websocket = ["websockets>=14.2"]
 # Empty: SSESource reads the stream with httpx2, a base dependency. Kept so an
 # install line naming it still resolves.
 sse = []
-gradium = ["gradium>=0.5.7"]
+gradium = ["gradium>=0.5.7", "websockets>=14.2"]
 meta-stt = ["websockets>=14.2"]
 # Microsoft Foundry speech: MAI-Transcribe (realtime WebSocket) and Azure Speech
 # TTS, MAI-Voice included (REST). No Azure SDK: both speak the wire protocol.

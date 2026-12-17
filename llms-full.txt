@@ -5084,6 +5084,14 @@ audio = await tts.synthesize_dialogue(
 )
 ```
 
+Gradium voices two or three speakers together. With `roomkit[gradium]`,
+`GradiumTTSProvider.synthesize_dialogue` returns a WAV. For a streaming mix use
+`synthesize_dialogue_stream(turns, voices)` with a complete script or
+`synthesize_dialogue_stream_input(turns, voices)` with an async iterator of
+complete `DialogueTurn` lines. Check `supports_dialogue_streaming` first.
+`dialogue_events(turns, voices, separate_output_streams=True)` yields aligned
+speaker tracks and timed words. See `examples/radio_orbite.py`.
+
 ## Voice Backends
 
 Backends handle audio transport between the framework and participants:

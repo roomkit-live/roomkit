@@ -217,6 +217,18 @@ async def _synthesize_dialogue(
     tts = harness.voice_fixtures[spec["channel_id"]].tts
     turns = [DialogueTurn(speaker=t["speaker"], text=t["text"]) for t in spec["turns"]]
     try:
+        if spec.get("stream"):
+
+            async def lines() -> AsyncIterator[DialogueTurn]:
+                for turn in turns:
+                    yield turn
+
+            output = (
+                tts.synthesize_dialogue_stream_input(lines(), spec["voices"])
+                if spec["stream"] == "input"
+                else tts.synthesize_dialogue_stream(turns, spec["voices"])
+            )
+            return {"chunks": len([chunk async for chunk in output])}
         audio = await tts.synthesize_dialogue(turns, spec["voices"])
     except NotImplementedError as error:
         raise UnsupportedError(str(error)) from error
@@ -231,6 +243,6 @@ SYNTHESIS_CALLS = {
 SYNTHESIS_ARGUMENTS = {
     "voice.play": {"channel_id", "participant_id", "audio", "text"},
     "voice.list_voices": {"channel_id", "language", "gender", "query"},
-    "voice.synthesize_dialogue": {"channel_id", "turns", "voices"},
+    "voice.synthesize_dialogue": {"channel_id", "turns", "voices", "stream"},
 }
 SYNTHESIS_OPEN_ARGUMENTS = {"tts", "tts_context"}

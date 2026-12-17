@@ -1,0 +1,92 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/dialogue-streaming-is-an-independent-capability",
+  "title": "A TTS accepting streamed text and declaring dialogue clips still refuses both dialogue streams by default",
+  "rules": [
+    "§12.2"
+  ],
+  "requirements": [
+    "RK-12.2-108"
+  ],
+  "requires_features": [
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "room"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "voice.open",
+      "channel_id": "hosts",
+      "room_id": "room",
+      "participants": [
+        "listener"
+      ],
+      "tts": {
+        "max_dialogue_speakers": 3,
+        "supports_streaming_input": true
+      }
+    },
+    {
+      "call": "voice.synthesize_dialogue",
+      "channel_id": "hosts",
+      "stream": "output",
+      "turns": [
+        {
+          "speaker": "zoe",
+          "text": "Ready?"
+        },
+        {
+          "speaker": "ann",
+          "text": "Ready."
+        }
+      ],
+      "voices": {
+        "zoe": "one",
+        "ann": "two"
+      },
+      "expect": {
+        "error": {
+          "name": "not_supported"
+        }
+      }
+    },
+    {
+      "call": "voice.synthesize_dialogue",
+      "channel_id": "hosts",
+      "stream": "input",
+      "turns": [
+        {
+          "speaker": "zoe",
+          "text": "Ready?"
+        },
+        {
+          "speaker": "ann",
+          "text": "Ready."
+        }
+      ],
+      "voices": {
+        "zoe": "one",
+        "ann": "two"
+      },
+      "expect": {
+        "error": {
+          "name": "not_supported"
+        }
+      }
+    },
+    {
+      "call": "voice.read",
+      "channel_id": "hosts",
+      "expect": {
+        "result": {
+          "synthesized": []
+        }
+      }
+    }
+  ]
+}

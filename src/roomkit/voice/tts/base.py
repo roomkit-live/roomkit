@@ -77,6 +77,25 @@ class TTSProvider(ABC):
             self.available_voices(), language=language, gender=gender, query=query
         )
 
+    @property
+    def supports_dialogue_streaming(self) -> bool:
+        """Accept both complete and incremental scripts for a streaming mix (RFC §12.2)."""
+        return False
+
+    async def synthesize_dialogue_stream(
+        self, turns: Sequence[DialogueTurn], voices: Mapping[str, str]
+    ) -> AsyncIterator[AudioChunk]:
+        """Stream one mix of a complete, validated script (RFC §12.2)."""
+        raise NotImplementedError(f"{self.name} does not support streaming dialogue.")
+        yield  # pragma: no cover
+
+    async def synthesize_dialogue_stream_input(
+        self, turns: AsyncIterator[DialogueTurn], voices: Mapping[str, str]
+    ) -> AsyncIterator[AudioChunk]:
+        """Stream one mix as lines arrive. Declare the full cast up front (RFC §12.2)."""
+        raise NotImplementedError(f"{self.name} does not support streaming dialogue.")
+        yield  # pragma: no cover
+
     async def synthesize_dialogue(
         self, turns: Sequence[DialogueTurn], voices: Mapping[str, str]
     ) -> AudioContent:

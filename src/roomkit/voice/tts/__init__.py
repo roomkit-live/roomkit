@@ -47,7 +47,11 @@ if TYPE_CHECKING:
         GeminiVoiceLibrary,
         GeminiVoiceLibraryConfig,
     )
-    from roomkit.voice.tts.gradium import GradiumTTSConfig, GradiumTTSProvider
+    from roomkit.voice.tts.gradium import (
+        GradiumDialogueEvent,
+        GradiumTTSConfig,
+        GradiumTTSProvider,
+    )
     from roomkit.voice.tts.grok import GrokTTSConfig, GrokTTSProvider
     from roomkit.voice.tts.mock import MockTTSProvider
     from roomkit.voice.tts.neutts import NeuTTSConfig, NeuTTSProvider, NeuTTSVoiceConfig
@@ -78,6 +82,7 @@ else:
             "GeminiTTSProvider": "roomkit.voice.tts.gemini",
             "GeminiVoiceLibrary": "roomkit.voice.tts.gemini_library",
             "GeminiVoiceLibraryConfig": "roomkit.voice.tts.gemini_library",
+            "GradiumDialogueEvent": "roomkit.voice.tts.gradium",
             "GradiumTTSConfig": "roomkit.voice.tts.gradium",
             "GradiumTTSProvider": "roomkit.voice.tts.gradium",
             "GrokTTSConfig": "roomkit.voice.tts.grok",
@@ -125,6 +130,7 @@ __all__ = [
     "GeminiTTSProvider",
     "GeminiVoiceLibrary",
     "GeminiVoiceLibraryConfig",
+    "GradiumDialogueEvent",
     "GradiumTTSConfig",
     "GradiumTTSProvider",
     "GrokTTSConfig",
