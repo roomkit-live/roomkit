@@ -22,6 +22,7 @@ from typing import TYPE_CHECKING, Any
 from roomkit.channels._ai_context import AIContextMixin
 from roomkit.channels._ai_events import AIEventsMixin
 from roomkit.channels._ai_generation import AIGenerationMixin
+from roomkit.channels._ai_invalidation import invalidation_policy
 from roomkit.channels._ai_loop_rules import (
     _EMPTY_RETRY_NUDGE as _EMPTY_RETRY_NUDGE,
 )
@@ -220,6 +221,7 @@ class AIChannel(
         *,
         tool_concurrency: Mapping[str, ToolConcurrency] | None = None,
         early_tools: Collection[str] | None = None,
+        tool_invalidation: Mapping[str, Collection[str]] | None = None,
         capability_prompt: str | None = None,
         replay_stored_tool_images: bool = False,
         publish_thinking_text: bool = False,
@@ -266,6 +268,7 @@ class AIChannel(
         ):
             raise ValueError("early_tools must be a collection of non-empty tool names")
         self._early_tools = frozenset(early_tools or ())
+        self._tool_invalidation = invalidation_policy(tool_invalidation)
         # Reasoning-stream coalescing window — see _ThinkingCoalescer. Per-token
         # thinking deltas are batched into one realtime publish per window so a
         # long reasoning trace costs 10-100x fewer ephemeral events + WS sends

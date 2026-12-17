@@ -263,6 +263,7 @@ CHANNEL = {
     "tool_timeouts_ms",
     "tool_concurrency",
     "early_tools",
+    "tool_invalidation",
     "turn_budget_tokens",
     "reasoning_effort",
     "response_schema",

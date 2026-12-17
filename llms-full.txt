@@ -2845,6 +2845,33 @@ RoomKit cancels pending work on interruption. A completed read keeps its outcome
 Tools marked `changes_state`, exclusive or sequential calls and turns with
 token or cost budgets always wait. Whole-response providers keep their usual timing.
 
+### Invalidate an observation after a write
+
+```python
+agent = Agent(
+    "assistant",
+    provider=provider,
+    tools=tools,
+    early_tools={"read_window", "lookup"},
+    tool_concurrency={"click": "sequential"},
+    tool_invalidation={"click": {"read_window"}},
+)
+```
+
+A successful `click` makes earlier `read_window` results in this turn obsolete.
+The next model request carries a `[stale_tool_result]` notice in their place.
+The directory `lookup` stays valid. A parallel read in the same batch may
+have captured its data before the click, even if it finishes later, so it
+also becomes stale. A read ordered after the click by a sequential barrier
+or their common exclusive group is fresh.
+
+A configured writer with targets always waits for generation to finish.
+A failed or refused writer invalidates nothing. Stored tool events and
+`AFTER_TOOL_ROUND` keep the real results. RoomKit never retries a call
+because of invalidation. The default mapping is empty. This option affects
+model replay within the current turn, independently of `changes_state`.
+Run `uv run python examples/desktop_observations.py` for a simulated desktop.
+
 ### A call's intent for the person (`tool_call_intents`)
 
 With `tool_call_intents=True`, the model writes, with each call, one short

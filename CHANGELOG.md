@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- `AIChannel` and `Agent` now support `tool_invalidation`. Map a local writer to the observations made obsolete by its successful execution. Subsequent requests in the same turn see a stale notice, while hooks and stored events keep the real results.
+
 - `AIChannel` and `Agent` accept `early_tools` for explicitly safe reads. During structured streaming, eligible calls at the start of a round can run as soon as their arguments are complete. The option defaults to empty. Tool definitions from binding metadata and dictionary schemas now preserve `changes_state`.
 
 - `AIChannel` and `Agent` accept `tool_concurrency` by tool name. Calls run in parallel by default. Use `"sequential"` for a barrier within a round or share an `ExclusiveToolGroup` across tools and rooms that use one resource.

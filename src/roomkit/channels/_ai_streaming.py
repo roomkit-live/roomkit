@@ -17,6 +17,7 @@ from roomkit.channels._ai_coalescers import (
     _ThinkingCoalescer,
     _ToolCallDeltaCoalescer,
 )
+from roomkit.channels._ai_invalidation import Observations
 from roomkit.channels._ai_loop_rules import (
     AIToolLoopRulesMixin,
     _ToolLoopState,
@@ -115,6 +116,7 @@ class _StreamTurnState:
     saw_tool_call: bool = False
     early: list[ToolCallStartMarker] = field(default_factory=list)
     early_round: int = 0
+    observations: Observations = field(default_factory=Observations)
     # A call of the last round served a tool whose call ends the turn.
     submitted: bool = False
     # Each round's reasoning, for the turn's ON_AI_RESPONSE.
@@ -252,6 +254,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
     """
 
     _early_tools: frozenset[str]
+    _tool_invalidation: dict[str, frozenset[str]]
     _tool_concurrency: dict[str, ToolConcurrency]
     _max_tool_rounds: int
     _tool_loop_timeout_seconds: float | None
@@ -609,6 +612,10 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             answered=answered,
         )
         turn.early.clear()
+        if self._tool_invalidation:
+            turn.observations.record(
+                context, results, self._tool_invalidation, self._tool_concurrency
+            )
         turn.count_round(calls)
         # A delegation's result tool, served once ON_TOOL_CALL let it
         # stand, ends the turn (RFC §23.3).
@@ -941,6 +948,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
             position != len(turn.early)
             or position >= self._MAX_TOOL_CALLS_PER_ROUND
             or call.name not in self._early_tools
+            or call.name in self._tool_invalidation
             or call.partial
             or call.garbled
             or call.served is not None

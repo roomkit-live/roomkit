@@ -950,6 +950,8 @@ def scripted_agent(
     if "describe_empty_event" in spec:
         says = spec["describe_empty_event"]["says"]
         kwargs["describe_empty_event"] = lambda event: says
+    if "tool_invalidation" in spec:
+        kwargs["tool_invalidation"] = spec["tool_invalidation"]
     if "early_tools" in spec:
         kwargs["early_tools"] = spec["early_tools"]
     if "tool_concurrency" in spec:
