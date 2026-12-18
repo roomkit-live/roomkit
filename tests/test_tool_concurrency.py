@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 
 from roomkit import Agent, AIChannel
+from roomkit.models.steering import Cancel
 from roomkit.providers.ai.mock import MockAIProvider
 from roomkit.tools import ExclusiveToolGroup
 from tests.test_tool_policy_exemptions import _calls, _turn
@@ -129,3 +130,57 @@ async def test_shared_group_survives_cancelled_waiter_and_holder(streaming: bool
 def test_bad_policy_is_rejected_before_a_turn() -> None:
     with pytest.raises(ValueError, match="click"):
         AIChannel("ai1", provider=MockAIProvider(), tool_concurrency={"click": "typo"})
+
+
+@pytest.mark.parametrize("mode", ["sequential", "exclusive"])
+async def test_a_cancel_stops_the_calls_still_held_back(streaming: bool, mode: str) -> None:
+    ran: list[str] = []
+    clicked, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        ran.append(name)
+        clicked.set()
+        await release.wait()
+        return "ok"
+
+    policy: Any = "sequential" if mode == "sequential" else ExclusiveToolGroup()
+    channel = AIChannel(
+        "ai1",
+        provider=_model(streaming, "click", "pay"),
+        tool_handler=handler,
+        tool_concurrency={"click": policy, "pay": policy},
+    )
+    async with asyncio.timeout(5), asyncio.TaskGroup() as tasks:
+        turn = tasks.create_task(_turn(channel, _tools("click", "pay")))
+        await clicked.wait()
+        assert channel.steer(Cancel(reason="stop"), room_id="r1") == 1
+        release.set()
+    run = turn.result()
+    assert ran == ["click"]
+    assert run.reason == "cancelled"
+    assert [call.failed for call in run.calls] == [False, True]
+
+
+async def test_a_cancel_ends_the_wait_for_a_group_another_channel_holds(streaming: bool) -> None:
+    group = ExclusiveToolGroup()
+    ran: list[str] = []
+    looked = asyncio.Event()
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        ran.append(name)
+        looked.set()
+        return "ok"
+
+    channel = AIChannel(
+        "ai1",
+        provider=_model(streaming, "click", "look"),
+        tool_handler=handler,
+        tool_concurrency={"click": group},
+    )
+    async with asyncio.timeout(5), group._lock:
+        turn = asyncio.create_task(_turn(channel, _tools("click", "look")))
+        await looked.wait()
+        assert channel.steer(Cancel(reason="stop"), room_id="r1") == 1
+        run = await turn
+    assert ran == ["look"] and run.reason == "cancelled"
+    assert not group._lock.locked()

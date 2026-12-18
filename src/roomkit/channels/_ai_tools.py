@@ -521,12 +521,11 @@ class AIToolsMixin(_AIChannelContract):
                 try:
                     # A close cuts a queued call. Its handler timeout starts later.
                     schedule = loop_ctx.tool_schedule or self._tool_schedule
-                    async with schedule.admission(tc.name):
-                        # A host classifying a wait measures the admitted call alone.
-                        admitted = time.monotonic() if loop_ctx.round_guard else None
-                        part = await self._serve_entry(tc, entry, scope)
-                        if admitted is not None:
-                            entry.elapsed = time.monotonic() - admitted
+                    async with loop_ctx.admission(schedule.lock_for(tc.name)) as admitted:
+                        if admitted:
+                            part = await self._serve_admitted(entry, scope)
+                        else:
+                            part = self._stopped_call_part(tc)
                 except asyncio.CancelledError:
                     if not loop_ctx.absorb_close_cut():
                         raise
@@ -535,6 +534,21 @@ class AIToolsMixin(_AIChannelContract):
             duration_ms = int((time.monotonic() - started) * 1000)
             entry.marker.ended = call_end_marker(tc, entry.marker, part, duration_ms)
         return part
+
+    async def _serve_admitted(self, entry: AnnouncedCall, scope: _CallRound) -> AIToolResultPart:
+        """Serve a call whose turn came. A host classifying a wait measures
+        this alone, not the time the call was held back."""
+        admitted = time.monotonic()
+        part = await self._serve_entry(entry.call, entry, scope)
+        entry.elapsed = time.monotonic() - admitted
+        return part
+
+    @staticmethod
+    def _stopped_call_part(tc: Any) -> AIToolResultPart:
+        """What is kept of a call a Cancel reached before it ran: failed, and
+        reported with the turn's other cut calls at its end (RFC §21.3)."""
+        body = cancelled_tool_error(tc.name, TURN_ENDED)
+        return ToolOutcome(OutcomeKind.CANCELLED, body).as_part(tc.id, tc.name)
 
     async def _serve_entry(
         self, tc: Any, entry: AnnouncedCall, scope: _CallRound

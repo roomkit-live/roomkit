@@ -82,6 +82,7 @@ class AISteeringMixin(_AIChannelContract):
             if isinstance(directive, Cancel):
                 ctx.cancel_event.set()
                 ctx.generation.cut()
+                ctx.stop_waits()
         return len(targets)
 
     async def _end_running_turns(self) -> None:

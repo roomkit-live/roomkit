@@ -26,8 +26,8 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
-from collections.abc import Generator
-from contextlib import contextmanager
+from collections.abc import AsyncGenerator, Generator
+from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -301,6 +301,9 @@ class _ToolLoopContext:
     steering_closed: bool = False
     steering_pending: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
+    # What each call queued for its exclusive group waits under: a Cancel
+    # expires them (``stop_waits``).
+    group_waits: set[asyncio.Timeout] = field(default_factory=set)
     # The turn's wait on its provider's next event: a Cancel cuts it, so the
     # generation ends at once, not at the provider's next event (RFC §21.3).
     generation: GenerationWait = field(default_factory=GenerationWait)
@@ -400,6 +403,42 @@ class _ToolLoopContext:
             yield
         finally:
             self.cancellable.discard(task)
+
+    @asynccontextmanager
+    async def admission(self, lock: asyncio.Lock | None) -> AsyncGenerator[bool]:
+        """Hold *lock*, the call's exclusive group, while the call runs.
+        ``False`` when a Cancel came first: the call was announced and must
+        not run (RFC §21.3)."""
+        if lock is None:
+            yield not self.cancel_event.is_set()
+            return
+        if not await self._take_group(lock):
+            yield False
+            return
+        try:
+            yield not self.cancel_event.is_set()
+        finally:
+            lock.release()
+
+    async def _take_group(self, lock: asyncio.Lock) -> bool:
+        """Wait for *lock* until a Cancel ends the wait: whether it is held."""
+        if self.cancel_event.is_set():
+            return False
+        try:
+            async with asyncio.timeout(None) as wait:
+                self.group_waits.add(wait)
+                try:
+                    await lock.acquire()
+                finally:
+                    self.group_waits.discard(wait)
+        except TimeoutError:
+            return False
+        return True
+
+    def stop_waits(self) -> None:
+        """End the wait of every call still queued for its exclusive group."""
+        for wait in self.group_waits:
+            wait.reschedule(0)
 
     def absorb_close_cut(self) -> bool:
         """Absorb a cancellation the channel's close made: ``True`` when it

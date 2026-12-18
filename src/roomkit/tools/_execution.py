@@ -123,6 +123,13 @@ class ToolSchedule:
             and self.concurrency.get(name, "parallel") == "parallel"
         )
 
+    def lock_for(self, name: str) -> asyncio.Lock | None:
+        """What the round takes before the gate, outside the handler timeout."""
+        mode = self.concurrency.get(name)
+        if isinstance(mode, ExclusiveToolGroup) and name not in self._session_groups:
+            return mode._lock
+        return None
+
     def admission(self, name: str) -> AbstractAsyncContextManager[object]:
         """Acquire the resource before the gate, outside the handler timeout."""
         mode = self.concurrency.get(name)
