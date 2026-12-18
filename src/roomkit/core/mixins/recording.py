@@ -3,14 +3,33 @@
 from __future__ import annotations
 
 import array
+import logging
 import threading
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from roomkit.channels.voice import VoiceChannel
     from roomkit.recorder._room_recorder_manager import RoomRecorderManager
+    from roomkit.recorder.base import RecordingTrack
+    from roomkit.video.video_frame import VideoFrame
     from roomkit.voice.base import VoiceSession
+
+logger = logging.getLogger("roomkit.recorder")
+
+
+def _track_as_sent(track: RecordingTrack, frame: VideoFrame) -> RecordingTrack:
+    """*track*, or a copy of it described as *frame* is once the camera changed.
+
+    A recorder reads media only through the track it comes with (RFC §12.11),
+    and a camera turned to portrait sends as many bytes as before. An encoded
+    frame tells no size: the recorder reads it from the bitstream.
+    """
+    size = (track.width, track.height) if frame.is_encoded else (frame.width, frame.height)
+    if (frame.codec, *size) == (track.codec, track.width, track.height):
+        return track
+    return replace(track, codec=frame.codec, width=size[0], height=size[1])
 
 
 @runtime_checkable
@@ -156,11 +175,16 @@ class RecordingMixin:
         The returned callable updates *track* metadata from the frame
         (codec, dimensions) and feeds data to the room recorder manager.
         It takes frames of the original session only: the tap sits on a
-        channel or a backend every session goes through.
+        channel or a backend every session goes through. A recorder that
+        fails on a frame loses it alone: the failure is logged, once until
+        a frame is recorded again, and the frame goes on to the bridge and
+        to vision.
         """
         mgr = self._room_recorder_mgr
+        failing = False
 
         def _video_tap(sess: Any, frame: Any) -> None:
+            nonlocal failing
             if sess is not session:
                 return
             if not track.codec and hasattr(frame, "codec"):
@@ -175,7 +199,16 @@ class RecordingMixin:
             ):
                 track.width = frame.width
                 track.height = frame.height
-            mgr.on_data(room_id, track, frame.data, time.monotonic() * 1000)
+            try:
+                mgr.on_data(
+                    room_id, _track_as_sent(track, frame), frame.data, time.monotonic() * 1000
+                )
+            except Exception:
+                if not failing:
+                    logger.exception("Room recording failed on a frame of track %s", track.id)
+                failing = True
+            else:
+                failing = False
 
         return _video_tap
 

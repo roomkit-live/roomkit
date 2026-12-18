@@ -21,6 +21,7 @@ from roomkit.recorder._pyav_mux import (
     create_stream,
     h264_annex_b,
     import_av,
+    raw_picture_size,
     require_single_file,
     safe_mux,
 )
@@ -42,6 +43,18 @@ logger = logging.getLogger("roomkit.recorder.pyav")
 _MAX_PACKETS_BEFORE_A_PICTURE = 64
 
 
+@dataclass(frozen=True, slots=True)
+class _Payload:
+    """Media as its track described it when it came: a camera may change the
+    size of its picture while the track is recorded."""
+
+    data: bytes
+    timestamp_ms: float | None
+    codec: str
+    width: int | None
+    height: int | None
+
+
 @dataclass
 class _TrackState:
     """Per-track muxing state."""
@@ -55,7 +68,7 @@ class _TrackState:
     video_fps: int = 30  # stream rate for video timestamp→PTS conversion
     decoder: Any = None  # codec context for decoding encoded video
     probe: EncodedSizeProbe | None = None  # reads encoded video until its size is known
-    pending: list[tuple[bytes, float | None]] = field(default_factory=list)
+    pending: list[_Payload] = field(default_factory=list)
     first_ms: float | None = None  # when its media began, kept or not
     t0_ms: float = 0.0  # per-track timestamp origin
     ended: bool = False
@@ -107,6 +120,9 @@ class PyAVMediaRecorder(MediaRecorder):
     speed matches real time regardless of the configured stream rate
     or actual capture FPS.  Falls back to frame-count PTS when
     timestamps are unavailable.
+
+    A video stream keeps the size of its track's first picture: later ones of
+    another size are scaled to it.
 
     Thread-safe: each recording has its own lock so video frames from
     capture threads and audio from the event loop can write concurrently.
@@ -281,10 +297,17 @@ class PyAVMediaRecorder(MediaRecorder):
 
             if timestamp_ms is not None and not math.isfinite(timestamp_ms):
                 raise ValueError("Invalid recording timestamp")
+            payload = _Payload(
+                data,
+                timestamp_ms,
+                codec=track.codec or ts.track.codec,
+                width=track.width or ts.track.width,
+                height=track.height or ts.track.height,
+            )
             if not state.encoding_started:
                 if state.owns_file:
                     raise RuntimeError("Room recording header failed")
-                self._hold(ts, track, data, timestamp_ms)
+                self._hold(ts, payload)
                 if self._all_tracks_ready(state):
                     logger.info(
                         "Encoding started: %d tracks, pending=%s",
@@ -294,26 +317,24 @@ class PyAVMediaRecorder(MediaRecorder):
                     self._start_encoding(state)
                 return
 
-            self._encode_frame(state, ts, track, data, timestamp_ms)
+            self._encode_frame(state, ts, payload)
             ts.frame_count += 1
 
     # -- internal helpers ----------------------------------------------------
 
-    def _hold(
-        self, ts: _TrackState, track: RecordingTrack, data: bytes, timestamp_ms: float | None
-    ) -> None:
+    def _hold(self, ts: _TrackState, payload: _Payload) -> None:
         """Keep media that comes before every track of the file is known."""
         if ts.track.kind in {"video", "screen_share"}:
-            ts.track.codec = ts.track.codec or track.codec
-            ts.track.width = ts.track.width or track.width
-            ts.track.height = ts.track.height or track.height
+            ts.track.codec = ts.track.codec or payload.codec
+            ts.track.width = ts.track.width or payload.width
+            ts.track.height = ts.track.height or payload.height
         if ts.first_ms is None:
-            ts.first_ms = timestamp_ms
+            ts.first_ms = payload.timestamp_ms
         if ts.track.codec in ENCODED_VIDEO_CODECS and not self._track_ready(ts):
-            if not self._learn_size(ts, data):
+            if not self._learn_size(ts, payload.data):
                 return
             del ts.pending[: -(_MAX_PACKETS_BEFORE_A_PICTURE - 1)]
-        ts.pending.append((data, timestamp_ms))
+        ts.pending.append(payload)
 
     def _learn_size(self, ts: _TrackState, data: bytes) -> bool:
         """Read a compressed track's next packet for its size; whether to keep it."""
@@ -380,12 +401,13 @@ class PyAVMediaRecorder(MediaRecorder):
             if ts.stream is None:
                 ts.pending.clear()
                 continue
-            for data, ts_ms in ts.pending:
+            for payload in ts.pending:
                 # Drop audio frames from before the sync point
-                if ts.track.kind == "audio" and ts_ms is not None and ts_ms < sync_t0:
+                at = payload.timestamp_ms
+                if ts.track.kind == "audio" and at is not None and at < sync_t0:
                     continue
                 try:
-                    self._encode_frame(state, ts, ts.track, data, ts_ms)
+                    self._encode_frame(state, ts, payload)
                     ts.frame_count += 1
                 except Exception:
                     logger.error(
@@ -401,53 +423,29 @@ class PyAVMediaRecorder(MediaRecorder):
             if ts.ended:
                 self._flush_track(state, ts)
 
-    def _encode_frame(
-        self,
-        state: _RecordingState,
-        ts: _TrackState,
-        track: RecordingTrack,
-        data: bytes,
-        timestamp_ms: float | None,
-    ) -> None:
-        if track.kind in {"video", "screen_share"}:
-            self._write_video(state, ts, data, timestamp_ms)
-        elif track.kind == "audio":
-            self._write_audio(state, ts, data, timestamp_ms)
+    def _encode_frame(self, state: _RecordingState, ts: _TrackState, payload: _Payload) -> None:
+        if ts.track.kind in {"video", "screen_share"}:
+            self._write_video(state, ts, payload)
+        elif ts.track.kind == "audio":
+            self._write_audio(state, ts, payload.data, payload.timestamp_ms)
 
-    def _write_video(
-        self,
-        state: _RecordingState,
-        ts: _TrackState,
-        data: bytes,
-        timestamp_ms: float | None,
-    ) -> None:
+    def _write_video(self, state: _RecordingState, ts: _TrackState, payload: _Payload) -> None:
         if ts.stream is None:
             return
-        if ts.track.codec in ENCODED_VIDEO_CODECS:
-            self._write_encoded_video(state, ts, data, timestamp_ms)
+        if payload.codec in ENCODED_VIDEO_CODECS:
+            self._write_encoded_video(state, ts, payload)
         else:
-            self._write_raw_video(state, ts, data, timestamp_ms)
+            self._write_raw_video(state, ts, payload)
 
-    def _write_raw_video(
-        self,
-        state: _RecordingState,
-        ts: _TrackState,
-        data: bytes,
-        timestamp_ms: float | None,
-    ) -> None:
+    def _write_raw_video(self, state: _RecordingState, ts: _TrackState, payload: _Payload) -> None:
         from roomkit.video.pipeline._pixels import raw_image
         from roomkit.video.video_frame import VideoFrame
 
-        codec = ts.track.codec or "raw_rgb24"
-        w, h = ts.track.width or 640, ts.track.height or 480
-        # Some callers have already cropped odd dimensions for the encoder.
-        if (
-            codec in {"raw_rgb24", "raw_bgr24"}
-            and len(data) == ts.stream.width * ts.stream.height * 3
-        ):
-            w, h = ts.stream.width, ts.stream.height
-        frame = raw_image(VideoFrame(data=data, codec=codec, width=w, height=h))
-        self._mux_video_frame(state, ts, frame, timestamp_ms)
+        codec = payload.codec or "raw_rgb24"
+        width, height = raw_picture_size(payload.data, codec, payload.width, payload.height)
+        frame = raw_image(VideoFrame(data=payload.data, codec=codec, width=width, height=height))
+        # The encoder scales a picture that is not of the stream's size.
+        self._mux_video_frame(state, ts, frame, payload.timestamp_ms)
 
     @staticmethod
     def _mux_video_frame(
@@ -471,19 +469,13 @@ class PyAVMediaRecorder(MediaRecorder):
         )
 
     def _write_encoded_video(
-        self,
-        state: _RecordingState,
-        ts: _TrackState,
-        data: bytes,
-        timestamp_ms: float | None,
+        self, state: _RecordingState, ts: _TrackState, payload: _Payload
     ) -> None:
-        if ts.stream is None:
-            return
         if ts.decoder is None:
-            ts.decoder = self._av.CodecContext.create(ts.track.codec, "r")
+            ts.decoder = self._av.CodecContext.create(payload.codec, "r")
 
         # Each data blob is a single NAL from RTP depacketization
-        raw = h264_annex_b(data) if ts.track.codec == "h264" else data
+        raw = h264_annex_b(payload.data) if payload.codec == "h264" else payload.data
         try:
             decoded_frames = ts.decoder.decode(self._av.Packet(raw))
         except Exception:
@@ -491,7 +483,7 @@ class PyAVMediaRecorder(MediaRecorder):
             return
 
         for decoded_frame in decoded_frames:
-            self._mux_video_frame(state, ts, decoded_frame, timestamp_ms)
+            self._mux_video_frame(state, ts, decoded_frame, payload.timestamp_ms)
 
     def _write_audio(
         self,

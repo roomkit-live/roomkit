@@ -300,6 +300,20 @@ def _even(n: int) -> int:
     return n & ~1
 
 
+def raw_picture_size(
+    data: bytes, codec: str, width: int | None, height: int | None
+) -> tuple[int, int]:
+    """The size of a raw picture whose track declares *width* x *height*.
+
+    Some callers have already cropped odd RGB dimensions for the encoder.
+    """
+    declared = width or 640, height or 480
+    cropped = _even(declared[0]), _even(declared[1])
+    if codec in {"raw_rgb24", "raw_bgr24"} and len(data) == cropped[0] * cropped[1] * 3:
+        return cropped
+    return declared
+
+
 def create_stream(
     container: Any,
     track: RecordingTrack,

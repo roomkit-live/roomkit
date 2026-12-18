@@ -126,6 +126,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         self._event_loop: asyncio.AbstractEventLoop | None = None
         # Active recording handles per session
         self._recording_handles: dict[str, VideoRecordingHandle] = {}
+        self._failing_recordings: set[str] = set()  # handles whose last frame failed
         self._lifecycle = threading.Condition()
         self._active_callbacks: dict[str, int] = {}
         self._closing = False
@@ -629,6 +630,11 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
     # -------------------------------------------------------------------------
     # Session recording
     def _record_frame(self, session: VideoSession, frame: VideoFrame) -> None:
+        """Hand one frame to the session's recording.
+
+        A recorder that fails loses that frame alone: it goes on to the bridge
+        and to vision. The failure is logged once until a frame is recorded again.
+        """
         if self._recorder is None:
             return
         with self._lifecycle:
@@ -638,6 +644,11 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
             self._active_callbacks[session.id] = self._active_callbacks.get(session.id, 0) + 1
         try:
             self._recorder.tap_frame(handle, frame)
+            self._failing_recordings.discard(handle.id)
+        except Exception:
+            if handle.id not in self._failing_recordings:
+                logger.exception("Recording %s failed on a frame", handle.id)
+            self._failing_recordings.add(handle.id)
         finally:
             self._finish_callback(session)
 
@@ -672,6 +683,7 @@ class VideoChannel(VideoHooksMixin, FrameworkAwareChannel, Channel):
         handle = self._recording_handles.pop(session_id, None)
         if handle is None or self._recorder is None:
             return None
+        self._failing_recordings.discard(handle.id)
         try:
             result = self._recorder.stop(handle)
         except Exception as exc:

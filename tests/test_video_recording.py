@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any
 
@@ -15,6 +15,7 @@ from roomkit import (
     RoomKit,
     VideoChannel,
 )
+from roomkit.recorder import MediaRecordingConfig, MockMediaRecorder, RoomRecorderBinding
 from roomkit.video import MockVideoBackend, VideoFrame, VideoSession, VideoSessionState
 from roomkit.video.pipeline import VideoPipelineConfig
 from roomkit.video.recorder import (
@@ -548,6 +549,50 @@ class TestVideoChannelRecordingFailures:
 
         assert tapped == []
         assert list(tmp_path.rglob("*")) == []
+
+
+@pytest.mark.parametrize("records", ["session", "room"])
+async def test_a_recorder_that_fails_on_a_frame_leaves_it_in_the_call(
+    records: str, caplog: pytest.LogCaptureFixture
+) -> None:
+    """The bridge comes after the recorder: the others still see every picture."""
+
+    class SessionRecorder(MockVideoRecorder):
+        def tap_frame(self, handle: Any, frame: VideoFrame) -> None:
+            raise OSError("disk full")
+
+    class RoomRecorder(MockMediaRecorder):
+        def on_data(self, *args: Any) -> None:
+            raise OSError("disk full")
+
+    pipeline = VideoPipelineConfig(
+        recorder=SessionRecorder(), recording_config=VideoRecordingConfig()
+    )
+    binding = RoomRecorderBinding(
+        RoomRecorder(), MediaRecordingConfig(storage="unused", storage_encrypted_at_rest=True)
+    )
+    kit, backend = RoomKit(), MockVideoBackend()
+    kit.register_channel(
+        VideoChannel(
+            "video-1",
+            backend=backend,
+            bridge=True,
+            pipeline=pipeline if records == "session" else None,
+        )
+    )
+    await kit.create_room(room_id="r1", recorders=[binding] if records == "room" else None)
+    await kit.attach_channel("r1", "video-1")
+    try:
+        alice = await kit.join("r1", "video-1", participant_id="alice")
+        await kit.join("r1", "video-1", participant_id="bob")
+        for value in range(3):
+            frame = replace(_raw_frame(value), keyframe=True)
+            await backend.simulate_video_received(alice, frame)
+        assert len(backend.sent_video) == 3
+    finally:
+        await kit.close()
+    failures = [r for r in caplog.records if r.exc_info and "failed on a frame" in r.message]
+    assert len(failures) == 1, "a failing recorder must not log every frame"
 
 
 async def test_pending_recorder_cannot_receive_a_bridged_keyframe() -> None:

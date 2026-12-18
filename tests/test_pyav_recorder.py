@@ -80,6 +80,29 @@ class TestPyAVVideoRecorder:
             red, green, blue = image.to_ndarray(format="rgb24")[0, 0]
             assert red > 230 and green < 20 and blue < 20
 
+    @pytest.mark.parametrize("codec", ["raw_rgb24", "raw_yuv420p", "raw_nv12"])
+    @pytest.mark.parametrize(("width", "height"), [(65, 49), (64, 49), (65, 48)])
+    def test_an_odd_sized_camera_is_recorded_to_the_even_size(
+        self, tmp_path: Path, codec: str, width: int, height: int
+    ) -> None:
+        """H.264 has no odd 4:2:0 size: the file takes the even one below."""
+        area, chroma = width * height, ((width + 1) // 2) * ((height + 1) // 2)
+        red = {
+            "raw_rgb24": bytes([255, 0, 0]) * area,
+            "raw_yuv420p": bytes([81]) * area + bytes([90]) * chroma + bytes([240]) * chroma,
+            "raw_nv12": bytes([81]) * area + bytes([90, 240]) * chroma,
+        }[codec]
+        recorder = PyAVVideoRecorder()
+        config = VideoRecordingConfig(storage=str(tmp_path), codec="libx264")
+        handle = recorder.start(_make_session(), config)
+        recorder.tap_frame(handle, VideoFrame(data=red, codec=codec, width=width, height=height))
+        result = recorder.stop(handle)
+        with av.open(result.url) as video:
+            (image,) = video.decode(video=0)
+        assert (image.width, image.height) == (64, 48)
+        pixels = image.to_ndarray(format="rgb24")
+        assert pixels[..., 0].min() > 230 and pixels[..., 1:].max() < 20
+
     def test_simultaneous_recordings_keep_both_files(self, tmp_path: Path) -> None:
         recorder = PyAVVideoRecorder()
         config = VideoRecordingConfig(storage=str(tmp_path), codec="libx264")

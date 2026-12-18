@@ -11,13 +11,15 @@ from typing import Any
 import pytest
 from packaging.requirements import Requirement
 
-from roomkit import RoomKit
+from roomkit import RoomKit, VideoChannel
 from roomkit.recorder.base import (
     MediaRecordingConfig,
     RecordingTrack,
     RoomRecorderBinding,
 )
 from roomkit.video._annexb import split_annex_b
+from roomkit.video.backends.mock import MockVideoBackend
+from roomkit.video.video_frame import VideoFrame
 from roomkit.voice.pipeline.recorder.base import RecordingEncryption
 
 av = pytest.importorskip("av")
@@ -134,6 +136,79 @@ def test_stop_preserves_audio_from_an_ended_track(tmp_path: Path, camera: bool) 
     with av.open(result.url) as container:
         assert len(container.streams.audio) == 1
         assert sum(frame.samples for frame in container.decode(audio=0)) >= 3200
+
+
+def _picture(codec: str, width: int, height: int, left: str, right: str) -> bytes:
+    """A picture of two colours side by side, which a wrong width turns into
+    stripes. Chroma planes round odd sizes up, as cameras pack them."""
+
+    def plane(columns: int, rows: int, channel: int, values: dict[str, tuple[int, ...]]) -> Any:
+        halves = [values[left][channel]] * (columns // 2)
+        row = halves + [values[right][channel]] * (columns - len(halves))
+        return np.tile(np.array(row, dtype=np.uint8), (rows, 1))
+
+    if codec in {"raw_rgb24", "raw_bgr24"}:
+        rgb = {"red": (255, 0, 0), "blue": (0, 0, 255)}
+        order = (0, 1, 2) if codec == "raw_rgb24" else (2, 1, 0)
+        return np.stack([plane(width, height, i, rgb) for i in order], axis=-1).tobytes()
+    yuv = {"red": (81, 90, 240), "blue": (41, 240, 110)}
+    luma = plane(width, height, 0, yuv)
+    u, v = (plane((width + 1) // 2, (height + 1) // 2, i, yuv) for i in (1, 2))
+    chroma = np.stack([u, v], axis=-1) if codec == "raw_nv12" else np.stack([u, v])
+    return luma.tobytes() + chroma.tobytes()
+
+
+def _sides(url: str) -> list[tuple[str, str]]:
+    """The colours read on the left and right of each recorded picture."""
+
+    def color(side: Any) -> str:
+        r, b = side[..., 0], side[..., 2]
+        if r.min() > 180 and b.max() < 80:
+            return "red"
+        return "blue" if b.min() > 180 and r.max() < 80 else "garbled"
+
+    with av.open(url) as container:
+        pictures = [frame.to_ndarray(format="rgb24") for frame in container.decode(video=0)]
+    return [(color(picture[:, 2:24]), color(picture[:, 40:62])) for picture in pictures]
+
+
+@pytest.mark.parametrize("codec", ["raw_rgb24", "raw_bgr24", "raw_yuv420p", "raw_nv12"])
+@pytest.mark.parametrize("resized", [(32, 24), (48, 64), (65, 49)])
+@pytest.mark.parametrize("file_waits", [False, True])
+async def test_a_camera_that_changes_size_stays_in_the_call_and_the_recording(
+    tmp_path: Path, codec: str, resized: tuple[int, int], file_waits: bool
+) -> None:
+    """The other participants and the file both get every picture: the recorded
+    ones are scaled to the first size. A 64x48 camera turned to 48x64 sends as
+    many bytes, so only the frame tells."""
+    backend = MockVideoBackend()
+    kit = RoomKit()
+    kit.register_channel(VideoChannel("camera", backend=backend, bridge=True))
+    cfg = _declared_config(storage=str(tmp_path))
+    await kit.create_room(room_id="r", recorders=[RoomRecorderBinding(_get_recorder(), cfg)])
+    await kit.attach_channel("r", "camera")
+    alice = await kit.join("r", "camera", participant_id="alice")
+    bob = await kit.join("r", "camera", participant_id="bob")
+    if not file_waits:
+        # Bob's own camera is declared too: the file starts once it sends.
+        await backend.simulate_video_received(
+            bob,
+            VideoFrame(
+                data=_picture(codec, 64, 48, "red", "red"), codec=codec, width=64, height=48
+            ),
+        )
+    sides = [("red", "blue")] * 3 + [("blue", "red")] * 3
+    for (width, height), (left, right) in zip([(64, 48)] * 3 + [resized] * 3, sides, strict=True):
+        data = _picture(codec, width, height, left, right)
+        await backend.simulate_video_received(
+            alice, VideoFrame(data=data, codec=codec, width=width, height=height, keyframe=True)
+        )
+
+    assert sum(session_id == bob.id for session_id, _ in backend.sent_video) == 6
+    (result,) = await kit.stop_room_recording("r")
+    await kit.close()
+    assert _sides(result.url) == sides
+    assert (result.tracks[0].width, result.tracks[0].height) == (64, 48)
 
 
 async def test_room_feeds_share_a_clock(tmp_path: Path) -> None:

@@ -72,7 +72,8 @@ def _create_stream(av: Any, path: str, codec: str, fps: float) -> tuple[Any, Any
 
 
 def _open_encoder(stream: Any, width: int, height: int) -> None:
-    stream.width, stream.height = width, height
+    # 4:2:0 video has even sizes; the encoder scales each frame to the stream's.
+    stream.width, stream.height = max(2, width & ~1), max(2, height & ~1)
     stream.codec_context.open()
 
 
