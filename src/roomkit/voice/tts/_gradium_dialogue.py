@@ -270,6 +270,10 @@ async def events(
                 additional_headers={"x-api-key": config.api_key},
                 open_timeout=10,
                 close_timeout=2,
+                # A listener takes the audio at playback speed. Left in the
+                # socket, it would hold back both sides' keepalive until one
+                # of them gives the connection up.
+                max_queue=None,
             ) as ws:
                 await _send(ws, setup)
                 ready = await asyncio.wait_for(_receive(ws), timeout=10)

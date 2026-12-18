@@ -7,6 +7,7 @@ import asyncio
 import base64
 import io
 import json
+import random
 import wave
 from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import aclosing, asynccontextmanager
@@ -179,6 +180,33 @@ async def test_closing_the_mix_releases_socket_and_input(monkeypatch: pytest.Mon
         async with aclosing(provider.synthesize_dialogue_stream_input(turns(), VOICES)) as stream:
             assert (await anext(stream)).data
         assert closed.is_set()
+
+
+async def test_a_listener_at_playback_speed_keeps_the_connection(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    answered = asyncio.Event()
+
+    async def script(ws: ServerConnection) -> None:
+        await read(ws)
+        await send(ws, "ready")
+        while (await read(ws))["type"] != "end_of_stream":
+            pass
+        # Noise: silence would compress to nothing and never fill the socket.
+        audio = base64.b64encode(random.Random(1).randbytes(48_000)).decode()
+        for _ in range(64):
+            await send(ws, "audio", audio=audio)
+        await asyncio.wait_for(await ws.ping(), 2)
+        answered.set()
+        await send(ws, "end_of_stream")
+
+    async with peer(monkeypatch, script) as provider:
+        chunks = 0
+        async for chunk in provider.synthesize_dialogue_stream(LINES, VOICES):
+            # The first chunk plays while all the others wait.
+            await answered.wait()
+            chunks += bool(chunk.data)
+    assert chunks == 64
 
 
 @pytest.mark.parametrize("mode", ["speaker", "error", "voice", "odd", "early", "rate"])
