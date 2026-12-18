@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `IMessageChannel` routes replies to the original chat and preserves the author of each message. Chert Shared and Dedicated providers support one-to-one text. Use `MockIMessageProvider` for offline tests.
+
 ## [0.125.0] — 2026-12-18
 
 ### Added

@@ -145,6 +145,7 @@
     "HumanInputHandler",
     "HumanInputRejectedError",
     "HumanInputToolHandler",
+    "IMessageChannel",
     "IdempotencyKeyTakenError",
     "IdentityNotFoundError",
     "ImageAttempt",
@@ -422,6 +423,7 @@
     "FallbackRouter",
     "HTTPChannel",
     "HostChannel",
+    "IMessageChannel",
     "MessengerChannel",
     "RCSChannel",
     "RealtimeVoiceChannel",
@@ -945,6 +947,14 @@
     "payload_mime_type",
     "sniff_mime_type",
     "to_data_uri"
+  ],
+  "roomkit.providers.imessage": [
+    "ChertConfig",
+    "ChertIMessageProvider",
+    "ChertSharedConfig",
+    "ChertSharedIMessageProvider",
+    "IMessageProvider",
+    "MockIMessageProvider"
   ],
   "roomkit.providers.kimi": [
     "KimiAIProvider",

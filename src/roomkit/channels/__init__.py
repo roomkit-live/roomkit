@@ -55,6 +55,7 @@ __all__ = [
     "FallbackRouter",
     "HTTPChannel",
     "HostChannel",
+    "IMessageChannel",
     "MessengerChannel",
     "RCSChannel",
     "RealtimeVoiceChannel",
@@ -356,6 +357,27 @@ def WhatsAppPersonalChannel(
         provider=provider,
         capabilities=_with_provider_changes(WHATSAPP_PERSONAL_CAPABILITIES, provider),
         country_code=default_country_code,
+    )
+
+
+def IMessageChannel(
+    channel_id: str,
+    *,
+    provider: Any = None,
+) -> TransportChannel:
+    """Create a text transport that replies to the originating iMessage chat.
+
+    Set inbound metadata ``chat_id`` to the provider's conversation ID.
+    The author stays in ``sender_id``. To attach an existing conversation,
+    set ``imessage_chat_id`` on its channel binding (RFC Appendix A.19).
+    """
+    return TransportChannel(
+        channel_id,
+        ChannelType.IMESSAGE,
+        provider=provider,
+        addressing=ChannelAddressing(
+            Addressing.CHAT, recipient_key="imessage_chat_id", chat_key="chat_id"
+        ),
     )
 
 

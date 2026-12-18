@@ -460,6 +460,7 @@
     "DISCORD": ["member", "'discord'"],
     "EMAIL": ["member", "'email'"],
     "HOST": ["member", "'host'"],
+    "IMESSAGE": ["member", "'imessage'"],
     "MESSENGER": ["member", "'messenger'"],
     "MMS": ["member", "'mms'"],
     "PUSH": ["member", "'push'"],
@@ -1241,6 +1242,9 @@
     "ask": ["async def", "name", "arguments", "*", "channel_type=<ChannelType.AI: 'ai'>"],
     "handler": ["property"],
     "tools": ["property"]
+  },
+  "roomkit.IMessageChannel": {
+    "__call__": ["def", "channel_id", "*", "provider=None"]
   },
   "roomkit.IdempotencyKeyTakenError": {},
   "roomkit.IdentityNotFoundError": {},
@@ -4244,6 +4248,44 @@
   },
   "roomkit.providers.image.to_data_uri": {
     "__call__": ["def", "data", "mime_type"]
+  },
+  "roomkit.providers.imessage.ChertConfig": {
+    "__init__": ["def", "*", "tenant", "signing_secret", "webhook_secret=None", "timeout=30", "connect_timeout=5"]
+  },
+  "roomkit.providers.imessage.ChertIMessageProvider": {
+    "__init__": ["def", "config"],
+    "close": ["async def"],
+    "events": ["async gen def", "*", "channel_id", "since=None"],
+    "message_status": ["async def", "message_id"],
+    "name": ["property"],
+    "send": ["async def", "event", "to"],
+    "send_to_handle": ["async def", "event", "handle", "*", "phone_line_id=None"],
+    "verify_signature": ["def", "payload", "signature"],
+    "webhook": ["def", "payload", "signature", "*", "channel_id"]
+  },
+  "roomkit.providers.imessage.ChertSharedConfig": {
+    "__init__": ["def", "*", "project_id", "line_id", "api_key", "contacts", "timeout=30", "connect_timeout=5"]
+  },
+  "roomkit.providers.imessage.ChertSharedIMessageProvider": {
+    "__init__": ["def", "config"],
+    "close": ["async def"],
+    "inbox": ["async def", "*", "channel_id"],
+    "name": ["property"],
+    "send": ["async def", "event", "to"],
+    "verify_signature": ["def", "payload", "signature"]
+  },
+  "roomkit.providers.imessage.IMessageProvider": {
+    "close": ["async def"],
+    "name": ["property"],
+    "send": ["async def", "event", "to"],
+    "verify_signature": ["def", "payload", "signature"]
+  },
+  "roomkit.providers.imessage.MockIMessageProvider": {
+    "__init__": ["def"],
+    "close": ["async def"],
+    "name": ["property"],
+    "send": ["async def", "event", "to"],
+    "verify_signature": ["def", "payload", "signature"]
   },
   "roomkit.providers.kimi.KimiAIProvider": {
     "__init__": ["def", "config", "*", "transport=None"],

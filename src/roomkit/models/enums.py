@@ -38,6 +38,7 @@ class ChannelType(StrEnum):
     REALTIME_VOICE = "realtime_voice"
     REALTIME_AUDIO_VIDEO = "realtime_audio_video"
     PUSH = "push"
+    IMESSAGE = "imessage"
     MESSENGER = "messenger"
     TELEGRAM = "telegram"
     TEAMS = "teams"

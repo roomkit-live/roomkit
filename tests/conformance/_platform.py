@@ -19,6 +19,7 @@ from roomkit.channels import (
     DiscordChannel,
     EmailChannel,
     HTTPChannel,
+    IMessageChannel,
     MessengerChannel,
     RCSChannel,
     SMSChannel,
@@ -32,6 +33,7 @@ from roomkit.providers.buzz import MockBuzzProvider
 from roomkit.providers.discord import MockDiscordProvider
 from roomkit.providers.email import MockEmailProvider
 from roomkit.providers.http import MockHTTPProvider
+from roomkit.providers.imessage import MockIMessageProvider
 from roomkit.providers.messenger import MockMessengerProvider
 from roomkit.providers.rcs import MockRCSProvider
 from roomkit.providers.sms import MockSMSProvider
@@ -52,7 +54,7 @@ class _Type:
 
 
 # How a shape problem names the type an option takes.
-_KINDS = {str: "a string", bool: "a boolean"}
+_KINDS: dict[type, str] = {str: "a string", bool: "a boolean"}
 
 _TYPES: dict[str, _Type] = {
     "sms": _Type(SMSChannel, {"from_number": str}, MockSMSProvider),
@@ -60,6 +62,7 @@ _TYPES: dict[str, _Type] = {
     "whatsapp": _Type(WhatsAppChannel, mock=MockWhatsAppProvider),
     # Its provider implements the WhatsApp provider interface (Appendix A.4).
     "whatsapp_personal": _Type(WhatsAppPersonalChannel, mock=MockWhatsAppProvider),
+    "imessage": _Type(IMessageChannel, mock=MockIMessageProvider),
     "messenger": _Type(MessengerChannel, mock=MockMessengerProvider),
     "teams": _Type(TeamsChannel, mock=MockTeamsProvider),
     "rcs": _Type(RCSChannel, {"fallback": bool}, MockRCSProvider),
