@@ -68,6 +68,7 @@ from roomkit.telemetry.base import Attr, SpanKind, TelemetryProvider, span_error
 from roomkit.telemetry.context import get_current_span
 from roomkit.tools._execution import ToolSchedule
 from roomkit.tools.context import _current_loop_ctx, _ToolLoopContext
+from roomkit.tools.repeat import ConsecutiveRounds, RoundGuard, ToolRepeatPolicy
 
 if TYPE_CHECKING:
     from roomkit.channels._ai_callbacks import AfterToolRoundHook, BeforeGenerationHook
@@ -113,6 +114,7 @@ class _StreamTurnState:
     tool_rounds_count: int = 0
     reason: LoopEndReason = "completed"
     started_at: float = field(default_factory=time.monotonic)
+    generation_seconds: float = 0.0
     dedup_prefix: str = ""
     saw_tool_call: bool = False
     early: list[ToolCallStartMarker] = field(default_factory=list)
@@ -257,6 +259,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
 
     _observations: ObservationPolicy | None
     _tool_schedule: ToolSchedule
+    _tool_repeat_policy: ToolRepeatPolicy | ConsecutiveRounds
     _max_tool_rounds: int
     _tool_loop_timeout_seconds: float | None
     _tool_loop_warn_after: int
@@ -477,6 +480,10 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         room = context.room.room if context.room else None
         room_id = room.id if room is not None else None
         loop_ctx = _ToolLoopContext.for_loop(parent, room_id, room=room)
+        if self._tool_repeat_policy is not ToolRepeatPolicy.PER_CALL:
+            loop_ctx.round_guard = RoundGuard(
+                self._tool_repeat_policy, loop_ctx.all_context_tools or context.tools
+            )
         loop_ctx.turn_id = current_turn_id()
         loop_ctx.channel_id = self.channel_id
         _current_loop_ctx.set(loop_ctx)
@@ -540,6 +547,7 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
                         usage={"input_tokens": 0, "output_tokens": 0, **turn.usage},
                         usage_complete=turn.usage_complete,
                         latency_ms=int((time.monotonic() - turn.started_at) * 1000),
+                        generation_ms=int(turn.generation_seconds * 1000),
                         streaming=True,
                     )
                 )
@@ -615,7 +623,12 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         turn.early.clear()
         schedule = self._get_loop_ctx().tool_schedule or self._tool_schedule
         if schedule.invalidation:
-            turn.observations.record(context, results, schedule)
+            barriers = {
+                i
+                for i, call in enumerate(calls)
+                if (entry := turn.loop_ctx.calls.entry_of(call)) is not None and entry.barrier
+            }
+            turn.observations.record(context, results, schedule, barriers)
         if self._observations:
             turn.views.served = tuple(r.name for r in results if r.outcome == "served")
         turn.count_round(calls)
@@ -631,6 +644,9 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
                 yield delta
         asked = await self._after_tool_round(context, calls, results, answered, turn, index)
         # A message AFTER_TOOL_ROUND adds is for the next round to read.
+        if asked and turn.loop_ctx.round_guard is not None:
+            turn.loop_ctx.round_guard.reset()
+            turn.loop_ctx.force_stop = False
         turn.submitted = served and not asked
         await self._compact_after_round(context, turn.room_id, turn.last_usage)
 
@@ -830,11 +846,15 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
                 # What this round declares: its tools' own schemas, which the
                 # request shows with the intent property when asked (RFC §6.4).
                 self._record_declared_tools(loop_ctx, context.tools)
-                async with aclosing(
-                    self._stream_generation(round_, context, turn, index)
-                ) as deltas:
-                    async for delta in deltas:
-                        yield delta
+                generating = time.monotonic()
+                try:
+                    async with aclosing(
+                        self._stream_generation(round_, context, turn, index)
+                    ) as deltas:
+                        async for delta in deltas:
+                            yield delta
+                finally:
+                    turn.generation_seconds += time.monotonic() - generating
                 outcome = self._round_outcome(round_.state, turn, context, rules, index)
                 if outcome == "retry":
                     yield SegmentBreakMarker()

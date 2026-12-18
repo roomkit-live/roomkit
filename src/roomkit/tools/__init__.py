@@ -23,11 +23,13 @@ from roomkit.tools.context import (
     current_turn_footprint,
     tool_turn_context,
     turn_report_claim,
+    wait_for_steering,
 )
 from roomkit.tools.external import ExternalToolHandler, PolicyExternalToolHandler, ToolDecision
 from roomkit.tools.fence import FENCED_TAGS, fence, named_blocks
 from roomkit.tools.human_input import HumanInputHandler, HumanInputToolHandler
 from roomkit.tools.policy import RoleOverride, ToolPolicy
+from roomkit.tools.repeat import ConsecutiveRounds, ToolRepeatPolicy
 
 if TYPE_CHECKING:
     from roomkit.tools._mcp_questions import MCPAnswer, MCPQuestion, MCPQuestionHandler
@@ -45,6 +47,7 @@ else:
 
 __all__ = [
     "FENCED_TAGS",
+    "ConsecutiveRounds",
     "ExclusiveToolGroup",
     "ExternalToolHandler",
     "HumanInputHandler",
@@ -58,6 +61,7 @@ __all__ = [
     "Tool",
     "ToolCallContext",
     "ToolConcurrency",
+    "ToolRepeatPolicy",
     "ToolDecision",
     "ToolPolicy",
     "ToolSource",
@@ -72,6 +76,7 @@ __all__ = [
     "current_tool_allowed_names",
     "current_tool_room",
     "current_tool_room_id",
+    "wait_for_steering",
     "current_turn_footprint",
     "extract_tools",
     "fence",

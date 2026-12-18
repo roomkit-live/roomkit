@@ -409,7 +409,7 @@ class AIResponseEvent:
     """
 
     latency_ms: int = 0
-    """Total generation time in milliseconds."""
+    """Total turn time in milliseconds, including tool execution."""
 
     streaming: bool = False
     """Whether the response was streamed."""
@@ -460,6 +460,12 @@ class AIResponseEvent:
     counts only the input its provider told as its stream started (RFC §6.4).
     An external agent's turn (ACP) keeps the default: its counters are relayed
     as the agent reports them."""
+
+    generation_ms: int | None = None
+    """Elapsed milliseconds reading all model generations, including retries.
+
+    Early tools can overlap this interval. An external agent may omit it.
+    """
 
 
 # Callback type for AI response observation (fire-and-forget).

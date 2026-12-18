@@ -36,13 +36,11 @@ def tool_concurrency_policy(
     return policies
 
 
-def tool_batches(
-    entries: list[AnnouncedCall], policy: Mapping[str, ToolConcurrency]
-) -> Iterator[list[AnnouncedCall]]:
+def tool_batches(entries: list[AnnouncedCall]) -> Iterator[list[AnnouncedCall]]:
     """A sequential call runs alone between two concurrent batches."""
     start = 0
     for i, entry in enumerate(entries):
-        if policy.get(entry.call.name) == "sequential":
+        if entry.barrier:
             if start < i:
                 yield entries[start:i]
             yield [entry]

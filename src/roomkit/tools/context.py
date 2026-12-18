@@ -51,6 +51,7 @@ if TYPE_CHECKING:
     from roomkit.providers.ai.base import AIMessage, AIProvider, AITool
     from roomkit.skills.registry import SkillRegistry
     from roomkit.tools._execution import ToolSchedule
+    from roomkit.tools.repeat import RoundGuard
     from roomkit.tools.timeout import ToolTimeouts
 
 
@@ -143,6 +144,7 @@ class _ToolLoopContext:
     # reads it and force-ends the turn with a plain-text answer instead of
     # letting the model hammer the same call to the round limit.
     force_stop: bool = False
+    round_guard: RoundGuard | None = None
     # Tools the agent already CALLED — or that find_tools already REVEALED —
     # this conversation, seeded once per turn in ``_build_context`` from
     # ToolUsageMemory. Unlike ``revealed_tools`` (per-loop find_tools swap
@@ -297,6 +299,7 @@ class _ToolLoopContext:
     # directive that comes after would never be read, so steer() reaches the
     # loop no more.
     steering_closed: bool = False
+    steering_pending: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
     # The turn's wait on its provider's next event: a Cancel cuts it, so the
     # generation ends at once, not at the provider's next event (RFC §21.3).
@@ -485,6 +488,24 @@ class _ToolLoopContext:
 _current_loop_ctx: contextvars.ContextVar[_ToolLoopContext | None] = contextvars.ContextVar(
     "_current_loop_ctx", default=None
 )
+
+
+_steering_signal: contextvars.ContextVar[asyncio.Event | None] = contextvars.ContextVar(
+    "_steering_signal", default=None
+)
+
+
+async def wait_for_steering() -> None:
+    """Wait for a pending directive without consuming it (RFC §21.3).
+
+    Race this with the tool's own event and deadline. Outside an ordinary
+    local tool round it stays pending until the caller cancels the wait.
+    """
+    signal = _steering_signal.get()
+    if signal is None:
+        await asyncio.get_running_loop().create_future()
+    else:
+        await signal.wait()
 
 
 def current_tool_call() -> ToolCallContext | None:

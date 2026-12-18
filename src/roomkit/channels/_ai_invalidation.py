@@ -6,6 +6,7 @@ from dataclasses import dataclass
 
 from roomkit.providers.ai.base import AIContext, AIToolResultPart
 from roomkit.tools._execution import STALE_TOOL_RESULT, ToolSchedule, ordered_after
+from roomkit.tools.concurrency import ToolConcurrency
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,6 +29,7 @@ class Observations:
         context: AIContext,
         results: list[AIToolResultPart],
         schedule: ToolSchedule,
+        barriers: set[int],
     ) -> None:
         """Replace payloads on replay copies without editing hook or event data."""
         policy = schedule.invalidation
@@ -44,7 +46,10 @@ class Observations:
         ]
         if not writers:
             return
-        modes = [schedule.concurrency.get(r.name) for r in results]
+        modes: list[ToolConcurrency | None] = [
+            "sequential" if i in barriers else schedule.concurrency.get(r.name)
+            for i, r in enumerate(results)
+        ]
         messages = context.messages
         rounds = reversed(self._rounds)
         for index in range(len(messages) - 1, -1, -1):

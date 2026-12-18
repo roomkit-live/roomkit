@@ -102,6 +102,7 @@ from roomkit.tools.compose import compose_tool_handlers
 from roomkit.tools.concurrency import ToolConcurrency
 from roomkit.tools.context import _current_loop_ctx, _ToolLoopContext
 from roomkit.tools.policy import ToolPolicy
+from roomkit.tools.repeat import ConsecutiveRounds, ToolRepeatPolicy
 from roomkit.tools.timeout import ToolTimeouts
 
 if TYPE_CHECKING:
@@ -221,6 +222,8 @@ class AIChannel(
         text_coalesce_chars: int = 256,
         *,
         tool_concurrency: Mapping[str, ToolConcurrency] | None = None,
+        tool_barriers: Mapping[str, Callable[[dict[str, Any]], bool]] | None = None,
+        tool_repeat_policy: ToolRepeatPolicy | ConsecutiveRounds | None = None,
         early_tools: Collection[str] | None = None,
         observations: ObservationPolicy | None = None,
         tool_invalidation: Mapping[str, Collection[str]] | None = None,
@@ -267,7 +270,16 @@ class AIChannel(
         self._observations = observations
         if observations and early_tools:
             early_tools = set(early_tools).difference(observations.invalidate_after)
-        self._tool_schedule = ToolSchedule(tool_concurrency, tool_invalidation, early_tools)
+        self._tool_schedule = ToolSchedule(
+            tool_concurrency, tool_invalidation, early_tools, tool_barriers
+        )
+        if tool_repeat_policy is None:
+            tool_repeat_policy = ToolRepeatPolicy.PER_CALL
+        self._tool_repeat_policy = (
+            tool_repeat_policy
+            if isinstance(tool_repeat_policy, ConsecutiveRounds)
+            else ToolRepeatPolicy(tool_repeat_policy)
+        )
         # Reasoning-stream coalescing window — see _ThinkingCoalescer. Per-token
         # thinking deltas are batched into one realtime publish per window so a
         # long reasoning trace costs 10-100x fewer ephemeral events + WS sends

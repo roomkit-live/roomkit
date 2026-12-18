@@ -78,6 +78,7 @@ class AISteeringMixin(_AIChannelContract):
             return 0
         for ctx in targets:
             ctx.steering_queue.put_nowait(directive)
+            ctx.steering_pending.set()
             if isinstance(directive, Cancel):
                 ctx.cancel_event.set()
                 ctx.generation.cut()
@@ -156,6 +157,7 @@ class AISteeringMixin(_AIChannelContract):
         Returns:
             (updated_context, should_cancel)
         """
+        before = (len(context.messages), context.system_prompt)
         should_cancel = False
         while not loop_ctx.steering_queue.empty():
             try:
@@ -176,4 +178,11 @@ class AISteeringMixin(_AIChannelContract):
                     update={"system_prompt": (context.system_prompt or "") + directive.append}
                 )
 
+        loop_ctx.steering_pending.clear()
+        if loop_ctx.round_guard is not None and before != (
+            len(context.messages),
+            context.system_prompt,
+        ):
+            loop_ctx.round_guard.reset()
+            loop_ctx.force_stop = False
         return context, should_cancel

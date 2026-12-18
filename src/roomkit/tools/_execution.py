@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import AsyncGenerator, Collection, Mapping
+from collections.abc import AsyncGenerator, Callable, Collection, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from contextvars import ContextVar
+from typing import Any
 
 from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency, tool_concurrency_policy
 
@@ -55,6 +56,7 @@ class ToolSchedule:
         concurrency: Mapping[str, ToolConcurrency] | None = None,
         invalidation: Mapping[str, Collection[str]] | None = None,
         early: Collection[str] | None = None,
+        barriers: Mapping[str, Callable[[dict[str, Any]], bool]] | None = None,
     ) -> None:
         self.concurrency = tool_concurrency_policy(concurrency)
         self.invalidation = invalidation_policy(invalidation)
@@ -63,6 +65,10 @@ class ToolSchedule:
         ):
             raise ValueError("early_tools must be a collection of non-empty tool names")
         self.early = frozenset(early or ())
+        self.barriers = dict(barriers or {})
+        for name, predicate in self.barriers.items():
+            if not isinstance(name, str) or not name or not callable(predicate):
+                raise ValueError("tool_barriers maps tool names to predicates")
         self._session_groups: set[str] = set()
 
     def for_delegation(self) -> ToolSchedule:
@@ -77,7 +83,7 @@ class ToolSchedule:
                 modes[name] = mode
         for writer, reads in session.invalidation.items():
             targets[writer] = targets.get(writer, frozenset()) | reads
-        merged = ToolSchedule(modes, targets, self.early)
+        merged = ToolSchedule(modes, targets, self.early, self.barriers)
         # The voice gate owns admission in session order. The outer round
         # still needs to know the group for scheduling and replay.
         merged._session_groups = {
@@ -87,9 +93,16 @@ class ToolSchedule:
         }
         return merged
 
+    def barrier_for(self, name: str, arguments: dict[str, Any]) -> bool:
+        predicate = self.barriers.get(name)
+        return self.concurrency.get(name) == "sequential" or (
+            predicate is not None and predicate(arguments)
+        )
+
     def can_start_early(self, name: str) -> bool:
         return (
             name in self.early
+            and name not in self.barriers
             and name not in self.invalidation
             and self.concurrency.get(name, "parallel") == "parallel"
         )

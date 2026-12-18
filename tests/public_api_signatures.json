@@ -56,7 +56,7 @@
     "provides_usage_metadata": ["property"]
   },
   "roomkit.AIChannel": {
-    "__init__": ["def", "channel_id", "provider=None", "system_prompt=None", "temperature=0.7", "max_tokens=None", "max_context_events=50", "tool_handler=None", "tools=None", "max_tool_rounds=50", "tool_loop_timeout_seconds=300.0", "tool_loop_warn_after=25", "max_empty_retries=1", "continuation=None", "thinking_coalesce_ms=80.0", "thinking_coalesce_chars=256", "retry_policy=None", "router=None", "skills=None", "skills_in_prompt=True", "script_executor=None", "sandbox=None", "external_tool_handler=None", "human_input_handler=None", "memory=None", "tool_policy=None", "thinking_budget=None", "enable_thinking=None", "reasoning_effort=None", "response_schema=None", "evict_threshold_tokens=5000", "enable_planning=False", "config_provider=None", "tool_search=None", "tool_search_pinned=None", "tool_search_threshold=20", "tool_search_threshold_pct=10.0", "tool_search_miss_hint=None", "turn_budget_tokens=None", "turn_budget_usd=None", "tool_search_threshold_tokens=8000", "tool_timeout_seconds=30.0", "tool_timeouts=None", "describe_empty_event=None", "max_author_images=4", "speak_policy=None", "speak_timeout=2.0", "thinker=None", "think_wait=1.5", "server_instructions=None", "text_coalesce_ms=80.0", "text_coalesce_chars=256", "*", "tool_concurrency=None", "early_tools=None", "observations=None", "tool_invalidation=None", "capability_prompt=None", "replay_stored_tool_images=False", "publish_thinking_text=False", "publish_tool_call_text=False", "publish_text_deltas=False", "serialize_room_turns=False", "steer_room_turns=False", "tool_call_intents=False", "tool_call_intents_required=False", "tool_call_intents_only=None"],
+    "__init__": ["def", "channel_id", "provider=None", "system_prompt=None", "temperature=0.7", "max_tokens=None", "max_context_events=50", "tool_handler=None", "tools=None", "max_tool_rounds=50", "tool_loop_timeout_seconds=300.0", "tool_loop_warn_after=25", "max_empty_retries=1", "continuation=None", "thinking_coalesce_ms=80.0", "thinking_coalesce_chars=256", "retry_policy=None", "router=None", "skills=None", "skills_in_prompt=True", "script_executor=None", "sandbox=None", "external_tool_handler=None", "human_input_handler=None", "memory=None", "tool_policy=None", "thinking_budget=None", "enable_thinking=None", "reasoning_effort=None", "response_schema=None", "evict_threshold_tokens=5000", "enable_planning=False", "config_provider=None", "tool_search=None", "tool_search_pinned=None", "tool_search_threshold=20", "tool_search_threshold_pct=10.0", "tool_search_miss_hint=None", "turn_budget_tokens=None", "turn_budget_usd=None", "tool_search_threshold_tokens=8000", "tool_timeout_seconds=30.0", "tool_timeouts=None", "describe_empty_event=None", "max_author_images=4", "speak_policy=None", "speak_timeout=2.0", "thinker=None", "think_wait=1.5", "server_instructions=None", "text_coalesce_ms=80.0", "text_coalesce_chars=256", "*", "tool_concurrency=None", "tool_barriers=None", "tool_repeat_policy=None", "early_tools=None", "observations=None", "tool_invalidation=None", "capability_prompt=None", "replay_stored_tool_images=False", "publish_thinking_text=False", "publish_tool_call_text=False", "publish_text_deltas=False", "serialize_room_turns=False", "steer_room_turns=False", "tool_call_intents=False", "tool_call_intents_required=False", "tool_call_intents_only=None"],
     "active_skill_names": ["def", "room_id"],
     "active_turns": ["property"],
     "capabilities": ["def"],
@@ -119,7 +119,7 @@
     "session_ended": ["async def", "session_id"]
   },
   "roomkit.AIResponseEvent": {
-    "__init__": ["def", "channel_id", "response_content", "room_id=None", "tool_calls_count=0", "usage=<factory>", "thinking=''", "round_count=0", "loop_end_reason=None", "latency_ms=0", "streaming=False", "timestamp=<factory>", "segments=<factory>", "usage_metadata=<factory>", "declared_tools=<factory>", "usage_complete=True"]
+    "__init__": ["def", "channel_id", "response_content", "room_id=None", "tool_calls_count=0", "usage=<factory>", "thinking=''", "round_count=0", "loop_end_reason=None", "latency_ms=0", "streaming=False", "timestamp=<factory>", "segments=<factory>", "usage_metadata=<factory>", "declared_tools=<factory>", "usage_complete=True", "generation_ms=None"]
   },
   "roomkit.AIRouter": {
     "close": ["async def"],
@@ -5829,6 +5829,9 @@
   "roomkit.testing.check_turn_registry": {
     "__call__": ["async def", "registry"]
   },
+  "roomkit.tools.ConsecutiveRounds": {
+    "__init__": ["def", "is_wait"]
+  },
   "roomkit.tools.ExclusiveToolGroup": {
     "__init__": ["def"]
   },
@@ -5885,6 +5888,10 @@
   "roomkit.tools.ToolDecision": {
     "__init__": ["def", "approved", "modified_input=None", "result=None", "reason=''", "detail=None"]
   },
+  "roomkit.tools.ToolRepeatPolicy": {
+    "CONSECUTIVE_ROUNDS": ["member", "'consecutive_rounds'"],
+    "PER_CALL": ["member", "'per_call'"]
+  },
   "roomkit.tools.compose_tool_handlers": {
     "__call__": ["def", "*handlers"]
   },
@@ -5929,6 +5936,9 @@
   },
   "roomkit.tools.turn_report_claim": {
     "__call__": ["def", "call_id", "channel_id"]
+  },
+  "roomkit.tools.wait_for_steering": {
+    "__call__": ["async def"]
   },
   "roomkit.video.AudioVideoBackend": {
     "accept": ["async def", "session", "connection"],

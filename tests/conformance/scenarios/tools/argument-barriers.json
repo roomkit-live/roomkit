@@ -1,0 +1,157 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/argument-barriers",
+  "title": "Only a barrier and subsequent reads observe a preceding write",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-571"
+  ],
+  "notes": "Three calls share a tool name. The second requests a barrier. Only the concurrent first read is stale.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "write",
+            "description": "Run write.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "write done"
+          },
+          {
+            "name": "inspect",
+            "description": "Run inspect.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "inspect done"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "name": "write",
+                  "id": "t1",
+                  "arguments": {}
+                },
+                {
+                  "name": "inspect",
+                  "id": "t2",
+                  "arguments": {
+                    "barrier": false
+                  }
+                },
+                {
+                  "name": "inspect",
+                  "id": "t3",
+                  "arguments": {
+                    "barrier": true
+                  }
+                },
+                {
+                  "name": "inspect",
+                  "id": "t4",
+                  "arguments": {
+                    "barrier": false
+                  }
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "tool_repeat_policy": "consecutive_rounds",
+        "tool_barriers": [
+          "inspect"
+        ],
+        "tool_invalidation": {
+          "write": [
+            "inspect"
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "t1",
+              "content": "write done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t2",
+              "content": "[stale_tool_result] State changed. Read again before relying on this observation.",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t3",
+              "content": "inspect done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t4",
+              "content": "inspect done",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

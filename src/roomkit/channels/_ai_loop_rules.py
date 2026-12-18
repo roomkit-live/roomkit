@@ -35,6 +35,7 @@ from roomkit.providers.ai.tool_calls import (
 )
 from roomkit.realtime.base import EphemeralEventType
 from roomkit.tools._outcome import OutcomeKind, ToolOutcome
+from roomkit.tools.repeat import STOP_NUDGE
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -431,7 +432,8 @@ class AIToolLoopRulesMixin(_AIChannelContract):
         """
         if loop_ctx.force_stop and not state.force_stop_nudged:
             logger.warning("%s anti-loop force-stop at round %d", state.log_label, round_idx)
-            context.messages.append(AIMessage(role="user", content=_FORCE_STOP_NUDGE))
+            nudge = STOP_NUDGE if loop_ctx.round_guard is not None else _FORCE_STOP_NUDGE
+            context.messages.append(AIMessage(role="user", content=nudge))
             state.force_stop_nudged = True
 
         # An empty resolved toolset is a real one (``None`` means the loop was

@@ -42,6 +42,9 @@ class AnnouncedCall:
     """Its report, once the model read its outcome: one cut before its
     observers heard it owes them that outcome."""
     reported: bool = False
+    barrier: bool = False
+    json_result: bool = False
+    elapsed: float = 0.0
     early_task: asyncio.Task[AIToolResultPart] | None = None
     # A retained callback may run under another turn's reporting context.
     _owner: object | None = field(default=None, repr=False)

@@ -67,12 +67,14 @@ from roomkit.providers.ai.tool_calls import is_malformed_call
 from roomkit.providers.utils import _aclose_stream
 from roomkit.tasks import CancelTaskTool, TaskStatusTool, post_task_progress
 from roomkit.tools import (
+    ToolRepeatPolicy,
     current_response_metadata,
     current_tool_actor_id,
     current_tool_allowed_names,
     current_tool_call,
     current_tool_report,
     current_tool_requester,
+    wait_for_steering,
 )
 from roomkit.tools.compose import compose_tool_handlers
 from roomkit.tools.concurrency import ExclusiveToolGroup
@@ -695,6 +697,8 @@ def _tool_handler(tools: list[Mapping[str, Any]], gates: Gates, kit: RoomKit | N
             return [claimed]
         if (gate := tool.get("gate")) is not None:
             await gates.hold(gate)
+        if tool.get("wait_for_steering"):
+            await wait_for_steering()
         if "report_claim_probe" in tool:
             return claims.answer(tool["report_claim_probe"])
         if "host_calls" in tool:
@@ -962,6 +966,12 @@ def scripted_agent(
             return ModelObservation(**item) if item else None
 
         kwargs["observations"] = ObservationPolicy(observe, frozenset(config["invalidate_after"]))
+    if "tool_barriers" in spec:
+        kwargs["tool_barriers"] = {
+            name: lambda args: args.get("barrier") is True for name in spec["tool_barriers"]
+        }
+    if "tool_repeat_policy" in spec:
+        kwargs["tool_repeat_policy"] = ToolRepeatPolicy(spec["tool_repeat_policy"])
     if "early_tools" in spec:
         kwargs["early_tools"] = spec["early_tools"]
     if "tool_timeouts_ms" in spec:

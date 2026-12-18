@@ -2778,7 +2778,7 @@ result says `isError` raises it.
 
 #### A tool that changes state (`changes_state`)
 
-Within a turn, a call repeated with identical arguments runs twice: the third
+By default, a regular call with identical arguments runs twice per turn. The third
 is refused, and a model that keeps sending it is stopped (RFC §6.4). A tool
 whose call changes what later calls read (a file edited, a row written)
 declares it with `changes_state=True` on its definition, an `AITool` or a
@@ -2818,6 +2818,38 @@ A `"sequential"` call waits for every earlier call in its round and finishes
 before any later call starts. Unlisted tools and `"parallel"` tools obey
 those barriers too. Results stay in call order. Waiting takes none of the
 handler's timeout. `changes_state` controls the repeat guard separately.
+
+### Conditional barriers, repeat detection and steering
+
+```python
+from roomkit import AIChannel
+from roomkit.tools import ConsecutiveRounds
+
+channel = AIChannel(
+    "jobs", provider=provider, tool_handler=handler,
+    tool_barriers={"job": lambda args: args.get("action") != "inspect"},
+    tool_repeat_policy=ConsecutiveRounds(
+        is_wait=lambda name, args, seconds: name == "wait_for_job" and seconds >= 1,
+    ),
+)
+```
+
+A true predicate runs the call alone in its round. Static constraints
+still apply. Tools with predicates never start early. The gate refuses
+rewrites that would introduce a new barrier.
+
+`ToolRepeatPolicy.PER_CALL` uses the per-call guard. In `ToolRepeatPolicy.CONSECUTIVE_ROUNDS` mode
+the model gets a warning on the third identical round with a text result
+and a final answer request after eight. New results, different calls,
+steering, a round hook's added message or a successful wait break the run.
+An identical `changes_state` call is still refused on the third attempt in
+consecutive rounds.
+
+Inside an ordinary local handler, race `roomkit.tools.wait_for_steering()`
+against the external event and a deadline. Cancel and await outstanding
+tasks on exit. The loop consumes the directive. The response hook reports
+`generation_ms` summed across generations including retries and streaming.
+`latency_ms` covers the entire turn. Early reads may overlap generation.
 
 ### Read-only tools during streaming
 

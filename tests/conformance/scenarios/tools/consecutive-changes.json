@@ -1,0 +1,174 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/consecutive-changes",
+  "title": "A repeated change is refused until an intervening read",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-570"
+  ],
+  "notes": "The third change fails before execution. A read in its own round clears the count.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "write",
+            "description": "Run write.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "write done",
+            "changes_state": true
+          },
+          {
+            "name": "read",
+            "description": "Run read.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "read done"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "name": "write",
+                  "id": "t0",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "write",
+                  "id": "t1",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "write",
+                  "id": "t2",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t3",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "write",
+                  "id": "t4",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Done."
+            }
+          ]
+        },
+        "tool_repeat_policy": "consecutive_rounds"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {},
+        {},
+        {},
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "t0",
+              "content": "write done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t1",
+              "content": "write done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t2",
+              "content": "Repeated change 'write' skipped. Verify the previous result before taking another action.",
+              "is_error": true
+            },
+            {
+              "tool_call_id": "t3",
+              "content": "read done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t4",
+              "content": "write done",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

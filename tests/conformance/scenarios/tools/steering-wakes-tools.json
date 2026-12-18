@@ -1,0 +1,167 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/steering-wakes-tools",
+  "title": "A single directive wakes both tools and reaches the next generation once",
+  "rules": [
+    "§21.3",
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-21.3-019",
+    "RK-6.4-572"
+  ],
+  "notes": "Both calls enter before steering. The response hook reports a measured generation time within total turn latency.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "watch",
+            "description": "Run watch.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "watch done",
+            "wait_for_steering": true,
+            "gate": "watching"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "name": "watch",
+                  "id": "t1",
+                  "arguments": {}
+                },
+                {
+                  "name": "watch",
+                  "id": "t2",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Changed."
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "report",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "defer_delivery": true,
+      "as": "pending"
+    },
+    {
+      "wait_for": "watching",
+      "times": 2
+    },
+    {
+      "open": "watching"
+    },
+    {
+      "call": "steer",
+      "room_id": "room-1",
+      "channel_id": "agent",
+      "directive": {
+        "type": "inject_message",
+        "content": "Change course."
+      },
+      "expect": {
+        "result": 1
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {},
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "t1",
+              "content": "watch done",
+              "is_error": false
+            },
+            {
+              "tool_call_id": "t2",
+              "content": "watch done",
+              "is_error": false
+            }
+          ],
+          "messages": [
+            {
+              "role": "user",
+              "text": "go"
+            },
+            {
+              "role": "assistant"
+            },
+            {
+              "role": "tool"
+            },
+            {
+              "role": "user",
+              "text": "Change course."
+            }
+          ]
+        }
+      ]
+    },
+    "hooks": {
+      "report": [
+        {
+          "response": {
+            "generation_within_turn": true,
+            "loop_end_reason": "completed",
+            "tool_calls_count": 2
+          }
+        }
+      ]
+    }
+  }
+}

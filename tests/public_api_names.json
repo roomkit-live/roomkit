@@ -1275,6 +1275,7 @@
     "check_turn_registry"
   ],
   "roomkit.tools": [
+    "ConsecutiveRounds",
     "ExclusiveToolGroup",
     "ExternalToolHandler",
     "FENCED_TAGS",
@@ -1291,6 +1292,7 @@
     "ToolConcurrency",
     "ToolDecision",
     "ToolPolicy",
+    "ToolRepeatPolicy",
     "ToolSource",
     "TurnFootprint",
     "compose_tool_handlers",
@@ -1308,7 +1310,8 @@
     "fence",
     "named_blocks",
     "tool_turn_context",
-    "turn_report_claim"
+    "turn_report_claim",
+    "wait_for_steering"
   ],
   "roomkit.turns": [
     "AgentPresence",

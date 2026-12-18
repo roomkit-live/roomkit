@@ -79,7 +79,13 @@ from roomkit.tools._outcome import (
 )
 from roomkit.tools._turn_calls import AnnouncedCall, reporting
 from roomkit.tools.concurrency import tool_batches
-from roomkit.tools.context import ToolCallContext, _current_loop_ctx, _current_tool_call
+from roomkit.tools.context import (
+    ToolCallContext,
+    _current_loop_ctx,
+    _current_tool_call,
+    _steering_signal,
+)
+from roomkit.tools.repeat import repeat_key as _repeat_key
 from roomkit.tools.result import (
     CHANNEL_CLOSED,
     TURN_ENDED,
@@ -160,16 +166,6 @@ def _log_answer(name: str, result: Any, started: float) -> None:
 
 def _tool_name(tool: AITool) -> str:
     return tool.name
-
-
-def _repeat_key(name: str, arguments: dict[str, Any]) -> tuple[str, str] | None:
-    """What the anti-loop guard counts a call by: its tool and its arguments,
-    whatever the order of their keys; ``None`` for arguments that read as no
-    JSON, which it does not count (RFC §6.4)."""
-    try:
-        return (name, json.dumps(arguments or {}, sort_keys=True, default=str))
-    except (TypeError, ValueError):
-        return None
 
 
 def _partial_call_error(tc: Any) -> dict[str, Any]:
@@ -468,12 +464,20 @@ class AIToolsMixin(_AIChannelContract):
         if not entries or entries[0].early_task is None:
             loop_ctx.tool_rounds += 1
         scope = self._call_scope(telemetry, declared_tools, parent_span_id)
-        policy = (loop_ctx.tool_schedule or self._tool_schedule).concurrency
-        if not policy:
-            return await self._serve_batch(entries, scope)
+        schedule = loop_ctx.tool_schedule or self._tool_schedule
+        if schedule.concurrency or schedule.barriers:
+            # Decide once before a gate can repair or mutate any arguments.
+            for entry in entries:
+                entry.barrier = schedule.barrier_for(entry.call.name, entry.call.arguments)
+        token = _steering_signal.set(loop_ctx.steering_pending)
         parts: list[AIToolResultPart] = []
-        for batch in tool_batches(entries, policy):
-            parts.extend(await self._serve_batch(batch, scope))
+        try:
+            for batch in tool_batches(entries):
+                parts.extend(await self._serve_batch(batch, scope))
+        finally:
+            _steering_signal.reset(token)
+        if loop_ctx.round_guard is not None:
+            loop_ctx.force_stop = loop_ctx.round_guard.observe(entries, parts)
         return parts
 
     async def _serve_batch(
@@ -517,7 +521,11 @@ class AIToolsMixin(_AIChannelContract):
                     # A close cuts a queued call. Its handler timeout starts later.
                     schedule = loop_ctx.tool_schedule or self._tool_schedule
                     async with schedule.admission(tc.name):
+                        # A host classifying a wait measures the admitted call alone.
+                        admitted = time.monotonic() if loop_ctx.round_guard else None
                         part = await self._serve_entry(tc, entry, scope)
+                        if admitted is not None:
+                            entry.elapsed = time.monotonic() - admitted
                 except asyncio.CancelledError:
                     if not loop_ctx.absorb_close_cut():
                         raise
@@ -635,9 +643,17 @@ class AIToolsMixin(_AIChannelContract):
                 stopped = replace(stopped, invalid_arguments=True)
         if stopped is None:
             ran = await self._before_tool_use(tc, call_arguments, params, scope.room_id)
-            if not isinstance(ran, GateRefusal):
-                return call_arguments, ran
-            stopped = ran
+            if isinstance(ran, GateRefusal):
+                stopped = ran
+            else:
+                loop = self._get_loop_ctx()
+                schedule = loop.tool_schedule or self._tool_schedule
+                entry = loop.calls.entry_for(tc.id)
+                if entry is None or entry.barrier or not schedule.barrier_for(tc.name, ran):
+                    return call_arguments, ran
+                stopped = _refused_with(
+                    {"error": "Changed arguments require a separate tool round."}, arguments=ran
+                )
         return await self._reject_call(tc, scope, stopped)
 
     def _declared_schema_gate(
@@ -906,7 +922,7 @@ class AIToolsMixin(_AIChannelContract):
         # the hash stays stable: annotating before hashing would make every
         # repeat look new, and so would an evicted copy, whose placeholder id
         # is unique per call.
-        if isinstance(outcome.result, str):
+        if isinstance(outcome.result, str) and self._get_loop_ctx().round_guard is None:
             hashed = outcome.answer if isinstance(outcome.answer, str) else outcome.result
             noted = self._repeated_result_note(tc.name, outcome.result, outcome=hashed)
             outcome = replace(outcome, result=noted)
@@ -1046,6 +1062,8 @@ class AIToolsMixin(_AIChannelContract):
         if outcome.kind is not OutcomeKind.SERVED:
             return
         loop_ctx = self._get_loop_ctx()
+        if loop_ctx.round_guard is not None:
+            return
         known = loop_ctx.all_context_tools
         tools = known if known is not None else declared_tools or []
         if not any(tool.name == name and tool.changes_state for tool in tools):
@@ -1062,6 +1080,8 @@ class AIToolsMixin(_AIChannelContract):
         if key is None:
             return None
         loop_ctx = self._get_loop_ctx()
+        if loop_ctx.round_guard is not None:
+            return loop_ctx.round_guard.repeated_change(key)
         counts = loop_ctx.repeated_calls
         counts[key] = count = counts.get(key, 0) + 1
         # A pure tool reads what cannot change within the turn (Tool Search's
@@ -1130,6 +1150,18 @@ class AIToolsMixin(_AIChannelContract):
         served = self._served_tool_names(room_id)
         return declared_once(tools, _tool_name, served, self._collisions)
 
+    def _handler_result(self, answer: Any) -> ToolResult:
+        """Remember JSON before it becomes text so a warning cannot corrupt it."""
+        body = as_tool_result(answer)
+        if isinstance(body, str) and not isinstance(answer, str):
+            loop = self._get_loop_ctx()
+            call = _current_tool_call.get()
+            if loop.round_guard is not None and call is not None:
+                entry = loop.calls.entry_for(call.tool_call_id)
+                if entry is not None:
+                    entry.json_result = True
+        return body
+
     async def _channel_tool_handler(self, name: str, arguments: dict[str, Any]) -> ToolResult:
         """Unified tool dispatcher: channel-managed -> sandbox -> person -> user tools.
 
@@ -1159,7 +1191,7 @@ class AIToolsMixin(_AIChannelContract):
             # Support both sync and async handlers
             if asyncio.iscoroutine(result):
                 result = await result
-            return as_tool_result(result)
+            return self._handler_result(result)
         # The sandbox's own tools, by exact name, before user/MCP tools
         if self._sandbox is not None and name in self._sandbox_tool_names():
             return await handle_sandbox_command(name, arguments or {}, self._sandbox)
@@ -1175,13 +1207,13 @@ class AIToolsMixin(_AIChannelContract):
             )
         # The person's tools, before the host's handler (RFC §9.3).
         if self._human_input.serves(name):
-            return as_tool_result(await self._human_input.serve(name, arguments))
+            return self._handler_result(await self._human_input.serve(name, arguments))
         # A tool the turn declared from a tool source: its source serves it,
         # whatever handler the host gave (RFC §21.2).
         handler = self._get_loop_ctx().source_routes.get(name)
         if handler is not None:
             answer = await handler(name, arguments)
-            return as_tool_result(declined_answer(answer, name))
+            return self._handler_result(declined_answer(answer, name))
         handler = self._get_loop_ctx().tool_handler
         if handler is None:
             handler = self._user_tool_handler
@@ -1191,7 +1223,7 @@ class AIToolsMixin(_AIChannelContract):
         # the channel's own tools answer what they ran, a failing command's
         # error included.
         answer = await handler(name, arguments)
-        return as_tool_result(declined_answer(answer, name))
+        return self._handler_result(declined_answer(answer, name))
 
     async def _handle_activate_skill(self, arguments: dict[str, Any]) -> str:
         """Load and return full skill instructions, tracking activation for gating."""

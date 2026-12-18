@@ -166,6 +166,9 @@ def response_record(payload: AIResponseEvent) -> dict[str, Any]:
         "segments": list(payload.segments),
         "tool_calls_count": payload.tool_calls_count,
         "round_count": payload.round_count,
+        "generation_within_turn": (
+            payload.generation_ms is not None and 0 <= payload.generation_ms <= payload.latency_ms
+        ),
         "loop_end_reason": payload.loop_end_reason,
         "usage": dict(payload.usage),
         "usage_complete": payload.usage_complete,
