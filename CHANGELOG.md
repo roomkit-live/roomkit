@@ -7,31 +7,43 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.125.0] — 2026-12-18
+
 ### Added
 
-- Live subtitles accept an optional `room_id` and resume with fresh lines after reset. Replacing an overlay refreshes its pixels.
+- **The tool calls of one round can wait for each other, with `tool_concurrency`** (`AIChannel`, `Agent` and `RealtimeVoiceChannel`): a round's local calls all ran at once, so a model asking for a click and for text to type in the same round raced them on one screen. Map a tool's name to `"sequential"` and its call waits for every earlier call of the round and finishes before a later one starts. Map several tools to one `ExclusiveToolGroup` (`roomkit.tools`) and they take turns on the resource they share, across the channels and rooms of one event loop. A tool you do not name still runs in parallel, results stay in call order, and waiting takes none of the handler's timeout. In a live voice session the order is the one the session received the calls in, and an agent serving a delegation follows the session's rules as well as its own.
+- **`tool_barriers` decides from a call's arguments whether it runs alone in its round** (`AIChannel` and `Agent`): `{"job": lambda args: args.get("action") != "inspect"}` lets inspections run together and holds everything else. A `BEFORE_TOOL_USE` hook that rewrites a call into one that needs a barrier has it refused, and the model sends it again in a round of its own.
+- **Reads can start while the model is still writing its round, with `early_tools`** (`AIChannel` and `Agent`): a lookup waited for the last token of the generation that asked for it. With a provider that streams structured events, a tool you list now starts as soon as its arguments are complete, provided every call before it in the round started early too. List only reads that are safe to run for a turn that then fails or is cancelled. A tool that declares `changes_state`, one under another `tool_concurrency`, `tool_barriers` or `tool_invalidation` rule, and any turn with a token or cost budget still wait for the end of the generation. The default is empty.
+- **A successful write can mark earlier reads as outdated, with `tool_invalidation`** (`AIChannel`, `Agent` and `RealtimeVoiceChannel`): after a click, the model went on reasoning from the window it had read before it. With `{"click": {"read_window"}}`, the next request of the turn carries a `[stale_tool_result]` notice in place of those results, a read that ran in parallel with the click included. A write that failed or was refused changes nothing, and hooks and stored events keep the real results. In a live voice session only a read still running can be replaced: a result already sent to the provider stays.
+- **`tool_repeat_policy` chooses what the repeat guard compares** (`AIChannel` and `Agent`): the guard refuses the third identical call of a turn, which also stops an agent that polls a job until it changes. `ToolRepeatPolicy.CONSECUTIVE_ROUNDS` compares whole rounds, results included: the model is warned at the third identical round and asked for its final answer after the eighth, and a new result, a different call or a steering message starts the count again. `ConsecutiveRounds(is_wait=...)` also lets you name the calls that are successful waits. An identical `changes_state` call is still refused at its third attempt in consecutive rounds. The default, `PER_CALL`, is the guard as it was.
+- **`roomkit.tools.wait_for_steering()` wakes a tool that is waiting when a steering message arrives**: race it against the event the tool waits for and a deadline, and the turn reads the message at once instead of after the timeout. It consumes nothing: the loop still applies the message.
+- **A model can see a fresh view at each generation, with `observations=ObservationPolicy(observe)`** (`AIChannel` and `Agent`): an agent driving a screen or a camera had to put each capture in a tool result, where it stayed in the history. `observe(request)` now returns one `ModelObservation` (a description, an image or both, with a sequence number) before each generation, and only that request carries it: neither the history nor compaction keeps it. After a served call to a tool named in `invalidate_after`, only a newer sequence is shown. A source that returns `None` or takes longer than `timeout_seconds` (2.0) leaves the request without a view.
+- `roomkit.voice.SpeechGate` holds an agent's actions while the person speaks and discards those planned before a correction, and `roomkit.video.FrameSelection` says which events (`FrameTrigger`: speech, action, request, change) are worth a vision call. Both are plain helpers the host calls; nothing starts on its own.
+- `AIResponseEvent.generation_ms` gives the time spent reading the model's generations, retries included. `latency_ms` still covers the whole turn, tool execution included.
+- **Gradium voices a dialogue of two or three speakers**: `GradiumTTSProvider.synthesize_dialogue()` returns one WAV, `synthesize_dialogue_stream()` streams the mix of a complete script, `synthesize_dialogue_stream_input()` streams it as the lines arrive, and `dialogue_events(separate_output_streams=True)` yields one track per speaker with timed words. `GradiumTTSConfig.turn_gap` bounds the pause between speakers. Any `TTSProvider` can declare `supports_dialogue_streaming` and implement the two streaming methods; `check_dialogue` and `dialogue_transcript` are exported from `roomkit.voice` for it. The `gradium` extra now installs `websockets>=14.2`. See `examples/radio_orbite.py`.
+- **`PlaybackDenoiserProvider` removes from the microphone the music the same machine is playing**: echo cancellation knows only the audio RoomKit sends, so a song in another application reached the recognizer. The host supplies the stereo playback frame paired with each 20 ms, 16 kHz mono capture frame, or `None` when it has none. The signal is delayed by 60 ms, also while the reference is missing. It needs NumPy (`roomkit[local-audio]`).
+- `DenoisedVADProvider(vad, denoiser, delay_ms=...)` runs a denoiser for speech detection alone: the recognizer receives the original samples of the detected speech.
+- **`YOLODetectorFilter` fires `ON_VIDEO_DETECTION` when a category of object appears**, with the strongest box, once until the category has been absent from an analyzed frame. It only filled the filter context before: a hook on that trigger now also receives events of `kind="object"`. A filter of your own does the same with `FilterContext.report_objects()`.
+- `SubtitleManager` and `subtitle_overlay()` accept `room_id`, to show the transcriptions of one room only.
+- Mistral 5 Flash and Mistral 5 Nano (`mistral-5-flash`, `mistral-5-nano` and their `5-0` ids), in public preview since December 17, are in the Mistral catalog with their 1,048,576-token window and rates ($0.21 input and $0.60 output per million for Flash, half that for Nano).
 
-- Local playback suppression can use time-paired stereo output to reduce music picked up by a microphone. A detection-only denoiser can preserve the original speech samples for recognition.
-- Gradium can voice two or three speakers in a WAV or a streaming mix. The Radio Orbite example also exports speaker tracks and timed words. TTS providers can opt into streaming dialogue from scripts or incremental lines.
+### Changed
 
-- `RealtimeVoiceChannel` accepts `tool_concurrency` and `tool_invalidation`. Local calls use session admission order and share exclusive groups with AI turns. A served writer can invalidate a pending read before delivery. Agent delegations preserve `changes_state` and inherit the session's scheduling defaults and invalidation rules.
-- `AIChannel` and `Agent` now support `tool_invalidation`. Map a local writer to the observations made obsolete by its successful execution. Subsequent requests in the same turn see a stale notice, while hooks and stored events keep the real results.
-
-- `AIChannel` and `Agent` accept `early_tools` for explicitly safe reads. During structured streaming, eligible calls at the start of a round can run as soon as their arguments are complete. The option defaults to empty. Tool definitions from binding metadata and dictionary schemas now preserve `changes_state`.
-
-- `AIChannel` and `Agent` accept `tool_concurrency` by tool name. Calls run in parallel by default. Use `"sequential"` for a barrier within a round or share an `ExclusiveToolGroup` across tools and rooms that use one resource.
-- Video filters can call `FilterContext.report_objects` to emit one `on_video_detection` event per newly visible category. The YOLO filter reports the strongest box for each appearance, including after an absence.
+- **BREAKING — `PyAVMediaRecorder` accepts only MP4, MOV, MKV, AVI, WebM, WAV, M4A, Ogg, FLAC and MP3**: any other `MediaRecordingConfig.format` raises `ValueError` when the recording starts. A playlist format such as `m3u8` wrote its segments beside the file it reported, and a recording cipher encrypted the playlist only. Migration: write `format="mp4"` where you wrote `"m4v"`, and `"mkv"` where you wrote `"ts"` or `"flv"`.
+- `MediaRecordingResult.tracks` lists the tracks that were written to the file, where a track that had sent nothing was listed too.
 
 ### Fixed
 
-- Video watermarks draw the requested RGB colors. Watermarks and censoring preserve frame metadata.
-
-- `RealtimeVoiceChannel` no longer warns that application and human-input tools are unavailable when an active reasoning backend can call them. The voice model still receives no tool declarations if it cannot call tools directly.
-- Conference WAV recordings now use 16-bit PCM for each participant. MP4 recordings keep AAC.
-- `PyAVMediaRecorder` preserves recorded tracks when a participant leaves or a camera never starts. It records screen shares and all four raw pixel formats, protects files on shutdown and accepts only single-file containers.
-- `PyAVVideoRecorder` records YUV420P and NV12, gives each recording a distinct filename and falls back to libx264 when automatic NVENC startup fails.
-- PyAV decodes individual H.264 NAL units, encodes all four raw pixel formats and starts a fresh stream after reset or flush.
-- `PyAVVideoResizer` now scales YUV420P and NV12 frames while preserving their chroma layout.
+- A tool declared as a dictionary or carried by a binding's metadata keeps its `changes_state`, which was dropped: the repeat guard then refused a third identical read after a write.
+- `RealtimeVoiceChannel` no longer warns that application and human-input tools are unavailable when an active reasoning backend can call them.
+- Conference recordings in WAV contain 16-bit PCM, where each participant's file held AAC audio that Python's `wave` module, among others, refuses to open.
+- `PyAVMediaRecorder` waits for a camera's size before it writes its file: a participant who left during that wait lost their sound, and a camera that never started left the recording empty. Both are now written when the recording stops. It also records screen shares, and frames in all four raw pixel formats with their own colours. Closing the recorder now encrypts the files still open, and so does a stop whose container trailer fails.
+- `PyAVVideoRecorder` records YUV420P and NV12 frames, which it skipped, and falls back to libx264 when the NVENC encoder chosen by `codec="auto"` does not start. A file's name now ends with the recording's id: two recordings started in the same second could write the same file.
+- The PyAV decoder reads a single H.264 NAL unit sent without its start code, as `AudioVideoChannel` sends it. The PyAV encoder accepts all four raw pixel formats and starts an independent stream after a reset or a flush.
+- `PyAVVideoResizer` scales YUV420P and NV12 frames, which it returned at their original size.
+- `WatermarkFilter` draws the RGB colours you ask for, where red and blue were exchanged: undo the swap if you had compensated for it. `WatermarkFilter`, `CensorVideoFilter` and `OverlayFilter` keep the frame's metadata.
+- **The Mistral catalog describes `mistral-large-latest` as the model it now names, Mistral Large 4**: a 1,048,576-token window and $0.70 input, $2.10 output per million, where it gave Large 3's 262,144 tokens, $0.50 and $1.50. It is `MistralConfig`'s default model: Tool Search hid its tools earlier than the window calls for, and a turn's cost budget counted too little. Large 3 and Medium 3.5, which Mistral retires on April 30, 2027, are marked deprecated.
+- Replacing an overlay under the same id shows its new content, and live subtitles start again after a reset of their filter.
 
 ## [0.124.0] — 2026-12-16
 
@@ -21070,7 +21082,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.124.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.125.0...HEAD
+[0.125.0]: https://github.com/roomkit-live/roomkit/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/roomkit-live/roomkit/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/roomkit-live/roomkit/compare/v0.122.0...v0.123.0
 [0.122.0]: https://github.com/roomkit-live/roomkit/compare/v0.121.0...v0.122.0
