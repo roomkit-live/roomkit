@@ -322,7 +322,51 @@ async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict
     return {"avatar_audio": base64.b64encode(fed).decode("ascii"), "sent": sent}
 
 
+async def _record_session(
+    kit: RoomKit, harness: Harness, spec: Mapping[str, Any]
+) -> dict[str, Any]:
+    """Observe an actual call up to hangup, before kit.close can stop a leaked recorder."""
+    from roomkit import RealtimeAudioVideoChannel
+    from roomkit.video import VideoRecordingConfig
+    from roomkit.video.pipeline import VideoPipelineConfig
+    from roomkit.voice.realtime.mock import MockRealtimeAudioVideoProvider, MockRealtimeTransport
+    from tests.conformance._video_pipeline import _Recorder
+
+    room, channel_id, who = spec["room_id"], spec["channel_id"], spec["participant_id"]
+    recorder = _Recorder([who] if spec["refuse"] else [])
+    config = VideoPipelineConfig(recorder=recorder, recording_config=VideoRecordingConfig())
+    frame = VideoFrame(data=b"live")
+    if spec["realtime"]:
+        provider = MockRealtimeAudioVideoProvider()
+        realtime = RealtimeAudioVideoChannel(
+            channel_id, provider=provider, transport=MockRealtimeTransport(), video_pipeline=config
+        )
+        kit.register_channel(realtime)
+        await kit.attach_channel(room, channel_id)
+        call = await realtime.start_session(room, who, "test")
+        await provider.simulate_video(call, frame)
+        await realtime.end_session(call)
+    else:
+        transport = _CombinedTransport({"video": [who]}, _Settling())
+        channel = AudioVideoChannel(channel_id, backend=transport, video_pipeline=config)
+        kit.register_channel(channel)
+        await kit.attach_channel(room, channel_id)
+        session = await kit.join(room, channel_id, participant_id=who)
+        transport.video._deliver(session.id, frame)
+        await kit.leave(session)
+    return {
+        "recordings": [
+            {
+                "frames": [base64.b64encode(f.data).decode() for f in entry.frames],
+                "state": entry.handle.state,
+            }
+            for entry in recorder.recordings.values()
+        ]
+    }
+
+
 AV_CALLS = {
+    "av.record_session": _record_session,
     "av.incoming_video": _incoming_video,
     "av.open": _open,
     "av.video_live": _video_live,
@@ -331,6 +375,7 @@ AV_CALLS = {
     "av.read": _read,
 }
 AV_ARGUMENTS = {
+    "av.record_session": {"room_id", "channel_id", "participant_id", "realtime", "refuse"},
     "av.incoming_video": {
         "room_id",
         "channel_id",

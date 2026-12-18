@@ -858,3 +858,47 @@ async def test_late_avatar_frame_cannot_escape_the_bound_track(replace_track: bo
         assert not backend.video.sent
     finally:
         await kit.close()
+
+
+async def test_call_video_recording_needs_a_track_and_stops_once_on_close() -> None:
+    from roomkit.video import (
+        MockVideoRecorder,
+        VideoRecordingConfig,
+        VideoRecordingHandle,
+        VideoRecordingResult,
+    )
+    from roomkit.video.pipeline import VideoPipelineConfig
+
+    stopped: list[str] = []
+
+    class Recorder(MockVideoRecorder):
+        def stop(self, handle: VideoRecordingHandle) -> VideoRecordingResult:
+            stopped.append(handle.session_id)
+            return super().stop(handle)
+
+    recorder = Recorder()
+    backend = _CallsWithVideo(without_video=frozenset({"bob"}))
+    channel = AudioVideoChannel(
+        "av",
+        backend=backend,
+        video_pipeline=VideoPipelineConfig(
+            recorder=recorder, recording_config=VideoRecordingConfig()
+        ),
+    )
+    kit = RoomKit()
+    kit.register_channel(channel)
+    room = await kit.create_room()
+    await kit.attach_channel(room.id, "av")
+    call = await kit.join(room.id, "av", participant_id="alice")
+    await kit.join(room.id, "av", participant_id="bob")
+    binding = ChannelBinding(
+        room_id=room.id, channel_id="av", channel_type=ChannelType.AUDIO_VIDEO
+    )
+    with pytest.raises(RuntimeError, match="video recording"):
+        channel.bind_session(call, room.id, binding)
+    assert not stopped
+    backend.video._deliver(call.id, _make_video_frame())
+    await kit.close()
+    [entry] = recorder.recordings.values()
+    assert len(entry.frames) == 1
+    assert stopped == [call.id]

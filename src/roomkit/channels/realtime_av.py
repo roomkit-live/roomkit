@@ -7,6 +7,7 @@ import logging
 from typing import TYPE_CHECKING, Any
 
 from roomkit import _clock
+from roomkit.channels._call_video_recordings import CallVideoRecordings
 from roomkit.channels._realtime_endings import cut_tasks
 from roomkit.channels._video_hooks import VideoHooksMixin
 from roomkit.channels._video_resources import _VideoResources
@@ -88,6 +89,7 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
         # Video pipeline (decoder, resizer, transforms, filters, vision), owned
         # as the other video channels own theirs: each vision closed once.
         self._video_resources = _VideoResources(video_pipeline, vision)
+        self._recordings = CallVideoRecordings(video_pipeline)
         self._video_pipeline = self._video_resources.pipeline
 
         # Wire video callback from audio+video provider
@@ -109,7 +111,10 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
             # A session whose teardown began takes no more video: its state is
             # reset before the provider disconnects, and a frame arriving
             # meanwhile would build it again, with no one left to reset it.
-            ending = session.id in self._session_teardowns
+            ending = (
+                session.id in self._session_teardowns
+                or self._sessions.get(session.id) is not session
+            )
         if room_id is None or ending:
             return
 
@@ -121,6 +126,7 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
             frame = processed
             self._dispatch_detections(session, room_id)
 
+        self._recordings.tap(session, frame)
         # Deliver to all video taps (cast session as VideoSession-like)
         for tap in self._video_media_taps:
             tap(session, frame)  # ty: ignore[invalid-argument-type]
@@ -212,6 +218,18 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
 
         return session
 
+    def _before_session_bind(self, session: VoiceSession) -> None:
+        from roomkit.video.base import VideoSession, VideoSessionState
+
+        track = VideoSession(
+            id=session.id,
+            room_id=session.room_id,
+            participant_id=session.participant_id,
+            channel_id=session.channel_id,
+            state=VideoSessionState.ACTIVE,
+        )
+        self._recordings.start(session, track)
+
     async def _before_session_teardown(self, session: VoiceSession) -> None:
         """Fire video hooks and clear video state; the base teardown follows.
 
@@ -222,6 +240,7 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
         with self._state_lock:
             room_id = self._session_rooms.get(session.id, session.room_id)
 
+        self._recordings.stop(session)
         # Fire video session ended events before teardown
         if self._framework:
             await self._emit_session_event(
@@ -267,12 +286,15 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
         try:
             await super().close()
         finally:
+            recording_error = self._recordings.close()
             await self._video_resources.close()
             self._last_vision_results.clear()
             self._last_vision_ts.clear()
             self._room_vision.clear()
             self._vision_epochs.clear()
             self._video_media_taps.clear()
+        if recording_error is not None:
+            raise recording_error
 
     # -- Capabilities ----------------------------------------------------------
 

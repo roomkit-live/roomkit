@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
 from roomkit import _clock
+from roomkit.channels._call_video_recordings import CallVideoRecordings
 from roomkit.channels._video_hooks import VideoHooksMixin
 from roomkit.channels._video_resources import _VideoResources
 from roomkit.channels.voice import VoiceChannel
@@ -111,6 +112,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
         # Video pipeline (decoder, resizer, vision)
         self._video_resources = _VideoResources(video_pipeline, vision)
+        self._recordings = CallVideoRecordings(video_pipeline)
         self._video_pipeline = self._video_resources.pipeline
         self._video_pipeline_config = video_pipeline
 
@@ -195,6 +197,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
                         name=f"detection:{session.id}",
                     )
 
+        self._recordings.tap(session, frame)
         # Deliver to all video taps
         for tap in self._video_media_taps:
             tap(session, frame)
@@ -250,9 +253,15 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         # Look up the video session from the combined backend
         video_session = self._get_video_session(session.id)
         bridged = self._admit_video(video_session, room_id)
+        recording_started = False
         try:
+            if video_session is not None:
+                self._recordings.start(session, video_session)
+                recording_started = True
             super().bind_session(session, room_id, binding, backend=backend)
         except Exception:
+            if recording_started:
+                self._recordings.stop(session)
             if bridged and self._video_bridge is not None:
                 self._video_bridge.remove_session(session.id)
             raise
@@ -291,6 +300,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     def _on_video_session_ended(self, video_session: VideoSession) -> None:
         """The backend reports a call's video ended (its call ended)."""
+        self._recordings.stop(video_session)
         track = self._avatar_tracks.get(video_session.id)
         if track is not None and track.video is video_session:
             self._release_avatar(track.voice)
@@ -346,6 +356,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         """Clean up video state before unbinding the voice session."""
         if self._bound_calls.get(session.id, session) is not session:
             return
+        self._recordings.stop(session)
         self._release_avatar(session)
         with self._state_lock:
             self._session_ready_pending_video.discard(session.id)
@@ -385,6 +396,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         # a session's end that closes the kit), which would wait for itself.
         await cancel_and_wait(*self._scheduled_tasks, log_errors_to=logger)
         self._scheduled_tasks.clear()
+        recording_error = self._recordings.close()
         await self._video_resources.close()
         self._last_vision_results.clear()
         self._last_vision_ts.clear()
@@ -398,6 +410,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         if self._video_bridge is not None:
             self._video_bridge.close()
         await super().close()
+        if recording_error is not None:
+            raise recording_error
 
     # -- Avatar idle frame loop ------------------------------------------------
 

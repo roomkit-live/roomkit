@@ -1774,6 +1774,7 @@ class RealtimeVoiceChannel(
             await connect_provider()
 
         self._check_connecting_session(session)
+        self._before_session_bind(session)
         session.state = VoiceSessionState.ACTIVE
         with self._state_lock:
             self._sessions[session.id] = session
@@ -1899,6 +1900,9 @@ class RealtimeVoiceChannel(
                 ]
 
         await wait_for_unspared(outstanding)
+
+    def _before_session_bind(self, session: VoiceSession) -> None:
+        """Reserve additional media after the handshake, before publishing the session."""
 
     async def _before_session_teardown(self, session: VoiceSession) -> None:
         """A subclass's own teardown, run by the owner before the base one."""
