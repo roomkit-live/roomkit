@@ -7,7 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.video.events import VideoDetectionEvent
-from roomkit.video.pipeline.filter._boxes import with_pixel_boxes
+from roomkit.video.pipeline.filter._boxes import SeenObjects, seen_objects
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -68,25 +68,23 @@ class FilterContext:
     dispatches them to the appropriate hook triggers.
     """
 
-    _frame_objects: list[dict[str, Any]] | None = field(
-        default=None, init=False, repr=False, compare=False
-    )
+    _frame_objects: SeenObjects | None = field(default=None, init=False, repr=False, compare=False)
     """What the detectors reported on the frame a pipeline is filtering.
     ``None`` outside a pipeline, where a report stands for a whole frame."""
 
     def _begin_frame(self) -> None:
         """A pipeline hands its filters a new frame: what they report on it
         replaces what they reported on the last one."""
-        self._frame_objects = []
+        self._frame_objects = SeenObjects()
 
-    def _show_objects(self, detections: Sequence[dict[str, Any]]) -> None:
+    def _show_objects(self, seen: SeenObjects) -> None:
         """Publish one detector's objects beside those the frame's other
         detectors published: a filter further down reads them all."""
-        shown = [*(self._frame_objects or ()), *detections]
+        shown = (self._frame_objects or SeenObjects()).beside(seen)
         if self._frame_objects is not None:
             self._frame_objects = shown
-        self.labels_detected = {item["label"] for item in shown}
-        self.metadata["detections"] = shown
+        self.labels_detected = set(shown.labels)
+        self.metadata["detections"] = shown.placed
 
     def report_objects(
         self,
@@ -103,17 +101,22 @@ class FilterContext:
 
         A box is [left, top, right, bottom] in pixels: fractions are dropped,
         and a corner before the first pixel is brought to it. A detection
-        whose box is none of that is logged and left out.
+        whose box is none of that is logged: its label is published, without
+        an event or an entry in ``metadata["detections"]``.
         """
-        detections = with_pixel_boxes(detections)
+        self._report_seen(frame_sequence, seen_objects(detections), previous_labels)
+
+    def _report_seen(
+        self, frame_sequence: int, seen: SeenObjects, previous_labels: set[str]
+    ) -> None:
         best: dict[str, dict[str, Any]] = {}
-        for item in detections:
+        for item in seen.placed:
             _validate_object(item)
             label = item["label"]
             if label not in best or item["confidence"] > best[label]["confidence"]:
                 best[label] = item
 
-        self._show_objects(detections)
+        self._show_objects(seen)
         for label in sorted(best.keys() - previous_labels):
             hit = best[label]
             event = VideoDetectionEvent(

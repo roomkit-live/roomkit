@@ -610,6 +610,25 @@ def test_one_bad_box_does_not_lose_the_other_objects(
 
     ctx.report_objects(9, [_hit("dog", bad), _hit("person")], {"car"})
 
-    assert ctx.labels_detected == {"person"}
+    assert ctx.labels_detected == {"dog", "person"}
     assert [event.data.labels for event in ctx.events] == [["person"]]
+    assert [item["label"] for item in ctx.metadata["detections"]] == ["person"]
     assert "dog" in caplog.text
+
+
+def test_an_object_whose_box_is_unusable_is_still_censored() -> None:
+    """Its place is unknown, its presence is not: a frame with a blocked object
+    must not be shown for a corner the detector got wrong."""
+    box = (40.0, 4.0, 20.0, 30.0)
+    model = YOLODetectorFilter(every_n_frames=2, draw_boxes=True)  # frame 2 reads its cache
+    model._model = _make_mock_model([[{"cls_id": 0, "conf": 0.9, "box": box}]])
+    host = _Detector({1: [_hit("person", box)], 2: [_hit("person", box)]})
+    for detector in (model, host):
+        pipe = VideoPipeline(
+            VideoPipelineConfig(filters=[detector, CensorVideoFilter({"person"})])
+        )
+
+        shown = [pipe.process_inbound("s", _raw_frame(seq=seq)) for seq in (1, 2)]
+
+        assert [frame and frame.data for frame in shown] == [bytes(64 * 48 * 3)] * 2
+        assert pipe.drain_events("s") == []

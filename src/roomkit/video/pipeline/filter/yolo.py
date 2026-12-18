@@ -6,7 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from roomkit.video.pipeline.filter._boxes import with_pixel_boxes
+from roomkit.video.pipeline.filter._boxes import SeenObjects, seen_objects
 from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
 
 if TYPE_CHECKING:
@@ -29,7 +29,7 @@ def _load_ultralytics() -> Any:
 @dataclass
 class _DetectionState:
     frame_count: int = 0
-    detections: list[dict[str, Any]] = field(default_factory=list)
+    seen: SeenObjects = field(default_factory=SeenObjects)
     labels: set[str] = field(default_factory=set)
 
 
@@ -102,11 +102,12 @@ class YOLODetectorFilter(VideoFilterProvider):
         img = np.frombuffer(frame.data, dtype=np.uint8).reshape(frame.height, frame.width, 3)
 
         results = self._model(img, conf=self._confidence, verbose=False)
-        detections = with_pixel_boxes(self._parse_results(results), (frame.width, frame.height))
+        seen = seen_objects(self._parse_results(results), (frame.width, frame.height))
+        detections = seen.placed
 
         state = self._sessions.setdefault(context.session_id, _DetectionState())
-        context.report_objects(frame.sequence, detections, state.labels)
-        state.detections = detections
+        context._report_seen(frame.sequence, seen, state.labels)
+        state.seen = seen
         state.labels = {item["label"] for item in detections}
 
         if not self._logged_first and detections:
@@ -152,7 +153,7 @@ class YOLODetectorFilter(VideoFilterProvider):
 
     def _apply_cached(self, context: FilterContext) -> None:
         """Apply cached detection results to the filter context."""
-        context._show_objects(self._sessions[context.session_id].detections)
+        context._show_objects(self._sessions[context.session_id].seen)
 
     def _ensure_model(self) -> None:
         """Load the YOLO model on first use."""
