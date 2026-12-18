@@ -420,6 +420,7 @@ class TestRecordingFailuresStayWithTheRecording:
 
         await say(backend, alice)
         await drain(channel, alice.id)
+        await drain_recordings(channel)
 
         assert recorder.starts == 1
         events = await kit.store.list_events(ROOM)
