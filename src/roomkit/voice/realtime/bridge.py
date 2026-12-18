@@ -36,6 +36,8 @@ from typing import TYPE_CHECKING, Any
 
 from roomkit.core.task_utils import cancel_and_wait, log_task_exception
 from roomkit.telemetry.redaction import redact
+from roomkit.video._annexb import access_unit
+from roomkit.video.backends.av import AudioVideoBackend
 from roomkit.video.pipeline.engine import VideoPipeline
 from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
@@ -47,6 +49,7 @@ from roomkit.voice.realtime.provider import (
 
 if TYPE_CHECKING:
     from roomkit.video.avatar.base import AvatarProvider
+    from roomkit.video.base import VideoSession
     from roomkit.video.events import VideoDetectionEvent
     from roomkit.video.pipeline.config import VideoPipelineConfig
     from roomkit.video.pipeline.encoder.base import VideoEncoderProvider
@@ -124,6 +127,7 @@ _RELEASE_GRACE_S = 5.0
 class _CallState:
     backend_session: VoiceSession
     provider_session: VoiceSession
+    video_track: VideoSession | None = None
     frame_count: int = 0
     audio_out_count: int = 0
     frame_seq: int = 0
@@ -249,7 +253,10 @@ class RealtimeAVBridge:
     ) -> None:
         self._provider = provider
         self._backend = backend
+        self._video = backend.video if isinstance(backend, AudioVideoBackend) else None
         self._avatar = avatar
+        self._avatar_call: _CallState | None = None
+        self._avatar_owner = object()
         self._encoder = encoder
         self._connecting_frame = connecting_frame
         self._connecting_fps = connecting_fps
@@ -309,7 +316,6 @@ class RealtimeAVBridge:
         if isinstance(provider, RealtimeAudioVideoProvider):
             provider.on_video(self._on_provider_video)
         if avatar is not None:
-            avatar.on_video(self._on_avatar_video)
             provider.on_response_end(self._on_provider_response_end)
 
         # Wire backend → provider
@@ -532,7 +538,18 @@ class RealtimeAVBridge:
         """Start the avatar, then connect *state*'s call to the provider."""
         backend_session = state.backend_session
         since = _cancel_requests()
-        await self._start_avatar()
+        if self._video is not None:
+            state.video_track = self._video.get_session(backend_session.id)
+        avatar = self._avatar
+        if (
+            avatar is not None
+            and self._avatar_call is None
+            and (not avatar.is_async or avatar._claim_call(self._avatar_owner))
+        ):
+            self._avatar_call = state
+            avatar.on_video(self._on_avatar_video)
+        if avatar is not None and (not avatar.is_async or self._avatar_call is state):
+            await self._start_avatar()
         if self._closed:
             raise RuntimeError("RealtimeAVBridge closed while the call connected")
 
@@ -751,7 +768,9 @@ class RealtimeAVBridge:
         """Stop the avatar under its lock, after a start under way; while
         close() is being cancelled, not after one: that start stops the
         avatar itself once it finds the bridge closed."""
-        if self._avatar is None:
+        if self._avatar is None or (
+            self._avatar.is_async and self._avatar._call_owner is not self._avatar_owner
+        ):
             return
         if _cancel_requests() > since and self._avatar_lock.locked():
             return
@@ -999,8 +1018,14 @@ class RealtimeAVBridge:
         self._safe_create_task(self._backend.send_audio(state.backend_session, resampled))
 
         # Feed audio to avatar for lip-sync (if configured)
-        if self._avatar is not None and self._avatar.is_started:
-            self._avatar.feed_audio(audio)
+        avatar = self._avatar
+        if (
+            avatar is not None
+            and avatar.is_started
+            and (not avatar.is_async or self._avatar_call is state)
+        ):
+            for frame in avatar.feed_audio(audio, self._provider_rate):
+                self._on_provider_video(state.provider_session, frame)
 
     def _end_gone_call(self, state: _CallState) -> None:
         """End *state*'s call, whose backend session the provider's audio
@@ -1020,40 +1045,38 @@ class RealtimeAVBridge:
 
     def _on_provider_response_end(self, session: VoiceSession) -> None:
         """Signal end of response to avatar so it doesn't freeze."""
-        if self._avatar is not None and self._avatar.is_started:
-            self._avatar.end_turn()
+        state = self._calls.get(session.id)
+        avatar = self._avatar
+        if (
+            state is not None
+            and state.provider_session is session
+            and avatar is not None
+            and avatar.is_started
+            and (not avatar.is_async or self._avatar_call is state)
+        ):
+            avatar.end_turn()
 
     def _on_avatar_video(self, frame: Any) -> None:
-        """Handle video from the avatar provider (passthrough mode)."""
-        # Route to all active calls — avatar is shared across sessions
-        for state in self._calls.values():
-            if state.closed:
-                continue
-            state.frame_count += 1
-
-            processed = frame
-            if self._video_pipeline is not None:
-                processed = self._video_pipeline.process_inbound(_AVATAR, frame)
-                self._dispatch_detections(_AVATAR, state.provider_session)
-                if processed is None:
-                    continue
-
-            for tap in self._video_taps:
-                tap(state.provider_session, processed)
-
-            if self._encoder is not None and self._encode_pool is not None:
-                self._encode_pool.submit(self._send_encoded_video, state, processed)
+        """A callback carries no call ID, so it belongs to one call for life."""
+        state = self._avatar_call
+        if state is None or not self._is_up(state):
+            return
+        self._process_video(state, _AVATAR, frame)
 
     def _on_provider_video(self, session: VoiceSession, frame: Any) -> None:
         state = self._calls.get(session.id)
-        if state is None or state.closed:
+        if state is None or state.closed or state.provider_session is not session:
             return
+        self._process_video(state, session.id, frame)
+
+    def _process_video(self, state: _CallState, key: str, frame: Any) -> None:
+        session = state.provider_session
         state.frame_count += 1
 
         # Run through video pipeline (resize, filters, vision) if configured
         if self._video_pipeline is not None:
-            processed = self._video_pipeline.process_inbound(session.id, frame)
-            self._dispatch_detections(session.id, session)
+            processed = self._video_pipeline.process_inbound(key, frame)
+            self._dispatch_detections(key, session)
             if processed is None:
                 return
             frame = processed
@@ -1102,43 +1125,56 @@ class RealtimeAVBridge:
     def _forget_video(self, state: _CallState) -> None:
         """Reset a call's state in the video pipeline as the call ends, and
         the shared avatar's once no call is left to watch it."""
-        if self._video_pipeline is None:
-            return
-        self._video_pipeline.reset(state.provider_session.id)
-        if not self._calls:
-            self._video_pipeline.reset(_AVATAR)
+        owns_callback = self._avatar_call is state
+        if owns_callback:
+            self._avatar_call = None
+        if self._video_pipeline is not None:
+            self._video_pipeline.reset(state.provider_session.id)
+            if owns_callback:
+                self._video_pipeline.reset(_AVATAR)
 
     def _send_encoded_video(self, state: _CallState, frame: Any) -> None:
-        """Encode a raw frame and send via RTP (runs in thread pool).
-
-        Uses the ``_video_call_sessions`` pattern established by
-        :class:`AudioVideoChannel` for direct RTP frame delivery.
-        """
+        """Encode off the loop and write on the original call's video facet."""
         from roomkit.video.video_frame import VideoFrame
 
-        if not isinstance(frame, VideoFrame):
+        loop = self._loop
+        if (
+            not isinstance(frame, VideoFrame)
+            or self._encoder is None
+            or state.video_track is None
+            or loop is None
+            or not loop.is_running()
+            or not self._is_up(state)
+        ):
             return
-
         with state.encode_lock:
-            nals = self._encoder.encode(frame)  # ty: ignore[unresolved-attribute]
+            nals = self._encoder.encode(frame)
             if not nals:
                 return
-
-            # Access internal video call session (same as AudioVideoChannel)
-            vcs = getattr(self._backend, "_video_call_sessions", {}).get(
-                state.backend_session.id,
+            encoded = VideoFrame(
+                data=access_unit(nals),
+                width=frame.width,
+                height=frame.height,
+                timestamp_ms=state.frame_seq * 1000.0 / self._video_fps,
+                keyframe=any((nal[0] & 0x1F) == 5 for nal in nals if nal),
+                sequence=state.frame_seq,
             )
-            if vcs is None:
-                return
-
-            is_key = any((nal[0] & 0x1F) == 5 for nal in nals if nal)
-            rtp = getattr(vcs, "_session", None)
-            if rtp is not None and hasattr(rtp, "send_frame_auto"):
-                rtp.send_frame_auto(nals, is_key)
-            else:
-                ts = state.frame_seq * (90000 // self._video_fps)
-                vcs.send_frame(nals, ts, is_key)
             state.frame_seq += 1
+        loop.call_soon_threadsafe(self._deliver_video, state, encoded)
+
+    def _deliver_video(self, state: _CallState, frame: VideoFrame) -> None:
+        track = state.video_track
+        if (
+            track is None
+            or self._video is None
+            or not self._is_up(state)
+            or self._video.get_session(track.id) is not track
+        ):
+            return
+        try:
+            self._video.send_video_sync(track, frame)
+        except Exception:
+            logger.exception("Could not send the call's video frame")
 
     def _on_provider_transcription(
         self,

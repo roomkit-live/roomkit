@@ -2301,3 +2301,46 @@ class TestRealtimeAVBridgeVideoDetections:
 
         tap.assert_called_once()
         await bridge.close()
+
+
+async def test_bridge_sends_encoded_video_through_the_public_call_track() -> None:
+    from tests.test_av_channel import _CallsWithVideo, _NalEncoder
+
+    backend = _CallsWithVideo()
+    provider = MockRealtimeAudioVideoProvider()
+    bridge = RealtimeAVBridge(provider, backend, encoder=_NalEncoder([b"g", b"e"]))
+    try:
+        call = await backend.connect("room", "alice", "phone")
+        session = await bridge.connect(call)
+        await provider.simulate_video(session, _frame())
+        assert await asyncio.to_thread(backend.video.first_sent.wait, 1)
+        [(sid, frame)] = backend.video.sent
+        assert sid == call.id
+        assert frame.data == b"\x00\x00\x00\x01g\x00\x00\x00\x01e"
+        assert frame.keyframe
+        assert backend.video.threads == [threading.get_ident()]
+    finally:
+        await bridge.close()
+
+
+async def test_bridge_async_avatar_frames_never_reach_another_call() -> None:
+    from tests.test_av_channel import _CallbackAvatar, _CallsWithVideo
+
+    backend = _CallsWithVideo()
+    avatar = _CallbackAvatar()
+    provider = MockRealtimeProvider()
+    bridge = RealtimeAVBridge(provider, backend, avatar=avatar, provider_sample_rate=16000)
+    seen: list[str] = []
+    bridge.add_video_tap(lambda session, frame: seen.append(session.id))
+    try:
+        first = await bridge.connect(await backend.connect("one", "alice", "phone"))
+        other = await bridge.connect(await backend.connect("two", "bob", "phone"))
+        await provider.simulate_audio(first, b"aa")
+        await provider.simulate_audio(other, b"bb")
+        avatar.show(_frame())
+        await bridge.disconnect(first.id)
+        avatar.show(_frame())
+        assert seen == [first.id]
+        assert avatar.fed == [b"aa"]
+    finally:
+        await bridge.close()
