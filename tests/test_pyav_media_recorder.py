@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import os
+import tomllib
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
 import pytest
+from packaging.requirements import Requirement
 
 from roomkit import RoomKit
 from roomkit.recorder.base import (
@@ -217,6 +219,17 @@ def test_encrypted_recording_rejects_playlist_output(tmp_path: Path) -> None:
         recorder.on_recording_start(config)
     with pytest.raises(ValueError, match="single-file"):
         recorder.on_recording_start(_declared_config(storage=str(tmp_path), format="m3u8"))
+
+
+def test_no_extra_installs_the_pyav_whose_aac_encoder_hangs() -> None:
+    """PyAV 19.1.0 never returns from encoding silence then sound with the
+    recorder's own defaults, and the suite runs on the locked version."""
+    pyproject = Path(__file__).parents[1] / "pyproject.toml"
+    extras = tomllib.loads(pyproject.read_text())["project"]["optional-dependencies"]
+    required = [Requirement(line) for lines in extras.values() for line in lines]
+    specifiers = [str(r.specifier) for r in required if r.name == "av"]
+    assert specifiers
+    assert [s for s in specifiers if Requirement(f"av{s}").specifier.contains("19.1.0")] == []
 
 
 class TestEncryptionAtRest:
