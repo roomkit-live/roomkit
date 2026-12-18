@@ -137,6 +137,26 @@ async def test_round_guard_recognizes_progress(streaming: bool, progress: str) -
     assert [i for i, value in enumerate(results) if "last three" in value] == [2]
 
 
+async def test_round_guard_compares_the_whole_answer_behind_a_shortened_copy(
+    streaming: bool,
+) -> None:
+    async def read(name: str, args: dict[str, Any]) -> str:
+        return "x" * 100_000
+
+    rounds = [_calls(("read", {}))[0] for _ in range(9)]
+    for index, response in enumerate(rounds):
+        response.tool_calls[0].id = f"call-{index}"
+    provider = MockAIProvider(streaming=streaming, ai_responses=rounds)
+    ch = AIChannel(
+        "ai1",
+        provider=provider,
+        tool_handler=read,
+        tool_repeat_policy=ToolRepeatPolicy.CONSECUTIVE_ROUNDS,
+    )
+    run = await _turn(ch, _tools("read"))
+    assert (run.reason, len(run.calls)) == ("force_stopped", 8)
+
+
 async def test_failed_wait_does_not_count_as_progress(streaming: bool) -> None:
     async def fail(name: str, args: dict[str, Any]) -> str:
         raise ValueError("offline")

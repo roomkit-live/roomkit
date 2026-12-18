@@ -85,6 +85,7 @@ from roomkit.tools.context import (
     _current_tool_call,
     _steering_signal,
 )
+from roomkit.tools.repeat import answer_digest
 from roomkit.tools.repeat import repeat_key as _repeat_key
 from roomkit.tools.result import (
     CHANNEL_CLOSED,
@@ -1604,7 +1605,17 @@ class AIToolsMixin(_AIChannelContract):
         result = self._shape_for_model(name, result, tool_call_id)
         if served and kept_whole(name):
             return result
-        return self._maybe_truncate_result(result, tool_call_id)
+        bounded = self._maybe_truncate_result(result, tool_call_id)
+        self._note_shortened(tool_call_id, result, bounded)
+        return bounded
+
+    def _note_shortened(self, tool_call_id: str, whole: ToolResult, read: ToolResult) -> None:
+        """Keep what the round guard compares of an answer the model reads
+        shortened: its copy names the call, so two equal answers differ."""
+        loop_ctx = self._get_loop_ctx()
+        entry = loop_ctx.calls.entry_for(tool_call_id) if loop_ctx.round_guard else None
+        if entry is not None:
+            entry.shortened = answer_digest(whole) if read != whole else None
 
     def _bound_provider_result(self, name: str, result: str, tool_call_id: str) -> str:
         """The copy of a provider-served call's outcome the model reads and

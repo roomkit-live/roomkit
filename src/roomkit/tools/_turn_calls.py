@@ -44,6 +44,8 @@ class AnnouncedCall:
     reported: bool = False
     barrier: bool = False
     json_result: bool = False
+    shortened: str | None = None
+    """The digest of its whole answer, when the model reads a shortened copy."""
     elapsed: float = 0.0
     early_task: asyncio.Task[AIToolResultPart] | None = None
     # A retained callback may run under another turn's reporting context.
