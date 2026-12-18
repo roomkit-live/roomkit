@@ -24,6 +24,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Video watermarks draw the requested RGB colors. Watermarks and censoring preserve frame metadata.
+
 - Conference WAV recordings now use 16-bit PCM for each participant. MP4 recordings keep AAC.
 - `PyAVMediaRecorder` preserves recorded tracks when a participant leaves or a camera never starts. It records screen shares and all four raw pixel formats, protects files on shutdown and accepts only single-file containers.
 - `PyAVVideoRecorder` records YUV420P and NV12, gives each recording a distinct filename and falls back to libx264 when automatic NVENC startup fails.

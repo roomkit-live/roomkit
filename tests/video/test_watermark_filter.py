@@ -91,3 +91,58 @@ class TestWatermarkFilter:
             ctx = mod.FilterContext()
             result = wm.filter(frame, ctx)
             assert result is frame  # Should pass through unchanged
+
+
+def test_watermark_keeps_rgb_channels_and_frame_attributes() -> None:
+    from roomkit.video.pipeline import FilterContext, WatermarkFilter
+    from roomkit.video.video_frame import VideoFrame
+
+    cv2 = _build_mock_cv2()
+    with patch.dict(sys.modules, {"cv2": cv2, "numpy": _build_mock_numpy()}):
+        mark = WatermarkFilter(color=(10, 20, 30), bg_color=(220, 0, 5))
+
+    frame = VideoFrame(
+        bytes(4 * 4 * 3), codec="raw_rgb24", width=4, height=4, metadata={"source": "camera"}
+    )
+    result = mark.filter(frame, FilterContext())
+    assert cv2.rectangle.call_args.args[3] == (220, 0, 5)
+    assert cv2.putText.call_args.args[5] == (10, 20, 30)
+    assert result.metadata == frame.metadata
+
+
+def test_watermark_after_censoring_reaches_only_the_replaced_pixels() -> None:
+    pytest.importorskip("cv2")
+    from roomkit.video.pipeline import (
+        CensorVideoFilter,
+        VideoPipeline,
+        VideoPipelineConfig,
+        WatermarkFilter,
+    )
+    from roomkit.video.video_frame import VideoFrame
+    from roomkit.video.vision import VisionResult
+
+    pipeline = VideoPipeline(
+        VideoPipelineConfig(
+            filters=[
+                CensorVideoFilter({"person"}),
+                WatermarkFilter("TEST", position="top-left", bg_color=(255, 0, 0)),
+            ]
+        )
+    )
+    frame = VideoFrame(
+        b"\xff" * (320 * 160 * 3),
+        codec="raw_rgb24",
+        width=320,
+        height=160,
+        metadata={"source": "camera"},
+    )
+    pipeline.update_filter_context("a", VisionResult(description="", labels=["Person"]))
+    blocked = pipeline.process_inbound("a", frame)
+    visible = pipeline.process_inbound("b", frame)
+    assert blocked is not None and visible is not None
+    offset = 3 * (8 * 320 + 8)
+    for result in (blocked, visible):
+        assert result.data[offset : offset + 3] == b"\xff\x00\x00"
+        assert result.metadata == frame.metadata
+    assert blocked.data[-3:] == bytes(3)
+    assert visible.data[-3:] == b"\xff" * 3

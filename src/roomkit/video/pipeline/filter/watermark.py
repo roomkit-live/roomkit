@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+from dataclasses import replace
 from datetime import datetime
 from typing import TYPE_CHECKING, Any
 
@@ -111,14 +112,14 @@ class WatermarkFilter(VideoFilterProvider):
         )
         x, y = self._compute_position(w, h, text_w, text_h + baseline)
 
-        # Draw background rectangle
+        # OpenCV writes the tuple in array order. The canvas is already RGB.
         if self._bg_color is not None:
             pad = 4
             cv2.rectangle(
                 arr,
                 (x - pad, y - pad),
                 (x + text_w + pad, y + text_h + baseline + pad),
-                self._color_rgb_to_bgr(self._bg_color),
+                self._bg_color,
                 -1,  # filled
             )
 
@@ -129,29 +130,12 @@ class WatermarkFilter(VideoFilterProvider):
             (x, y + text_h),
             self._font,
             self._font_scale,
-            self._color_rgb_to_bgr(self._color),
+            self._color,
             self._thickness,
             cv2.LINE_AA,
         )
 
-        from roomkit.video.video_frame import VideoFrame
-
-        return VideoFrame(
-            data=arr.tobytes(),
-            codec="raw_rgb24",
-            width=w,
-            height=h,
-            timestamp_ms=frame.timestamp_ms,
-            keyframe=frame.keyframe,
-            sequence=frame.sequence,
-        )
-
-    @staticmethod
-    def _color_rgb_to_bgr(
-        color: tuple[int, int, int],
-    ) -> tuple[int, int, int]:
-        """Our frames are RGB but OpenCV drawing functions expect BGR."""
-        return (color[2], color[1], color[0])
+        return replace(frame, data=arr.tobytes(), metadata=frame.metadata.copy())
 
     def _resolve_text(self, frame: VideoFrame) -> str:
         text = self._text

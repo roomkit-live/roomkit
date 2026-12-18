@@ -55,7 +55,11 @@ def test_censor_grace_and_reset_do_not_cross_sessions() -> None:
     )
     pipeline.update_filter_context("a", VisionResult(description="private", labels=["private"]))
     original = frame()
-    assert pipeline.process_inbound("a", original).data == b"\0" * 3
+    original.metadata["camera"] = "left"
+    blocked = pipeline.process_inbound("a", original)
+    assert blocked is not None
+    assert blocked.data == b"\0" * 3
+    assert blocked.metadata == original.metadata
     assert pipeline.process_inbound("b", original) is original
     pipeline.reset("b")
     pipeline.update_filter_context("a", VisionResult(description="clear", labels=[]))

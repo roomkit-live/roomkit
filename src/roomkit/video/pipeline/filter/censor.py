@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING
 
 from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
@@ -83,18 +83,11 @@ class CensorVideoFilter(VideoFilterProvider):
 
     def _make_replacement(self, frame: VideoFrame) -> VideoFrame:
         """Create a replacement frame matching the original dimensions."""
-        from roomkit.video.video_frame import VideoFrame
-
-        w, h = frame.width, frame.height
-        black_data = b"\x00" * (w * h * 3)
-        return VideoFrame(
-            data=black_data,
+        return replace(
+            frame,
+            data=bytes(frame.width * frame.height * 3),
             codec="raw_rgb24",
-            width=w,
-            height=h,
-            timestamp_ms=frame.timestamp_ms,
-            keyframe=frame.keyframe,
-            sequence=frame.sequence,
+            metadata=frame.metadata.copy(),
         )
 
     def reset_session(self, session_id: str) -> None:
