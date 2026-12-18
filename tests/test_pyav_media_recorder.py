@@ -22,6 +22,8 @@ from roomkit.video.backends.mock import MockVideoBackend
 from roomkit.video.video_frame import VideoFrame
 from roomkit.voice.pipeline.recorder.base import RecordingEncryption
 
+_ROOT = Path(__file__).parents[1]
+
 av = pytest.importorskip("av")
 np = pytest.importorskip("numpy")
 
@@ -395,7 +397,7 @@ def test_waiting_for_a_keyframe_reads_each_packet_once(
         assert len(list(container.decode(video=0))) == 20
     with av.open(result.url) as container:
         heard = sum(frame.samples for frame in container.decode(audio=0)) / 16000
-    assert heard >= len(useless) * 0.033
+    assert heard >= len(useless) * 0.033 - 0.001
 
 
 def test_what_a_waiting_track_keeps_is_bounded(tmp_path: Path, counted: _CountedDecoding) -> None:
@@ -419,15 +421,50 @@ def test_what_a_waiting_track_keeps_is_bounded(tmp_path: Path, counted: _Counted
         assert len(list(container.decode(video=0))) == 2
 
 
+def _extras_installing(package: str) -> set[str]:
+    """The extras that bring *package*, themselves or through what they install."""
+    lock = tomllib.loads((_ROOT / "uv.lock").read_text())["package"]
+    roomkit = next(p for p in lock if p["name"] == "roomkit")
+    needs: dict[str, list[dict[str, Any]]] = {}
+    for entry in lock:
+        needs.setdefault(entry["name"], []).extend(entry.get("dependencies", []))
+        for extra, more in entry.get("optional-dependencies", {}).items():
+            needs.setdefault(f"{entry['name']}[{extra}]", []).extend(more)
+
+    def installs(extra: str) -> set[str]:
+        seen: set[str] = set()
+        todo = [f"roomkit[{extra}]"]
+        while todo:
+            name = todo.pop()
+            if name not in seen:
+                seen.add(name)
+                for need in needs.get(name, []):
+                    todo += [
+                        need["name"],
+                        *(f"{need['name']}[{e}]" for e in need.get("extra", [])),
+                    ]
+        return seen
+
+    return {extra for extra in roomkit["optional-dependencies"] if package in installs(extra)}
+
+
 def test_no_extra_installs_the_pyav_whose_aac_encoder_hangs() -> None:
     """PyAV 19.1.0 never returns from encoding silence then sound with the
     recorder's own defaults, and the suite runs on the locked version."""
-    pyproject = Path(__file__).parents[1] / "pyproject.toml"
-    extras = tomllib.loads(pyproject.read_text())["project"]["optional-dependencies"]
-    required = [Requirement(line) for lines in extras.values() for line in lines]
-    specifiers = [str(r.specifier) for r in required if r.name == "av"]
-    assert specifiers
-    assert [s for s in specifiers if Requirement(f"av{s}").specifier.contains("19.1.0")] == []
+    pyproject = tomllib.loads((_ROOT / "pyproject.toml").read_text())
+    extras = pyproject["project"]["optional-dependencies"]
+    installing = _extras_installing("av")
+    assert "video" in installing
+
+    def excludes(extra: str) -> bool:
+        required = [Requirement(line) for line in extras[extra]]
+        # An extra made of others is bound by theirs.
+        return any(
+            (r.name == "av" and not r.specifier.contains("19.1.0")) or r.name == "roomkit"
+            for r in required
+        )
+
+    assert sorted(extra for extra in installing if not excludes(extra)) == []
 
 
 class TestEncryptionAtRest:

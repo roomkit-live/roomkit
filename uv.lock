@@ -6219,6 +6219,7 @@ qwen-ai = [
     { name = "openai" },
 ]
 qwen-asr = [
+    { name = "av" },
     { name = "qwen-asr" },
 ]
 qwen-tts = [
@@ -6245,6 +6246,7 @@ rime = [
     { name = "websockets" },
 ]
 rnnoise = [
+    { name = "av" },
     { name = "pyrnnoise" },
 ]
 rtp = [
@@ -6347,9 +6349,12 @@ requires-dist = [
     { name = "asyncpg", marker = "extra == 'all'", specifier = ">=0.29" },
     { name = "asyncpg", marker = "extra == 'dev'", specifier = ">=0.29" },
     { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.29" },
+    { name = "av", marker = "extra == 'all'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'all'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "av", marker = "extra == 'anam'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "av", marker = "extra == 'fastrtc'", specifier = ">=12.0.0,!=19.1.0" },
+    { name = "av", marker = "extra == 'qwen-asr'", specifier = "!=19.1.0" },
+    { name = "av", marker = "extra == 'rnnoise'", specifier = "!=19.1.0" },
     { name = "av", marker = "extra == 'video'", specifier = ">=12.0.0,!=19.1.0" },
     { name = "bandit", marker = "extra == 'dev'", specifier = ">=1.7" },
     { name = "botbuilder-core", marker = "extra == 'all'", specifier = ">=4.17" },
