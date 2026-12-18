@@ -7,13 +7,13 @@ from types import SimpleNamespace
 from roomkit.video.pipeline.overlay.base import Overlay
 from roomkit.video.pipeline.overlay.filter import OverlayFilter
 from roomkit.video.pipeline.overlay.mock import MockOverlayRenderer
+from roomkit.video.video_frame import VideoFrame
 
 
-def _make_frame(codec: str = "raw_rgb24", width: int = 640, height: int = 480) -> SimpleNamespace:
-    return SimpleNamespace(
+def _make_frame(codec: str = "raw_rgb24", width: int = 640, height: int = 480) -> VideoFrame:
+    return VideoFrame(
         data=b"\x00" * (width * height * 3),
         codec=codec,
-        is_raw=codec.startswith("raw_"),
         width=width,
         height=height,
         timestamp_ms=0.0,
@@ -34,7 +34,6 @@ class TestOverlayFilterBasics:
     def test_passthrough_non_raw(self) -> None:
         f = OverlayFilter()
         frame = _make_frame(codec="h264")
-        frame.is_raw = False
         result = f.filter(frame, _make_context())
         assert result is frame
 

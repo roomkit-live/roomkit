@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import logging
-import threading
+from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
 from roomkit.models.enums import HookExecution, HookTrigger
@@ -43,6 +43,8 @@ class SubtitleManager:
         translate_fn: Optional async ``(str) → str`` for live translation.
         max_lines: Maximum visible subtitle lines (rolling window).
         style: Style overrides for the text overlay.
+        room_id: Restrict transcription input to this room. Use a dedicated
+            filter per room. Omit to receive transcriptions from all rooms.
     """
 
     def __init__(
@@ -54,6 +56,7 @@ class SubtitleManager:
         translate_fn: Callable[[str], Awaitable[str]] | None = None,
         max_lines: int = 2,
         style: dict[str, Any] | None = None,
+        room_id: str | None = None,
     ) -> None:
         if overlay_filter is None:
             overlay_filter = OverlayFilter(renderers=[TextOverlayRenderer()])
@@ -61,10 +64,10 @@ class SubtitleManager:
         self._translate_fn = translate_fn
         self._max_lines = max_lines
         self._lines: list[str] = []
-        self._lines_lock = threading.Lock()
+        self._revision = 0
 
         merged_style = {**_DEFAULT_SUBTITLE_STYLE, **(style or {})}
-        overlay = Overlay(
+        self._template = Overlay(
             id=SUBTITLE_OVERLAY_ID,
             content="",
             overlay_type="text",
@@ -72,7 +75,9 @@ class SubtitleManager:
             z_order=100,
             style=merged_style,
         )
-        self._filter.add_overlay(overlay)
+        with self._filter._lock:
+            self._generation = self._filter._generation
+            self._filter.add_overlay(replace(self._template))
 
         # Register hook — captures self via closure
         @kit.hook(
@@ -81,6 +86,8 @@ class SubtitleManager:
             name=f"subtitle_overlay_{id(self):x}",
         )
         async def _on_transcription(event: object, ctx: object) -> None:
+            if room_id is not None and getattr(getattr(ctx, "room", None), "id", None) != room_id:
+                return
             text = getattr(event, "text", "")
             if not text:
                 # Try content.body for RoomEvent-based transcription
@@ -89,14 +96,26 @@ class SubtitleManager:
                     text = getattr(content, "body", "")
             if not text:
                 return
+            with self._filter._lock:
+                if self._filter._closed:
+                    return
+                token = (self._filter._generation, self._revision)
             if self._translate_fn is not None:
                 text = await self._translate_fn(text)
-            with self._lines_lock:
+            with self._filter._lock:
+                if token != (self._filter._generation, self._revision):
+                    return
+                self._resume()
                 self._lines.append(text)
-                if len(self._lines) > self._max_lines:
-                    self._lines = self._lines[-self._max_lines :]
-                joined = "\n".join(self._lines)
-            self._filter.update_overlay(SUBTITLE_OVERLAY_ID, content=joined)
+                self._lines = self._lines[-self._max_lines :]
+                self._filter.update_overlay(SUBTITLE_OVERLAY_ID, content="\n".join(self._lines))
+
+    def _resume(self) -> None:
+        # Hold the filter lock through the update so a reset cannot split it.
+        if self._generation != self._filter._generation:
+            self._generation = self._filter._generation
+            self._lines.clear()
+            self._filter.add_overlay(replace(self._template))
 
     @property
     def overlay_filter(self) -> OverlayFilter:
@@ -105,13 +124,17 @@ class SubtitleManager:
 
     def clear(self) -> None:
         """Clear all subtitle text."""
-        with self._lines_lock:
+        with self._filter._lock:
+            self._revision += 1
             self._lines.clear()
-        self._filter.update_overlay(SUBTITLE_OVERLAY_ID, content="")
+            self._filter.update_overlay(SUBTITLE_OVERLAY_ID, content="")
 
     def set_text(self, text: str) -> None:
         """Manually set subtitle text (bypasses transcription hook)."""
-        self._filter.update_overlay(SUBTITLE_OVERLAY_ID, content=text)
+        with self._filter._lock:
+            if not self._filter._closed:
+                self._resume()
+                self._filter.update_overlay(SUBTITLE_OVERLAY_ID, content=text)
 
 
 def subtitle_overlay(
@@ -121,6 +144,7 @@ def subtitle_overlay(
     translate_fn: Callable[[str], Awaitable[str]] | None = None,
     position: OverlayPosition = OverlayPosition.BOTTOM_CENTER,
     max_lines: int = 2,
+    room_id: str | None = None,
     **style: Any,
 ) -> OverlayFilter:
     """One-liner: create an overlay filter with live subtitles.
@@ -140,5 +164,6 @@ def subtitle_overlay(
         translate_fn=translate_fn,
         max_lines=max_lines,
         style=style or None,
+        room_id=room_id,
     )
     return manager.overlay_filter

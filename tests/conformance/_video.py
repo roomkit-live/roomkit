@@ -14,6 +14,7 @@ from roomkit.video.base import VideoSession
 from roomkit.video.events import BridgeVideoEvent, VideoDetectionEvent
 from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
 from roomkit.video.pipeline.filter.mock_face_touch import MockFaceTouchFilter
+from roomkit.video.pipeline.overlay import Overlay, OverlayFilter, OverlayRenderer, SubtitleManager
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import FaceDetection
 from roomkit.video.vision.mock import MockVisionProvider
@@ -43,6 +44,7 @@ class VideoFixture:
     stages: VideoStages = field(default_factory=VideoStages)
     vision: MockVisionProvider | None = None
     room_id: str = ""
+    rendered: list[str] = field(default_factory=list)
 
     async def settle(self) -> None:
         await settled(self.channel)
@@ -50,6 +52,22 @@ class VideoFixture:
     async def vision_result(self, event: FrameworkEvent) -> None:
         if event.data["channel_id"] == self.channel.channel_id:
             self.results.append(dict(event.data))
+
+
+class _Pixel(OverlayRenderer):
+    """A font-independent probe of text handed to the renderer."""
+
+    overlay_type = "text"
+
+    def __init__(self, rendered: list[str]) -> None:
+        self.rendered = rendered
+
+    def render(self, canvas: Any, overlay: Overlay, frame_width: int, frame_height: int) -> Any:
+        assert isinstance(overlay.content, str)
+        self.rendered.append(overlay.content)
+        if overlay.content:
+            canvas[0, 0, 0] = overlay.content.encode()[0]
+        return canvas
 
 
 class _Objects(VideoFilterProvider):
@@ -88,6 +106,14 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
         detections.append(MockFaceTouchFilter(by_frame))
     if "object_frames" in spec:
         detections.append(_Objects(spec["object_frames"]))
+    rendered: list[str] = []
+    if "overlays" in spec or spec.get("subtitles"):
+        stage = OverlayFilter([_Pixel(rendered)])
+        for overlay in spec.get("overlays", []):
+            stage.add_overlay(Overlay(**overlay))
+        if spec.get("subtitles"):
+            SubtitleManager(kit, stage, room_id=room_id)
+        detections.append(stage)
     stages = video_stages(spec)
     vision = None
     if "vision" in spec:
@@ -102,6 +128,7 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
         vision_interval_ms=spec.get("vision_interval_ms", 0),
     )
     fixture = VideoFixture(channel, backend, stages=stages, vision=vision, room_id=room_id)
+    fixture.rendered = rendered
     harness.video_fixtures[channel_id] = fixture
     kit.on("video_vision_result")(fixture.vision_result)
     kit.register_channel(channel)
@@ -164,6 +191,7 @@ async def _read(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict
             for name, session in fixture.sessions.items()
         },
         "vision": fixture.results,
+        "rendered": fixture.rendered,
     } | read_stages(
         fixture.stages,
         fixture.backend,
@@ -222,6 +250,8 @@ VIDEO_ARGUMENTS = {
         "vision",
         "detections",
         "object_frames",
+        "overlays",
+        "subtitles",
     }
     | VIDEO_STAGE_ARGUMENTS,
     "video.frame": {"channel_id", "participant_id", "sequence", "data", "keyframe"},

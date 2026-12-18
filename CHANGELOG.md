@@ -9,6 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Live subtitles accept an optional `room_id` and resume with fresh lines after reset. Replacing an overlay refreshes its pixels.
+
 - Local playback suppression can use time-paired stereo output to reduce music picked up by a microphone. A detection-only denoiser can preserve the original speech samples for recognition.
 - Gradium can voice two or three speakers in a WAV or a streaming mix. The Radio Orbite example also exports speaker tracks and timed words. TTS providers can opt into streaming dialogue from scripts or incremental lines.
 

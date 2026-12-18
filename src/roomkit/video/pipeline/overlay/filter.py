@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from dataclasses import replace
 from typing import Any
 
 from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
@@ -29,7 +30,9 @@ class OverlayFilter(VideoFilterProvider):
     """
 
     def __init__(self, renderers: list[OverlayRenderer] | None = None) -> None:
-        self._lock = threading.Lock()
+        self._lock = threading.RLock()
+        self._generation = 0
+        self._closed = False
         self._overlays: dict[str, Overlay] = {}
         self._renderers: dict[str, OverlayRenderer] = {}
         self._np: Any = None
@@ -50,6 +53,11 @@ class OverlayFilter(VideoFilterProvider):
     def add_overlay(self, overlay: Overlay) -> None:
         """Add an overlay.  Replaces any existing overlay with the same ID."""
         with self._lock:
+            previous = self._overlays.get(overlay.id)
+            if previous is not None:
+                renderer = self._renderers.get(previous.overlay_type)
+                if renderer is not None:
+                    renderer.invalidate_cache(overlay.id)
             self._overlays[overlay.id] = overlay
 
     def update_overlay(self, overlay_id: str, **kwargs: Any) -> None:
@@ -89,7 +97,9 @@ class OverlayFilter(VideoFilterProvider):
         with self._lock:
             if not self._overlays:
                 return frame
-            sorted_overlays = sorted(self._overlays.values(), key=lambda o: o.z_order)
+            sorted_overlays = sorted(
+                (replace(o) for o in self._overlays.values()), key=lambda o: o.z_order
+            )
             renderers = dict(self._renderers)
 
         if self._np is None:
@@ -107,22 +117,17 @@ class OverlayFilter(VideoFilterProvider):
 
         context.metadata["overlay_ids"] = [o.id for o in sorted_overlays]
 
-        return VideoFrame(
-            data=arr.tobytes(),
-            codec="raw_rgb24",
-            width=w,
-            height=h,
-            timestamp_ms=frame.timestamp_ms,
-            keyframe=frame.keyframe,
-            sequence=frame.sequence,
-        )
+        return replace(frame, data=arr.tobytes())
 
     def reset(self) -> None:
         with self._lock:
+            self._generation += 1
             self._overlays.clear()
             renderers = list(self._renderers.values())
         for renderer in renderers:
             renderer.clear_cache()
 
     def close(self) -> None:
+        with self._lock:
+            self._closed = True
         self.reset()

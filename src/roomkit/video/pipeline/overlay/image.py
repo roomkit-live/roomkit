@@ -39,8 +39,8 @@ class ImageOverlayRenderer(OverlayRenderer):
     def __init__(self) -> None:
         self._cv2 = import_cv2()
         self._np = import_numpy()
-        # Cache: overlay_id → (version, decoded_rgba, w, h)
-        self._cache: dict[str, tuple[int, Any, int, int]] = {}
+        # Cache: overlay_id → (key, decoded_rgba, w, h)
+        self._cache: dict[str, tuple[tuple[int, str | bytes, dict[str, Any]], Any, int, int]] = {}
 
     @property
     def overlay_type(self) -> str:
@@ -57,14 +57,16 @@ class ImageOverlayRenderer(OverlayRenderer):
         if not isinstance(content, bytes) or not content:
             return canvas
 
+        # IDs and versions may repeat across filters sharing this renderer.
+        key = (overlay.version, overlay.content, overlay.style.copy())
         cached = self._cache.get(overlay.id)
-        if cached is not None and cached[0] == overlay.version:
+        if cached is not None and cached[0] == key:
             img_rgba, img_w, img_h = cached[1], cached[2], cached[3]
         else:
             img_rgba, img_w, img_h = self._decode(content, overlay.style)
             if img_rgba is None:
                 return canvas
-            self._cache[overlay.id] = (overlay.version, img_rgba, img_w, img_h)
+            self._cache[overlay.id] = (key, img_rgba, img_w, img_h)
 
         padding = overlay.style.get("padding", 10)
         x, y = compute_position(

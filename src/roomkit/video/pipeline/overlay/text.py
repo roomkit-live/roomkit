@@ -48,8 +48,8 @@ class TextOverlayRenderer(OverlayRenderer):
         self._cv2 = import_cv2()
         self._np = import_numpy()
         self._font = self._cv2.FONT_HERSHEY_SIMPLEX
-        # Cache: overlay_id → (version, rendered_patch, patch_w, patch_h)
-        self._cache: dict[str, tuple[int, Any, int, int]] = {}
+        # Cache: overlay_id → (key, rendered_patch, patch_w, patch_h)
+        self._cache: dict[str, tuple[tuple[int, str | bytes, dict[str, Any]], Any, int, int]] = {}
 
     @property
     def overlay_type(self) -> str:
@@ -67,13 +67,15 @@ class TextOverlayRenderer(OverlayRenderer):
             return canvas
 
         style = {**_DEFAULT_STYLE, **overlay.style}
+        # IDs and versions may repeat across filters sharing this renderer.
+        key = (overlay.version, overlay.content, overlay.style.copy())
         cached = self._cache.get(overlay.id)
 
-        if cached is not None and cached[0] == overlay.version:
+        if cached is not None and cached[0] == key:
             patch, patch_w, patch_h = cached[1], cached[2], cached[3]
         else:
             patch, patch_w, patch_h = self._render_patch(content, style)
-            self._cache[overlay.id] = (overlay.version, patch, patch_w, patch_h)
+            self._cache[overlay.id] = (key, patch, patch_w, patch_h)
 
         padding = style["padding"]
         x, y = compute_position(

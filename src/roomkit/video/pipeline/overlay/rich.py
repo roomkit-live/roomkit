@@ -68,8 +68,8 @@ class RichOverlayRenderer(OverlayRenderer):
         self._draw_cls = ImageDraw
         self._font_cls = ImageFont
         self._np = import_numpy()
-        # Cache: overlay_id → (version, rgba_array, w, h)
-        self._cache: dict[str, tuple[int, Any, int, int]] = {}
+        # Cache: overlay_id → (key, rgba_array, w, h)
+        self._cache: dict[str, tuple[tuple[int, str | bytes, dict[str, Any]], Any, int, int]] = {}
 
     @property
     def overlay_type(self) -> str:
@@ -86,13 +86,15 @@ class RichOverlayRenderer(OverlayRenderer):
         if not isinstance(content, str) or not content.strip():
             return canvas
 
+        # IDs and versions may repeat across filters sharing this renderer.
+        key = (overlay.version, overlay.content, overlay.style.copy())
         cached = self._cache.get(overlay.id)
-        if cached is not None and cached[0] == overlay.version:
+        if cached is not None and cached[0] == key:
             patch, pw, ph = cached[1], cached[2], cached[3]
         else:
             style = {**_DEFAULT_STYLE, **overlay.style}
             patch, pw, ph = self._render_patch(content, style)
-            self._cache[overlay.id] = (overlay.version, patch, pw, ph)
+            self._cache[overlay.id] = (key, patch, pw, ph)
 
         padding = overlay.style.get("padding", _DEFAULT_STYLE["padding"])
         x, y = compute_position(

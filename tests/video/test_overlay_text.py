@@ -125,3 +125,18 @@ class TestOverlayPosition:
         x, y = compute_position(OverlayPosition.BOTTOM_CENTER, 640, 480, 100, 30, padding=10)
         assert x == (640 - 100) // 2
         assert y == 480 - 30 - 10
+
+
+def test_replacing_an_overlay_refreshes_the_pixels() -> None:
+    pytest.importorskip("cv2")
+    from roomkit.video.pipeline.filter.base import FilterContext
+    from roomkit.video.pipeline.overlay import OverlayFilter, TextOverlayRenderer
+    from roomkit.video.video_frame import VideoFrame
+
+    frame = VideoFrame(data=bytes(280 * 100 * 3), codec="raw_rgb24", width=280, height=100)
+    stage = OverlayFilter([TextOverlayRenderer()])
+    stage.add_overlay(Overlay(id="label", content="Old"))
+    first = stage.filter(frame, FilterContext())
+    stage.add_overlay(Overlay(id="label", content="Replacement"))
+    second = stage.filter(frame, FilterContext())
+    assert first.data != second.data

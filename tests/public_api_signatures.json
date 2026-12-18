@@ -6667,7 +6667,7 @@
     "render": ["def", "canvas", "overlay", "frame_width", "frame_height"]
   },
   "roomkit.video.pipeline.overlay.SubtitleManager": {
-    "__init__": ["def", "kit", "overlay_filter=None", "*", "position=<OverlayPosition.BOTTOM_CENTER: 'bottom-center'>", "translate_fn=None", "max_lines=2", "style=None"],
+    "__init__": ["def", "kit", "overlay_filter=None", "*", "position=<OverlayPosition.BOTTOM_CENTER: 'bottom-center'>", "translate_fn=None", "max_lines=2", "style=None", "room_id=None"],
     "clear": ["def"],
     "overlay_filter": ["property"],
     "set_text": ["def", "text"]
@@ -6680,7 +6680,7 @@
     "render": ["def", "canvas", "overlay", "frame_width", "frame_height"]
   },
   "roomkit.video.pipeline.overlay.subtitle_overlay": {
-    "__call__": ["def", "kit", "*", "overlay_filter=None", "translate_fn=None", "position=<OverlayPosition.BOTTOM_CENTER: 'bottom-center'>", "max_lines=2", "**style"]
+    "__call__": ["def", "kit", "*", "overlay_filter=None", "translate_fn=None", "position=<OverlayPosition.BOTTOM_CENTER: 'bottom-center'>", "max_lines=2", "room_id=None", "**style"]
   },
   "roomkit.video.pipeline.resizer.PyAVVideoResizer": {
     "__init__": ["def", "width=640", "height=480", "*", "keep_aspect=True"],

@@ -195,3 +195,45 @@ class TestSubtitleOverlayFactory:
         ov = result.get_overlay(SUBTITLE_OVERLAY_ID)
         assert ov is not None
         assert ov.content == "[EN] Bonjour"
+
+
+async def test_only_subtitle_the_selected_room() -> None:
+    kit = _mock_kit()
+    overlay = subtitle_overlay(kit, overlay_filter=_mock_filter(), room_id="first")
+    _, hook = kit._registered_hooks[0]
+    ctx = MagicMock()
+    ctx.room.id = "first"
+    await hook(MagicMock(text="Welcome"), ctx)
+    ctx.room.id = "second"
+    await hook(MagicMock(text="Private"), ctx)
+    current = overlay.get_overlay(SUBTITLE_OVERLAY_ID)
+    assert current and current.content == "Welcome"
+
+
+async def test_resume_without_previous_lines_after_reset() -> None:
+    kit = _mock_kit()
+    manager = SubtitleManager(kit, _mock_filter(), position=OverlayPosition.TOP_LEFT)
+    _, hook = kit._registered_hooks[0]
+    await hook(MagicMock(text="Before"), MagicMock())
+    manager.overlay_filter.reset()
+    await hook(MagicMock(text="After"), MagicMock())
+    current = manager.overlay_filter.get_overlay(SUBTITLE_OVERLAY_ID)
+    assert current and current.content == "After"
+    assert current.position == OverlayPosition.TOP_LEFT
+
+
+async def test_reset_discards_outstanding_translation() -> None:
+    kit = _mock_kit()
+    overlay = _mock_filter()
+
+    async def translate(text: str) -> str:
+        overlay.reset()
+        return text
+
+    manager = SubtitleManager(kit, overlay, translate_fn=translate)
+    _, hook = kit._registered_hooks[0]
+    await hook(MagicMock(text="Before"), MagicMock())
+    assert overlay.get_overlay(SUBTITLE_OVERLAY_ID) is None
+    manager.set_text("After")
+    current = overlay.get_overlay(SUBTITLE_OVERLAY_ID)
+    assert current and current.content == "After"
