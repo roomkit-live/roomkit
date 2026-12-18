@@ -191,3 +191,22 @@ class CallVideoBackend(VideoBackend):
     async def send_video(
         self, session: VideoSession, video: bytes | AsyncIterator[VideoChunk]
     ) -> None: ...
+
+
+def _video_for_call(backend: VideoBackend | None, call: VoiceSession) -> VideoSession | None:
+    """A recycled transport id alone cannot establish ownership of a camera."""
+    if backend is None:
+        return None
+    track = backend.get_session(call.id)
+    if track is None:
+        return None
+    if isinstance(backend, CallVideoBackend):
+        return track if backend._call_for_video(track) is call else None
+    if (
+        track.id != call.id
+        or track.room_id != call.room_id
+        or track.channel_id != call.channel_id
+        or track.participant_id != call.participant_id
+    ):
+        return None
+    return track

@@ -37,7 +37,7 @@ from typing import TYPE_CHECKING, Any
 from roomkit.core.task_utils import cancel_and_wait, log_task_exception
 from roomkit.telemetry.redaction import redact
 from roomkit.video._annexb import access_unit
-from roomkit.video.backends.av import AudioVideoBackend
+from roomkit.video.backends.av import AudioVideoBackend, _video_for_call
 from roomkit.video.pipeline.engine import VideoPipeline
 from roomkit.voice.backends.base import VoiceBackend
 from roomkit.voice.base import VoiceSession, VoiceSessionState
@@ -128,11 +128,12 @@ class _CallState:
     backend_session: VoiceSession
     provider_session: VoiceSession
     video_track: VideoSession | None = None
+    input_rate: int = 16000
     frame_count: int = 0
     audio_out_count: int = 0
     frame_seq: int = 0
     closed: bool = False
-    encode_lock: threading.Lock = field(default_factory=threading.Lock)
+    encoder_key: object = field(default_factory=object)
 
 
 @dataclass
@@ -258,6 +259,8 @@ class RealtimeAVBridge:
         self._avatar_call: _CallState | None = None
         self._avatar_owner = object()
         self._encoder = encoder
+        self._encoder_owner: object | None = None
+        self._encode_lock = threading.Lock()
         self._connecting_frame = connecting_frame
         self._connecting_fps = connecting_fps
         self._provider_rate = provider_sample_rate
@@ -538,8 +541,12 @@ class RealtimeAVBridge:
         """Start the avatar, then connect *state*'s call to the provider."""
         backend_session = state.backend_session
         since = _cancel_requests()
-        if self._video is not None:
-            state.video_track = self._video.get_session(backend_session.id)
+        rate = backend_session.metadata.get("transport_sample_rate")
+        if rate is not None:
+            if isinstance(rate, bool) or not isinstance(rate, int) or not 0 < rate <= 0xFFFFFFFF:
+                raise ValueError("Invalid transport sample rate")
+            state.input_rate = rate
+        state.video_track = _video_for_call(self._video, backend_session)
         avatar = self._avatar
         if (
             avatar is not None
@@ -666,6 +673,7 @@ class RealtimeAVBridge:
                 state.provider_session,
                 system_prompt=self._system_prompt,
                 voice=self._voice,
+                input_sample_rate=state.input_rate,
                 output_sample_rate=self._provider_rate,
             )
         except Exception as exc:
@@ -750,8 +758,18 @@ class RealtimeAVBridge:
         self._gone.clear()
         if self._encode_pool:
             self._encode_pool.shutdown(wait=False)
-        if self._encoder:
-            self._encoder.close()
+        try:
+            if self._encoder:
+                await asyncio.to_thread(self._close_encoder)
+        finally:
+            await self._release_media(since)
+
+    def _close_encoder(self) -> None:
+        with self._encode_lock:
+            if self._encoder is not None:
+                self._encoder.close()
+
+    async def _release_media(self, since: int) -> None:
         try:
             # The provider first, so that its sessions end without waiting
             # for an avatar's start under way below.
@@ -783,9 +801,17 @@ class RealtimeAVBridge:
         state = self._calls.get(session.id)
         if state is None or state.closed:
             return
+        # Some transports pass a copy of the call with each audio block.
+        if session is not state.backend_session and (
+            session.room_id != state.backend_session.room_id
+            or session.channel_id != state.backend_session.channel_id
+            or session.participant_id != state.backend_session.participant_id
+            or session.state is VoiceSessionState.ENDED
+        ):
+            return
         # AudioFrame or raw bytes
         raw = audio.data if hasattr(audio, "data") else audio
-        sample_rate = getattr(audio, "sample_rate", 16000)
+        sample_rate = getattr(audio, "sample_rate", state.input_rate)
 
         # Use the provider's public send_audio method.
         # Store rate for the provider's internal send_user_audio call.
@@ -1006,6 +1032,8 @@ class RealtimeAVBridge:
         if backend_tracks and self._backend.get_session(state.backend_session.id) is None:
             _run_on(self._loop, self._end_gone_call, state)
             return
+        if session is not state.provider_session and session is not state.backend_session:
+            return
         state.audio_out_count += 1
 
         # Resample from provider rate to backend codec rate
@@ -1147,7 +1175,13 @@ class RealtimeAVBridge:
             or not self._is_up(state)
         ):
             return
-        with state.encode_lock:
+        with self._encode_lock:
+            if not self._is_up(state):
+                return
+            # Encoders can buffer an entire frame, including across a hang-up.
+            if self._encoder_owner is not state.encoder_key:
+                self._encoder.reset()
+                self._encoder_owner = state.encoder_key
             nals = self._encoder.encode(frame)
             if not nals:
                 return
@@ -1168,7 +1202,7 @@ class RealtimeAVBridge:
             track is None
             or self._video is None
             or not self._is_up(state)
-            or self._video.get_session(track.id) is not track
+            or _video_for_call(self._video, state.backend_session) is not track
         ):
             return
         try:
@@ -1183,6 +1217,9 @@ class RealtimeAVBridge:
         role: str,
         is_final: bool,
     ) -> None:
+        state = self._calls.get(session.id)
+        if state is None or state.closed or state.provider_session is not session:
+            return
         if self._on_transcription is not None and is_final:
             self._on_transcription(role, text, is_final)
 

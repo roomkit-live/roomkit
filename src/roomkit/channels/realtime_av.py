@@ -15,12 +15,12 @@ from roomkit.channels.realtime_voice import RealtimeVoiceChannel
 from roomkit.core.task_utils import CLOSE_WAIT_S
 from roomkit.models.channel import ChannelCapabilities
 from roomkit.models.enums import ChannelMediaType, ChannelType, HookTrigger
+from roomkit.video.base import VideoSession, VideoSessionState
 from roomkit.voice.realtime.provider import RealtimeAudioVideoProvider
 
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from roomkit.video.base import VideoSession
     from roomkit.video.pipeline.config import VideoPipelineConfig
     from roomkit.video.video_frame import VideoFrame
     from roomkit.video.vision.base import VisionProvider, VisionResult
@@ -219,7 +219,8 @@ class RealtimeAudioVideoChannel(VideoHooksMixin, RealtimeVoiceChannel):
         return session
 
     def _before_session_bind(self, session: VoiceSession) -> None:
-        from roomkit.video.base import VideoSession, VideoSessionState
+        if not isinstance(self._provider, RealtimeAudioVideoProvider):
+            return
 
         track = VideoSession(
             id=session.id,

@@ -13,6 +13,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- `RealtimeAVBridge` uses the declared transport sample rate for raw PCM. An audio frame’s own sample rate still takes precedence.
 - Classic and realtime audio-video calls now record processed video when the pipeline supplies both recording settings. A refusal aborts the call and hangup finalizes the recording.
 - `RealtimeAVBridge` sends encoded frames over the call's public video track. Late avatar frames stay isolated from other calls.
 

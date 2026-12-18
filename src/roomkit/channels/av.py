@@ -19,7 +19,7 @@ from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.channel import ChannelCapabilities
 from roomkit.models.enums import ChannelMediaType, ChannelType, HookTrigger
 from roomkit.video._annexb import access_unit
-from roomkit.video.backends.av import AudioVideoBackend
+from roomkit.video.backends.av import AudioVideoBackend, _video_for_call
 from roomkit.video.bridge import VideoBridge, VideoBridgeConfig
 from roomkit.video.video_frame import VideoFrame
 
@@ -113,6 +113,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         # Video pipeline (decoder, resizer, vision)
         self._video_resources = _VideoResources(video_pipeline, vision)
         self._recordings = CallVideoRecordings(video_pipeline)
+        self._video_admissions: set[str] = set()
         self._video_pipeline = self._video_resources.pipeline
         self._video_pipeline_config = video_pipeline
 
@@ -172,6 +173,17 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         binding_info = self._session_bindings.get(session.id)
         if binding_info is None:
             logger.debug("Video frame dropped (no binding): session=%s", session.id[:8])
+            return
+        call = self._bound_calls.get(session.id)
+        if call is not None and (
+            session.room_id != call.room_id
+            or session.participant_id != call.participant_id
+            or session.channel_id != call.channel_id
+            or (
+                self._get_video_session(call.id) is not None
+                and _video_for_call(self._video_backend, call) is not session
+            )
+        ):
             return
         if frame.keyframe:
             logger.debug(
@@ -250,14 +262,32 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         A call whose video the video bridge has no room left for is refused
         before anything binds it, as one the audio bridge refuses (RFC §12.8.9).
         """
-        # Look up the video session from the combined backend
-        video_session = self._get_video_session(session.id)
+        with self._state_lock:
+            if session.id in self._bound_calls or session.id in self._video_admissions:
+                raise RuntimeError("Call already bound")
+            self._video_admissions.add(session.id)
+        try:
+            self._bind_call(session, room_id, binding, backend)
+        finally:
+            with self._state_lock:
+                self._video_admissions.discard(session.id)
+
+    def _bind_call(
+        self,
+        session: VoiceSession,
+        room_id: str,
+        binding: ChannelBinding,
+        backend: VoiceBackend | None,
+    ) -> None:
+        video_session = _video_for_call(self._video_backend, session)
         bridged = self._admit_video(video_session, room_id)
         recording_started = False
         try:
             if video_session is not None:
                 self._recordings.start(session, video_session)
                 recording_started = True
+                if _video_for_call(self._video_backend, session) is not video_session:
+                    raise RuntimeError("Video track ended during admission")
             super().bind_session(session, room_id, binding, backend=backend)
         except Exception:
             if recording_started:
@@ -272,6 +302,8 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             # without blocking on keyframe availability — the remote
             # decoder handles its own recovery via RTCP.
             self._video_backend.set_video_passthrough(session.id, True)
+            assert self._video_bridge is not None
+            self._video_bridge._activate(video_session, room_id)
 
         self._bind_avatar(session, video_session)
 
@@ -286,7 +318,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         bridge raises when it holds ``max_participants`` sessions of the room."""
         if video_session is None or self._video_bridge is None or self._video_backend is None:
             return False
-        self._video_bridge.add_session(video_session, room_id, self._video_backend)
+        self._video_bridge._reserve(video_session, room_id, self._video_backend)
         return True
 
     def _on_video_session_ready(self, video_session: VideoSession) -> None:
@@ -367,7 +399,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
         # A call unbound while its video is still live (the channel ends it):
         # its video ends here. One its backend already ended was reported then.
-        video_session = self._get_video_session(session.id)
+        video_session = _video_for_call(self._video_backend, session)
         if video_session is not None and binding_info is not None:
             self._report_video_ended(video_session, binding_info[0])
 
@@ -380,6 +412,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
     async def close(self) -> None:
         """Close avatar, vision, video bridge, and video state, then delegate to parent."""
+        recording_error = self._recordings.close()
         for track in list(self._avatar_tracks.values()):
             self._release_avatar(track.voice)
         pool = getattr(self, "_avatar_pool", None)
@@ -396,7 +429,6 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         # a session's end that closes the kit), which would wait for itself.
         await cancel_and_wait(*self._scheduled_tasks, log_errors_to=logger)
         self._scheduled_tasks.clear()
-        recording_error = self._recordings.close()
         await self._video_resources.close()
         self._last_vision_results.clear()
         self._last_vision_ts.clear()

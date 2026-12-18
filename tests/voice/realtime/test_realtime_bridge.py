@@ -2344,3 +2344,76 @@ async def test_bridge_async_avatar_frames_never_reach_another_call() -> None:
         assert avatar.fed == [b"aa"]
     finally:
         await bridge.close()
+
+
+async def test_bridge_discards_old_audio_and_video_when_an_id_is_reused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_av_channel import _CallsWithVideo, _NalEncoder
+
+    backend = _CallsWithVideo(without_video=frozenset({"bob"}))
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+    provider = MockRealtimeAudioVideoProvider()
+    bridge = RealtimeAVBridge(provider, backend, encoder=_NalEncoder([b"e"]))
+    try:
+        first = await backend.connect("a", "alice", "phone")
+        previous = await bridge.connect(first)
+        await bridge.disconnect(first.id)
+        await backend.disconnect(first)
+        call = await backend.connect("b", "bob", "phone")
+        current = await bridge.connect(call)
+        await provider.simulate_audio(previous, b"\x01\x00" * 3)
+        await provider.simulate_video(current, _frame())
+        # The single encode worker and the loop have now processed the old frame.
+        assert bridge._encode_pool is not None
+        await asyncio.wrap_future(bridge._encode_pool.submit(lambda: None))
+        assert not backend.sent_audio
+        assert not backend.video.sent
+    finally:
+        await bridge.close()
+
+
+async def test_bridge_resets_a_buffering_encoder_between_calls() -> None:
+    from tests.test_av_channel import _CallsWithVideo, _NalEncoder
+
+    class Delayed(_NalEncoder):
+        def encode(self, frame: VideoFrame) -> list[bytes]:
+            prior, self.nals = self.nals, [bytes([frame.sequence])]
+            return prior
+
+        def reset(self) -> None:
+            self.nals.clear()
+
+    backend = _CallsWithVideo()
+    provider = MockRealtimeAudioVideoProvider()
+    bridge = RealtimeAVBridge(provider, backend, encoder=Delayed([]))
+    try:
+        a = await bridge.connect(await backend.connect("a", "alice", "phone"))
+        b = await bridge.connect(await backend.connect("b", "bob", "phone"))
+        for seq, peer in enumerate((a, b, b), 1):
+            await provider.simulate_video(peer, VideoFrame(data=b"test", sequence=seq))
+        assert await asyncio.to_thread(backend.video.first_sent.wait, 1)
+        assert backend.video.sent[0][1].data == b"\x02"
+    finally:
+        await bridge.close()
+
+
+async def test_bridge_advertises_the_transport_rate_for_raw_pcm() -> None:
+    backend = MockVoiceBackend()
+    provider = MockRealtimeProvider()
+    bridge = RealtimeAVBridge(provider, backend)
+    try:
+        call = await backend.connect(
+            "a", "alice", "phone", metadata={"transport_sample_rate": 8000}
+        )
+        peer = await bridge.connect(call)
+        request = next(c for c in provider.calls if c.method == "connect")
+        assert request.args["input_sample_rate"] == 8000
+        bridge._on_backend_audio(call, b"\x00\x00")
+        assert peer.metadata["_input_rate"] == 8000
+        await backend.simulate_audio_received(
+            call, AudioFrame(data=b"\x00\x00", sample_rate=24000)
+        )
+        assert peer.metadata["_input_rate"] == 24000
+    finally:
+        await bridge.close()
