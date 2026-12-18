@@ -7,6 +7,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
 from roomkit.video.events import VideoDetectionEvent
+from roomkit.video.pipeline.filter._boxes import with_pixel_boxes
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -99,7 +100,12 @@ class FilterContext:
         ``labels_detected`` also holds those of the frame's other detectors.
         Skipped frames must not report an observation. Each new category
         emits its strongest box, with the first box winning ties.
+
+        A box is [left, top, right, bottom] in pixels: fractions are dropped,
+        and a corner before the first pixel is brought to it. A detection
+        whose box is none of that is logged and left out.
         """
+        detections = with_pixel_boxes(detections)
         best: dict[str, dict[str, Any]] = {}
         for item in detections:
             _validate_object(item)
@@ -121,7 +127,7 @@ class FilterContext:
 
 
 def _validate_object(item: dict[str, Any]) -> None:
-    label, confidence, box = item.get("label"), item.get("confidence"), item.get("box")
+    label, confidence = item.get("label"), item.get("confidence")
     if not isinstance(label, str) or not label.strip():
         raise ValueError("Expected a nonempty object label")
     if (
@@ -130,14 +136,6 @@ def _validate_object(item: dict[str, Any]) -> None:
         or not 0 <= confidence <= 1
     ):
         raise ValueError("Expected an object confidence between 0 and 1")
-    if (
-        not isinstance(box, (list, tuple))
-        or len(box) != 4
-        or any(type(v) is not int or not 0 <= v <= 0xFFFFFFFF for v in box)
-        or box[0] > box[2]
-        or box[1] > box[3]
-    ):
-        raise ValueError("Expected an ordered pixel box [left, top, right, bottom]")
 
 
 class VideoFilterProvider(ABC):

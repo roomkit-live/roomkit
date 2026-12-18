@@ -147,7 +147,7 @@ class TestYOLODetection:
         self._inject_model(
             filt,
             [
-                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 60)}],
+                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 40)}],
             ],
         )
 
@@ -160,7 +160,7 @@ class TestYOLODetection:
         assert len(ctx.metadata["detections"]) == 1
         det = ctx.metadata["detections"][0]
         assert det["label"] == "person"
-        assert det["box"] == (10, 20, 50, 60)
+        assert det["box"] == (10, 20, 50, 40)
         assert det["confidence"] == 0.9
 
     def test_multiple_detections(self) -> None:
@@ -169,7 +169,7 @@ class TestYOLODetection:
             filt,
             [
                 [
-                    {"cls_id": 0, "conf": 0.85, "box": (10, 20, 50, 60)},
+                    {"cls_id": 0, "conf": 0.85, "box": (10, 20, 50, 40)},
                     {"cls_id": 1, "conf": 0.7, "box": (100, 100, 200, 200)},
                 ],
             ],
@@ -204,7 +204,7 @@ class TestConfidenceThreshold:
         model = _make_mock_model(
             [
                 # Model already filters by conf, so only high-conf results appear
-                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 60)}],
+                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 40)}],
             ]
         )
         filt._model = model
@@ -229,7 +229,7 @@ class TestClassFiltering:
         model = _make_mock_model(
             [
                 [
-                    {"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 60)},
+                    {"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 40)},
                     {"cls_id": 1, "conf": 0.8, "box": (100, 100, 200, 200)},
                 ],
             ]
@@ -248,7 +248,7 @@ class TestClassFiltering:
         filt = YOLODetectorFilter(classes={"cat"})
         model = _make_mock_model(
             [
-                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 60)}],
+                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 40)}],
             ]
         )
         filt._model = model
@@ -270,7 +270,7 @@ class TestEveryNFrames:
         filt = YOLODetectorFilter(every_n_frames=3)
         model = _make_mock_model(
             [
-                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 60)}],
+                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 40)}],
                 [{"cls_id": 1, "conf": 0.8, "box": (100, 100, 200, 200)}],
             ]
         )
@@ -302,7 +302,7 @@ class TestEveryNFrames:
         filt = YOLODetectorFilter(every_n_frames=1)
         model = _make_mock_model(
             [
-                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 60)}],
+                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 40)}],
                 [],
             ]
         )
@@ -373,7 +373,7 @@ class TestYOLOCensorIntegration:
         yolo = YOLODetectorFilter()
         model = _make_mock_model(
             [
-                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 60)}],
+                [{"cls_id": 0, "conf": 0.9, "box": (10, 20, 50, 40)}],
             ]
         )
         yolo._model = model
@@ -399,7 +399,7 @@ class TestYOLOCensorIntegration:
         yolo = YOLODetectorFilter()
         model = _make_mock_model(
             [
-                [{"cls_id": 1, "conf": 0.9, "box": (10, 20, 50, 60)}],
+                [{"cls_id": 1, "conf": 0.9, "box": (10, 20, 50, 40)}],
             ]
         )
         yolo._model = model
@@ -521,7 +521,7 @@ def test_appearances_are_scoped_to_one_session_and_real_observations() -> None:
 def test_invalid_detection_does_not_publish_a_partial_observation() -> None:
     ctx = FilterContext(labels_detected={"car"})
     box = {"label": "person", "confidence": 0.9, "box": [1, 2, 3, 4]}
-    for invalid in ({"label": ""}, {"confidence": float("nan")}, {"box": [2, 3]}):
+    for invalid in ({"label": ""}, {"confidence": float("nan")}):
         with pytest.raises(ValueError):
             ctx.report_objects(9, [box, {**box, **invalid}], {"car"})
     assert ctx.labels_detected == {"car"}
@@ -572,3 +572,44 @@ def test_every_detector_of_a_frame_is_heard(second: str) -> None:
     ]
     events = [(e.data.frame_sequence, e.data.labels) for e in pipe.drain_events("s")]
     assert events == [(1, ["weapon"]), (1, ["dog"])]
+
+
+@pytest.mark.parametrize(
+    ("box", "host", "yolo"),
+    [
+        ((-3.2, 4.0, 20.0, 30.0), [0, 4, 20, 30], [0, 4, 20, 30]),
+        ((60.5, 40.0, 70.0, 48.9), [60, 40, 70, 48], [60, 40, 64, 48]),
+        ((70, -9, 80, -1), [70, 0, 80, 0], [64, 0, 64, 0]),
+    ],
+)
+def test_a_box_past_the_frame_keeps_its_object(box: Any, host: list[int], yolo: list[int]) -> None:
+    """Models place a corner a little outside the picture: the object is there
+    all the same. YOLO's box is clipped to the 64x48 frame it read, a host's
+    at the first pixel, the one edge its report tells."""
+    model = YOLODetectorFilter(draw_boxes=True)
+    model._model = _make_mock_model([[{"cls_id": 0, "conf": 0.9, "box": box}]])
+    for detector, expected in ((_Detector({0: [_hit("person", box)]}), host), (model, yolo)):
+        pipe = VideoPipeline(
+            VideoPipelineConfig(filters=[detector, CensorVideoFilter({"person"})])
+        )
+
+        frame = pipe.process_inbound("s", _raw_frame())
+
+        assert frame is not None and frame.data == bytes(64 * 48 * 3)
+        (event,) = pipe.drain_events("s")
+        assert event.data.metadata == {"box": expected}
+
+
+@pytest.mark.parametrize(
+    "bad", [[2, 3], None, [4, 0, 2, 9], [0, 0, float("nan"), 4], "none", [0, 0, "x", 4]]
+)
+def test_one_bad_box_does_not_lose_the_other_objects(
+    bad: Any, caplog: pytest.LogCaptureFixture
+) -> None:
+    ctx = FilterContext(labels_detected={"car"})
+
+    ctx.report_objects(9, [_hit("dog", bad), _hit("person")], {"car"})
+
+    assert ctx.labels_detected == {"person"}
+    assert [event.data.labels for event in ctx.events] == [["person"]]
+    assert "dog" in caplog.text

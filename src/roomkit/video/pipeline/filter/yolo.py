@@ -6,6 +6,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
+from roomkit.video.pipeline.filter._boxes import with_pixel_boxes
 from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
 
 if TYPE_CHECKING:
@@ -101,7 +102,7 @@ class YOLODetectorFilter(VideoFilterProvider):
         img = np.frombuffer(frame.data, dtype=np.uint8).reshape(frame.height, frame.width, 3)
 
         results = self._model(img, conf=self._confidence, verbose=False)
-        detections = self._parse_results(results)
+        detections = with_pixel_boxes(self._parse_results(results), (frame.width, frame.height))
 
         state = self._sessions.setdefault(context.session_id, _DetectionState())
         context.report_objects(frame.sequence, detections, state.labels)
@@ -139,11 +140,10 @@ class YOLODetectorFilter(VideoFilterProvider):
                     continue
 
                 conf = float(boxes.conf[i])
-                x1, y1, x2, y2 = boxes.xyxy[i].tolist()
                 detections.append(
                     {
                         "label": label,
-                        "box": (int(x1), int(y1), int(x2), int(y2)),
+                        "box": boxes.xyxy[i].tolist(),
                         "confidence": round(conf, 4),
                     }
                 )
