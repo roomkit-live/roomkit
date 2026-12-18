@@ -329,30 +329,41 @@ async def _record_session(
     from roomkit import RealtimeAudioVideoChannel
     from roomkit.video import VideoRecordingConfig
     from roomkit.video.pipeline import VideoPipelineConfig
-    from roomkit.voice.realtime.mock import MockRealtimeAudioVideoProvider, MockRealtimeTransport
-    from tests.conformance._video_pipeline import _Recorder
+    from roomkit.voice.realtime.mock import (
+        MockRealtimeAudioVideoProvider,
+        MockRealtimeProvider,
+        MockRealtimeTransport,
+    )
+    from tests.conformance._video_pipeline import _Recorder, _Transform
 
     room, channel_id, who = spec["room_id"], spec["channel_id"], spec["participant_id"]
     recorder = _Recorder([who] if spec["refuse"] else [])
-    config = VideoPipelineConfig(recorder=recorder, recording_config=VideoRecordingConfig())
-    frame = VideoFrame(data=b"live")
+    config = VideoPipelineConfig(
+        transforms=[_Transform({"name": "processed", "data": "bGl2ZQ=="})],
+        recorder=recorder,
+        recording_config=VideoRecordingConfig(),
+    )
+    frame = VideoFrame(data=b"raw")
+    audio_only = spec.get("voice_only", False)
     if spec["realtime"]:
-        provider = MockRealtimeAudioVideoProvider()
+        provider = MockRealtimeProvider() if audio_only else MockRealtimeAudioVideoProvider()
         realtime = RealtimeAudioVideoChannel(
             channel_id, provider=provider, transport=MockRealtimeTransport(), video_pipeline=config
         )
         kit.register_channel(realtime)
         await kit.attach_channel(room, channel_id)
         call = await realtime.start_session(room, who, "test")
-        await provider.simulate_video(call, frame)
+        if isinstance(provider, MockRealtimeAudioVideoProvider):
+            await provider.simulate_video(call, frame)
         await realtime.end_session(call)
     else:
-        transport = _CombinedTransport({"video": [who]}, _Settling())
+        transport = _CombinedTransport({"video": [] if audio_only else [who]}, _Settling())
         channel = AudioVideoChannel(channel_id, backend=transport, video_pipeline=config)
         kit.register_channel(channel)
         await kit.attach_channel(room, channel_id)
         session = await kit.join(room, channel_id, participant_id=who)
-        transport.video._deliver(session.id, frame)
+        if not audio_only:
+            transport.video._deliver(session.id, frame)
         await kit.leave(session)
     return {
         "recordings": [
@@ -375,7 +386,14 @@ AV_CALLS = {
     "av.read": _read,
 }
 AV_ARGUMENTS = {
-    "av.record_session": {"room_id", "channel_id", "participant_id", "realtime", "refuse"},
+    "av.record_session": {
+        "room_id",
+        "channel_id",
+        "participant_id",
+        "realtime",
+        "refuse",
+        "voice_only",
+    },
     "av.incoming_video": {
         "room_id",
         "channel_id",
