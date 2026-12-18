@@ -21,6 +21,7 @@ from roomkit.recorder._pyav_mux import (
     h264_annex_b,
     import_av,
     probe_encoded_dimensions,
+    require_single_file,
     safe_mux,
 )
 from roomkit.recorder.base import (
@@ -35,9 +36,6 @@ from roomkit.recorder.base import (
 from roomkit.voice.pipeline.recorder.base import encrypt_finished_recording
 
 logger = logging.getLogger("roomkit.recorder.pyav")
-
-# A recording cipher only receives the path returned for one artifact.
-_SINGLE_FILE_FORMATS = {"mp4", "mov", "mkv", "avi", "webm", "wav", "m4a", "ogg", "flac", "mp3"}
 
 
 @dataclass
@@ -78,8 +76,10 @@ class PyAVMediaRecorder(MediaRecorder):
     """Muxes audio (AAC) and video (H.264/VP9) into a single MP4 via PyAV.
 
     Storage is a local directory (default ``./recordings``). Each recording
-    owns one file. Supported extensions are MP4, MOV, MKV, AVI, WebM, WAV,
-    M4A, Ogg, FLAC and MP3. Choose codecs compatible with the container.
+    owns one file. ``format`` is the extension of a container FFmpeg writes
+    as a single file (mp4, mkv, webm, ts, wav and so on): a playlist (m3u8,
+    mpd) or an image sequence is refused, its other files being out of the
+    cipher's reach. Choose codecs compatible with the container.
     Use a recording cipher or declare storage encrypted at rest. Both stop
     and close protect the file, even when the container trailer fails.
 
@@ -123,8 +123,7 @@ class PyAVMediaRecorder(MediaRecorder):
                 "storage_encrypted_at_rest=True"
             )
         fmt = validate_recording_format(config.format)
-        if fmt.lower() not in _SINGLE_FILE_FORMATS:
-            raise ValueError("Room recordings require a single-file format")
+        require_single_file(self._av, fmt)
         handle_id = uuid4().hex[:12]
         ts = datetime.now(UTC).strftime("%Y%m%dT%H%M%S")
         storage = config.storage or os.path.join(os.getcwd(), "recordings")

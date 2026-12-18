@@ -140,6 +140,24 @@ def import_av() -> Any:
         ) from exc
 
 
+def require_single_file(av_mod: Any, fmt: str) -> None:
+    """Refuse a format FFmpeg does not write as the one file its path names.
+
+    A recording cipher is handed one path (RFC §17.6): the segments of a
+    playlist, or the pictures of an image sequence, would stay in the clear.
+    Opening the container asks FFmpeg for the muxer the extension selects, and
+    creates nothing: a file is only made once its header is written.
+    """
+    try:
+        container = av_mod.open(f"recording.{fmt}", mode="w")
+    except ValueError as exc:
+        raise ValueError(f"Unknown recording format: {fmt!r}") from exc
+    several_files = container.format.no_file
+    container.close()
+    if several_files:
+        raise ValueError(f"Room recordings require a single-file format, not {fmt!r}")
+
+
 def resolve_video_codec(codec: str) -> str:
     """Resolve codec name for the video encoder.
 

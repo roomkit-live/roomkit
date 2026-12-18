@@ -210,15 +210,37 @@ def test_failed_trailer_still_encrypts(tmp_path: Path) -> None:
     assert cipher.calls == [handle.path]
 
 
-def test_encrypted_recording_rejects_playlist_output(tmp_path: Path) -> None:
-    recorder = _get_recorder()
-    config = MediaRecordingConfig(
-        storage=str(tmp_path), format="m3u8", encryption=_ReversingEncryption()
-    )
-    with pytest.raises(ValueError, match="single-file"):
-        recorder.on_recording_start(config)
-    with pytest.raises(ValueError, match="single-file"):
-        recorder.on_recording_start(_declared_config(storage=str(tmp_path), format="m3u8"))
+@pytest.mark.parametrize("fmt", ["m3u8", "mpd", "jpg"])
+def test_a_format_of_several_files_is_refused(tmp_path: Path, fmt: str) -> None:
+    """A playlist's segments are files the cipher is never handed."""
+    storage = tmp_path / "rec"
+    for protection in (
+        {"encryption": _ReversingEncryption()},
+        {"storage_encrypted_at_rest": True},
+    ):
+        config = MediaRecordingConfig(storage=str(storage), format=fmt, **protection)
+        with pytest.raises(ValueError, match="single-file"):
+            _get_recorder().on_recording_start(config)
+    assert not storage.exists(), "a refused recording must create nothing"
+
+
+def test_a_format_no_container_has_is_refused(tmp_path: Path) -> None:
+    with pytest.raises(ValueError, match="Unknown recording format: 'xyz'"):
+        _get_recorder().on_recording_start(_declared_config(storage=str(tmp_path), format="xyz"))
+
+
+@pytest.mark.parametrize("fmt", ["mp4", "MKV", "ts", "m4v", "flv", "mka", "wma"])
+def test_a_single_file_format_is_stored_whole_by_the_cipher(tmp_path: Path, fmt: str) -> None:
+    cipher = _ReversingEncryption()
+    config = MediaRecordingConfig(storage=str(tmp_path), format=fmt, encryption=cipher)
+
+    result = _record_one_second(config)
+
+    assert [str(path) for path in tmp_path.iterdir()] == [result.url]
+    plain = tmp_path / f"plain.{fmt}"
+    plain.write_bytes(Path(result.url).read_bytes()[::-1])
+    with av.open(str(plain)) as container:
+        assert sum(frame.samples for frame in container.decode(audio=0)) >= 16000
 
 
 def test_no_extra_installs_the_pyav_whose_aac_encoder_hangs() -> None:
