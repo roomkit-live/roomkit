@@ -7,9 +7,14 @@ from typing import Any
 
 import pytest
 
-from roomkit.providers.ai import AIImagePart
+from roomkit import Agent
+from roomkit.providers.ai import AIImagePart, MockAIProvider
 from roomkit.tools import ExclusiveToolGroup
+from roomkit.voice.realtime.reasoning import AgentReasoningBackend
+from tests.test_realtime_reasoning import _channel as _delegating_channel
 from tests.test_realtime_tool_calls import _channel, _Gated, until
+from tests.test_tool_concurrency import _tools
+from tests.test_tool_policy_exemptions import _calls
 
 
 async def test_invalidation_is_local_to_overlapping_reads_in_one_session() -> None:
@@ -132,4 +137,47 @@ async def test_a_writer_recovered_from_speech_invalidates_an_inflight_capture() 
         assert next(r.result for r in reports if r.name == "slow") == "slow done"
     finally:
         handler.release.set()
+        await kit.close()
+
+
+@pytest.mark.parametrize("ahead", ["its own round", "the session"])
+async def test_an_agents_group_never_blocks_the_calls_queued_ahead_of_it(ahead: str) -> None:
+    """The agent's second ``type`` is queued behind a call that needs the
+    group too: holding it while queued would stop both for good."""
+    desktop = ExclusiveToolGroup()
+    ran: list[str] = []
+    typing, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        typing.set()
+        await release.wait()
+        ran.append(name)
+        return "ok"
+
+    own = ahead == "its own round"
+    asked = ["type", "click", "type"] if own else ["type", "type"]
+    agent = Agent(
+        "reasoner",
+        provider=MockAIProvider(ai_responses=_calls(*[(name, {}) for name in asked])),
+        tool_concurrency={"type": desktop},
+    )
+    kit, _, provider, session = await _delegating_channel(
+        AgentReasoningBackend(agent),
+        tools=_tools("type", "click", "save"),
+        tool_handler=handler,
+        tool_concurrency={"click": desktop, "type" if own else "save": "sequential"},
+        timeout=5.0,
+    )
+    try:
+        await provider.simulate_transcription(session, "Go", "user", False)
+        await provider.simulate_delegation(session, "d1", "integrator")
+        await asyncio.wait_for(typing.wait(), 2)
+        if not own:
+            await provider.simulate_tool_call(session, "v1", "click", {})
+            await provider.simulate_tool_call(session, "v2", "save", {})
+        release.set()
+        expected = sorted(asked if own else [*asked, "click", "save"])
+        await until(lambda: sorted(ran) == expected and not desktop._lock.locked())
+    finally:
+        release.set()
         await kit.close()

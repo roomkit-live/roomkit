@@ -20,6 +20,7 @@ import json
 import logging
 from abc import ABC, abstractmethod
 from collections.abc import AsyncIterator, Awaitable, Callable
+from contextlib import AbstractContextManager, nullcontext
 from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal
@@ -417,8 +418,10 @@ class AgentReasoningBackend(ReasoningBackend):
         binding = ChannelBinding(
             channel_id=agent.channel_id, room_id=room_id or "", channel_type=agent.channel_type
         )
+        # What the agent serves itself never reaches the session's queue.
+        relayed = {tool.name for tool in tools} - agent._served_tool_names(room_id)
         loop_ctx = _ToolLoopContext(
-            room_id=room_id, tool_schedule=agent._tool_schedule.for_delegation()
+            room_id=room_id, tool_schedule=agent._tool_schedule.for_delegation(relayed)
         )
         # The agent's policy resolves for the session's participant, as in a
         # room (RFC §12.4.1, §19.5).
@@ -444,7 +447,10 @@ class AgentReasoningBackend(ReasoningBackend):
         # The agent's policy judges the call beside the voice gate's: a
         # labelled MCP handler reads both (RFC §21.2).
         try:
-            with delegated_under(loop_ctx.alias_admits if loop_ctx is not None else None):
+            with (
+                delegated_under(loop_ctx.alias_admits if loop_ctx is not None else None),
+                _relaying(loop_ctx, name),
+            ):
                 done = await _execute(_DELEGATION.get(), name, arguments)
         finally:
             _MODEL_CALL_ID.reset(token)
@@ -579,6 +585,12 @@ async def _relay_report(request: ReasoningRequest, event: ToolCallEvent) -> None
         detail=event.error_detail,
         tool_call_id=event.tool_call_id,
     )
+
+
+def _relaying(loop_ctx: _ToolLoopContext | None, name: str) -> AbstractContextManager[None]:
+    """The session's queue takes the group the agent's policy gives the call."""
+    schedule = loop_ctx.tool_schedule if loop_ctx is not None else None
+    return schedule.relaying(name) if schedule is not None else nullcontext()
 
 
 async def _execute(

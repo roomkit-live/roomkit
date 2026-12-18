@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import AsyncGenerator, Callable, Collection, Mapping
-from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
+from collections.abc import AsyncGenerator, Callable, Collection, Generator, Mapping
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from typing import Any
 
@@ -54,6 +54,9 @@ def ordered_after(reader: int, writer: int, modes: list[ToolConcurrency | None])
 
 # Set by the voice relay. Read only when preparing a delegated agent turn.
 session_schedule: ContextVar[ToolSchedule | None] = ContextVar("session_schedule", default=None)
+# The exclusive group an agent's policy gives the call it is relaying, taken by
+# the session's queue when it books that call.
+_relayed_group: ContextVar[ExclusiveToolGroup | None] = ContextVar("_relayed_group", default=None)
 
 
 class ToolSchedule:
@@ -77,10 +80,12 @@ class ToolSchedule:
         for name, predicate in self.barriers.items():
             if not isinstance(name, str) or not name or not callable(predicate):
                 raise ValueError("tool_barriers maps tool names to predicates")
-        self._session_groups: set[str] = set()
+        self._relayed: frozenset[str] = frozenset()
 
-    def for_delegation(self) -> ToolSchedule:
-        """Inherit the session policy for this round without taking its locks twice."""
+    def for_delegation(self, relayed: Collection[str]) -> ToolSchedule:
+        """Inherit the session policy for this round. The *relayed* tools run
+        through the session's queue, which takes their group in its own order:
+        held here, it would block the calls the session put ahead of them."""
         session = session_schedule.get()
         if session is None:
             return self
@@ -92,13 +97,7 @@ class ToolSchedule:
         for writer, reads in session.invalidation.items():
             targets[writer] = targets.get(writer, frozenset()) | reads
         merged = ToolSchedule(modes, targets, self.early, self.barriers)
-        # The voice gate owns admission in session order. The outer round
-        # still needs to know the group for scheduling and replay.
-        merged._session_groups = {
-            name
-            for name, mode in session.concurrency.items()
-            if isinstance(mode, ExclusiveToolGroup) and modes.get(name) is mode
-        }
+        merged._relayed = frozenset(relayed)
         return merged
 
     def barrier_for(self, name: str, arguments: dict[str, Any]) -> bool:
@@ -123,19 +122,23 @@ class ToolSchedule:
             and self.concurrency.get(name, "parallel") == "parallel"
         )
 
+    def group_of(self, name: str) -> ExclusiveToolGroup | None:
+        mode = self.concurrency.get(name)
+        return mode if isinstance(mode, ExclusiveToolGroup) else None
+
     def lock_for(self, name: str) -> asyncio.Lock | None:
         """What the round takes before the gate, outside the handler timeout."""
-        mode = self.concurrency.get(name)
-        if isinstance(mode, ExclusiveToolGroup) and name not in self._session_groups:
-            return mode._lock
-        return None
+        group = None if name in self._relayed else self.group_of(name)
+        return group._lock if group is not None else None
 
-    def admission(self, name: str) -> AbstractAsyncContextManager[object]:
-        """Acquire the resource before the gate, outside the handler timeout."""
-        mode = self.concurrency.get(name)
-        if isinstance(mode, ExclusiveToolGroup) and name not in self._session_groups:
-            return mode._lock
-        return nullcontext()
+    @contextmanager
+    def relaying(self, name: str) -> Generator[None]:
+        """Hand the group of a relayed call to the session's queue."""
+        token = _relayed_group.set(self.group_of(name) if name in self._relayed else None)
+        try:
+            yield
+        finally:
+            _relayed_group.reset(token)
 
 
 class LiveCalls:
@@ -151,16 +154,28 @@ class LiveCalls:
         self.pending: dict[LiveCall, None] = {}
 
     def reserve(self, name: str) -> LiveCall:
-        call = LiveCall(self, name, self.schedule.concurrency.get(name))
+        relayed = _relayed_group.get()
+        # This call's alone: what its handler starts inherits the context.
+        _relayed_group.set(None)
+        call = LiveCall(self, name, self.schedule.concurrency.get(name), relayed)
         self.pending[call] = None
         return call
 
 
 class LiveCall:
-    def __init__(self, calls: LiveCalls, name: str, mode: ToolConcurrency | None) -> None:
+    def __init__(
+        self,
+        calls: LiveCalls,
+        name: str,
+        mode: ToolConcurrency | None,
+        relayed: ExclusiveToolGroup | None = None,
+    ) -> None:
         self.calls = calls
         self.name = name
         self.mode = mode
+        groups = {g for g in (calls.schedule.group_of(name), relayed) if g is not None}
+        # One order everywhere, so two calls needing the same two never cross.
+        self.groups = sorted(groups, key=id)
         self.done = asyncio.Event()
         self.active = self.stale = False
 
@@ -177,7 +192,9 @@ class LiveCall:
                     and self.mode is earlier.mode
                 ):
                     await earlier.done.wait()
-            async with self.calls.schedule.admission(self.name):
+            async with AsyncExitStack() as held:
+                for group in self.groups:
+                    await held.enter_async_context(group._lock)
                 self.active = True
                 yield
         finally:
