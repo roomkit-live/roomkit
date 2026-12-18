@@ -597,7 +597,7 @@ async def test_mistral_list_models_maps_and_merges() -> None:
         )
     )
     models = {m.id: m for m in await provider.list_models()}
-    assert models["mistral-large-latest"].display_name == "Mistral Large 3"
+    assert models["mistral-large-latest"].display_name == "Mistral Large 4"
     assert models["ft:xyz"].display_name is None
     assert models["voxtral-mini-transcribe-realtime-2602"].capabilities == ["transcription"]
     assert models["voxtral-mini-tts-latest"].capabilities == ["speech"]

@@ -375,6 +375,11 @@ PRICE_DELIBERATE: dict[str, str] = {
     # 2026-09-21). Like every entry here this blinds the gate in both
     # directions: a genuine xAI repricing of 4.7 will not be reported either.
     "grok-4.7": "mirror runs a launch promo at 20% off; roomkit bills xAI's list rate",
+    # The mirror's own launch discount (its endpoints carry ``discount: 0.5``):
+    # Mistral's pricing page, launch post and release note all quote the
+    # catalog's rate, with no promotion (2026-12-18).
+    "mistral-5-flash": "mirror runs a launch discount; roomkit bills Mistral's own rate",
+    "mistral-5-nano": "mirror runs a launch discount; roomkit bills Mistral's own rate",
     # The other way round: the mirror quotes $0.825/$4.125/$0.0825, exactly 10%
     # over every rate Google's pricing page states for the standard paid tier
     # ($0.75/$3.75/$0.075 through December 31, 2026; page last updated
