@@ -583,6 +583,10 @@ class AIStreamingMixin(AIToolLoopRulesMixin):
         _announce(turn.loop_ctx, remaining, starts)
         for marker in starts:
             yield marker
+        if turn.early and not starts and state.text != state.early_text:
+            # No start follows the text to end its message: the next round's
+            # answer would join it.
+            yield SegmentBreakMarker()
         # A stop during announcement cuts pending reads and prevents the
         # remaining calls from entering their gates (RFC §21.3).
         if turn.loop_ctx.cancel_event.is_set():

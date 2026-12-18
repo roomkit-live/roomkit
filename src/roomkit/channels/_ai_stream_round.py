@@ -65,6 +65,8 @@ class _StreamRoundState:
     replay: dict[str, Any] = field(default_factory=dict)
     cancelled: bool = False
     early_started: bool = False
+    # The round's text when its latest early read was announced.
+    early_text: str = ""
     # Whether the provider handed any event, a call the loop serves or text
     # a response schema holds included: its answer began, so it took the
     # request (RFC §6.4).
@@ -276,6 +278,7 @@ class _StreamRound:
                 async with aclosing(self.early_read(taken, position)) as starts:
                     async for marker in starts:
                         self.state.early_started = True
+                        self.state.early_text = self.state.text
                         yield marker
             return
         async with aclosing(external.stream_call(call, self.index)) as deltas:

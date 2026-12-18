@@ -8,7 +8,16 @@ from typing import Any
 
 import pytest
 
-from roomkit import Agent, AIChannel
+from roomkit import (
+    Agent,
+    AIChannel,
+    ChannelCategory,
+    EventType,
+    InboundMessage,
+    RoomKit,
+    TextContent,
+    WebSocketChannel,
+)
 from roomkit.models.steering import Cancel
 from roomkit.providers.ai.base import (
     AIContext,
@@ -16,6 +25,7 @@ from roomkit.providers.ai.base import (
     ProviderError,
     StreamDone,
     StreamEvent,
+    StreamTextDelta,
     StreamToolCall,
     StreamToolCallDelta,
 )
@@ -228,3 +238,44 @@ async def test_invalid_or_undeclared_calls_hold_the_tail(case: str) -> None:
     assert before_done == ["read"]
     assert len(run.result().calls) == 3
     assert run.result().calls[-1].result == "tail"
+
+
+@pytest.mark.parametrize("early", [set(), {"look"}])
+async def test_text_after_the_last_early_call_is_a_message_of_its_own(early: set[str]) -> None:
+    class Talks(MockAIProvider):
+        async def _scripted_events(self, context: AIContext) -> AsyncIterator[StreamEvent]:
+            async for event in super()._scripted_events(context):
+                yield event
+                if isinstance(event, StreamToolCall):
+                    yield StreamTextDelta(text="Checking.")
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        return "ok"
+
+    model = Talks(streaming=True, ai_responses=_calls(("look", {})))
+    look = AITool(name="look", description="look", parameters={"type": "object"})
+    kit = RoomKit()
+    kit.register_channel(WebSocketChannel("ws"))
+    kit.register_channel(
+        AIChannel("ai", provider=model, tool_handler=handler, tools=[look], early_tools=early)
+    )
+    await kit.create_room(room_id="r1")
+    await kit.attach_channel("r1", "ws")
+    await kit.attach_channel("r1", "ai", category=ChannelCategory.INTELLIGENCE)
+
+    async def said() -> list[str]:
+        events = await kit.store.list_events("r1")
+        mine = [e for e in events if e.source.channel_id == "ai" and e.type == EventType.MESSAGE]
+        return [e.content.body for e in mine if isinstance(e.content, TextContent)]
+
+    try:
+        await kit.process_inbound(
+            InboundMessage(channel_id="ws", sender_id="u", content=TextContent(body="Go")),
+            room_id="r1",
+        )
+        async with asyncio.timeout(2):
+            while not any(text.endswith("done") for text in await said()):
+                await asyncio.sleep(0.005)
+        assert await said() == ["Checking.", "done"]
+    finally:
+        await kit.close()

@@ -194,7 +194,8 @@ class _GenerationsRead:
             if self._open_calls <= 0:
                 self._in_flight = True
         elif isinstance(item, SegmentBreakMarker):
-            self._in_flight = True
+            # One may end a text while the round's early reads still run.
+            self._in_flight = self._open_calls <= 0
 
     def cut_record(self) -> dict[str, Any]:
         """The record of a turn cut here, as its loop's end would have written
