@@ -2410,10 +2410,44 @@ async def test_bridge_advertises_the_transport_rate_for_raw_pcm() -> None:
         request = next(c for c in provider.calls if c.method == "connect")
         assert request.args["input_sample_rate"] == 8000
         bridge._on_backend_audio(call, b"\x00\x00")
+        await _loop_turns()
         assert peer.metadata["_input_rate"] == 8000
         await backend.simulate_audio_received(
             call, AudioFrame(data=b"\x00\x00", sample_rate=24000)
         )
+        await _loop_turns()
         assert peer.metadata["_input_rate"] == 24000
+    finally:
+        await bridge.close()
+
+
+async def test_same_caller_cannot_receive_pcm_from_a_replaced_call(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    from tests.test_av_channel import _CallsWithVideo
+
+    backend = _CallsWithVideo()
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+    provider = MockRealtimeAudioVideoProvider()
+    bridge = RealtimeAVBridge(provider, backend)
+    try:
+        first = await backend.connect("a", "alice", "phone")
+        await bridge.connect(first)
+        await bridge.disconnect(first.id)
+        await backend.disconnect(first)
+        second = await backend.connect("a", "alice", "phone")
+        peer = await bridge.connect(second)
+        await backend.simulate_client_disconnected(first)
+        await _loop_turns()
+        await backend.simulate_audio_received(first, AudioFrame(data=b"old!"))
+        await backend.simulate_audio_received(second, AudioFrame(data=b"new!"))
+        await _loop_turns()
+        assert [pcm for _, pcm in provider.sent_audio] == [b"new!"]
+
+        # A new backend call can predate the old call's disconnect callback.
+        await backend.connect("a", "alice", "phone")
+        await provider.simulate_audio(peer, b"leak")
+        await _loop_turns()
+        assert not backend.sent_audio
     finally:
         await bridge.close()

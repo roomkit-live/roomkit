@@ -33,6 +33,7 @@ import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Coroutine
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
+from weakref import WeakValueDictionary
 
 from roomkit.core.task_utils import cancel_and_wait, log_task_exception
 from roomkit.telemetry.redaction import redact
@@ -129,6 +130,7 @@ class _CallState:
     provider_session: VoiceSession
     video_track: VideoSession | None = None
     input_rate: int = 16000
+    tracked: bool = False
     frame_count: int = 0
     audio_out_count: int = 0
     frame_seq: int = 0
@@ -268,6 +270,9 @@ class RealtimeAVBridge:
         self._voice = voice
         self._video_fps = video_fps
         self._calls: dict[str, _CallState] = {}
+        # Some transports send an unregistered copy for every audio block.
+        # Remember actual call objects only while something still holds them.
+        self._known_sessions: WeakValueDictionary[int, VoiceSession] = WeakValueDictionary()
         # The session ids with a connect under way, and the calls waiting
         # for it: one connect of a session id at a time (RMK-2449).
         self._turns: dict[str, _ConnectTurn] = {}
@@ -437,7 +442,10 @@ class RealtimeAVBridge:
                 raise RuntimeError("RealtimeAVBridge closed while the call connected")
             if state.closed:
                 return
-            self._calls[state.backend_session.id] = state
+            call = state.backend_session
+            state.tracked = self._backend.get_session(call.id) is call
+            self._known_sessions[id(call)] = call
+            self._calls[call.id] = state
             try:
                 await self._connect_call(state)
             except BaseException:
@@ -802,8 +810,11 @@ class RealtimeAVBridge:
         if state is None or state.closed:
             return
         # Some transports pass a copy of the call with each audio block.
+        if not self._current_transport(state):
+            return
         if session is not state.backend_session and (
-            session.room_id != state.backend_session.room_id
+            self._known_sessions.get(id(session)) is session
+            or session.room_id != state.backend_session.room_id
             or session.channel_id != state.backend_session.channel_id
             or session.participant_id != state.backend_session.participant_id
             or session.state is VoiceSessionState.ENDED
@@ -813,13 +824,21 @@ class RealtimeAVBridge:
         raw = audio.data if hasattr(audio, "data") else audio
         sample_rate = getattr(audio, "sample_rate", state.input_rate)
 
-        # Use the provider's public send_audio method.
-        # Store rate for the provider's internal send_user_audio call.
-        state.provider_session.metadata["_input_rate"] = sample_rate
         loop = asyncio.get_running_loop()
         if loop.is_running():
-            task = loop.create_task(self._provider.send_audio(state.provider_session, raw))
+            task = loop.create_task(self._forward_if_current(state, raw, sample_rate))
             task.add_done_callback(log_task_exception)
+
+    def _current_transport(self, state: _CallState) -> bool:
+        call = state.backend_session
+        return self._is_up(state) and (
+            not state.tracked or self._backend.get_session(call.id) is call
+        )
+
+    async def _forward_if_current(self, state: _CallState, raw: bytes, sample_rate: int) -> None:
+        if self._current_transport(state):
+            state.provider_session.metadata["_input_rate"] = sample_rate
+            await self._provider.send_audio(state.provider_session, raw)
 
     async def _on_backend_call(self, sip_session: VoiceSession) -> None:
         """Handle incoming call from SIP's backend: connect it, then hand
@@ -892,6 +911,8 @@ class RealtimeAVBridge:
         was found gone (:meth:`_reports_a_gone_call`)."""
         sid = getattr(session, "id", None)
         if sid is None or self._reports_a_gone_call(sid, session):
+            return
+        if self._known_sessions.get(id(session)) is session and not self._holds(sid, session):
             return
         state = self._calls.pop(sid, None)
         if state is None:
@@ -1029,7 +1050,10 @@ class RealtimeAVBridge:
         # Only applies to backends that override get_session() with real
         # session tracking (base returns None for all IDs).
         backend_tracks = type(self._backend).get_session is not VoiceBackend.get_session
-        if backend_tracks and self._backend.get_session(state.backend_session.id) is None:
+        current = self._backend.get_session(state.backend_session.id)
+        if backend_tracks and (
+            current is None or (state.tracked and current is not state.backend_session)
+        ):
             _run_on(self._loop, self._end_gone_call, state)
             return
         if session is not state.provider_session and session is not state.backend_session:
@@ -1043,7 +1067,7 @@ class RealtimeAVBridge:
         )
         resampled = resample_pcm(audio, self._provider_rate, codec_rate)
 
-        self._safe_create_task(self._backend.send_audio(state.backend_session, resampled))
+        self._safe_create_task(self._play_if_current(state, resampled))
 
         # Feed audio to avatar for lip-sync (if configured)
         avatar = self._avatar
@@ -1054,6 +1078,10 @@ class RealtimeAVBridge:
         ):
             for frame in avatar.feed_audio(audio, self._provider_rate):
                 self._on_provider_video(state.provider_session, frame)
+
+    async def _play_if_current(self, state: _CallState, audio: bytes) -> None:
+        if self._current_transport(state):
+            await self._backend.send_audio(state.backend_session, audio)
 
     def _end_gone_call(self, state: _CallState) -> None:
         """End *state*'s call, whose backend session the provider's audio

@@ -986,3 +986,88 @@ async def test_recording_is_finalized_even_when_avatar_close_fails() -> None:
     assert str(error) == "avatar failed"
     [entry] = recorder.recordings.values()
     assert entry.handle.state == "stopped"
+
+
+async def test_video_recording_without_a_voice_session_registry() -> None:
+    from roomkit.video import MockVideoRecorder, VideoRecordingConfig
+    from roomkit.video.pipeline import VideoPipelineConfig
+    from roomkit.voice.backends.base import VoiceBackend
+
+    class Untracked(_CallsWithVideo):
+        get_session = VoiceBackend.get_session
+
+    backend = Untracked()
+    recorder = MockVideoRecorder()
+    channel = AudioVideoChannel(
+        "av",
+        backend=backend,
+        video_pipeline=VideoPipelineConfig(
+            recorder=recorder, recording_config=VideoRecordingConfig()
+        ),
+    )
+    kit = RoomKit()
+    kit.register_channel(channel)
+    try:
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "av")
+        call = await kit.join(room.id, "av", participant_id="alice")
+        backend.video._deliver(call.id, _make_video_frame())
+        await kit.leave(call)
+        [entry] = recorder.recordings.values()
+        assert len(entry.frames) == 1
+        assert entry.handle.state == "stopped"
+    finally:
+        await kit.close()
+
+
+async def test_passthrough_failure_rolls_back_the_video_admission() -> None:
+    from roomkit.video import MockVideoRecorder, VideoRecordingConfig
+    from roomkit.video.pipeline import VideoPipelineConfig
+
+    class Failing(_CallVideo):
+        def set_video_passthrough(self, session_id: str, enabled: bool) -> None:
+            raise RuntimeError("passthrough failed")
+
+    backend = _CallsWithVideo(Failing)
+    recorder = MockVideoRecorder()
+    channel = AudioVideoChannel(
+        "av",
+        backend=backend,
+        video_bridge=True,
+        video_pipeline=VideoPipelineConfig(
+            recorder=recorder, recording_config=VideoRecordingConfig()
+        ),
+    )
+    kit = RoomKit()
+    kit.register_channel(channel)
+    try:
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "av")
+        with pytest.raises(RuntimeError, match="passthrough failed"):
+            await kit.join(room.id, "av", participant_id="alice")
+        [entry] = recorder.recordings.values()
+        assert entry.handle.state == "stopped"
+        assert not channel._bound_calls
+    finally:
+        await kit.close()
+
+
+async def test_track_end_fences_frames_already_queued_by_the_transport() -> None:
+    backend = _CallsWithVideo()
+    channel = AudioVideoChannel("av", backend=backend)
+    received: list[VideoFrame] = []
+    channel.add_video_media_tap(lambda _, frame: received.append(frame))
+    kit = RoomKit()
+    kit.register_channel(channel)
+    try:
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "av")
+        call = await kit.join(room.id, "av", participant_id="alice")
+        backend.video._deliver(call.id, _make_video_frame())
+        deliver = backend.video._received_callback
+        track = backend.video._ended(call.id)
+        assert deliver and track
+        deliver(track, _make_video_frame())
+        assert len(received) == 1
+    finally:
+        await kit.close()

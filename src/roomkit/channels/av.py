@@ -19,7 +19,8 @@ from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.channel import ChannelCapabilities
 from roomkit.models.enums import ChannelMediaType, ChannelType, HookTrigger
 from roomkit.video._annexb import access_unit
-from roomkit.video.backends.av import AudioVideoBackend, _video_for_call
+from roomkit.video.backends.av import AudioVideoBackend, CallVideoBackend, _video_for_call
+from roomkit.video.base import VideoSessionState
 from roomkit.video.bridge import VideoBridge, VideoBridgeConfig
 from roomkit.video.video_frame import VideoFrame
 
@@ -168,7 +169,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         If a video pipeline is configured, the frame goes through
         decode → resize before reaching taps and vision.
         """
-        if self._video_resources.closed:
+        if self._video_resources.closed or session.state is VideoSessionState.ENDED:
             return
         binding_info = self._session_bindings.get(session.id)
         if binding_info is None:
@@ -180,7 +181,10 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             or session.participant_id != call.participant_id
             or session.channel_id != call.channel_id
             or (
-                self._get_video_session(call.id) is not None
+                (
+                    isinstance(self._video_backend, CallVideoBackend)
+                    or self._get_video_session(call.id) is not None
+                )
                 and _video_for_call(self._video_backend, call) is not session
             )
         ):
@@ -286,6 +290,10 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             if video_session is not None:
                 self._recordings.start(session, video_session)
                 recording_started = True
+                if bridged and self._video_backend is not None:
+                    # Passthrough can fail. Keep this call reserved but invisible
+                    # to other participants until the transport accepts it.
+                    self._video_backend.set_video_passthrough(session.id, True)
                 if _video_for_call(self._video_backend, session) is not video_session:
                     raise RuntimeError("Video track ended during admission")
             super().bind_session(session, room_id, binding, backend=backend)
@@ -297,11 +305,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             raise
         if video_session is None:
             return
-        if bridged and self._video_backend is not None:
-            # Enable passthrough so the bridge forwards all frames
-            # without blocking on keyframe availability — the remote
-            # decoder handles its own recovery via RTCP.
-            self._video_backend.set_video_passthrough(session.id, True)
+        if bridged:
             assert self._video_bridge is not None
             self._video_bridge._activate(video_session, room_id)
 

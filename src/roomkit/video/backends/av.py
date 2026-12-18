@@ -19,7 +19,7 @@ import logging
 from abc import abstractmethod
 from collections.abc import AsyncIterator
 from typing import TYPE_CHECKING
-from weakref import WeakValueDictionary
+from weakref import ReferenceType, ref
 
 from roomkit.video.backends.base import VideoBackend
 from roomkit.video.base import (
@@ -74,7 +74,7 @@ class CallVideoBackend(VideoBackend):
     def __init__(self, owner: AudioVideoBackend) -> None:
         self._owner = owner
         self._sessions: dict[str, VideoSession] = {}
-        self._calls: WeakValueDictionary[str, VoiceSession] = WeakValueDictionary()
+        self._calls: dict[str, ReferenceType[VoiceSession] | None] = {}
         self._received_callback: VideoReceivedCallback | None = None
         self._taps: list[VideoReceivedCallback] = []
         self._ready_callbacks: list[VideoSessionReadyCallback] = []
@@ -91,10 +91,9 @@ class CallVideoBackend(VideoBackend):
         # The owner may reuse an id for an audio-only call before a late
         # disconnect. Keep the original identity without prolonging its life.
         call = self._owner.get_session(session.id)
-        if call is None:
-            self._calls.pop(session.id, None)
-        else:
-            self._calls[session.id] = call
+        # None means the transport has no lookup yet. A dead weak reference
+        # means a retired call and must never be rebound by ID.
+        self._calls[session.id] = ref(call) if call is not None else None
         self._sessions[session.id] = session
 
     def _ready(self, session_id: str) -> None:
@@ -151,8 +150,25 @@ class CallVideoBackend(VideoBackend):
     def _call_for_video(self, session: VideoSession) -> VoiceSession | None:
         if self.get_session(session.id) is not session:
             return None
-        call = self._calls.get(session.id)
-        return call if call is not None and self._owner.get_session(session.id) is call else None
+        owner = self._calls.get(session.id)
+        call = owner() if owner is not None else None
+        if call is None or (
+            type(self._owner).get_session is not VoiceBackend.get_session
+            and self._owner.get_session(session.id) is not call
+        ):
+            return None
+        return call
+
+    def _owns_track(self, track: VideoSession, call: VoiceSession) -> bool:
+        """Resolve a track once for transports with an optional voice registry."""
+        if self.get_session(call.id) is not track:
+            return False
+        if self._calls.get(call.id) is None:
+            current = self._owner.get_session(call.id)
+            if current is not None and current is not call:
+                return False
+            self._calls[call.id] = ref(call)
+        return self._call_for_video(track) is call
 
     async def disconnect(self, session: VideoSession) -> None:
         """End the call this video belongs to."""
@@ -200,13 +216,13 @@ def _video_for_call(backend: VideoBackend | None, call: VoiceSession) -> VideoSe
     track = backend.get_session(call.id)
     if track is None:
         return None
-    if isinstance(backend, CallVideoBackend):
-        return track if backend._call_for_video(track) is call else None
     if (
         track.id != call.id
         or track.room_id != call.room_id
         or track.channel_id != call.channel_id
         or track.participant_id != call.participant_id
     ):
+        return None
+    if isinstance(backend, CallVideoBackend) and not backend._owns_track(track, call):
         return None
     return track
