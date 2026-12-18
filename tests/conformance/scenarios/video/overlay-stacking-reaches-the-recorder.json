@@ -1,0 +1,69 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/overlay-stacking-reaches-the-recorder",
+  "title": "The recorder sees overlays in increasing z order",
+  "rules": [
+    "§12.8.6"
+  ],
+  "requirements": [
+    "RK-12.8.6-006"
+  ],
+  "requires_features": [
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "video.open",
+      "room_id": "r1",
+      "channel_id": "camera",
+      "participants": [
+        "viewer"
+      ],
+      "recorder": {},
+      "overlays": [
+        {
+          "id": "top",
+          "content": "B",
+          "z_order": 2
+        },
+        {
+          "id": "base",
+          "content": "A",
+          "z_order": 1
+        }
+      ]
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "viewer",
+      "sequence": 1,
+      "data": "AQID"
+    },
+    {
+      "call": "video.read",
+      "channel_id": "camera",
+      "expect": {
+        "result": {
+          "rendered": [
+            "A",
+            "B"
+          ],
+          "recorded": {
+            "viewer": [
+              "QgID"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

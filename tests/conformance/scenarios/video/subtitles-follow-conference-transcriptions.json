@@ -1,0 +1,175 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/subtitles-follow-conference-transcriptions",
+  "title": "The overlay on a recorded frame contains the latest conference transcriptions",
+  "rules": [
+    "§12.8.6"
+  ],
+  "requirements": [
+    "RK-12.8.6-007"
+  ],
+  "requires_features": [
+    "conference",
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      },
+      {
+        "id": "r2"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "video.open",
+      "room_id": "r1",
+      "channel_id": "camera",
+      "participants": [
+        "viewer"
+      ],
+      "recorder": {},
+      "subtitles": true
+    },
+    {
+      "call": "video.open",
+      "room_id": "r2",
+      "channel_id": "private",
+      "participants": [
+        "viewer"
+      ],
+      "recorder": {},
+      "subtitles": true
+    },
+    {
+      "call": "conference.open",
+      "channel_id": "conf",
+      "room_id": "r1",
+      "vad": [
+        {
+          "type": "speech_start"
+        },
+        {
+          "type": "speech_end"
+        }
+      ],
+      "stt": {
+        "streams": [
+          {
+            "results": [
+              {
+                "text": "Alice here"
+              }
+            ]
+          },
+          {
+            "results": [
+              {
+                "text": "Bob here"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "alice"
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "bob"
+    },
+    {
+      "call": "conference.publish",
+      "channel_id": "conf",
+      "participant_id": "alice",
+      "track_id": "a-mic",
+      "kind": "audio"
+    },
+    {
+      "call": "conference.publish",
+      "channel_id": "conf",
+      "participant_id": "bob",
+      "track_id": "b-mic",
+      "kind": "audio"
+    },
+    {
+      "call": "conference.feed",
+      "channel_id": "conf",
+      "track_id": "a-mic",
+      "frames": [
+        "AQA=",
+        "AgA="
+      ]
+    },
+    {
+      "call": "conference.settle",
+      "channel_id": "conf"
+    },
+    {
+      "call": "conference.feed",
+      "channel_id": "conf",
+      "track_id": "b-mic",
+      "frames": [
+        "AQA=",
+        "AgA="
+      ]
+    },
+    {
+      "call": "conference.settle",
+      "channel_id": "conf"
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "camera",
+      "participant_id": "viewer",
+      "sequence": 1,
+      "data": "AQID"
+    },
+    {
+      "call": "video.read",
+      "channel_id": "camera",
+      "expect": {
+        "result": {
+          "rendered": [
+            "Alice here\nBob here"
+          ],
+          "recorded": {
+            "viewer": [
+              "QQID"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "video.frame",
+      "channel_id": "private",
+      "participant_id": "viewer",
+      "sequence": 1,
+      "data": "AQID"
+    },
+    {
+      "call": "video.read",
+      "channel_id": "private",
+      "expect": {
+        "result": {
+          "rendered": [
+            ""
+          ],
+          "recorded": {
+            "viewer": [
+              "AQID"
+            ]
+          }
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
