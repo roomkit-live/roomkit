@@ -175,10 +175,9 @@ class RecordingMixin:
         The returned callable updates *track* metadata from the frame
         (codec, dimensions) and feeds data to the room recorder manager.
         It takes frames of the original session only: the tap sits on a
-        channel or a backend every session goes through. A recorder that
-        fails on a frame loses it alone: the failure is logged, once until
-        a frame is recorded again, and the frame goes on to the bridge and
-        to vision.
+        channel or a backend every session goes through. A frame a recorder
+        fails on still goes to the bridge and to vision: the failure is
+        logged, once until a frame is recorded again.
         """
         mgr = self._room_recorder_mgr
         failing = False
