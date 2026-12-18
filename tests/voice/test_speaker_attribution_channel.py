@@ -41,8 +41,11 @@ class _HeldAI(MockAIProvider):
     def __init__(self) -> None:
         super().__init__(responses=["D'accord."])
         self.asked, self.release = asyncio.Event(), asyncio.Event()
+        # In the order asked: ``calls`` follows the order the answers are let go.
+        self.asks: list[Any] = []
 
     async def generate(self, context: Any) -> Any:
+        self.asks.append(context)
         self.asked.set()
         await asyncio.wait_for(self.release.wait(), 5)
         return await super().generate(context)
@@ -507,12 +510,12 @@ class TestTheModelReadsEachVoice:
         await room.speak()
         await asyncio.wait_for(ai.asked.wait(), 5)
         await room.speak()  # heard while the first reply is pending, not as its echo
-        await _eventually(lambda: len(room.transcriptions) == 2)
+        await _eventually(lambda: len(ai.asks) == 2)
         ai.release.set()
         await _eventually(lambda: len(ai.calls) == 2)
         await room.kit.close()
 
-        turns = [m.content for m in ai.calls[-1].messages if m.role == "user"]
+        turns = [m.content for m in ai.asks[-1].messages if m.role == "user"]
         assert [str(turn).split("\n\n")[0] for turn in turns] == [
             'Speaker A: "Une table"',
             'Speaker B: "Non."',
