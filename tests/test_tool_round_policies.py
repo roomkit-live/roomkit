@@ -16,7 +16,12 @@ from roomkit.models.steering import InjectMessage
 from roomkit.models.tool_call import ToolCallEvent, ToolRoundEvent
 from roomkit.providers.ai.base import AIContext, AIResponse, StreamEvent
 from roomkit.providers.ai.mock import MockAIProvider
-from roomkit.tools import ConsecutiveRounds, ToolRepeatPolicy, wait_for_steering
+from roomkit.tools import (
+    ConsecutiveRounds,
+    ToolRepeatPolicy,
+    current_tool_call,
+    wait_for_steering,
+)
 from roomkit.tools.external import BeforeToolDecision
 from tests.test_early_tools import _Paused
 from tests.test_tool_concurrency import _tools
@@ -155,6 +160,27 @@ async def test_round_guard_compares_the_whole_answer_behind_a_shortened_copy(
     )
     run = await _turn(ch, _tools("read"))
     assert (run.reason, len(run.calls)) == ("force_stopped", 8)
+
+
+@pytest.mark.parametrize("case", ["barrier", "is_wait", "answer"])
+async def test_a_host_callback_that_raises_does_not_end_the_turn(
+    streaming: bool, case: str
+) -> None:
+    async def read(name: str, args: dict[str, Any]) -> str:
+        if case == "answer":
+            call = current_tool_call()
+            assert call is not None
+            call.structured_content = {"opaque": object()}
+        return "ok"
+
+    policy: dict[str, dict[str, Any]] = {
+        "barrier": {"tool_barriers": {"read": lambda args: args["missing"]}},
+        "is_wait": {"tool_repeat_policy": ConsecutiveRounds(lambda _n, args, _s: args["missing"])},
+        "answer": {"tool_repeat_policy": ToolRepeatPolicy.CONSECUTIVE_ROUNDS},
+    }
+    ch = AIChannel("ai1", provider=_reads(streaming, 1), tool_handler=read, **policy[case])
+    run = await _turn(ch, _tools("read"))
+    assert run.reason == "completed" and [c.result for c in run.calls] == ["ok"]
 
 
 async def test_failed_wait_does_not_count_as_progress(streaming: bool) -> None:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 import math
 from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
@@ -11,6 +12,8 @@ from typing import Any
 from roomkit.providers.ai.base import AIImagePart, AIMessage, AITextPart
 
 __all__ = ["ModelObservation", "ObservationPolicy", "ObservationRequest"]
+
+logger = logging.getLogger("roomkit.observations")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -75,6 +78,10 @@ class _ObservationCursor:
             async with asyncio.timeout(policy.timeout_seconds):
                 view = await policy.observe(request)
         except TimeoutError:
+            return None
+        except Exception:
+            # The host's source failed: no sample, and the turn goes on.
+            logger.warning("Observation failed for channel %s", channel_id, exc_info=True)
             return None
         if view is None:
             return None

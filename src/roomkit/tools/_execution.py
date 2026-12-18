@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import asyncio
+import logging
 from collections.abc import AsyncGenerator, Callable, Collection, Mapping
 from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from contextvars import ContextVar
 from typing import Any
 
 from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency, tool_concurrency_policy
+
+logger = logging.getLogger("roomkit.tools")
 
 CHANGED_INTO_BARRIER = (
     "This call was not run: its arguments were changed before it ran, and the changed call must "
@@ -99,10 +102,18 @@ class ToolSchedule:
         return merged
 
     def barrier_for(self, name: str, arguments: dict[str, Any]) -> bool:
+        """Whether the call runs alone. A predicate reads the model's arguments
+        before any schema does: one that raises keeps the safe order."""
+        if self.concurrency.get(name) == "sequential":
+            return True
         predicate = self.barriers.get(name)
-        return self.concurrency.get(name) == "sequential" or (
-            predicate is not None and predicate(arguments)
-        )
+        if predicate is None:
+            return False
+        try:
+            return bool(predicate(arguments))
+        except Exception:
+            logger.warning("tool_barriers failed for %s, which runs alone", name, exc_info=True)
+            return True
 
     def can_start_early(self, name: str) -> bool:
         return (
