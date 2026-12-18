@@ -1,0 +1,46 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/classic-call-records-its-video-until-hangup",
+  "title": "A classic audio-video call records its video frame and stops its recording at hangup",
+  "rules": [
+    "§12.8.4",
+    "§12.8.10"
+  ],
+  "requirements": [
+    "RK-12.8.4-014"
+  ],
+  "requires_features": [
+    "video",
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "av.record_session",
+      "room_id": "r1",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "realtime": false,
+      "refuse": false,
+      "expect": {
+        "result": {
+          "recordings": [
+            {
+              "frames": [
+                "bGl2ZQ=="
+              ],
+              "state": "stopped"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

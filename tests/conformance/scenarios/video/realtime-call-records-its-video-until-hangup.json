@@ -1,0 +1,46 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/realtime-call-records-its-video-until-hangup",
+  "title": "A realtime audio-video call records its video frame and stops its recording at hangup",
+  "rules": [
+    "§12.8.4",
+    "§12.8.10"
+  ],
+  "requirements": [
+    "RK-12.8.4-014"
+  ],
+  "requires_features": [
+    "realtime",
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "av.record_session",
+      "room_id": "r1",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "realtime": true,
+      "refuse": false,
+      "expect": {
+        "result": {
+          "recordings": [
+            {
+              "frames": [
+                "bGl2ZQ=="
+              ],
+              "state": "stopped"
+            }
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

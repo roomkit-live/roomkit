@@ -1,0 +1,37 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/classic-call-refuses-a-failed-recording",
+  "title": "A classic audio-video call fails admission when the session recorder refuses to start",
+  "rules": [
+    "§12.8.4",
+    "§12.8.10"
+  ],
+  "requirements": [
+    "RK-12.8.10-010"
+  ],
+  "requires_features": [
+    "video",
+    "voice"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "av.record_session",
+      "room_id": "r1",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "realtime": false,
+      "refuse": true,
+      "expect": {
+        "error": "provider_failed"
+      }
+    }
+  ],
+  "expect": {}
+}
