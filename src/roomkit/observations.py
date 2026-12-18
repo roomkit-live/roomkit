@@ -9,6 +9,7 @@ from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from typing import Any
 
+from roomkit.channels._mark_copies import without_mark_copies
 from roomkit.providers.ai.base import AIImagePart, AIMessage, AITextPart
 
 __all__ = ["ModelObservation", "ObservationPolicy", "ObservationRequest"]
@@ -91,8 +92,15 @@ class _ObservationCursor:
             return None
         self.sequence = view.sequence
         self.invalid = False
-        if view.image is None:
-            return AIMessage(role="user", content=view.description)
-        if not view.description:
-            return AIMessage(role="user", content=[view.image])
-        return AIMessage(role="user", content=[AITextPart(text=view.description), view.image])
+        return _shown(view)
+
+
+def _shown(view: ModelObservation) -> AIMessage:
+    """The view as the model reads it: observed data, whose text may quote
+    anything, a copy of a runtime mark included (RFC §6.4)."""
+    text = without_mark_copies(view.description)
+    if view.image is None:
+        return AIMessage(role="user", content=text)
+    if not text:
+        return AIMessage(role="user", content=[view.image])
+    return AIMessage(role="user", content=[AITextPart(text=text), view.image])
