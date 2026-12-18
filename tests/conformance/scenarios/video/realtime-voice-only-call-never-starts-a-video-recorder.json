@@ -1,0 +1,40 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/realtime-voice-only-call-never-starts-a-video-recorder",
+  "title": "A realtime voice-only call connects even if the video recorder would refuse",
+  "rules": [
+    "§12.8.4",
+    "§12.8.10"
+  ],
+  "requirements": [
+    "RK-12.8.10-010"
+  ],
+  "requires_features": [
+    "realtime",
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "av.record_session",
+      "room_id": "r1",
+      "channel_id": "phone",
+      "participant_id": "alice",
+      "realtime": true,
+      "refuse": true,
+      "voice_only": true,
+      "expect": {
+        "result": {
+          "recordings": []
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
