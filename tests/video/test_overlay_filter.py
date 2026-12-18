@@ -70,6 +70,21 @@ class TestOverlayFilterBasics:
         assert renderer.last_overlay is not None
         assert renderer.last_overlay.id == "high"
 
+    def test_renders_a_subclass_with_its_own_constructor(self) -> None:
+        class Badge(Overlay):
+            def __init__(self, text: str) -> None:
+                super().__init__(id="badge", content=text)
+                self.owner = "host"
+
+        renderer = MockOverlayRenderer("text")
+        f = OverlayFilter(renderers=[renderer])
+        f.add_overlay(Badge("REC"))
+
+        f.filter(_make_frame(), _make_context())
+
+        assert isinstance(renderer.last_overlay, Badge)
+        assert (renderer.last_overlay.content, renderer.last_overlay.owner) == ("REC", "host")
+
     def test_skips_unknown_renderer(self) -> None:
         f = OverlayFilter()  # no renderers registered
         f.add_overlay(Overlay(id="t1", content="hello", overlay_type="text"))

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 from dataclasses import replace
@@ -98,7 +99,7 @@ class OverlayFilter(VideoFilterProvider):
             if not self._overlays:
                 return frame
             sorted_overlays = sorted(
-                (replace(o) for o in self._overlays.values()), key=lambda o: o.z_order
+                (copy.copy(o) for o in self._overlays.values()), key=lambda o: o.z_order
             )
             renderers = dict(self._renderers)
 
