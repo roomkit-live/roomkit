@@ -58,6 +58,10 @@ SESSION_ENDED = "The session ended"
 """Why a call its session's end, or a start that failed, cut was cancelled
 (RFC §12.4)."""
 
+TURN_CANCELLED = "The turn that made the call was cancelled"
+"""Why a call still waiting for its place was cancelled: a Cancel reached the
+agent's turn that relayed it (RFC §21.3)."""
+
 
 class ToolCallDoor(Protocol):
     """Where a call's outcome goes: the one thing that differs between doors."""
@@ -179,8 +183,8 @@ async def _run_tool_call(
         if call.ticket is None:
             outcome = await _decide(host, call, door)
         else:
-            async with call.ticket.admission():
-                outcome = await _decide(host, call, door)
+            async with call.ticket.admission() as admitted:
+                outcome = await _decide(host, call, door) if admitted else stopped_outcome(call)
                 if outcome.kind is OutcomeKind.SERVED and call.ticket.served():
                     # The hook has the original. Drop images and structured data
                     # before applying the delivery bound to the model's copy.
@@ -528,3 +532,8 @@ def serving_tool_call(
 def ended_outcome(call: RealtimeToolCall) -> ToolOutcome:
     """The outcome of a call whose issuer is gone before it was served."""
     return cancelled_outcome(call, SESSION_ENDED)
+
+
+def stopped_outcome(call: RealtimeToolCall) -> ToolOutcome:
+    """The outcome of a call a Cancel reached before it ran."""
+    return cancelled_outcome(call, TURN_CANCELLED)

@@ -588,9 +588,11 @@ async def _relay_report(request: ReasoningRequest, event: ToolCallEvent) -> None
 
 
 def _relaying(loop_ctx: _ToolLoopContext | None, name: str) -> AbstractContextManager[None]:
-    """The session's queue takes the group the agent's policy gives the call."""
-    schedule = loop_ctx.tool_schedule if loop_ctx is not None else None
-    return schedule.relaying(name) if schedule is not None else nullcontext()
+    """The session's queue takes the call with the group the agent's policy
+    gives it, and ends its wait when the agent's turn is cancelled."""
+    if loop_ctx is None or loop_ctx.tool_schedule is None:
+        return nullcontext()
+    return loop_ctx.tool_schedule.relaying(name, loop_ctx)
 
 
 async def _execute(

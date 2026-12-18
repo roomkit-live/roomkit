@@ -7,7 +7,8 @@ from typing import Any
 
 import pytest
 
-from roomkit import Agent
+from roomkit import Agent, HookExecution, HookTrigger
+from roomkit.models.steering import Cancel
 from roomkit.providers.ai import AIImagePart, MockAIProvider
 from roomkit.tools import ExclusiveToolGroup
 from roomkit.voice.realtime.reasoning import AgentReasoningBackend
@@ -178,6 +179,102 @@ async def test_an_agents_group_never_blocks_the_calls_queued_ahead_of_it(ahead: 
         release.set()
         expected = sorted(asked if own else [*asked, "click", "save"])
         await until(lambda: sorted(ran) == expected and not desktop._lock.locked())
+    finally:
+        release.set()
+        await kit.close()
+
+
+@pytest.mark.parametrize("held_by", ["its group", "the session's order"])
+async def test_a_cancel_stops_a_relayed_call_still_held_back(held_by: str) -> None:
+    """The call waits in the session's queue, for the agent's group or for the
+    call ahead of it: the Cancel of the agent's turn reaches it there."""
+    desktop = ExclusiveToolGroup()
+    ran: list[str] = []
+    reports: list[tuple[str, bool]] = []
+    ahead, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        ahead.set()
+        await release.wait()
+        ran.append(name)
+        return "ok"
+
+    in_group = held_by == "its group"
+    agent = Agent(
+        "reasoner",
+        provider=MockAIProvider(ai_responses=_calls(("click", {}))),
+        tool_concurrency={"click": desktop} if in_group else {},
+    )
+    kit, _, provider, session = await _delegating_channel(
+        AgentReasoningBackend(agent),
+        tools=_tools("click", "save"),
+        tool_handler=handler,
+        tool_concurrency={"save" if in_group else "click": "sequential"},
+        timeout=60.0,  # the Cancel ends the turn, not the delegation's own bound
+    )
+
+    @kit.hook(HookTrigger.ON_TOOL_CALL, execution=HookExecution.ASYNC)
+    async def observe(event: Any, context: Any) -> None:
+        reports.append((event.name, event.cancelled))
+
+    try:
+        await desktop._lock.acquire()
+        if not in_group:
+            await provider.simulate_tool_call(session, "v1", "save", {})
+            await asyncio.wait_for(ahead.wait(), 2)
+        await provider.simulate_transcription(session, "Go", "user", False)
+        await provider.simulate_delegation(session, "d1", "integrator")
+        await until(lambda: any(loop.held_waits for loop in agent._active_loops.values()))
+        assert agent.steer(Cancel(reason="stop"), room_id="r1") == 1
+        await until(lambda: not agent._active_loops)
+        desktop._lock.release()
+        release.set()
+        expected = [("click", True)] if in_group else [("click", True), ("save", False)]
+        await until(lambda: sorted(reports) == expected)
+        assert "click" not in ran
+        assert not desktop._lock.locked()
+    finally:
+        release.set()
+        await kit.close()
+
+
+async def test_calls_of_an_agents_group_run_in_the_order_it_asked() -> None:
+    """``type`` also waits for the session's own group: ``click`` shares only
+    the agent's, and stays behind it."""
+    desktop, keyboard = ExclusiveToolGroup(), ExclusiveToolGroup()
+    ran: list[str] = []
+    dictating, release = asyncio.Event(), asyncio.Event()
+
+    async def handler(name: str, arguments: dict[str, Any]) -> str:
+        if name == "dictate":
+            dictating.set()
+            await release.wait()
+        ran.append(name)
+        return "ok"
+
+    agent = Agent(
+        "reasoner",
+        provider=MockAIProvider(ai_responses=_calls(("type", {}), ("click", {}))),
+        tool_concurrency={"type": desktop, "click": desktop},
+    )
+    kit, _, provider, session = await _delegating_channel(
+        AgentReasoningBackend(agent),
+        tools=_tools("type", "click", "dictate"),
+        tool_handler=handler,
+        tool_concurrency={"type": keyboard, "dictate": keyboard},
+        timeout=5.0,
+    )
+    try:
+        await provider.simulate_transcription(session, "Go", "user", False)
+        await provider.simulate_tool_call(session, "v1", "dictate", {})
+        await asyncio.wait_for(dictating.wait(), 2)
+        await provider.simulate_delegation(session, "d1", "integrator")
+        await until(
+            lambda: any(len(loop.held_waits) == 2 for loop in agent._active_loops.values())
+        )
+        release.set()
+        await until(lambda: len(ran) == 3)
+        assert ran == ["dictate", "type", "click"]
     finally:
         release.set()
         await kit.close()

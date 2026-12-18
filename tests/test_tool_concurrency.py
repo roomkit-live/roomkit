@@ -184,3 +184,29 @@ async def test_a_cancel_ends_the_wait_for_a_group_another_channel_holds(streamin
         run = await turn
     assert ran == ["look"] and run.reason == "cancelled"
     assert not group._lock.locked()
+
+
+async def test_a_second_cancel_still_reaches_the_rooms_other_turns(streaming: bool) -> None:
+    """The first is still cutting its turn's wait when the second comes."""
+    group = ExclusiveToolGroup()
+    asks = _calls(("click", {}))[0]
+    channel = AIChannel(
+        "ai1",
+        provider=MockAIProvider(ai_responses=[asks, asks], streaming=streaming),
+        tool_handler=_unreached,
+        tool_concurrency={"click": group},
+    )
+    async with asyncio.timeout(5), group._lock:
+        turns = [asyncio.create_task(_turn(channel, _tools("click"))) for _ in range(2)]
+        while sum(len(loop.held_waits) for loop in channel._active_loops.values()) < 2:
+            await asyncio.sleep(0)
+        first = next(iter(channel._active_loops))
+        channel.steer(Cancel(reason="stop"), loop_id=first)
+        await asyncio.sleep(0)
+        channel.steer(Cancel(reason="stop"), room_id="r1")
+        runs = await asyncio.gather(*turns)
+    assert [run.reason for run in runs] == ["cancelled", "cancelled"]
+
+
+async def _unreached(name: str, arguments: dict[str, Any]) -> str:
+    raise AssertionError(f"{name} ran")

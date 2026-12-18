@@ -7,9 +7,14 @@ import logging
 from collections.abc import AsyncGenerator, Callable, Collection, Generator, Mapping
 from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from contextvars import ContextVar
-from typing import Any
+from dataclasses import dataclass
+from functools import partial
+from typing import TYPE_CHECKING, Any
 
 from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency, tool_concurrency_policy
+
+if TYPE_CHECKING:
+    from roomkit.tools.context import _ToolLoopContext
 
 logger = logging.getLogger("roomkit.tools")
 
@@ -54,9 +59,20 @@ def ordered_after(reader: int, writer: int, modes: list[ToolConcurrency | None])
 
 # Set by the voice relay. Read only when preparing a delegated agent turn.
 session_schedule: ContextVar[ToolSchedule | None] = ContextVar("session_schedule", default=None)
-# The exclusive group an agent's policy gives the call it is relaying, taken by
-# the session's queue when it books that call.
-_relayed_group: ContextVar[ExclusiveToolGroup | None] = ContextVar("_relayed_group", default=None)
+
+
+@dataclass(frozen=True, slots=True)
+class _Relay:
+    """What an agent's turn hands the session's queue with a call it relays."""
+
+    turn: _ToolLoopContext
+    """The turn whose Cancel ends the call's wait."""
+    group: ExclusiveToolGroup | None
+    """The exclusive group the agent's policy gives the call."""
+
+
+# Taken by the session's queue when it books the call being relayed.
+_relay: ContextVar[_Relay | None] = ContextVar("_relay", default=None)
 
 
 class ToolSchedule:
@@ -132,13 +148,15 @@ class ToolSchedule:
         return group._lock if group is not None else None
 
     @contextmanager
-    def relaying(self, name: str) -> Generator[None]:
-        """Hand the group of a relayed call to the session's queue."""
-        token = _relayed_group.set(self.group_of(name) if name in self._relayed else None)
+    def relaying(self, name: str, turn: _ToolLoopContext) -> Generator[None]:
+        """Hand *turn*'s call to the session's queue, with its group when the
+        round does not hold it."""
+        group = self.group_of(name) if name in self._relayed else None
+        token = _relay.set(_Relay(turn, group))
         try:
             yield
         finally:
-            _relayed_group.reset(token)
+            _relay.reset(token)
 
 
 class LiveCalls:
@@ -154,10 +172,10 @@ class LiveCalls:
         self.pending: dict[LiveCall, None] = {}
 
     def reserve(self, name: str) -> LiveCall:
-        relayed = _relayed_group.get()
+        relay = _relay.get()
         # This call's alone: what its handler starts inherits the context.
-        _relayed_group.set(None)
-        call = LiveCall(self, name, self.schedule.concurrency.get(name), relayed)
+        _relay.set(None)
+        call = LiveCall(self, name, self.schedule.concurrency.get(name), relay)
         self.pending[call] = None
         return call
 
@@ -168,11 +186,13 @@ class LiveCall:
         calls: LiveCalls,
         name: str,
         mode: ToolConcurrency | None,
-        relayed: ExclusiveToolGroup | None = None,
+        relay: _Relay | None = None,
     ) -> None:
         self.calls = calls
         self.name = name
         self.mode = mode
+        self.turn = relay.turn if relay is not None else None
+        relayed = relay.group if relay is not None else None
         groups = {g for g in (calls.schedule.group_of(name), relayed) if g is not None}
         # One order everywhere, so two calls needing the same two never cross.
         self.groups = sorted(groups, key=id)
@@ -180,25 +200,38 @@ class LiveCall:
         self.active = self.stale = False
 
     @asynccontextmanager
-    async def admission(self) -> AsyncGenerator[None]:
+    async def admission(self) -> AsyncGenerator[bool]:
+        """Wait for the call's place, held while it runs. ``False`` when the
+        turn that relayed it was cancelled first: it must not run (RFC §21.3)."""
         try:
-            for earlier in tuple(self.calls.pending):
-                if earlier is self:
-                    break
-                if (
-                    self.mode == "sequential"
-                    or earlier.mode == "sequential"
-                    or isinstance(self.mode, ExclusiveToolGroup)
-                    and self.mode is earlier.mode
-                ):
-                    await earlier.done.wait()
             async with AsyncExitStack() as held:
-                for group in self.groups:
-                    await held.enter_async_context(group._lock)
-                self.active = True
-                yield
+                take = partial(self._take_place, held)
+                if self.turn is None:
+                    await take()
+                    self.active = True
+                else:
+                    self.active = await self.turn.held_back(take)
+                yield self.active
         finally:
             self.close()
+
+    async def _take_place(self, held: AsyncExitStack[bool | None]) -> None:
+        """Let the calls ahead finish, then enter the groups, kept by *held*.
+        Nothing is held while waiting for a call ahead."""
+        for earlier in tuple(self.calls.pending):
+            if earlier is self:
+                break
+            if self._follows(earlier):
+                await earlier.done.wait()
+        for group in self.groups:
+            await held.enter_async_context(group._lock)
+
+    def _follows(self, earlier: LiveCall) -> bool:
+        """Whether the call waits for one booked before it: calls that share a
+        group enter it in order (RFC §6.4)."""
+        if "sequential" in (self.mode, earlier.mode):
+            return True
+        return not set(self.groups).isdisjoint(earlier.groups)
 
     def served(self) -> bool:
         """Commit a successful verdict. Only overlapping reads can be stale."""

@@ -26,8 +26,8 @@ from __future__ import annotations
 import asyncio
 import contextvars
 import copy
-from collections.abc import AsyncGenerator, Generator
-from contextlib import asynccontextmanager, contextmanager
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
+from contextlib import AsyncExitStack, asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from functools import partial
 from typing import TYPE_CHECKING, Any
@@ -40,7 +40,7 @@ from roomkit.tools._generation_wait import GenerationWait
 from roomkit.tools._turn_calls import TurnCalls
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable, Mapping
+    from collections.abc import Iterable, Mapping
 
     from roomkit.channels._ai_router import RouteRequest
     from roomkit.channels._author_images import AuthorImages
@@ -301,9 +301,9 @@ class _ToolLoopContext:
     steering_closed: bool = False
     steering_pending: asyncio.Event = field(default_factory=asyncio.Event)
     cancel_event: asyncio.Event = field(default_factory=asyncio.Event)
-    # What each call queued for its exclusive group waits under: a Cancel
-    # expires them (``stop_waits``).
-    group_waits: set[asyncio.Timeout] = field(default_factory=set)
+    # What each call held back waits under, in the round or in the queue of the
+    # voice session it was relayed to: a Cancel expires them (``stop_waits``).
+    held_waits: set[asyncio.Timeout] = field(default_factory=set)
     # The turn's wait on its provider's next event: a Cancel cuts it, so the
     # generation ends at once, not at the provider's next event (RFC §21.3).
     generation: GenerationWait = field(default_factory=GenerationWait)
@@ -409,36 +409,33 @@ class _ToolLoopContext:
         """Hold *lock*, the call's exclusive group, while the call runs.
         ``False`` when a Cancel came first: the call was announced and must
         not run (RFC §21.3)."""
-        if lock is None:
-            yield not self.cancel_event.is_set()
-            return
-        if not await self._take_group(lock):
-            yield False
-            return
-        try:
-            yield not self.cancel_event.is_set()
-        finally:
-            lock.release()
+        async with AsyncExitStack() as held:
+            if lock is None:
+                yield not self.cancel_event.is_set()
+            else:
+                yield await self.held_back(partial(held.enter_async_context, lock))
 
-    async def _take_group(self, lock: asyncio.Lock) -> bool:
-        """Wait for *lock* until a Cancel ends the wait: whether it is held."""
+    async def held_back(self, waiting: Callable[[], Awaitable[object]]) -> bool:
+        """Await what holds one of the turn's calls back, until a Cancel ends
+        the wait: whether the call may run."""
         if self.cancel_event.is_set():
             return False
         try:
             async with asyncio.timeout(None) as wait:
-                self.group_waits.add(wait)
+                self.held_waits.add(wait)
                 try:
-                    await lock.acquire()
+                    await waiting()
                 finally:
-                    self.group_waits.discard(wait)
+                    self.held_waits.discard(wait)
         except TimeoutError:
             return False
-        return True
+        return not self.cancel_event.is_set()
 
     def stop_waits(self) -> None:
-        """End the wait of every call still queued for its exclusive group."""
-        for wait in self.group_waits:
-            wait.reschedule(0)
+        """End the wait of every call still held back. Each is cut once: a
+        second Cancel finds none of them left to cut."""
+        while self.held_waits:
+            self.held_waits.pop().reschedule(0)
 
     def absorb_close_cut(self) -> bool:
         """Absorb a cancellation the channel's close made: ``True`` when it
