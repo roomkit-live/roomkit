@@ -109,7 +109,8 @@ def test_detection_copy_never_returns_unavailable_or_cross_stream_samples() -> N
     vad.reset("a")
     assert vad.process(_constant(13), "a").audio_bytes == bytes(640)
     assert vad.process(_constant(14), "b").audio_bytes == bytes(640) + _constant(12).data
-    assert vad.process(_constant(15), "b").audio_bytes is None
+    # Samples no longer kept: the end is told, empty. The detector's own absence stays.
+    assert vad.process(_constant(15), "b").audio_bytes == b""
     assert vad.process(_constant(16), "b").audio_bytes is None
     vad.close()
 

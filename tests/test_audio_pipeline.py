@@ -657,3 +657,24 @@ def test_detection_copy_keeps_recognition_frames_and_resets_both_children() -> N
     finally:
         pipeline.close()
     assert detector.closed and denoiser.closed
+
+
+@pytest.mark.parametrize(("seconds", "kept"), [(40, True), (70, False)])
+def test_a_long_segment_still_ends_for_whoever_waits_for_it(seconds: int, kept: bool) -> None:
+    from roomkit.voice.pipeline import DenoisedVADProvider
+
+    second = AudioFrame(data=b"\x01\x00" * 16_000)
+    end = VADEvent(VADEventType.SPEECH_END, bytes(len(second.data) * seconds))
+    detector = MockVADProvider([*[None] * (seconds - 1), end])
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(vad=DenoisedVADProvider(detector, MockDenoiserProvider()))
+    )
+    heard: list[bytes] = []
+    pipeline.on_speech_end(lambda session, audio: heard.append(audio))
+    try:
+        for _ in range(seconds):
+            pipeline.process_frame(_session(), second)
+    finally:
+        pipeline.close()
+    # Past the history the end is told without audio, never with the detector's.
+    assert heard == [second.data * seconds if kept else b""]

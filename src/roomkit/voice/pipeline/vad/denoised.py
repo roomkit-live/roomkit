@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import logging
 from dataclasses import replace
 from typing import TYPE_CHECKING
 
@@ -12,19 +13,26 @@ if TYPE_CHECKING:
     from roomkit.voice.pipeline.denoiser.base import DenoiserProvider
     from roomkit.voice.pipeline.vad.base import VADConfig, VADEvent
 
-_HISTORY_MS = 30_000
+logger = logging.getLogger("roomkit.voice.pipeline.vad")
+
+_MAX_DELAY_MS = 30_000
+# Past the longest segment a built-in detector makes by default, 60 s for
+# EnergyVADProvider, and its onset pre-roll.
+_HISTORY_MS = 65_000
 
 
 class DenoisedVADProvider(VADProvider):
     """Wrap a VAD whose onset and end buffers include the triggering frame.
 
     Only decisions use the denoised copy. Set delay_ms to the denoiser's fixed
-    delay, e.g. 50 for DPDFNet on 20 ms blocks. Payloads longer than the
-    30-second history are omitted. This adapter owns both providers.
+    delay, e.g. 50 for DPDFNet on 20 ms blocks. A segment longer than the
+    65-second history ends with an empty payload: a streaming recognizer has
+    heard it, a batch one has nothing to read. This adapter owns both
+    providers.
     """
 
     def __init__(self, vad: VADProvider, denoiser: DenoiserProvider, *, delay_ms: int = 0) -> None:
-        if not isinstance(delay_ms, int) or not 0 <= delay_ms <= _HISTORY_MS:
+        if not isinstance(delay_ms, int) or not 0 <= delay_ms <= _MAX_DELAY_MS:
             raise ValueError("delay_ms must be between 0 and 30000")
         self._vad = vad
         self._denoiser = denoiser
@@ -63,11 +71,26 @@ class DenoisedVADProvider(VADProvider):
         event = self._vad.process(copy, stream)
         if event is None or not event.audio_bytes:
             return event
-        count = len(event.audio_bytes)
-        start = len(history) - delay - count
-        end = len(history) if event.type == VADEventType.SPEECH_START else len(history) - delay
-        audio = bytes(history[start:end]) if start >= 0 and count % stride == 0 else None
+        audio = self._recognition_audio(event, history, delay, stride)
         return replace(event, audio_bytes=audio)
+
+    @staticmethod
+    def _recognition_audio(
+        event: VADEvent, history: bytearray, delay: int, stride: int
+    ) -> bytes | None:
+        """The recognition samples of *event*'s segment, never the detection
+        copy's. An end past the history keeps an empty payload: the pipeline
+        tells no one of an end that has none."""
+        count = len(event.audio_bytes or b"")
+        if count % stride:
+            return None
+        ended = event.type == VADEventType.SPEECH_END
+        start = len(history) - delay - count
+        if start < 0:
+            logger.warning("A speech segment is longer than the audio kept for it")
+            return b"" if ended else None
+        end = len(history) if event.type == VADEventType.SPEECH_START else len(history) - delay
+        return bytes(history[start:end])
 
     def reset(self, stream: str) -> None:
         self._streams.pop(stream, None)
