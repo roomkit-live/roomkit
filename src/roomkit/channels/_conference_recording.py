@@ -299,6 +299,20 @@ class ConferenceRecording:
             audio_format,
         )
 
+    def _recording_config(self, sample_rate: int) -> MediaRecordingConfig:
+        config = MediaRecordingConfig(
+            storage=self._config.storage,
+            format=self._config.format,
+            audio_sample_rate=sample_rate,
+            # A recorder may annotate its copy without affecting another track.
+            metadata=dict(self._config.metadata),
+            encryption=self._config.encryption,
+            storage_encrypted_at_rest=self._config.storage_encrypted_at_rest,
+        )
+        if config.format.lower() == "wav":
+            config.audio_codec = "pcm_s16le"
+        return config
+
     def _start_recording(
         self, track: ConferenceTrack, audio_format: TrackFormat
     ) -> TrackRecording:
@@ -330,17 +344,7 @@ class ConferenceRecording:
             track=media_track,
             writer=TrackWriter(
                 recorder=self._recorder,
-                config=MediaRecordingConfig(
-                    storage=self._config.storage,
-                    format=self._config.format,
-                    audio_sample_rate=audio_format.sample_rate,
-                    # Verbatim, and a copy per recording: recorders may
-                    # annotate what they were handed, and two tracks must not
-                    # share one mutable dict on that account.
-                    metadata=dict(self._config.metadata),
-                    encryption=self._config.encryption,
-                    storage_encrypted_at_rest=self._config.storage_encrypted_at_rest,
-                ),
+                config=self._recording_config(audio_format.sample_rate),
                 track=media_track,
                 room_id=track.room_id,
                 max_queued_frames=self._max_queued_frames,

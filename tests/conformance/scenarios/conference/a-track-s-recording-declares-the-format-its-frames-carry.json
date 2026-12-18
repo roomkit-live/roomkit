@@ -83,6 +83,10 @@
         "result": {
           "recordings": [
             {
+              "config": {
+                "format": "wav",
+                "audio_codec": "pcm_s16le"
+              },
               "tracks": [
                 {
                   "track_id": "a-mic",
@@ -93,6 +97,10 @@
               ]
             },
             {
+              "config": {
+                "format": "wav",
+                "audio_codec": "pcm_s16le"
+              },
               "tracks": [
                 {
                   "track_id": "b-mic",

@@ -211,6 +211,7 @@ class ConferenceRecorder(MediaRecorder):
 def _config(config: MediaRecordingConfig) -> dict[str, Any]:
     return {
         "format": config.format,
+        "audio_codec": config.audio_codec,
         "storage": config.storage,
         "metadata": dict(config.metadata),
         "encryption": config.encryption.name if config.encryption is not None else None,

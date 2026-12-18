@@ -202,13 +202,15 @@ class TestTrackFormat:
     async def test_the_recording_describes_the_format_the_track_carries(
         self, audio_format: MockTrackFormat, codec: str
     ) -> None:
-        _, channel, backend, recorder = await _recording_conference()
+        recorder = _ConfigCapturingRecorder()
+        _, channel, backend, _ = await _recording_conference(recorder=recorder)
         await backend.simulate_participant_joined(ROOM, "p-alice")
         alice = await backend.simulate_track_published(ROOM, "p-alice", audio_format=audio_format)
 
         await backend.simulate_audio(alice, backend.frame_for(alice))
         await drain_recordings(channel)
 
+        assert recorder.configs[0].audio_codec == "pcm_s16le"
         assert len(recorder.tracks) == 1
         assert recorder.tracks[0].codec == codec
         assert recorder.tracks[0].sample_rate == audio_format.sample_rate
