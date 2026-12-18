@@ -10,6 +10,11 @@ from typing import Any
 
 from roomkit.tools.concurrency import ExclusiveToolGroup, ToolConcurrency, tool_concurrency_policy
 
+CHANGED_INTO_BARRIER = (
+    "This call was not run: its arguments were changed before it ran, and the changed call must "
+    "run in sequence, which the arguments you sent did not ask for. Repeating it the same way "
+    "will be refused again."
+)
 STALE_TOOL_RESULT = (
     "[stale_tool_result] State changed. Read again before relying on this observation."
 )

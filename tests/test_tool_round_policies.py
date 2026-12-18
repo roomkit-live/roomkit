@@ -75,7 +75,7 @@ async def test_rewrite_cannot_acquire_a_barrier(streaming: bool) -> None:
     ch._before_tool_call_hook = change
     run = await _turn(ch, _tools("run"))
     assert not seen
-    assert run.calls[0].failed and "separate tool round" in run.calls[0].result
+    assert run.calls[0].failed and "changed before it ran" in run.calls[0].result
 
 
 async def test_conditional_tool_never_starts_early() -> None:

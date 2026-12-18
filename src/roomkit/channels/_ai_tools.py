@@ -70,7 +70,7 @@ from roomkit.skills.mcp.catalog import SkillChangedError
 from roomkit.skills.models import missing_required_tools, missing_tools_error
 from roomkit.telemetry.base import SpanKind, TelemetryProvider, span_error
 from roomkit.telemetry.redaction import redact
-from roomkit.tools._execution import ToolSchedule
+from roomkit.tools._execution import CHANGED_INTO_BARRIER, ToolSchedule
 from roomkit.tools._outcome import (
     OutcomeKind,
     ToolOutcome,
@@ -651,9 +651,7 @@ class AIToolsMixin(_AIChannelContract):
                 entry = loop.calls.entry_for(tc.id)
                 if entry is None or entry.barrier or not schedule.barrier_for(tc.name, ran):
                     return call_arguments, ran
-                stopped = _refused_with(
-                    {"error": "Changed arguments require a separate tool round."}, arguments=ran
-                )
+                stopped = _refused_with({"error": CHANGED_INTO_BARRIER}, arguments=ran)
         return await self._reject_call(tc, scope, stopped)
 
     def _declared_schema_gate(
