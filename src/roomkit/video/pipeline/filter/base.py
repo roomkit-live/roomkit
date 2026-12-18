@@ -67,6 +67,26 @@ class FilterContext:
     dispatches them to the appropriate hook triggers.
     """
 
+    _frame_objects: list[dict[str, Any]] | None = field(
+        default=None, init=False, repr=False, compare=False
+    )
+    """What the detectors reported on the frame a pipeline is filtering.
+    ``None`` outside a pipeline, where a report stands for a whole frame."""
+
+    def _begin_frame(self) -> None:
+        """A pipeline hands its filters a new frame: what they report on it
+        replaces what they reported on the last one."""
+        self._frame_objects = []
+
+    def _show_objects(self, detections: Sequence[dict[str, Any]]) -> None:
+        """Publish one detector's objects beside those the frame's other
+        detectors published: a filter further down reads them all."""
+        shown = [*(self._frame_objects or ()), *detections]
+        if self._frame_objects is not None:
+            self._frame_objects = shown
+        self.labels_detected = {item["label"] for item in shown}
+        self.metadata["detections"] = shown
+
     def report_objects(
         self,
         frame_sequence: int,
@@ -75,9 +95,10 @@ class FilterContext:
     ) -> None:
         """Publish one successful observation, including an empty one.
 
-        Pass the same detector's previous labels for this session. Skipped
-        frames must not report an observation. Each new category emits its
-        strongest box, with the first box winning ties.
+        Pass the labels this detector reported last for this session:
+        ``labels_detected`` also holds those of the frame's other detectors.
+        Skipped frames must not report an observation. Each new category
+        emits its strongest box, with the first box winning ties.
         """
         best: dict[str, dict[str, Any]] = {}
         for item in detections:
@@ -86,9 +107,8 @@ class FilterContext:
             if label not in best or item["confidence"] > best[label]["confidence"]:
                 best[label] = item
 
-        self.labels_detected = set(best)
-        self.metadata["detections"] = list(detections)
-        for label in sorted(self.labels_detected - previous_labels):
+        self._show_objects(detections)
+        for label in sorted(best.keys() - previous_labels):
             hit = best[label]
             event = VideoDetectionEvent(
                 kind="object",

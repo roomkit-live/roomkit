@@ -89,6 +89,7 @@ class VideoPipeline:
         if self._config.filters:
             ctx = self._filter_contexts.setdefault(session_id, FilterContext())
             ctx.session_id = session_id
+            ctx._begin_frame()
             for flt in self._config.filters:
                 try:
                     current = flt.filter(current, ctx)

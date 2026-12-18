@@ -106,7 +106,7 @@ class YOLODetectorFilter(VideoFilterProvider):
         state = self._sessions.setdefault(context.session_id, _DetectionState())
         context.report_objects(frame.sequence, detections, state.labels)
         state.detections = detections
-        state.labels = context.labels_detected.copy()
+        state.labels = {item["label"] for item in detections}
 
         if not self._logged_first and detections:
             logger.info(
@@ -152,9 +152,7 @@ class YOLODetectorFilter(VideoFilterProvider):
 
     def _apply_cached(self, context: FilterContext) -> None:
         """Apply cached detection results to the filter context."""
-        state = self._sessions[context.session_id]
-        context.labels_detected = state.labels.copy()
-        context.metadata["detections"] = state.detections
+        context._show_objects(self._sessions[context.session_id].detections)
 
     def _ensure_model(self) -> None:
         """Load the YOLO model on first use."""

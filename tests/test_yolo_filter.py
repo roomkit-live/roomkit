@@ -8,7 +8,10 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
-from roomkit.video.pipeline.filter.base import FilterContext
+from roomkit.video.pipeline.config import VideoPipelineConfig
+from roomkit.video.pipeline.engine import VideoPipeline
+from roomkit.video.pipeline.filter.base import FilterContext, VideoFilterProvider
+from roomkit.video.pipeline.filter.censor import CensorVideoFilter
 from roomkit.video.pipeline.filter.yolo import YOLODetectorFilter, _load_ultralytics
 from roomkit.video.video_frame import VideoFrame
 
@@ -523,3 +526,49 @@ def test_invalid_detection_does_not_publish_a_partial_observation() -> None:
             ctx.report_objects(9, [box, {**box, **invalid}], {"car"})
     assert ctx.labels_detected == {"car"}
     assert not ctx.events
+
+
+class _Detector(VideoFilterProvider):
+    """A host's detector: reports what it sees on each frame, by sequence."""
+
+    name = "detector"
+
+    def __init__(self, seen: dict[int, list[dict[str, Any]]]) -> None:
+        self._seen = seen
+        self._previous: set[str] = set()
+
+    def filter(self, frame: VideoFrame, context: FilterContext) -> VideoFrame:
+        found = self._seen.get(frame.sequence, [])
+        context.report_objects(frame.sequence, found, self._previous)
+        self._previous = {item["label"] for item in found}
+        return frame
+
+
+def _hit(label: str, box: Any = (0, 0, 4, 4)) -> dict[str, Any]:
+    return {"label": label, "confidence": 0.9, "box": box}
+
+
+@pytest.mark.parametrize("second", ["host", "yolo"])
+def test_every_detector_of_a_frame_is_heard(second: str) -> None:
+    """A second detector adds its labels to the first one's: they hold for the
+    frame, and a label gone from the next one no longer censors."""
+    if second == "host":
+        dogs: VideoFilterProvider = _Detector({seq: [_hit("dog")] for seq in (1, 2, 3)})
+    else:
+        dogs = YOLODetectorFilter(every_n_frames=2)  # frames 2 and 4 read its cache
+        dogs._model = _make_mock_model([[{"cls_id": 2, "conf": 0.9, "box": (0, 0, 4, 4)}]] * 2)
+    weapons = _Detector({1: [_hit("weapon")], 2: [_hit("weapon")]})
+    pipe = VideoPipeline(
+        VideoPipelineConfig(filters=[weapons, dogs, CensorVideoFilter({"weapon"})])
+    )
+
+    shown = {seq: pipe.process_inbound("s", _raw_frame(seq=seq)) for seq in (1, 2, 3)}
+
+    black = bytes(64 * 48 * 3)
+    assert [frame is not None and frame.data == black for frame in shown.values()] == [
+        True,
+        True,
+        False,
+    ]
+    events = [(e.data.frame_sequence, e.data.labels) for e in pipe.drain_events("s")]
+    assert events == [(1, ["weapon"]), (1, ["dog"])]
