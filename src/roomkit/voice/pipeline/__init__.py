@@ -27,6 +27,7 @@ from roomkit.voice.pipeline.denoiser import (
     AICousticsDenoiserProvider,
     DenoiserProvider,
     MockDenoiserProvider,
+    PlaybackDenoiserProvider,
     RNNoiseDenoiserProvider,
     SherpaOnnxDenoiserConfig,
     SherpaOnnxDenoiserProvider,
@@ -71,6 +72,7 @@ from roomkit.voice.pipeline.turn import (
     TurnEntry,
 )
 from roomkit.voice.pipeline.vad import (
+    DenoisedVADProvider,
     EnergyVADProvider,
     MockVADProvider,
     SherpaOnnxVADConfig,
@@ -103,6 +105,7 @@ __all__ = [
     "NumpyMixerProvider",
     "AECProvider",
     "SpeexAECProvider",
+    "DenoisedVADProvider",
     "EnergyVADProvider",
     "SherpaOnnxVADConfig",
     "SherpaOnnxVADProvider",
@@ -153,6 +156,7 @@ __all__ = [
     "PhraseBackchannelDetector",
     "ENGLISH_BACKCHANNELS",
     "FRENCH_BACKCHANNELS",
+    "PlaybackDenoiserProvider",
     "MockDenoiserProvider",
     "MockDiarizationProvider",
     "MockDTMFDetector",

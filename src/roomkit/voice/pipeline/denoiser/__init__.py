@@ -6,6 +6,7 @@ from roomkit.voice.pipeline.denoiser.aicoustics import (
 )
 from roomkit.voice.pipeline.denoiser.base import DenoiserProvider
 from roomkit.voice.pipeline.denoiser.mock import MockDenoiserProvider
+from roomkit.voice.pipeline.denoiser.playback import PlaybackDenoiserProvider
 from roomkit.voice.pipeline.denoiser.rnnoise import RNNoiseDenoiserProvider
 from roomkit.voice.pipeline.denoiser.sherpa_onnx import (
     SherpaOnnxDenoiserConfig,
@@ -17,6 +18,7 @@ __all__ = [
     "AICousticsDenoiserConfig",
     "AICousticsDenoiserProvider",
     "DenoiserProvider",
+    "PlaybackDenoiserProvider",
     "MockDenoiserProvider",
     "RNNoiseDenoiserProvider",
     "SherpaOnnxDenoiserConfig",

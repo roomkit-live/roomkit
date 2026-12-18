@@ -5227,6 +5227,20 @@ zipformer-fr-kroko-2025-08-06` (noncommercial weights). Call `listen()` again
 after the call. For another engine or language, subclass `WakeWordDetector`:
 `process(frame, stream)` returns a `WakeWordDetection` or `None`.
 
+### Local playback suppression
+
+Set `AudioPipelineConfig(denoiser=PlaybackDenoiserProvider(reference))`
+to suppress local music. Install `roomkit[local-audio]`. For each 20 ms
+16 kHz mono PCM16LE frame, `reference(frame, stream)` returns the paired
+stereo frame or `None`. The host owns the authorized playback tap and excludes
+the assistant output already handled by AEC. Signal delay is 60 ms, including
+during reference loss. Gain defaults to 12 dB after alignment.
+
+For a local detector, `DenoisedVADProvider(vad, denoiser, delay_ms=50)`
+can run DPDFNet on a copy and return the matching recognition samples.
+Set the delay to that of the copy denoiser. Both providers are available
+from `roomkit.voice.pipeline`.
+
 ### Capture Format
 
 `LocalAudioBackend(source=...)` derives its input format from the source and

@@ -64,6 +64,7 @@ PROVIDED_FEATURES = {
     "voice_pipeline_reset",
     "voice_pipeline_debug_taps",
     "voice_pipeline_aec",
+    "voice_pipeline_playback",
     "voice_pipeline_dtmf",
     "websocket_channel",
 }

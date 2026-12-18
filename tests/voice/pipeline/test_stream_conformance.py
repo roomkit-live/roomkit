@@ -32,6 +32,7 @@ from roomkit.voice.pipeline.aec.mock import MockAECProvider
 from roomkit.voice.pipeline.agc.mock import MockAGCProvider
 from roomkit.voice.pipeline.agc.simple import SimpleAGCProvider
 from roomkit.voice.pipeline.denoiser.mock import MockDenoiserProvider
+from roomkit.voice.pipeline.denoiser.playback import PlaybackDenoiserProvider
 from roomkit.voice.pipeline.diarization.base import DiarizationResult
 from roomkit.voice.pipeline.diarization.mock import MockDiarizationProvider
 from roomkit.voice.pipeline.dtmf.base import DTMFEvent
@@ -42,6 +43,7 @@ from roomkit.voice.pipeline.resampler.mock import MockResamplerProvider
 from roomkit.voice.pipeline.resampler.numpy import NumpyResamplerProvider
 from roomkit.voice.pipeline.resampler.sinc import SincResamplerProvider
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
+from roomkit.voice.pipeline.vad.denoised import DenoisedVADProvider
 from roomkit.voice.pipeline.vad.energy import EnergyVADProvider
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
 from tests.private_module import load_private_copy
@@ -384,6 +386,11 @@ def _mock_vad():
     )
 
 
+def _detection_copy() -> DenoisedVADProvider:
+    detector = MockVADProvider([VADEvent(VADEventType.SPEECH_END, bytes(320))] * 6)
+    return DenoisedVADProvider(detector, MockDenoiserProvider(), delay_ms=10)
+
+
 def _mock_dtmf():
     return MockDTMFDetector(
         events=[DTMFEvent(digit=d, duration_ms=40.0) for d in "12345"] + [None]
@@ -434,8 +441,10 @@ def _resampler_frame(i: int) -> AudioFrame:
 _STAGES = [
     # (id, factory, frame builder)
     ("vad/energy", lambda: EnergyVADProvider(min_speech_duration_ms=0), _speech_pattern),
+    ("vad/denoised", _detection_copy, _plain_frame),
     ("vad/mock", _mock_vad, _plain_frame),
     ("vad/sherpa_onnx", _make_sherpa_vad, _speech_pattern),
+    ("denoiser/playback", lambda: PlaybackDenoiserProvider(lambda f, s: None), _speex_frame),
     ("denoiser/mock", MockDenoiserProvider, _plain_frame),
     ("denoiser/rnnoise", _make_rnnoise, _plain_frame),
     ("denoiser/sherpa_onnx", _make_sherpa_denoiser, _plain_frame),

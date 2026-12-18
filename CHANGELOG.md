@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
+- Local playback suppression can use time-paired stereo output to reduce music picked up by a microphone. A detection-only denoiser can preserve the original speech samples for recognition.
 - Gradium can voice two or three speakers in a WAV or a streaming mix. The Radio Orbite example also exports speaker tracks and timed words. TTS providers can opt into streaming dialogue from scripts or incremental lines.
 
 - `RealtimeVoiceChannel` accepts `tool_concurrency` and `tool_invalidation`. Local calls use session admission order and share exclusive groups with AI turns. A served writer can invalidate a pending read before delivery. Agent delegations preserve `changes_state` and inherit the session's scheduling defaults and invalidation rules.

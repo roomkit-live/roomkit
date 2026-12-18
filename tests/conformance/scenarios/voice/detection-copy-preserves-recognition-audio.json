@@ -1,0 +1,67 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/detection-copy-preserves-recognition-audio",
+  "title": "A 50 ms detection delay preserves the pre-roll and the corresponding undenoised speech samples",
+  "rules": [
+    "§12.3.2"
+  ],
+  "requirements": [
+    "RK-12.3.2-007"
+  ],
+  "requires_features": [
+    "voice_pipeline_playback"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.detection_audio",
+      "samples": [
+        10,
+        20,
+        30,
+        40,
+        50
+      ],
+      "delay_ms": 50,
+      "expect": {
+        "result": {
+          "observed": [
+            [
+              [
+                10,
+                160
+              ],
+              [
+                20,
+                320
+              ],
+              [
+                30,
+                320
+              ],
+              [
+                40,
+                320
+              ]
+            ],
+            [
+              [
+                10,
+                160
+              ],
+              [
+                20,
+                320
+              ],
+              [
+                30,
+                160
+              ]
+            ]
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

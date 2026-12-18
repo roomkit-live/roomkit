@@ -1,0 +1,90 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/playback-keeps-capture-through-reference-loss",
+  "title": "A stereo playback denoiser retains three microphone blocks across missing and malformed references and isolates streams",
+  "rules": [
+    "§12.3.2"
+  ],
+  "requirements": [
+    "RK-12.3.2-004",
+    "RK-12.3.2-005",
+    "RK-12.3.2-006"
+  ],
+  "requires_features": [
+    "voice_pipeline_playback"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.playback",
+      "actions": [
+        {
+          "stream": "a",
+          "input": "silent",
+          "sample": 11
+        },
+        {
+          "stream": "b",
+          "input": "missing",
+          "sample": -99
+        },
+        {
+          "stream": "a",
+          "input": "missing",
+          "sample": 22
+        },
+        {
+          "stream": "a",
+          "input": "mono",
+          "sample": 33
+        },
+        {
+          "stream": "a",
+          "input": "missing",
+          "sample": 44
+        },
+        {
+          "stream": "a",
+          "input": "release",
+          "sample": 0
+        },
+        {
+          "stream": "a",
+          "input": "silent",
+          "sample": 55
+        },
+        {
+          "stream": "b",
+          "input": "silent",
+          "sample": 0
+        },
+        {
+          "stream": "b",
+          "input": "missing",
+          "sample": 0
+        },
+        {
+          "stream": "b",
+          "input": "mono",
+          "sample": 0
+        }
+      ],
+      "expect": {
+        "result": {
+          "observed": [
+            0,
+            0,
+            0,
+            0,
+            11,
+            0,
+            0,
+            0,
+            -99
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

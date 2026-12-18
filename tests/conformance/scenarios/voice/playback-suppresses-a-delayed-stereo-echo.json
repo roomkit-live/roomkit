@@ -1,0 +1,55 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/playback-suppresses-a-delayed-stereo-echo",
+  "title": "An aligned stereo reference reduces a delayed loudspeaker echo and a gap keeps pending capture",
+  "rules": [
+    "§12.3.2"
+  ],
+  "requirements": [
+    "RK-12.3.2-004",
+    "RK-12.3.2-005",
+    "RK-12.3.2-006"
+  ],
+  "requires_features": [
+    "voice_pipeline_playback"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.playback",
+      "actions": [
+        {
+          "stream": "a",
+          "input": "echo",
+          "sample": 0
+        },
+        {
+          "stream": "a",
+          "input": "missing",
+          "sample": 0
+        },
+        {
+          "stream": "a",
+          "input": "missing",
+          "sample": 0
+        },
+        {
+          "stream": "a",
+          "input": "missing",
+          "sample": 0
+        }
+      ],
+      "expect": {
+        "result": {
+          "observed": [
+            true,
+            1200,
+            1201,
+            1202
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

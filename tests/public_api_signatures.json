@@ -6888,6 +6888,14 @@
   "roomkit.voice.DTMFEvent": {
     "__init__": ["def", "digit", "duration_ms", "confidence=1.0"]
   },
+  "roomkit.voice.DenoisedVADProvider": {
+    "__init__": ["def", "vad", "denoiser", "*", "delay_ms=0"],
+    "close": ["def"],
+    "configure": ["def", "config"],
+    "name": ["property"],
+    "process": ["def", "frame", "stream"],
+    "reset": ["def", "stream"]
+  },
   "roomkit.voice.DenoiserProvider": {
     "close": ["def"],
     "name": ["property"],
@@ -7078,6 +7086,13 @@
     "close": ["def"],
     "name": ["property"],
     "reset": ["def"]
+  },
+  "roomkit.voice.PlaybackDenoiserProvider": {
+    "__init__": ["def", "reference", "*", "gain_db=12.0"],
+    "close": ["def"],
+    "name": ["property"],
+    "process": ["def", "frame", "stream"],
+    "reset": ["def", "stream"]
   },
   "roomkit.voice.PlaybackErrors": {
     "__init__": ["def", "log", "message", "*args"],

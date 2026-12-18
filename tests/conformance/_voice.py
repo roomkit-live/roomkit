@@ -67,6 +67,7 @@ from tests.conformance._voice_pipeline import (
     add_pipeline_stages,
     read_stages,
 )
+from tests.conformance._voice_playback import detection_audio, playback
 from tests.conformance._voice_recording_callbacks import recording_lifecycle
 from tests.conformance._voice_reset import reset_pipeline
 from tests.conformance._voice_stt import (
@@ -399,6 +400,8 @@ VOICE_CALLS = {
     "voice.vad_segment_taps": vad_segment_taps,
     "voice.outbound_taps": outbound_taps,
     "voice.diagnostic_pcm8": diagnostic_pcm8,
+    "voice.playback": playback,
+    "voice.detection_audio": detection_audio,
     "voice.aec_lifecycle": aec_lifecycle,
     "voice.recording_lifecycle": recording_lifecycle,
     "voice.process_inbound": process_inbound,
@@ -425,6 +428,8 @@ VOICE_ARGUMENTS = {
     "voice.outbound_taps": {"samples"},
     "voice.diagnostic_pcm8": {"audio_bytes"},
     "voice.recording_lifecycle": {"hold_start", "actions"},
+    "voice.playback": {"actions"},
+    "voice.detection_audio": {"samples", "delay_ms"},
     "voice.aec_lifecycle": {"provider", "actions", "include_frames"},
     "voice.process_inbound": {
         "inputs",

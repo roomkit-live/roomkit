@@ -631,3 +631,29 @@ class TestAudioPipelineNoVAD:
         pipeline.close()
         assert denoiser.closed
         assert diarizer.closed
+
+
+def test_detection_copy_keeps_recognition_frames_and_resets_both_children() -> None:
+    from roomkit.voice.pipeline import DenoisedVADProvider
+
+    detector = MockVADProvider([VADEvent(VADEventType.SPEECH_END, bytes(640))])
+    denoiser = MockDenoiserProvider()
+    config = VADConfig(speech_pad_ms=100)
+    pipeline = AudioPipeline(
+        AudioPipelineConfig(
+            vad=DenoisedVADProvider(detector, denoiser, delay_ms=10), vad_config=config
+        )
+    )
+    try:
+        frame = AudioFrame(data=b"\x01\x00" * 320)
+        result = pipeline.process_inbound_stream("desk", frame)
+        assert result.frame.data == frame.data
+        assert result.vad_event is not None
+        assert result.vad_event.audio_bytes == bytes(320) + frame.data[:320]
+        assert detector.configured == [config]
+        assert detector.frames[0].metadata == {}
+        pipeline.release_stream("desk")
+        assert detector.reset_count == denoiser.reset_count > 0
+    finally:
+        pipeline.close()
+    assert detector.closed and denoiser.closed
