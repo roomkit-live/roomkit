@@ -17,6 +17,7 @@ from roomkit.recorder.base import (
     RecordingTrack,
     RoomRecorderBinding,
 )
+from roomkit.video._annexb import split_annex_b
 from roomkit.voice.pipeline.recorder.base import RecordingEncryption
 
 av = pytest.importorskip("av")
@@ -241,6 +242,106 @@ def test_a_single_file_format_is_stored_whole_by_the_cipher(tmp_path: Path, fmt:
     plain.write_bytes(Path(result.url).read_bytes()[::-1])
     with av.open(str(plain)) as container:
         assert sum(frame.samples for frame in container.decode(audio=0)) >= 16000
+
+
+def _h264_units(pictures: int, **options: str) -> list[list[bytes]]:
+    """Each picture of a 64x48 H.264 stream, as the NAL units RTP delivers."""
+    enc = av.CodecContext.create("libx264", "w")
+    enc.width, enc.height, enc.pix_fmt, enc.time_base = 64, 48, "yuv420p", Fraction(1, 30)
+    params = ":".join(f"{key}={value}" for key, value in options.items())
+    enc.options = {"tune": "zerolatency", "x264-params": f"sliced-threads=0:{params}"}
+    units = []
+    for i in range(pictures):
+        picture = np.full((48, 64, 3), i % 250, dtype=np.uint8)
+        frame = av.VideoFrame.from_ndarray(picture, format="rgb24")
+        frame.pts = i
+        units.append([nal for packet in enc.encode(frame) for nal in split_annex_b(bytes(packet))])
+    return units
+
+
+class _CountedDecoding:
+    """PyAV, counting the packets its decoders are handed."""
+
+    def __init__(self) -> None:
+        self.packets = 0
+        self.CodecContext = self
+
+    def create(self, name: str, mode: str) -> Any:
+        context, counted = av.CodecContext.create(name, mode), self
+
+        class Context:
+            def decode(self, packet: Any) -> Any:
+                counted.packets += 1
+                return context.decode(packet)
+
+            def __getattr__(self, attribute: str) -> Any:
+                return getattr(context, attribute)
+
+        return Context()
+
+    def __getattr__(self, attribute: str) -> Any:
+        return getattr(av, attribute)
+
+
+@pytest.fixture
+def counted(monkeypatch: pytest.MonkeyPatch) -> _CountedDecoding:
+    counted = _CountedDecoding()
+    monkeypatch.setattr("roomkit.recorder.pyav.import_av", lambda: counted)
+    return counted
+
+
+def test_waiting_for_a_keyframe_reads_each_packet_once(
+    tmp_path: Path, counted: _CountedDecoding
+) -> None:
+    """A camera whose first keyframe was lost sends nothing to decode until the
+    next one. Each packet is read once, on the thread that delivers the media.
+    The pictures start at that keyframe, the sound when the camera did."""
+    recorder = _get_recorder()
+    handle = recorder.on_recording_start(_declared_config(storage=str(tmp_path)))
+    camera = RecordingTrack(id="camera", kind="video", channel_id="camera", codec="h264")
+    mic = RecordingTrack(id="mic", kind="audio", channel_id="voice", sample_rate=16000)
+    recorder.on_track_added(handle, camera)
+    recorder.on_track_added(handle, mic)
+    pictures = _h264_units(120, keyint="100", scenecut="0")
+    useless = [unit for units in pictures[1:100] for unit in units]
+    for i, unit in enumerate(useless):
+        recorder.on_data(handle, camera, unit, i * 33.0)
+        recorder.on_data(handle, mic, bytes(1056), i * 33.0)
+    assert counted.packets == len(useless)
+
+    rest = [unit for units in pictures[100:] for unit in units]
+    for i, unit in enumerate(rest):
+        recorder.on_data(handle, camera, unit, (len(useless) + i) * 33.0)
+    result = recorder.on_recording_stop(handle)
+
+    # The keyframe's own units are read again to record it, nothing before them.
+    assert counted.packets <= len(useless) + len(rest) + len(pictures[100]) + 1
+    with av.open(result.url) as container:
+        assert len(list(container.decode(video=0))) == 20
+    with av.open(result.url) as container:
+        heard = sum(frame.samples for frame in container.decode(audio=0)) / 16000
+    assert heard >= len(useless) * 0.033
+
+
+def test_what_a_waiting_track_keeps_is_bounded(tmp_path: Path, counted: _CountedDecoding) -> None:
+    """A source repeating its parameter sets for long before its first picture."""
+    recorder = _get_recorder()
+    handle = recorder.on_recording_start(_declared_config(storage=str(tmp_path)))
+    camera = RecordingTrack(id="camera", kind="video", channel_id="camera", codec="h264")
+    recorder.on_track_added(handle, camera)
+    first, second = _h264_units(2, keyint="100")
+    parameters = [unit for unit in first if unit[0] & 31 in (7, 8)]
+    for i in range(500):
+        for unit in parameters:
+            recorder.on_data(handle, camera, unit, i * 33.0)
+    waited = counted.packets
+    for i, unit in enumerate([*first, *second]):
+        recorder.on_data(handle, camera, unit, 20_000.0 + i)
+    result = recorder.on_recording_stop(handle)
+
+    assert counted.packets - waited < 100
+    with av.open(result.url) as container:
+        assert len(list(container.decode(video=0))) == 2
 
 
 def test_no_extra_installs_the_pyav_whose_aac_encoder_hangs() -> None:

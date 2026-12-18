@@ -6,6 +6,7 @@ Extracted from pyav.py to keep each module focused.
 from __future__ import annotations
 
 import logging
+import re
 from dataclasses import dataclass
 from typing import Any
 
@@ -115,6 +116,8 @@ def audio_track_format(track: RecordingTrack) -> AudioTrackFormat:
 
 _H264_START_CODE_4 = b"\x00\x00\x00\x01"
 _H264_START_CODE_3 = b"\x00\x00\x01"
+_H264_NAL = re.compile(rb"\x00\x00\x01(.)", re.DOTALL)
+_H264_PARAMETER_SETS = {7, 8}  # sequence, picture
 
 
 def h264_annex_b(data: bytes) -> bytes:
@@ -254,56 +257,42 @@ def safe_mux(
         return False
 
 
-def probe_encoded_dimensions(
-    av_mod: Any,
-    pending: list[tuple[bytes, float | None]],
-    codec_name: str,
-) -> tuple[int, int] | None:
-    """Decode pending frames to learn video dimensions.
+class EncodedSizeProbe:
+    """Learns the picture size of a compressed track, reading each packet once.
 
-    H.264 may require multiple NAL units (SPS+PPS+IDR) before a
-    frame is decoded, so we feed all pending data then flush.
-
-    Returns (width, height) or None if probing fails.
+    One decoder follows the track until a packet tells the size. A track whose
+    first keyframe was lost can wait long for the next one, on the thread that
+    delivers its media: each packet costs its own reading, whatever came before.
     """
-    if not pending or not codec_name:
-        return None
-    decoder = av_mod.CodecContext.create(codec_name, "r")
-    try:
-        for data, _ in pending:
-            # Each data blob is a single NAL from RTP depacketization
-            raw = h264_annex_b(data) if codec_name == "h264" else data
-            try:
-                for frame in decoder.decode(av_mod.Packet(raw)):
-                    logger.debug(
-                        "Probed %s dimensions: %dx%d",
-                        codec_name,
-                        frame.width,
-                        frame.height,
-                    )
-                    return (frame.width, frame.height)
-            except Exception:  # nosec B112  # probe is best-effort
-                continue
-        # Flush decoder — H.264 may buffer frames
+
+    def __init__(self, av_mod: Any, codec: str) -> None:
+        self._av = av_mod
+        self._codec = codec
+        self._decoder = av_mod.CodecContext.create(codec, "r")
+        self.size: tuple[int, int] | None = None
+
+    def read(self, data: bytes) -> bool:
+        """Read one packet; whether the recording needs it to decode the track.
+
+        It needs what the decoder took, and the H.264 parameter sets: on their
+        own they are no picture to the decoder, and the next keyframe is read
+        with them. A picture whose keyframe is missing is of no use later.
+        """
+        raw = h264_annex_b(data) if self._codec == "h264" else data
         try:
-            for frame in decoder.decode(None):
-                logger.debug(
-                    "Probed %s dimensions (flush): %dx%d",
-                    codec_name,
-                    frame.width,
-                    frame.height,
-                )
-                return (frame.width, frame.height)
-        except Exception:  # nosec B110  # probe is best-effort
-            pass
-        logger.debug(
-            "Could not probe dimensions for %s after %d frames",
-            codec_name,
-            len(pending),
-        )
-        return None
-    finally:
-        del decoder
+            self._decoder.decode(self._av.Packet(raw))
+        except Exception:
+            return self._codec == "h264" and _has_h264_parameters(raw)
+        if self._decoder.width and self._decoder.height:
+            self.size = (self._decoder.width, self._decoder.height)
+        return True
+
+
+def _has_h264_parameters(annex_b: bytes) -> bool:
+    """Whether an Annex B packet carries a sequence or picture parameter set."""
+    return any(
+        header[1][0] & 0x1F in _H264_PARAMETER_SETS for header in _H264_NAL.finditer(annex_b)
+    )
 
 
 def _even(n: int) -> int:

@@ -15,12 +15,12 @@ from uuid import uuid4
 from roomkit.recorder._pyav_mux import (
     ENCODED_VIDEO_CODECS,
     AudioTrackFormat,
+    EncodedSizeProbe,
     audio_track_format,
     compute_pts,
     create_stream,
     h264_annex_b,
     import_av,
-    probe_encoded_dimensions,
     require_single_file,
     safe_mux,
 )
@@ -37,6 +37,10 @@ from roomkit.voice.pipeline.recorder.base import encrypt_finished_recording
 
 logger = logging.getLogger("roomkit.recorder.pyav")
 
+# What a compressed track keeps while no picture of it can be decoded: the
+# parameter sets its next keyframe is read with, however often it repeats them.
+_MAX_PACKETS_BEFORE_A_PICTURE = 64
+
 
 @dataclass
 class _TrackState:
@@ -50,7 +54,9 @@ class _TrackState:
     audio_end: int = 0  # next expected sample position (audio cursor)
     video_fps: int = 30  # stream rate for video timestamp→PTS conversion
     decoder: Any = None  # codec context for decoding encoded video
+    probe: EncodedSizeProbe | None = None  # reads encoded video until its size is known
     pending: list[tuple[bytes, float | None]] = field(default_factory=list)
+    first_ms: float | None = None  # when its media began, kept or not
     t0_ms: float = 0.0  # per-track timestamp origin
     ended: bool = False
     wrote_packet: bool = False
@@ -278,15 +284,7 @@ class PyAVMediaRecorder(MediaRecorder):
             if not state.encoding_started:
                 if state.owns_file:
                     raise RuntimeError("Room recording header failed")
-                if ts.track.kind in {"video", "screen_share"}:
-                    ts.track.codec = ts.track.codec or track.codec
-                    ts.track.width = ts.track.width or track.width
-                    ts.track.height = ts.track.height or track.height
-                ts.pending.append((data, timestamp_ms))
-                if ts.track.codec in ENCODED_VIDEO_CODECS and not self._track_ready(ts):
-                    dims = probe_encoded_dimensions(self._av, ts.pending, ts.track.codec)
-                    if dims:
-                        ts.track.width, ts.track.height = dims
+                self._hold(ts, track, data, timestamp_ms)
                 if self._all_tracks_ready(state):
                     logger.info(
                         "Encoding started: %d tracks, pending=%s",
@@ -300,6 +298,32 @@ class PyAVMediaRecorder(MediaRecorder):
             ts.frame_count += 1
 
     # -- internal helpers ----------------------------------------------------
+
+    def _hold(
+        self, ts: _TrackState, track: RecordingTrack, data: bytes, timestamp_ms: float | None
+    ) -> None:
+        """Keep media that comes before every track of the file is known."""
+        if ts.track.kind in {"video", "screen_share"}:
+            ts.track.codec = ts.track.codec or track.codec
+            ts.track.width = ts.track.width or track.width
+            ts.track.height = ts.track.height or track.height
+        if ts.first_ms is None:
+            ts.first_ms = timestamp_ms
+        if ts.track.codec in ENCODED_VIDEO_CODECS and not self._track_ready(ts):
+            if not self._learn_size(ts, data):
+                return
+            del ts.pending[: -(_MAX_PACKETS_BEFORE_A_PICTURE - 1)]
+        ts.pending.append((data, timestamp_ms))
+
+    def _learn_size(self, ts: _TrackState, data: bytes) -> bool:
+        """Read a compressed track's next packet for its size; whether to keep it."""
+        if ts.probe is None:
+            ts.probe = EncodedSizeProbe(self._av, ts.track.codec)
+        needed = ts.probe.read(data)
+        if ts.probe.size is not None:
+            ts.track.width, ts.track.height = ts.probe.size
+            ts.probe = None
+        return needed
 
     @staticmethod
     def _track_ready(ts: _TrackState) -> bool:
@@ -341,15 +365,8 @@ class PyAVMediaRecorder(MediaRecorder):
 
         # Use one origin for all streams. Discard microphone pre-roll from
         # before the last source (typically the camera) became ready.
-        now = time.monotonic() * 1000
-        latest_first: float | None = None
-        for ts in state.tracks.values():
-            for _, ts_ms in ts.pending:
-                if ts_ms is not None:
-                    if latest_first is None or ts_ms > latest_first:
-                        latest_first = ts_ms
-                    break  # only need first pending per track
-        sync_t0 = latest_first if latest_first is not None else now
+        began = [ts.first_ms for ts in state.tracks.values() if ts.first_ms is not None]
+        sync_t0 = max(began, default=time.monotonic() * 1000)
         for ts in state.tracks.values():
             ts.t0_ms = sync_t0
         pending_counts = {ts.track.id: len(ts.pending) for ts in state.tracks.values()}
