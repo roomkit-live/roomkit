@@ -220,9 +220,9 @@ class RealtimeVoiceProvider(ABC):
     def supports_tools(self) -> bool:
         """Whether the model can call tools (RFC §12.4).
 
-        ``False`` for a provider whose service never issues a function call:
-        the channel then declares none to it and warns once, rather than leave
-        a catalogue nobody can call.
+        When ``False``, the channel declares no tools to this provider. An
+        active reasoning backend can still call the session's tools through
+        the channel. The channel warns for tools neither can use.
         """
         return True
 

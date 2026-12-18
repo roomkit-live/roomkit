@@ -14,6 +14,7 @@ import gc
 import json
 import logging
 from collections.abc import AsyncIterator
+from pathlib import Path
 from typing import Any
 from unittest.mock import MagicMock
 
@@ -45,6 +46,7 @@ from roomkit.skills.registry import SkillRegistry
 from roomkit.telemetry.base import Attr, SpanKind
 from roomkit.telemetry.mock import MockTelemetryProvider
 from roomkit.tools import ExclusiveToolGroup
+from roomkit.tools.human_input import HumanInputToolHandler
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.realtime.mock import MockRealtimeProvider, MockRealtimeTransport
 from roomkit.voice.realtime.reasoning import (
@@ -160,6 +162,72 @@ async def _spoken(provider: MockRealtimeProvider, timeout: float = 2.0) -> None:
 
 
 class TestConfiguration:
+    async def test_backend_can_use_tools_the_voice_model_cannot_call(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setattr(MockRealtimeProvider, "supports_tools", False)
+        backend = _ScriptedBackend(
+            [ReasoningOutput("done", is_final=True)], tool_calls=[("lookup", {"flight": "AF123"})]
+        )
+        human = HumanInputToolHandler(
+            {"ask"}, tool_definitions=[AITool(name="ask", description="Ask a person")]
+        )
+
+        async def lookup(name: str, arguments: dict[str, Any]) -> str:
+            return f"{arguments['flight']} is on time"
+
+        with caplog.at_level(logging.WARNING, logger="roomkit.channels.tools"):
+            kit, channel, provider, session = await _channel(
+                backend,
+                tools=[LOOKUP],
+                tool_handler=lookup,
+                human_input_handler=human,
+                full_duplex=False,
+            )
+        try:
+            connect = next(c for c in provider.calls if c.method == "connect")
+            assert not connect.args.get("tools")
+            await _partials(provider, session, ("user", "Is my flight late?"))
+            await provider.simulate_delegation(session, "d1", "integrator")
+            await _settle(channel)
+            assert {tool["name"] for tool in backend.requests[0].tools} == {"lookup", "ask"}
+            assert backend.tool_results == ["AF123 is on time"]
+            assert not [r for r in caplog.records if r.name == "roomkit.channels.tools"]
+        finally:
+            await kit.close()
+
+    async def test_an_inactive_backend_does_not_hide_uncallable_tools(
+        self, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        monkeypatch.setattr(MockRealtimeProvider, "supports_tools", False)
+        monkeypatch.setattr(MockRealtimeProvider, "supports_integrator_delegation", False)
+        with caplog.at_level(logging.WARNING):
+            kit, *_ = await _channel(_ScriptedBackend(), tools=[LOOKUP])
+        await kit.close()
+        assert "cannot delegate" in caplog.text
+        assert caplog.text.count("cannot call tools") == 1
+
+    async def test_backend_cannot_activate_the_voice_channels_skills(
+        self,
+        monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
+        tmp_path: Path,
+    ) -> None:
+        monkeypatch.setattr(MockRealtimeProvider, "supports_tools", False)
+        skill = tmp_path / "billing"
+        skill.mkdir()
+        (skill / "SKILL.md").write_text(
+            "---\nname: billing\ndescription: Billing operations\n---\nCheck bills.",
+            encoding="utf-8",
+        )
+        skills = SkillRegistry()
+        skills.register(skill)
+        with caplog.at_level(logging.WARNING, logger="roomkit.channels.tools"):
+            kit, *_ = await _channel(_ScriptedBackend(), tools=[LOOKUP], skills=skills)
+        await kit.close()
+        assert caplog.text.count("cannot call tools") == 1
+        assert "1 skill(s)" in caplog.text
+
     def test_timeout_must_be_positive(self) -> None:
         with pytest.raises(ValueError, match="reasoning_timeout_s"):
             RealtimeVoiceChannel(

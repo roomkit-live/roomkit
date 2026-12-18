@@ -682,8 +682,6 @@ class RealtimeVoiceChannel(
     ) -> None:
         """The person's tools, which the channel serves itself (RFC §9.3)."""
         self._human_input = ChannelHumanInput(human_input_handler, self.channel_type)
-        definitions = self._human_input.definitions
-        warn_tools_uncallable(definitions, "human-input tool(s)", self._provider, self.channel_id)
         warn_plain_handler(tool_handler, self.channel_id)
 
     def _init_host_tools(
@@ -727,7 +725,6 @@ class RealtimeVoiceChannel(
         # are known (_init_channel_tools).
         self._collisions = CollisionLog(self.channel_id)
         self._tools = tool_defs
-        warn_tools_uncallable(tool_defs, "tool(s)", self._provider, self.channel_id)
         # What the channel serves itself and what orchestration sets up on it,
         # each tool with its traits, for every room or one (RFC §19.7, §21.1).
         self._registry = ChannelRegistry(self.channel_id, self._host_tool_names)
@@ -754,6 +751,13 @@ class RealtimeVoiceChannel(
     ) -> None:
         """The tools the channel serves itself (the skills' and Tool
         Search's), and the given tools refused against them."""
+        # An active backend receives the host and human-input tools through
+        # _backend_catalogue even when the voice model has no function calls.
+        # Only the voice model can activate the channel's skills (RFC §12.4.1).
+        if self._reasoning_backend is None:
+            human = self._human_input.definitions
+            warn_tools_uncallable(human, "human-input tool(s)", self._provider, self.channel_id)
+            warn_tools_uncallable(self._tools, "tool(s)", self._provider, self.channel_id)
         names = skills.skill_names if skills is not None else None
         warn_tools_uncallable(names, "skill(s)", self._provider, self.channel_id)
         self._skill_support = self._skill_support_for(skills, script_executor, skill_delivery_mode)
