@@ -45,6 +45,15 @@ class _RefusingRecorder(MockMediaRecorder):
         raise ValueError("requires encryption or storage_encrypted_at_rest=True")
 
 
+class _AudioOnlyRecorder(MockMediaRecorder):
+    """A recorder that refuses the tracks it cannot write, as a PyAV one does."""
+
+    def on_track_added(self, handle: MediaRecordingHandle, track: RecordingTrack) -> None:
+        if track.kind != "audio":
+            raise ValueError("Unsupported recording track")
+        super().on_track_added(handle, track)
+
+
 class _StopFailingRecorder(MockMediaRecorder):
     """A recorder that raises when asked to stop or close."""
 
@@ -178,6 +187,25 @@ class TestRoomRecorderManager:
 
         assert started.handles[0].state == "stopped"
         assert not mgr.has_recorders("room-1")
+
+    def test_a_refused_track_is_declared_to_no_recording(self) -> None:
+        """RFC §12.11: a recorder may refuse a declaration. The room then does
+        not carry that track: the recordings already told of it end it, and
+        one that starts later is not refused for it."""
+        manager, first = RoomRecorderManager(), MockMediaRecorder()
+        manager.register("room-1", [_binding(first), _binding(_AudioOnlyRecorder())])
+        voice = RecordingTrack(id="voice", kind="audio", channel_id="c")
+        manager.on_track_added("room-1", voice)
+
+        with pytest.raises(ValueError, match="Unsupported recording track"):
+            manager.on_track_added(
+                "room-1", RecordingTrack(id="slides", kind="slides", channel_id="c")
+            )
+
+        assert first.tracks == [voice]
+        later = _AudioOnlyRecorder()
+        assert manager.register("room-1", [_binding(later)])
+        assert later.tracks == [voice]
 
     def test_start_files_nothing_until_adopted(self) -> None:
         mgr = RoomRecorderManager()

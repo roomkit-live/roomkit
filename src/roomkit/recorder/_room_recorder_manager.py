@@ -113,10 +113,21 @@ class RoomRecorderManager:
                 logger.info("Room recording discarded: %s (room=%s)", handle.id, handle.room_id)
 
     def on_track_added(self, room_id: str, track: RecordingTrack) -> None:
-        """Declare a track of *room_id*: to its recordings, and to any that joins later."""
+        """Declare a track of *room_id*: to its recordings, and to any that joins later.
+
+        A recording may refuse it (RFC §12.11): the refusal is raised, and the
+        room does not carry the track. The recordings already told of it end it.
+        """
+        told: list[_ActiveBinding] = []
+        try:
+            for binding, handle in self._registry.get(room_id, []):
+                binding.recorder.on_track_added(handle, track)
+                told.append((binding, handle))
+        except Exception:
+            for binding, handle in told:
+                _end_track_quietly(binding, handle, track)
+            raise
         self._tracks.setdefault(room_id, {})[track.id] = track
-        for binding, handle in self._registry.get(room_id, []):
-            binding.recorder.on_track_added(handle, track)
 
     def on_track_removed(self, room_id: str, track: RecordingTrack) -> None:
         """End a track of *room_id*: each recording flushes it, and a recording
@@ -210,6 +221,16 @@ def _stop_quietly(
             "Failed to stop room recording %s (recorder=%s)", handle.id, binding.recorder.name
         )
         return None
+
+
+def _end_track_quietly(
+    binding: RoomRecorderBinding, handle: MediaRecordingHandle, track: RecordingTrack
+) -> None:
+    """End one track of a recording; a recorder that fails is logged."""
+    try:
+        binding.recorder.on_track_removed(handle, track)
+    except Exception:
+        logger.exception("Failed to end track %s of room recording %s", track.id, handle.id)
 
 
 def _close_quietly(binding: RoomRecorderBinding) -> None:
