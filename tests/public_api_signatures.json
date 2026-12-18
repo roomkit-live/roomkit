@@ -460,6 +460,7 @@
     "DISCORD": ["member", "'discord'"],
     "EMAIL": ["member", "'email'"],
     "HOST": ["member", "'host'"],
+    "IMESSAGE": ["member", "'imessage'"],
     "MESSENGER": ["member", "'messenger'"],
     "MMS": ["member", "'mms'"],
     "PUSH": ["member", "'push'"],
@@ -1241,6 +1242,9 @@
     "ask": ["async def", "name", "arguments", "*", "channel_type=<ChannelType.AI: 'ai'>"],
     "handler": ["property"],
     "tools": ["property"]
+  },
+  "roomkit.IMessageChannel": {
+    "__call__": ["def", "channel_id", "*", "provider=None"]
   },
   "roomkit.IdempotencyKeyTakenError": {},
   "roomkit.IdentityNotFoundError": {},
@@ -4244,6 +4248,19 @@
   },
   "roomkit.providers.image.to_data_uri": {
     "__call__": ["def", "data", "mime_type"]
+  },
+  "roomkit.providers.imessage.IMessageProvider": {
+    "close": ["async def"],
+    "name": ["property"],
+    "send": ["async def", "event", "to"],
+    "verify_signature": ["def", "payload", "signature"]
+  },
+  "roomkit.providers.imessage.MockIMessageProvider": {
+    "__init__": ["def"],
+    "close": ["async def"],
+    "name": ["property"],
+    "send": ["async def", "event", "to"],
+    "verify_signature": ["def", "payload", "signature"]
   },
   "roomkit.providers.kimi.KimiAIProvider": {
     "__init__": ["def", "config", "*", "transport=None"],

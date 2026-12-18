@@ -1,0 +1,144 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-imessage-channel-routes-by-chat-and-preserves-the-author",
+  "title": "An iMessage channel separates chats while preserving each message author",
+  "rules": [
+    "§5.7",
+    "§6.2",
+    "§6.7"
+  ],
+  "requirements": [
+    "RK-A.19-002"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "Two authors in one chat share a room. A new chat for the first author has its own room. The chat ID is the reply address on each binding (Appendix A.19).",
+  "setup": {
+    "channels": [
+      {
+        "id": "line",
+        "type": "imessage",
+        "platform": {}
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "line",
+        "sender_id": "a@example.com",
+        "metadata": {
+          "chat_id": "chat-1"
+        },
+        "content": {
+          "type": "text",
+          "body": "one"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r1",
+            "source": {
+              "participant_id": "a@example.com"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "line",
+        "sender_id": "b@example.com",
+        "metadata": {
+          "chat_id": "chat-1"
+        },
+        "content": {
+          "type": "text",
+          "body": "two"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r1",
+            "source": {
+              "participant_id": "b@example.com"
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "message": {
+        "channel_id": "line",
+        "sender_id": "a@example.com",
+        "metadata": {
+          "chat_id": "chat-2"
+        },
+        "content": {
+          "type": "text",
+          "body": "three"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "room_id": "$r2",
+            "source": {
+              "participant_id": "a@example.com"
+            }
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "bindings": {
+      "$r1": {
+        "line": {
+          "participant_id": "chat-1",
+          "metadata": {
+            "imessage_chat_id": "chat-1"
+          }
+        }
+      },
+      "$r2": {
+        "line": {
+          "participant_id": "chat-2",
+          "metadata": {
+            "imessage_chat_id": "chat-2"
+          }
+        }
+      }
+    },
+    "timeline": {
+      "$r1": [
+        {
+          "content": {
+            "body": "one"
+          }
+        },
+        {
+          "content": {
+            "body": "two"
+          }
+        }
+      ],
+      "$r2": [
+        {
+          "content": {
+            "body": "three"
+          }
+        }
+      ]
+    }
+  }
+}

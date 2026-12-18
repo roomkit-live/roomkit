@@ -1,0 +1,100 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "transports/an-imessage-channel-declares-a-text-transport-and-sends-to-the-bound-chat",
+  "title": "An iMessage channel declares bidirectional text transport and delivers the event to the bound chat",
+  "rules": [
+    "§5.7",
+    "§6.2",
+    "§6.7"
+  ],
+  "requirements": [
+    "RK-A.19-001",
+    "RK-A.19-002"
+  ],
+  "requires_features": [
+    "transport_provider"
+  ],
+  "notes": "The iMessage factory (Appendix A.19) uses its defaults and the public mock. The provider sees the chat identifier held on the binding.",
+  "setup": {
+    "channels": [
+      {
+        "id": "line",
+        "type": "imessage",
+        "platform": {}
+      },
+      {
+        "id": "ws",
+        "type": "websocket"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "one",
+        "bindings": [
+          {
+            "channel_id": "line",
+            "metadata": {
+              "imessage_chat_id": "chat-23"
+            }
+          },
+          {
+            "channel_id": "ws"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "channel.read",
+      "channel_id": "line",
+      "expect": {
+        "result": {
+          "channel_type": "imessage",
+          "category": "transport",
+          "direction": "bidirectional",
+          "capabilities": {
+            "media_types": [
+              "text"
+            ]
+          }
+        }
+      }
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "one",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "agent",
+        "content": {
+          "type": "text",
+          "body": "Hello"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false
+        }
+      }
+    }
+  ],
+  "expect": {
+    "provider_sends": {
+      "one": {
+        "line": [
+          {
+            "event": {
+              "id": "one#0",
+              "content": {
+                "type": "text",
+                "body": "Hello"
+              }
+            },
+            "to": "chat-23"
+          }
+        ]
+      }
+    }
+  }
+}
