@@ -150,7 +150,11 @@ class ToolSchedule:
     @contextmanager
     def relaying(self, name: str, turn: _ToolLoopContext) -> Generator[None]:
         """Hand *turn*'s call to the session's queue, with its group when the
-        round does not hold it."""
+        round does not hold it. A session without a policy has no queue to
+        take it: the handler would pass it on to whatever it starts."""
+        if session_schedule.get() is None:
+            yield
+            return
         group = self.group_of(name) if name in self._relayed else None
         token = _relay.set(_Relay(turn, group))
         try:

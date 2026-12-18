@@ -278,3 +278,49 @@ async def test_calls_of_an_agents_group_run_in_the_order_it_asked() -> None:
     finally:
         release.set()
         await kit.close()
+
+
+@pytest.mark.parametrize("policy", [{}, {"save": "sequential"}], ids=["no policy", "a policy"])
+async def test_a_cancel_leaves_the_session_a_relayed_call_opened_alone(policy: Any) -> None:
+    """The handler dials another session: its calls are not the turn's."""
+    ran: list[str] = []
+    dialled, spoken = asyncio.Event(), asyncio.Event()
+
+    async def book(name: str, arguments: dict[str, Any]) -> str:
+        ran.append(name)
+        return "ok"
+
+    customer, _, line, called = await _delegating_channel(
+        None, tools=_tools("book"), tool_handler=book, tool_concurrency={"book": "sequential"}
+    )
+
+    async def receive() -> None:
+        await spoken.wait()
+        await line.simulate_tool_call(called, "c1", "book", {})
+
+    receiving: list[asyncio.Task[None]] = []
+
+    async def dial(name: str, arguments: dict[str, Any]) -> str:
+        receiving.append(asyncio.create_task(receive()))
+        dialled.set()
+        return "dialled"
+
+    agent = Agent("reasoner", provider=MockAIProvider(ai_responses=_calls(("dial", {}))))
+    kit, _, provider, session = await _delegating_channel(
+        AgentReasoningBackend(agent),
+        tools=_tools("dial", "save"),
+        tool_handler=dial,
+        tool_concurrency=policy,
+    )
+    try:
+        await provider.simulate_transcription(session, "Go", "user", False)
+        await provider.simulate_delegation(session, "d1", "integrator")
+        await asyncio.wait_for(dialled.wait(), 2)
+        assert agent.steer(Cancel(reason="stop"), room_id="r1") == 1
+        spoken.set()
+        await receiving[0]
+        await until(lambda: line.tool_results)
+        assert ran == ["book"]
+    finally:
+        await kit.close()
+        await customer.close()
