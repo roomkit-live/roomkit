@@ -2323,6 +2323,21 @@ async def test_bridge_sends_encoded_video_through_the_public_call_track() -> Non
         await bridge.close()
 
 
+async def test_each_call_in_turn_sees_an_avatar_frame_once() -> None:
+    provider, avatar = MockRealtimeProvider(), _GatedAvatar()
+    bridge = RealtimeAVBridge(provider, MockVoiceBackend(), avatar=avatar)
+    seen: list[str] = []
+    bridge.add_video_tap(lambda session, frame: seen.append(session.id))
+    try:
+        for session_id in ("first", "second"):
+            await bridge.connect(_call(session_id))
+            avatar.show(_frame())
+            await bridge.disconnect(session_id)
+        assert seen == ["first", "second"]
+    finally:
+        await bridge.close()
+
+
 async def test_bridge_async_avatar_frames_never_reach_another_call() -> None:
     from tests.test_av_channel import _CallbackAvatar, _CallsWithVideo
 

@@ -260,6 +260,7 @@ class RealtimeAVBridge:
         self._avatar = avatar
         self._avatar_call: _CallState | None = None
         self._avatar_owner = object()
+        self._avatar_heard = False
         self._encoder = encoder
         self._encoder_owner: object | None = None
         self._encode_lock = threading.Lock()
@@ -562,7 +563,7 @@ class RealtimeAVBridge:
             and (not avatar.is_async or avatar._claim_call(self._avatar_owner))
         ):
             self._avatar_call = state
-            avatar.on_video(self._on_avatar_video)
+            self._hear_avatar(avatar)
         if avatar is not None and (not avatar.is_async or self._avatar_call is state):
             await self._start_avatar()
         if self._closed:
@@ -637,6 +638,13 @@ class RealtimeAVBridge:
         del self._calls[session_id]
         self._forget_video(state)
         return True
+
+    def _hear_avatar(self, avatar: AvatarProvider) -> None:
+        """Register for the frames *avatar* hands over, once for all the calls
+        it serves: a provider calls every callback it was ever given."""
+        if not self._avatar_heard:
+            avatar.on_video(self._on_avatar_video)
+            self._avatar_heard = True
 
     async def _start_avatar(self) -> None:
         """Start the avatar for a call, once: a call that connects while
