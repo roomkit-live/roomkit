@@ -8,8 +8,12 @@ session it was wired for, and only those.
 from __future__ import annotations
 
 import asyncio
+import dataclasses
+
+import pytest
 
 from roomkit import RoomKit, VoiceChannel
+from roomkit.models.participant import Participant
 from roomkit.recorder.base import MediaRecordingConfig, RoomRecorderBinding
 from roomkit.recorder.mock import MockMediaRecorder
 from roomkit.voice.audio_frame import AudioFrame
@@ -79,4 +83,47 @@ async def test_speech_to_one_room_is_not_mixed_into_another_rooms_recording() ->
     await asyncio.sleep(0.05)
 
     assert {chunk.data for chunk in recorders["room-a"].chunks} == {_frame(0).data}
+    await kit.close()
+
+
+@pytest.mark.parametrize(
+    ("then", "followed"),
+    [
+        ("goes to another room", {"room-a": 0, "room-b": 1}),
+        ("hangs up", {"room-a": 0, "room-b": 0}),
+        ("gives its id to the next call", {"room-a": 1, "room-b": 0}),
+    ],
+)
+async def test_a_call_that_left_a_room_while_it_joined_is_not_recorded_there(
+    then: str, followed: dict[str, int], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    kit, channel, backend, recorders, _ = await _two_recorded_rooms()
+    call = await backend.connect("room-a", "caller", "voice")
+    bound, goes_on = asyncio.Event(), asyncio.Event()
+    read = kit.store.get_participant
+
+    async def get_participant(room_id: str, participant_id: str) -> Participant | None:
+        if channel.resolve_trace_room(call.id) == "room-a":
+            bound.set()
+            await goes_on.wait()
+        return await read(room_id, participant_id)
+
+    monkeypatch.setattr(kit.store, "get_participant", get_participant)
+    async with asyncio.timeout(1), asyncio.TaskGroup() as joins:
+        joins.create_task(kit.join("room-a", "voice", session=call))
+        await bound.wait()
+        if then == "goes to another room":
+            await kit.join("room-b", "voice", session=call)
+        else:
+            await backend.simulate_client_disconnected(call)
+        if then == "gives its id to the next call":
+            joins.create_task(kit.join("room-a", "voice", session=dataclasses.replace(call)))
+            while channel.resolve_trace_room(call.id) is None:
+                await asyncio.sleep(0)
+        goes_on.set()
+
+    assert {
+        room_id: sum(call.id in track.id for track in recorder.tracks)
+        for room_id, recorder in recorders.items()
+    } == followed
     await kit.close()

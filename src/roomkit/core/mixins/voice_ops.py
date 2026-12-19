@@ -245,16 +245,9 @@ class VoiceOpsMixin(HelpersMixin):
         await record_reached(
             self._store, self._lock_manager, room_id, session.participant_id, channel_id
         )
-        self._wire_audio_recording(room_id, channel_id, session, channel)
-        # AudioVideoChannel — wire video via channel tap
-        from roomkit.channels.av import AudioVideoChannel
-
         # The session's own transport: one added with add_backend() serves it.
         backend_ref = channel._resolve_session_backend(session)
-        if isinstance(channel, AudioVideoChannel):
-            self._wire_av_video_recording(room_id, channel_id, session, channel)
-        else:
-            self._wire_call_video_recording(room_id, channel_id, session, channel, backend_ref)
+        self._wire_call_recording(room_id, channel_id, session, channel, backend_ref)
 
         # Pull model: start listening (push model backends stream already)
         if created and backend_ref is not None and hasattr(backend_ref, "start_listening"):
@@ -271,6 +264,29 @@ class VoiceOpsMixin(HelpersMixin):
             },
         )
         return session
+
+    def _wire_call_recording(
+        self,
+        room_id: str,
+        channel_id: str,
+        session: VoiceSession,
+        channel: VoiceChannel,
+        backend: VoiceBackend | None,
+    ) -> None:
+        """Have the recorders of *room_id* follow the call, unless it ended or
+        went to another room while it was joining this one."""
+        if (
+            channel._bound_calls.get(session.id) is not session
+            or channel.resolve_trace_room(session.id) != room_id
+        ):
+            return
+        from roomkit.channels.av import AudioVideoChannel
+
+        self._wire_audio_recording(room_id, channel_id, session, channel)
+        if isinstance(channel, AudioVideoChannel):
+            self._wire_av_video_recording(room_id, channel_id, session, channel)
+        else:
+            self._wire_call_video_recording(room_id, channel_id, session, channel, backend)
 
     def _wire_call_video_recording(
         self,
