@@ -2477,6 +2477,49 @@ async def test_an_avatar_a_failed_call_spoke_to_shows_on_no_other() -> None:
         await bridge.close()
 
 
+class _FlushingProvider(_GatedProvider):
+    """Hands over the caller's last words as it disconnects, as a provider
+    whose transcript is final once its session ends."""
+
+    async def disconnect(self, session: VoiceSession) -> None:
+        await super().disconnect(session)
+        await self.simulate_transcription(session, "call me back", "user")
+
+
+@pytest.mark.parametrize("ended_by", ["hang-up", "disconnect", "close"])
+async def test_the_last_words_of_a_call_are_transcribed(ended_by: str) -> None:
+    provider, backend = _FlushingProvider(), MockVoiceBackend()
+    heard: list[str] = []
+    bridge = RealtimeAVBridge(
+        provider, backend, on_transcription=lambda role, text, final: heard.append(text)
+    )
+    try:
+        call = _call()
+        first = await bridge.connect(call)
+        gate = provider.disconnect_gate = asyncio.Event()
+        ending = None
+        if ended_by == "hang-up":
+            await backend.simulate_client_disconnected(call)
+        else:
+            end = bridge.disconnect(call.id) if ended_by == "disconnect" else bridge.close()
+            ending = asyncio.create_task(end)
+        await asyncio.wait_for(provider.disconnecting.wait(), 1)
+        await provider.simulate_transcription(_call(), "of no call", "user")
+        assert heard == []
+        gate.set()
+        if ending is not None:
+            await ending
+        if ended_by != "close":
+            # The next call of the id connects once the disconnect has ended.
+            second = await bridge.connect(_call())
+            await provider.simulate_transcription(first, "too late", "user")
+            await provider.simulate_transcription(second, "hello", "user")
+        assert heard == ["call me back", "hello"][: 1 + (ended_by != "close")]
+    finally:
+        provider.disconnect_gate = None
+        await bridge.close()
+
+
 async def test_bridge_discards_old_audio_and_video_when_an_id_is_reused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

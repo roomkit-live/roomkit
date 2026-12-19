@@ -143,14 +143,14 @@ class _CallState:
 class _ConnectTurn:
     """The connects of one session id, which run one at a time: the lock
     the connect under way holds, the call that connect is for, the calls
-    waiting for it, oldest first, and the provider's disconnects under way
-    of the id's calls that ended once registered, each counted by a token
-    of its own, which the next connect waits for (RMK-2480)."""
+    waiting for it, oldest first, and the id's calls that ended once
+    registered whose provider disconnect is under way, which the next
+    connect waits for (RMK-2480)."""
 
     lock: asyncio.Lock = field(default_factory=asyncio.Lock)
     holder: _CallState | None = None
     waiting: list[_CallState] = field(default_factory=list)
-    disconnects: set[object] = field(default_factory=set)
+    disconnects: set[_CallState] = field(default_factory=set)
     disconnected: asyncio.Event = field(default_factory=asyncio.Event)
 
     def idle(self) -> bool:
@@ -510,11 +510,10 @@ class RealtimeAVBridge:
         disconnect's end, or its task's when it never ran."""
         session_id = state.backend_session.id
         turn = self._turns.setdefault(session_id, _ConnectTurn())
-        disconnect = object()
-        turn.disconnects.add(disconnect)
+        turn.disconnects.add(state)
 
         def end(*_: object) -> None:
-            turn.disconnects.discard(disconnect)
+            turn.disconnects.discard(state)
             turn.disconnected.set()
             self._forget_turn_if_idle(session_id, turn)
 
@@ -1280,11 +1279,20 @@ class RealtimeAVBridge:
         role: str,
         is_final: bool,
     ) -> None:
-        state = self._calls.get(session.id)
-        if state is None or state.closed or state.provider_session is not session:
-            return
-        if self._on_transcription is not None and is_final:
+        if self._on_transcription is not None and is_final and self._transcribes(session):
             self._on_transcription(role, text, is_final)
+
+    def _transcribes(self, session: VoiceSession) -> bool:
+        """Whether a transcript of *session* is a call's: one that is up, or
+        one that ended while the provider still disconnects it, which may
+        hand over its last words then. Told by the session: another call may
+        hold the id."""
+        call = self._calls.get(session.id)
+        if call is not None and call.provider_session is session:
+            return not call.closed
+        turn = self._turns.get(session.id)
+        ending = tuple(turn.disconnects) if turn is not None else ()
+        return any(state.provider_session is session for state in ending)
 
 
 def _new_call(backend_session: VoiceSession, participant_id: str | None) -> _CallState:
