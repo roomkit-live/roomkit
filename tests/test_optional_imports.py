@@ -147,3 +147,29 @@ assert roomkit.video.OpenAIVisionConfig is OpenAIVisionConfig
         [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
+
+
+def test_transport_contracts_do_not_require_sdk_provider_configurations() -> None:
+    code = """
+import importlib
+import sys
+
+contracts = {
+    "buzz": "BuzzRelayProvider",
+    "discord": "DiscordProvider",
+    "http": "HTTPProvider",
+    "messenger": "MessengerProvider",
+    "teams": "TeamsProvider",
+    "telegram": "TelegramProvider",
+}
+for vendor in contracts:
+    sys.modules[f"roomkit.providers.{vendor}.config"] = None
+for vendor, name in contracts.items():
+    package = importlib.import_module(f"roomkit.providers.{vendor}")
+    base = importlib.import_module(package.__name__ + ".base")
+    assert getattr(package, name) is getattr(base, name)
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert proc.returncode == 0, proc.stderr[-1200:]

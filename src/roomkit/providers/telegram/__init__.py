@@ -1,22 +1,45 @@
 """Telegram Bot API provider."""
 
-from roomkit.providers.telegram.api import TelegramBotAPI
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
 from roomkit.providers.telegram.base import TelegramProvider
-from roomkit.providers.telegram.bot import TelegramBotProvider
-from roomkit.providers.telegram.config import TelegramConfig
-from roomkit.providers.telegram.entities import entity_text, mentions_bot
 from roomkit.providers.telegram.mock import MockTelegramProvider
-from roomkit.providers.telegram.update import (
-    TelegramCallback,
-    TelegramUpdate,
-    parse_telegram_callback,
-    parse_telegram_update,
-)
-from roomkit.providers.telegram.webhook import (
-    TelegramMessageParts,
-    parse_telegram_message,
-    parse_telegram_webhook,
-)
+
+if TYPE_CHECKING:
+    from roomkit.providers.telegram.api import TelegramBotAPI
+    from roomkit.providers.telegram.bot import TelegramBotProvider
+    from roomkit.providers.telegram.config import TelegramConfig
+    from roomkit.providers.telegram.entities import entity_text, mentions_bot
+    from roomkit.providers.telegram.update import (
+        TelegramCallback,
+        TelegramUpdate,
+        parse_telegram_callback,
+        parse_telegram_update,
+    )
+    from roomkit.providers.telegram.webhook import (
+        TelegramMessageParts,
+        parse_telegram_message,
+        parse_telegram_webhook,
+    )
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "TelegramBotAPI": "roomkit.providers.telegram.api",
+            "TelegramBotProvider": "roomkit.providers.telegram.bot",
+            "TelegramConfig": "roomkit.providers.telegram.config",
+            "entity_text": "roomkit.providers.telegram.entities",
+            "mentions_bot": "roomkit.providers.telegram.entities",
+            "TelegramCallback": "roomkit.providers.telegram.update",
+            "TelegramUpdate": "roomkit.providers.telegram.update",
+            "parse_telegram_callback": "roomkit.providers.telegram.update",
+            "parse_telegram_update": "roomkit.providers.telegram.update",
+            "TelegramMessageParts": "roomkit.providers.telegram.webhook",
+            "parse_telegram_message": "roomkit.providers.telegram.webhook",
+            "parse_telegram_webhook": "roomkit.providers.telegram.webhook",
+        },
+    )
 
 __all__ = [
     "MockTelegramProvider",
