@@ -822,7 +822,14 @@ class TestATrackIdUsedAgain:
 
     async def test_after_a_departure_whose_last_words_are_not_done(self) -> None:
         stt = HeldSTT()
-        _, channel, backend, recorder = await _recording_conference(stt=stt)
+        kit, channel, backend, recorder = await _recording_conference(stt=stt)
+        told, resume = asyncio.Event(), asyncio.Event()
+
+        @kit.on("recording_stopped")
+        async def _upload(event: object) -> None:
+            told.set()
+            await resume.wait()
+
         await backend.simulate_participant_joined(ROOM, "p-alice")
         alice = await backend.simulate_track_published(ROOM, "p-alice")
         await say(backend, alice)
@@ -830,12 +837,17 @@ class TestATrackIdUsedAgain:
         await backend.simulate_participant_left(ROOM, "p-alice")
         await asyncio.sleep(0)
 
-        bob = await backend.simulate_track_published(ROOM, "p-bob", track_id=alice.id)
+        # The newcomer waits for the old recording to close, not for what is
+        # done with it.
+        async with asyncio.timeout(2.0):
+            bob = await backend.simulate_track_published(ROOM, "p-bob", track_id=alice.id)
+            await told.wait()
         await backend.simulate_audio(bob, speech_frame())
         await drain_recordings(channel)
 
         assert _tracks_of(recorder, "p-bob") == [alice.id]
         assert _tracks_of(recorder, "p-alice") == []
+        resume.set()
 
     async def test_while_the_unpublished_lane_is_still_closing(self) -> None:
         stt = _SlowToStopSTT()

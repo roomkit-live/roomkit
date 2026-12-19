@@ -39,7 +39,11 @@ from roomkit.voice.audio_frame import AudioFrame
 if TYPE_CHECKING:
     from roomkit.channels._conference_activity import RoomActivity
     from roomkit.channels._conference_realtime import ConferenceRealtime
-    from roomkit.channels._conference_recording import ConferenceRecording, TrackRecording
+    from roomkit.channels._conference_recording import (
+        ConferenceRecording,
+        FinishedRecording,
+        TrackRecording,
+    )
     from roomkit.channels._conference_recording_events import ConferenceRecordingEvents
     from roomkit.channels._conference_room_state import ConferenceRoomState
     from roomkit.channels._conference_vision import ConferenceVision
@@ -168,6 +172,13 @@ class ConferenceLanesMixin:
         the recording opens on the first one, so a participant who stayed
         silent leaves no file to report.
         """
+        finished = await self._close_consumers(track_id)
+        if finished is not None:
+            await self._recording_events.stopped(finished)
+
+    async def _close_consumers(self, track_id: str) -> FinishedRecording | None:
+        """Close a track's lane, then its recording. Returns the recording to
+        announce, if one was finalized."""
         recorder = self._recorder
         # Read before the lane's close is awaited: the id may be published
         # again meanwhile, and its new recording is not this one to close.
@@ -177,10 +188,8 @@ class ConferenceLanesMixin:
             self._realtime.mixer.drop_track(lane.room_id, track_id)
         await self._close_lane(track_id)
         if recorder is None or recording is None:
-            return
-        finished = await recorder.close_track(recording)
-        if finished is not None:
-            await self._recording_events.stopped(finished)
+            return None
+        return await recorder.close_track(recording)
 
     async def _close_former_publisher(self, track: ConferenceTrack) -> None:
         """Close what a track's id still feeds for another participant.
@@ -194,8 +203,14 @@ class ConferenceLanesMixin:
         owners = {lane.participant_id} if lane is not None else set()
         if recording is not None:
             owners.add(recording.track.participant_id)
-        if owners - {track.participant_id}:
-            await self._stop_consuming(track.id)
+        if not owners - {track.participant_id}:
+            return
+        finished = await self._close_consumers(track.id)
+        if finished is not None:
+            # On its own: the newcomer is not heard until this returns, and a
+            # handler takes the time it takes.
+            telling = self._activity.spawn(track.room_id, self._recording_events.stopped(finished))
+            telling.add_done_callback(log_task_exception)
 
     async def _finish_track(self, room_id: str, track_id: str) -> None:
         """Close what a departed speaker's track was feeding, once its lane has
