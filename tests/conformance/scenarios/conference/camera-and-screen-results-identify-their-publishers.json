@@ -1,0 +1,97 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "conference/camera-and-screen-results-identify-their-publishers",
+  "title": "Conference vision attributes each result to its own track and participant",
+  "rules": [
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-12.10.4-018",
+    "RK-12.10.4-164"
+  ],
+  "requires_features": [
+    "conference",
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "conference.open",
+      "channel_id": "conf",
+      "room_id": "r1",
+      "stt": null,
+      "vision": [
+        "a person",
+        "a slide"
+      ]
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "alice"
+    },
+    {
+      "call": "conference.publish",
+      "channel_id": "conf",
+      "participant_id": "alice",
+      "kind": "video",
+      "track_id": "cam"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "bob"
+    },
+    {
+      "call": "conference.publish",
+      "channel_id": "conf",
+      "participant_id": "bob",
+      "kind": "screen_share",
+      "track_id": "screen"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.frame",
+      "channel_id": "conf",
+      "track_id": "cam"
+    },
+    {
+      "call": "conference.frame",
+      "channel_id": "conf",
+      "track_id": "screen"
+    }
+  ],
+  "expect": {
+    "media_events": {
+      "r1": [
+        {
+          "event": "video_vision_result",
+          "room_id": "r1",
+          "channel_id": "conf",
+          "track_id": "cam",
+          "participant_id": "alice",
+          "description": "a person"
+        },
+        {
+          "event": "video_vision_result",
+          "room_id": "r1",
+          "channel_id": "conf",
+          "track_id": "screen",
+          "participant_id": "bob",
+          "description": "a slide"
+        }
+      ]
+    }
+  }
+}

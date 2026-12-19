@@ -1,0 +1,140 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "conference/plugging-vision-subscribes-a-published-screen",
+  "title": "Adding and removing vision starts and stops an existing screen subscription",
+  "rules": [
+    "§12.10.4"
+  ],
+  "requirements": [
+    "RK-12.10.4-166",
+    "RK-12.10.4-164"
+  ],
+  "requires_features": [
+    "conference",
+    "video"
+  ],
+  "setup": {
+    "rooms": [
+      {
+        "id": "r1"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "conference.open",
+      "channel_id": "conf",
+      "room_id": "r1",
+      "stt": null,
+      "tts": {}
+    },
+    {
+      "call": "conference.join",
+      "channel_id": "conf",
+      "participant_id": "alice"
+    },
+    {
+      "call": "conference.publish",
+      "channel_id": "conf",
+      "participant_id": "alice",
+      "kind": "screen_share",
+      "track_id": "screen"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.read",
+      "channel_id": "conf",
+      "calls": [
+        "subscribe_track",
+        "unsubscribe_track"
+      ],
+      "expect": {
+        "result": {
+          "calls": [],
+          "info": {
+            "vision_configured": false,
+            "rooms": {
+              "r1": {
+                "vision_active": false
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "conference.plug",
+      "channel_id": "conf",
+      "kind": "vision"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.read",
+      "channel_id": "conf",
+      "calls": [
+        "subscribe_track",
+        "unsubscribe_track"
+      ],
+      "expect": {
+        "result": {
+          "calls": [
+            {
+              "call": "subscribe_track",
+              "track_id": "screen"
+            }
+          ],
+          "info": {
+            "vision_configured": true,
+            "rooms": {
+              "r1": {
+                "vision_active": true
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "call": "conference.unplug",
+      "channel_id": "conf",
+      "kind": "vision"
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "conference.read",
+      "channel_id": "conf",
+      "calls": [
+        "subscribe_track",
+        "unsubscribe_track"
+      ],
+      "expect": {
+        "result": {
+          "calls": [
+            {
+              "call": "subscribe_track",
+              "track_id": "screen"
+            },
+            {
+              "call": "unsubscribe_track",
+              "track_id": "screen"
+            }
+          ],
+          "info": {
+            "vision_configured": false,
+            "rooms": {
+              "r1": {
+                "vision_active": false
+              }
+            }
+          }
+        }
+      }
+    }
+  ]
+}
