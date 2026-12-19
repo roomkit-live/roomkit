@@ -268,6 +268,10 @@ class TestIdentity:
             "nader",
         } <= voices
         assert len(voices) == len(OpenAILiveProvider.available_voices())  # unique ids
+        mandarin = {
+            v.id: v.gender for v in OpenAILiveProvider.available_voices() if v.language == "zh-CN"
+        }
+        assert mandarin == {"bailin": "female", "tanyang": "male"}
 
     def test_rejects_bad_timing(self) -> None:
         with pytest.raises(ValueError, match="turn_gap_ms"):
