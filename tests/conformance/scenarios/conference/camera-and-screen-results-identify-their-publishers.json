@@ -3,11 +3,13 @@
   "id": "conference/camera-and-screen-results-identify-their-publishers",
   "title": "Conference vision attributes each result to its own track and participant",
   "rules": [
-    "§12.10.4"
+    "§12.10.4",
+    "§12.10.11"
   ],
   "requirements": [
     "RK-12.10.4-018",
-    "RK-12.10.4-164"
+    "RK-12.10.4-164",
+    "RK-12.10.11-003"
   ],
   "requires_features": [
     "conference",
@@ -75,6 +77,17 @@
   "expect": {
     "media_events": {
       "r1": [
+        {
+          "event": "conference_started"
+        },
+        {
+          "event": "conference_participant_joined",
+          "participant_id": "alice"
+        },
+        {
+          "event": "conference_participant_joined",
+          "participant_id": "bob"
+        },
         {
           "event": "video_vision_result",
           "room_id": "r1",
