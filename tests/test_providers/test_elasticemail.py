@@ -2,10 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
+import json
+from collections.abc import AsyncIterator
 from email.message import EmailMessage
 from email.parser import BytesParser
 from email.policy import default as email_policy
+from importlib.util import find_spec
 from typing import Any
 from urllib.parse import parse_qsl
 
@@ -53,27 +57,56 @@ def _error_response(error: str = "Unauthorized") -> dict[str, Any]:
     return {"success": False, "error": error}
 
 
-class _MockTransport(httpx2.AsyncBaseTransport):
-    """Captures requests and returns a canned JSON response."""
+class _Mailbox:
+    """Record real provider requests without sending any mail."""
 
-    def __init__(self, response_data: dict[str, Any]) -> None:
-        self._data = response_data
+    def __init__(self) -> None:
+        self.url = ""
         self.requests: list[httpx2.Request] = []
+        self.response = _success_response()
+        self.status = 200
+        self.providers: list[ElasticEmailProvider] = []
 
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        await request.aread()  # A multipart body streams until read.
-        self.requests.append(request)
-        return httpx2.Response(200, json=self._data, request=request)
+    def provider(self, **overrides: Any) -> ElasticEmailProvider:
+        provider = ElasticEmailProvider(_config(base_url=self.url, **overrides))
+        self.providers.append(provider)
+        return provider
+
+    async def receive(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            head = await reader.readuntil(b"\r\n\r\n")
+            request, headers = head.split(b"\r\n", 1)
+            assert request.startswith(b"POST /send ")
+            message = BytesParser(policy=email_policy).parsebytes(headers)
+            body = await reader.readexactly(int(message["Content-Length"]))
+            self.requests.append(
+                httpx2.Request("POST", self.url, headers=message.items(), content=body)
+            )
+            reply = json.dumps(self.response).encode()
+            response = (
+                f"HTTP/1.1 {self.status} Reply\r\n"
+                f"Content-Length: {len(reply)}\r\nConnection: close\r\n\r\n"
+            )
+            writer.write(response.encode() + reply)
+            await writer.drain()
+        finally:
+            writer.close()
+            await writer.wait_closed()
 
 
-class _StatusErrorTransport(httpx2.AsyncBaseTransport):
-    def __init__(self, status_code: int = 500) -> None:
-        self._status_code = status_code
-
-    async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
-        resp = httpx2.Response(self._status_code, request=request, text="error")
-        resp.raise_for_status()
-        return resp  # pragma: no cover
+@pytest.fixture
+async def mailbox() -> AsyncIterator[_Mailbox]:
+    if find_spec("roomkit_providers") is None:
+        pytest.skip("requires the optional roomkit-providers wheel")
+    wire = _Mailbox()
+    async with await asyncio.start_server(wire.receive, "127.0.0.1", 0) as server:
+        port = server.sockets[0].getsockname()[1]
+        wire.url = f"http://127.0.0.1:{port}/send"
+        try:
+            yield wire
+        finally:
+            for provider in wire.providers:
+                await provider.close()
 
 
 class TestElasticEmailConfig:
@@ -88,10 +121,9 @@ class TestElasticEmailConfig:
 
 class TestElasticEmailProvider:
     @pytest.mark.asyncio
-    async def test_send_success(self) -> None:
-        transport = _MockTransport(_success_response("txn-42"))
-        provider = ElasticEmailProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_success(self, mailbox: _Mailbox) -> None:
+        mailbox.response = _success_response("txn-42")
+        provider = mailbox.provider()
 
         event = make_event(body="Hello!")
         result = await provider.send(event, to="user@example.com", subject="Hi")
@@ -99,27 +131,24 @@ class TestElasticEmailProvider:
         assert result.success is True
         assert result.provider_message_id == "txn-42"
 
-        body = transport.requests[0].content.decode()
+        body = mailbox.requests[0].content.decode()
         assert "noreply%40example.com" in body or "noreply@example.com" in body
         assert "user%40example.com" in body or "user@example.com" in body
 
     @pytest.mark.asyncio
-    async def test_send_passes_from_name(self) -> None:
-        transport = _MockTransport(_success_response())
-        provider = ElasticEmailProvider(_config(from_name="RoomKit"))
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_passes_from_name(self, mailbox: _Mailbox) -> None:
+        provider = mailbox.provider(from_name="RoomKit")
 
         event = make_event(body="Hi")
         await provider.send(event, to="user@example.com")
 
-        body = transport.requests[0].content.decode()
+        body = mailbox.requests[0].content.decode()
         assert "fromName=RoomKit" in body
 
     @pytest.mark.asyncio
-    async def test_send_api_error(self) -> None:
-        transport = _MockTransport(_error_response("Invalid API key"))
-        provider = ElasticEmailProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_api_error(self, mailbox: _Mailbox) -> None:
+        mailbox.response = _error_response("Invalid API key")
+        provider = mailbox.provider()
 
         event = make_event(body="test")
         result = await provider.send(event, to="user@example.com")
@@ -128,23 +157,47 @@ class TestElasticEmailProvider:
         assert result.error == "Invalid API key"
 
     @pytest.mark.asyncio
-    async def test_send_http_status_error(self) -> None:
-        provider = ElasticEmailProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=_StatusErrorTransport(503))
+    @pytest.mark.parametrize(
+        ("status", "error", "retryable"),
+        [
+            (400, "invalid_request", False),
+            (403, "http_403", False),
+            (429, "rate_limit", True),
+            (503, "http_503", True),
+        ],
+    )
+    async def test_send_http_status_error(
+        self, mailbox: _Mailbox, status: int, error: str, retryable: bool
+    ) -> None:
+        provider = mailbox.provider()
+        mailbox.status = status
 
         event = make_event(body="fail")
         result = await provider.send(event, to="user@example.com")
 
         assert result.success is False
-        assert result.error == "http_503"
+        assert result.error == error
+        assert result.metadata["retryable"] is retryable
+
+    async def test_connection_loss_is_a_failed_delivery(self, mailbox: _Mailbox) -> None:
+        async def disconnect(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+            await reader.readuntil(b"\r\n\r\n")
+            writer.close()
+            await writer.wait_closed()
+
+        async with await asyncio.start_server(disconnect, "127.0.0.1", 0) as server:
+            port = server.sockets[0].getsockname()[1]
+            mailbox.url = f"http://127.0.0.1:{port}/send"
+            provider = mailbox.provider(timeout=2)
+            result = await provider.send(make_event(body="Hello"), to="user@example.com")
+        assert result.success is False
+        assert result.error
 
     @pytest.mark.asyncio
-    async def test_send_rich_content_as_html(self) -> None:
+    async def test_send_rich_content_as_html(self, mailbox: _Mailbox) -> None:
         """A rich text that gives no plain text is sent as HTML alone: none
         is derived from its HTML (RMK-2415)."""
-        transport = _MockTransport(_success_response())
-        provider = ElasticEmailProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        provider = mailbox.provider()
 
         from roomkit.models.event import EventSource, RoomEvent
 
@@ -156,19 +209,17 @@ class TestElasticEmailProvider:
         result = await provider.send(event, to="user@example.com")
 
         assert result.success is True
-        fields, _ = _form(transport.requests[0])
+        fields, _ = _form(mailbox.requests[0])
         assert (fields["bodyText"], fields["bodyHtml"]) == ("", "<h1>Hello</h1>")
 
     @pytest.mark.asyncio
-    async def test_send_overrides_from_address(self) -> None:
-        transport = _MockTransport(_success_response())
-        provider = ElasticEmailProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+    async def test_send_overrides_from_address(self, mailbox: _Mailbox) -> None:
+        provider = mailbox.provider()
 
         event = make_event(body="Hi")
         await provider.send(event, to="a@b.com", from_="custom@example.com")
 
-        body = transport.requests[0].content.decode()
+        body = mailbox.requests[0].content.decode()
         assert "custom%40example.com" in body or "custom@example.com" in body
 
 
@@ -198,16 +249,12 @@ def _form(request: httpx2.Request) -> tuple[dict[str, str], list[_File]]:
     return fields, files
 
 
-def _sent(content: EventContent) -> tuple[RoomEvent, _MockTransport, ElasticEmailProvider]:
-    transport = _MockTransport(_success_response())
-    provider = ElasticEmailProvider(_config())
-    provider._client = httpx2.AsyncClient(transport=transport)
-    event = RoomEvent(
+def _event(content: EventContent) -> RoomEvent:
+    return RoomEvent(
         room_id="r1",
         source=EventSource(channel_id="ch1", channel_type="email"),
         content=content,
     )
-    return event, transport, provider
 
 
 class TestElasticEmailMedia:
@@ -312,12 +359,13 @@ class TestElasticEmailMedia:
         ],
     )
     async def test_an_email_carries_every_part_in_order(
-        self, content: EventContent, text: str, html: str, files: list[_File]
+        self, mailbox: _Mailbox, content: EventContent, text: str, html: str, files: list[_File]
     ) -> None:
-        event, transport, provider = _sent(content)
+        provider = mailbox.provider()
+        event = _event(content)
         result = await provider.send(event, to="user@example.com")
         assert result.success is True
-        fields, sent_files = _form(transport.requests[0])
+        fields, sent_files = _form(mailbox.requests[0])
         # The same fields, in the same order, whether files ride along or not.
         assert list(fields) == _FIELDS
         assert (fields["bodyText"], fields["bodyHtml"], sent_files) == (text, html, files)
@@ -335,33 +383,39 @@ class TestElasticEmailMedia:
         ids=["reference", "corrupt-data-uri", "control-in-uri-type", "control-in-declared-type"],
     )
     async def test_a_media_no_email_can_carry_is_refused_before_any_request(
-        self, url: str, mime_type: str
+        self, mailbox: _Mailbox, url: str, mime_type: str
     ) -> None:
         media = MediaContent(url=url, mime_type=mime_type)
         content = CompositeContent(parts=[TextContent(body="Here it is"), media])
-        event, transport, provider = _sent(content)
+        provider = mailbox.provider()
+        event = _event(content)
         result = await provider.send(event, to="user@example.com")
         assert (result.success, result.error) == (False, "invalid_media")
         assert result.metadata == {"retryable": False}
-        assert transport.requests == []
+        assert mailbox.requests == []
 
-    async def test_a_template_without_a_body_is_refused_before_any_request(self) -> None:
+    async def test_a_template_without_a_body_is_refused_before_any_request(
+        self, mailbox: _Mailbox
+    ) -> None:
         """A part without text is left out, as every transport leaves it: a
         template without a body is no longer sent as the text ``None``."""
-        event, transport, provider = _sent(TemplateContent(template_id="code"))
+        provider = mailbox.provider()
+        event = _event(TemplateContent(template_id="code"))
         result = await provider.send(event, to="user@example.com")
         assert (result.success, result.error) == (False, "empty_message")
-        assert transport.requests == []
+        assert result.metadata["retryable"] is False
+        assert mailbox.requests == []
 
-    async def test_a_composite_reaches_elastic_email_through_the_kit(self) -> None:
+    async def test_a_composite_reaches_elastic_email_through_the_kit(
+        self, mailbox: _Mailbox
+    ) -> None:
         """Through the kit, as an integrator sends it: a rich text, a
         document given as a ``data:`` URI and a picture's link reach Elastic
         Email as one email, in order, the rich text's plain text its line of
         the plain-text body, and the delivery succeeds, where it failed with
         ``empty_message``."""
-        transport = _MockTransport(_success_response("txn-kit"))
-        provider = ElasticEmailProvider(_config())
-        provider._client = httpx2.AsyncClient(transport=transport)
+        mailbox.response = _success_response("txn-kit")
+        provider = mailbox.provider()
         channel = EmailChannel("email", provider=provider)
         kit = RoomKit()
         kit.register_channel(WebSocketChannel("app"))
@@ -389,7 +443,7 @@ class TestElasticEmailMedia:
         await kit.close()
         assert stored is not None
         assert stored.delivery_results == {}
-        fields, files = _form(transport.requests[0])
+        fields, files = _form(mailbox.requests[0])
         assert fields["to"] == "alice@example.com"
         assert fields["bodyText"] == f"Your receipt\nreceipt.pdf\n{_PICTURE}"
         assert fields["bodyHtml"] == (

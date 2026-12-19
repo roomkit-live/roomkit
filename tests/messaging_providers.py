@@ -11,7 +11,6 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Any
 
-from roomkit.providers.elasticemail import ElasticEmailConfig, ElasticEmailProvider
 from roomkit.providers.http import HTTPProviderConfig, WebhookHTTPProvider
 from roomkit.providers.messenger import FacebookMessengerProvider, MessengerConfig
 from roomkit.providers.sendgrid import SendGridConfig, SendGridProvider
@@ -49,9 +48,6 @@ MESSAGING_PROVIDERS: dict[str, Callable[[], Any]] = {
         VoiceMeUpConfig(username="u", auth_token="t", from_number=NUMBER)
     ),
     "sendgrid": lambda: SendGridProvider(SendGridConfig(api_key="k", from_email="a@example.com")),
-    "elasticemail": lambda: ElasticEmailProvider(
-        ElasticEmailConfig(api_key="k", from_email="a@example.com")
-    ),
     "messenger": lambda: FacebookMessengerProvider(MessengerConfig(page_access_token="t")),
     "telegram": lambda: TelegramBotProvider(TelegramConfig(bot_token="t")),
     # A public address written as one: the config resolves a name, and the

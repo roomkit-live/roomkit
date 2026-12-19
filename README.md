@@ -319,7 +319,7 @@ Hooks support filtering by channel type, channel ID, and direction.
 | Channel | Media | Provider examples |
 |---------|-------|-------------------|
 | SMS / RCS | text, MMS, rich cards | Twilio, Telnyx, Sinch |
-| Email | text, rich, media | ElasticEmail, SendGrid |
+| Email | text, rich, media | Elastic Email (install `roomkit-providers>=0.2.0`), SendGrid |
 | WhatsApp | text, media, location, templates | Cloud API, Neonize (Personal) |
 | Messenger | text, rich, templates | Facebook Messenger |
 | Teams | text, rich | Bot Framework |

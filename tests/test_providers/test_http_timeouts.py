@@ -26,8 +26,7 @@ from roomkit.providers.azure.config import AzureAIConfig, AzureImageConfig
 from roomkit.providers.azure.image import AzureImageProvider
 from roomkit.providers.deepseek.ai import DeepSeekAIProvider
 from roomkit.providers.deepseek.config import DeepSeekConfig
-from roomkit.providers.elasticemail.config import ElasticEmailConfig
-from roomkit.providers.elasticemail.email import ElasticEmailProvider
+from roomkit.providers.elasticemail import ElasticEmailConfig
 from roomkit.providers.http.config import HTTPProviderConfig
 from roomkit.providers.http.provider import WebhookHTTPProvider
 from roomkit.providers.litellm.ai import LiteLLMAIProvider
@@ -155,11 +154,6 @@ async def _sendgrid() -> Any:
     return await read_and_close(SendGridProvider(cfg)._client)
 
 
-async def _elasticemail() -> Any:
-    cfg = ElasticEmailConfig(api_key="k", from_email="a@example.com", **_TIMEOUTS)
-    return await read_and_close(ElasticEmailProvider(cfg)._client)
-
-
 async def _openrouter_image() -> Any:
     cfg = OpenRouterImageConfig(api_key="k", model="m", **_TIMEOUTS)
     return await read_and_close(OpenRouterImageProvider(cfg)._http)
@@ -274,7 +268,6 @@ CASES: dict[str, Builder] = {
     "messenger": _messenger,
     "webhook-http": _webhook_http,
     "sendgrid": _sendgrid,
-    "elasticemail": _elasticemail,
     "openrouter-image": _openrouter_image,
     "openai": _openai,
     "azure": _azure,

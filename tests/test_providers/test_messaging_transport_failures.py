@@ -36,7 +36,6 @@ _FAILURES: dict[str, Callable[[httpx2.Request], Exception]] = {
 
 _RECIPIENTS = {
     "sendgrid": "b@example.com",
-    "elasticemail": "b@example.com",
     "messenger": "psid-1",
     "telegram": "12345",
     "webhook-http": "user-1",

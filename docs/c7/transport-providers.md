@@ -103,11 +103,16 @@ Also available via Telnyx: `TelnyxRCSProvider`, `TelnyxRCSConfig`.
 
 ### Elastic Email
 
+Install the delivery package with `pip install "roomkit-providers>=0.2.0"`.
+Existing code can keep importing `ElasticEmailConfig` and `ElasticEmailProvider` from
+`roomkit.providers.elasticemail`. The SDK validates the configuration on its own
+and loads the provider when you construct `ElasticEmailProvider`.
+
 ```python
 from roomkit import EmailChannel
-from roomkit.providers.elasticemail import ElasticEmailConfig, ElasticEmailProvider
+from roomkit_providers.email.elasticemail import ElasticEmail, ElasticEmailConfig
 
-email = EmailChannel("email-main", provider=ElasticEmailProvider(ElasticEmailConfig(
+email = EmailChannel("email-main", provider=ElasticEmail(ElasticEmailConfig(
     api_key="...",
     from_email="support@example.com",
     from_name="Support Team",

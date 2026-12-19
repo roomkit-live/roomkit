@@ -58,7 +58,7 @@ with distributed implementations (Redis, PostgreSQL, etc.) for production deploy
 - [AI Providers](docs/api/providers-ai.md): AIProvider ABC, AnthropicAIProvider, OpenAIAIProvider, CerebrasAIProvider, AzureAIProvider, GeminiAIProvider, GeminiVertexProvider (Vertex AI), MistralAIProvider, OllamaAIProvider, OpenRouterAIProvider, LiteLLMAIProvider (LiteLLM proxy), PolarGridAIProvider, XAIAIProvider (Grok), DeepSeekAIProvider, MiniMaxAIProvider, KimiAIProvider, QwenAIProvider (Alibaba Model Studio), vLLM, LlamaCppAIProvider (local GGUF via llama.cpp), MockAIProvider - context building, tool calling, vision, thinking/reasoning
 - [SMS Providers](docs/api/providers-sms.md): SMSProvider ABC, TwilioSMSProvider, TelnyxSMSProvider, SinchSMSProvider, VoiceMeUpSMSProvider - webhook parsing, signature verification, MMS support
 - [RCS Providers](docs/api/providers-rcs.md): RCSProvider ABC, Twilio and Telnyx implementations - rich cards, carousels, suggested replies
-- [Email Providers](docs/api/providers-email.md): EmailProvider ABC, ElasticEmailProvider, SendGridProvider
+- [Email Providers](docs/api/providers-email.md): EmailProvider ABC, Elastic Email via roomkit-providers, SendGridProvider
 - [Telegram Providers](docs/api/providers-telegram.md): TelegramProvider ABC, TelegramBotProvider (Telegram Bot API)
 - [iMessage Providers](docs/api/providers-imessage.md): IMessageProvider ABC, MockIMessageProvider - implement it for your iMessage service
 - [Discord Providers](docs/api/providers-discord.md): DiscordProvider ABC, DiscordBotProvider (Discord Bot API)
