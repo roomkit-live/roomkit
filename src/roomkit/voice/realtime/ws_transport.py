@@ -46,7 +46,7 @@ class WebSocketRealtimeTransport(VoiceBackend):
 
     The connection object is a ``websockets`` server connection: it is
     iterated for incoming messages and ``send()`` takes bytes or text.
-    ``examples/realtime_voice_gemini.py`` serves one.
+    ``roomkit-examples/python/realtime/realtime_voice_gemini.py`` serves one.
 
     Each accepted connection starts a background receive loop that
     decodes incoming audio and fires callbacks.

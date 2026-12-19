@@ -85,7 +85,7 @@ on the server. Use `WebRTCOffer` from `roomkit.voice.realtime` and
 The browser offers audio, send-only H.264 and an event channel. After
 `session.started`, attach the camera on user action. The peer owns events
 and hangup. No RoomKit room hooks or recording run on the direct path.
-See `examples/openai_live_webrtc.py` for a loopback example.
+See [the WebRTC camera demo](https://github.com/roomkit-live/roomkit-examples/blob/main/python/realtime/openai_live_webrtc.py) for a loopback example.
 
 ### Qwen Audio Live
 
@@ -93,7 +93,7 @@ Use `QwenLiveProvider(QwenLiveConfig(api_key=key, backend_model="qwen4-max", fro
 from `roomkit.voice.realtime` with a `RealtimeVoiceChannel`. The service is
 `qwen-audio-3.1-live`; its duplex frontend is `qwen-audio-4.0-realtime-preview`.
 Send mono PCM16 at 16 kHz and play 24 kHz output. Start with
-`examples/realtime_voice_local_qwen.py` and a regional `DASHSCOPE_API_KEY`.
+`roomkit-examples/python/realtime/realtime_voice_local_qwen.py` and a regional `DASHSCOPE_API_KEY`.
 Reasoning runs on the Qwen-hosted backend. Non-silent user text opens a typed turn.
 Instructions, assistant lines and silent injections return `not_sent`.
 
@@ -124,7 +124,7 @@ without reconnecting. `provider_config` also accepts `eagerness`,
 are fixed at setup. Temperature, client endpointing, preserved context and
 automatic reconnect are unavailable. `full_duplex` is false because Prism
 exposes turn boundaries and native tools. The microphone/speaker example
-`examples/realtime_voice_local_rime.py` enables WebRTC AEC by default; install
+`roomkit-examples/python/realtime/realtime_voice_local_rime.py` enables WebRTC AEC by default; install
 `roomkit[rime,local-audio,webrtc-aec]`. The backend resamples its playback
 reference from 24 to 16 kHz. Add the `console` extra and set `CONSOLE=1` to
 enable the voice dashboard; it closes with the session. Without AEC the
@@ -167,7 +167,7 @@ async def handle_client(ws):
 server = await serve(handle_client, "0.0.0.0", 8765)
 ```
 
-`examples/realtime_voice_gemini.py` serves one, with its page and an origin
+`roomkit-examples/python/realtime/realtime_voice_gemini.py` serves one, with its page and an origin
 check.
 
 A host that will not serve a WebRTC peer (no session waits for it, its call
@@ -271,7 +271,7 @@ a shared group once at its gate. Set `early_tools` on the agent for reads
 during structured generation. A tool declaring `changes_state=True`
 keeps that flag through delegation.
 
-Run `uv run python examples/realtime_desktop_observations.py` for a
+Run `uv run --locked python -m desktop.realtime_desktop_observations` for a
 simulated voice session with a delayed capture, a click and a fresh read.
 
 ### Images in a tool's result

@@ -155,7 +155,7 @@ while the bot is speaking, as `LocalAudioBackend` does by default;
 test what a continuous STT stream does when the audio stops mid-session.
 
 `read_wav`, `write_wav`, `pcm_frames`, `silence` and `tone` are the stdlib WAV
-and PCM helpers around `PCMAudio`. Example: `examples/voice_scenario_backend.py`.
+and PCM helpers around `PCMAudio`. Example: `roomkit-examples/python/voice/assistants/voice_scenario_backend.py`.
 
 ## Mock Pipeline Providers
 

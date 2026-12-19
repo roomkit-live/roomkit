@@ -68,7 +68,7 @@ session and releases the lock. Existing transports do not opt in implicitly.
 The host must enforce its retry budget across redelivery, restarts and workers;
 RoomKit limits only this one stream to two attempts.
 
-Runnable without a remote agent: `examples/acp_session_recovery.py`.
+Runnable without a remote agent: `roomkit-examples/python/orchestration/acp_session_recovery.py`.
 
 ### Session setup
 
@@ -93,7 +93,7 @@ agent = ACPChannel(
 )
 ```
 
-Example: `examples/acp_room_mcp.py`.
+Example: `roomkit-examples/python/orchestration/acp_room_mcp.py`.
 
 ### Process and session model
 
@@ -166,7 +166,7 @@ cli = CLIChannel(
 
 ## Example: terminal → Claude Code
 
-Condensed from `examples/acp_claude_code.py` (requires `roomkit[acp,console]`, Node.js 22+):
+Condensed from `roomkit-examples/python/orchestration/acp_claude_code.py` (requires `roomkit[acp,console]`, Node.js 22+):
 
 ```python
 from roomkit import ACPChannel, ChannelCategory, CLIChannel, RoomKit

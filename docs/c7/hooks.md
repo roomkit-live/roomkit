@@ -323,7 +323,7 @@ its response:
   depth of its own: its body sends at least as deep as the turn, the tool
   call or the answer was when the trigger fired, for as long as the body
   runs, once that work is over too. A reminder it posts at each turn ends at
-  `max_chain_depth` (`examples/hook_observer_depth.py`).
+  `max_chain_depth` (`roomkit-examples/python/rooms/hook_observer_depth.py`).
 - A notice posted once per event draws one hook call per event: it costs the
   agents no answer, and their answers block no notice. Only past 50 calls of
   all the cascade's hooks together (a streamed turn of more rows than that, a
@@ -345,7 +345,7 @@ its response:
   that relaunches the agent from such a task relaunches it at depth 0 each
   time, bounded by its own attempts, or by the first delivery's reentry cap
   when every relaunch is sent while a turn still runs (about `10 ×
-  max_chain_depth` relaunches) (`examples/hook_observer_depth.py`). A
+  max_chain_depth` relaunches) (`roomkit-examples/python/rooms/hook_observer_depth.py`). A
   task the body awaits, or gathers, stays on the budget and the depth while
   the body runs.
 
@@ -775,7 +775,7 @@ bot never triggers them.
 
 A SYNC hook takes in code what the decision calls for, rather than leaving it
 to the model: here an offer becomes a raised hand, and the agent stays silent
-until someone gives it the floor (`examples/raise_hand_on_offer.py`).
+until someone gives it the floor (`roomkit-examples/python/conferencing/raise_hand_on_offer.py`).
 
 ```python
 import dataclasses

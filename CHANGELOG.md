@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `IMessageChannel` routes replies to the original chat and preserves the author of each message. Implement `IMessageProvider` to connect a messaging service. Use `MockIMessageProvider` for offline tests.
 
+### Changed
+
+- Runnable Python examples moved to [roomkit-examples](https://github.com/roomkit-live/roomkit-examples/tree/main/python). The [migration table](https://github.com/roomkit-live/roomkit-examples/blob/main/MIGRATION.md) maps the previous paths to the new topic directories.
+
 ### Fixed
 
 - `RealtimeAVBridge` uses the declared transport sample rate for raw PCM. An audio frame’s own sample rate still takes precedence.

@@ -769,7 +769,7 @@ before is applied then, uncounted. A call refused before its commit reports
 its refusal, not the cancellation. A `kit.steer(room_id, channel_id, Cancel())` reaches only
 turns that have started; use the delivery to stop one message's turns.
 External effects already committed and tasks detached by application handlers
-are outside this cancellation contract. See `examples/cancel_delivery.py`.
+are outside this cancellation contract. See `roomkit-examples/python/messaging/cancel_delivery.py`.
 
 ## Closing the kit
 
@@ -874,4 +874,4 @@ hook that sends, then closes the kit), is dropped as the close starts. Concurren
 shutdown and its result: a channel that failed to close raises the same `ExceptionGroup` to
 every caller. A shutdown cut itself (every task cancelled, as `asyncio.run`
 does as it ends) raises `ShutdownCancelledError` to a caller nobody
-cancelled. See `examples/close_with_work_in_flight.py`.
+cancelled. See `roomkit-examples/python/infrastructure/close_with_work_in_flight.py`.

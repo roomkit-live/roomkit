@@ -128,6 +128,24 @@ jobs:
       - name: mypy on two-base subclasses of the public classes, ty on the lazy exports
         run: uv run pytest -m typing -q tests/test_typing_subclasses.py tests/test_typing_lazy_exports.py
 
+  examples:
+    name: Python examples against the current SDK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/checkout@v7
+        with:
+          repository: roomkit-live/roomkit-examples
+          ref: cf1e8b6718a2696737a996c37e5800100dbc02ab
+          path: .ci-examples
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@v7
+        with:
+          python-version: "3.12"
+      - run: make -C .ci-examples check-python
+        env:
+          PYTHONPATH: ${{ github.workspace }}/src
+
   smoke:
     name: Smoke test (quickstart)
     runs-on: ubuntu-latest

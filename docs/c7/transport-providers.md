@@ -249,7 +249,7 @@ Requires `pip install roomkit[discord]` (discord.py). The Message Content intent
 - Reactions: `provider.send_reaction(channel_id, message_id, emoji)` outbound; inbound reaction add/remove events reach the source's `on_event` callback as normalized dicts (`action`, `emoji`, `user_id`, `message_id`, `channel_id`) — outside the message pipeline.
 - Testing: `MockDiscordProvider` records `sent` and `reactions` without the `discord` dependency. ABC: `DiscordProvider`.
 
-Runnable example: `examples/discord_bot.py`.
+Runnable example: `roomkit-examples/python/messaging/discord_bot.py`.
 
 ## Buzz (Nostr)
 
@@ -290,9 +290,9 @@ Requires `pip install roomkit[buzz]` (installs `buzzkit`, a compiled wheel kept 
 - The relay is not trusted: `BuzzRelaySource` checks every event it hands over (id and Schnorr signature, `buzzkit.verify_event`) and drops one that does not verify, with a warning, before it can be a message, a reaction or an owner command.
 - Failed sends never raise: `ProviderResult.error` is `buzz_not_ready`, `empty_message`, the relay's reason for an event it does not accept (`not_accepted` when it gives none), the bridge's HTTP error, or a failed request's words (its type's name when it has none). A `channel_data.thread_id` that is not a 64-hex Nostr event id is no reply: the message is sent on its own.
 - A relay close with code 1008 means the community was deleted: the source ends in error (`community deleted (close 1008)`) instead of reconnecting; 1012 (graceful restart) reconnects promptly. A reaction's target is its last `e` tag (NIP-25).
-- Inbound metadata carries `nostr_created_at` (unix seconds, the Nostr timestamp) so apps can tell live traffic from relay-history replay — used by `examples/buzz_agent.py`'s echo guard.
+- Inbound metadata carries `nostr_created_at` (unix seconds, the Nostr timestamp) so apps can tell live traffic from relay-history replay — used by `roomkit-examples/python/messaging/buzz_agent.py`'s echo guard.
 
-Runnable example: `examples/buzz_bot.py`.
+Runnable example: `roomkit-examples/python/messaging/buzz_bot.py`.
 
 ### BuzzAgent — the lifecycle runner
 
@@ -306,9 +306,9 @@ agent = BuzzAgent(kit, [source], exit_after_inactivity=7200)
 cause = await agent.run()        # blocks until the owner, a signal, or idleness stops it
 ```
 
-Runnable example: `examples/buzz_agent.py`.
+Runnable example: `roomkit-examples/python/messaging/buzz_agent.py`.
 
-Buzz huddles (live voice calls in ephemeral channels) are handled by the voice subsystem, not this transport: `BuzzHuddleBackend` (`roomkit.voice.backends`) is a `VoiceBackend` carrying huddle Opus audio for a `RealtimeVoiceChannel`, and `BuzzHuddleWatcher` owns the announcement-to-call lifecycle, watching the parent channel for kind-48100 announcements (`KIND_HUDDLE_STARTED` / `huddle_announcement_parser` in `roomkit.sources`) and bridging each huddle. See `examples/buzz_voice_agent.py`.
+Buzz huddles (live voice calls in ephemeral channels) are handled by the voice subsystem, not this transport: `BuzzHuddleBackend` (`roomkit.voice.backends`) is a `VoiceBackend` carrying huddle Opus audio for a `RealtimeVoiceChannel`, and `BuzzHuddleWatcher` owns the announcement-to-call lifecycle, watching the parent channel for kind-48100 announcements (`KIND_HUDDLE_STARTED` / `huddle_announcement_parser` in `roomkit.sources`) and bridging each huddle. See `roomkit-examples/python/voice/assistants/buzz_voice_agent.py`.
 
 ## Microsoft Teams
 

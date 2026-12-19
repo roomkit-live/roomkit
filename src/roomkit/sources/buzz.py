@@ -119,7 +119,7 @@ def parse_buzz_event(
         "nostr_kind": event.get("kind"),
         # The Nostr timestamp (unix seconds) — lets apps tell live traffic
         # from relay-history replay (the relay replays recent stored events
-        # on every subscribe; see examples/buzz_agent.py's echo guard).
+        # on every subscribe; see roomkit-examples/python/messaging/buzz_agent.py's echo guard).
         "nostr_created_at": int(event.get("created_at") or 0),
         "buzz_channel_id": relay_channel,
     }

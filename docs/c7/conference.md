@@ -148,4 +148,4 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-Runnable references: `examples/conference_quickstart.py`, `conference_ai_meeting.py`, `conference_realtime_ai.py`, `conference_livekit.py`.
+Runnable references: `roomkit-examples/python/conferencing/conference_quickstart.py`, `conference_ai_meeting.py`, `conference_realtime_ai.py`, `conference_livekit.py`.

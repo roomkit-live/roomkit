@@ -19,7 +19,7 @@ from roomkit.providers.ai import AITool
 from roomkit.tools import MCPAnswer, MCPQuestion, MCPToolProvider, _mcp_tasks, mcp
 from roomkit.tools._mcp_tasks import _interval
 
-_REPORTS_SERVER = Path(__file__).parents[2] / "examples" / "mcp_servers" / "reports_server.py"
+_REPORTS_SERVER = Path(__file__).parent / "fixtures" / "reports_server.py"
 
 _FORM = {"type": "object", "properties": {"sure": {"type": "boolean"}}}
 _QUESTION = {
@@ -233,7 +233,7 @@ async def test_a_task_without_a_result_says_why(task: dict[str, Any], words: str
 
 
 async def test_a_server_of_the_sdk_runs_an_agent_s_call_as_a_task() -> None:
-    """``examples/mcp_tasks.py``'s server."""
+    """The local test server simulating report generation."""
     async with MCPToolProvider.from_command(sys.executable, [str(_REPORTS_SERVER)]) as provider:
         calls = await agent_turn("write_report", {"months": 0}, tools=[provider])
     assert "The report of the last 0 month(s) is ready: 0 pages." in str(calls[1].messages)

@@ -101,7 +101,8 @@ await kit.attach_channel("support-case-42", "assistant", category=ChannelCategor
 
 Content is automatically transcoded between channel capabilities (rich → text fallback, media handling, etc.).
 
-More examples in [`examples/`](examples/).
+See the [Python catalogue](https://github.com/roomkit-live/roomkit-examples/tree/main/python)
+for runnable examples by topic and the [local setup](examples/README.md) for a first run.
 
 ---
 

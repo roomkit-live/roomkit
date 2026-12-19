@@ -20,7 +20,7 @@ from roomkit.providers.ai import AITool
 from roomkit.tools import MCPAnswer, MCPQuestion, MCPToolProvider, current_tool_call
 from roomkit.tools._mcp_questions import InputRequired, Questions, Retry, ServerTime, Subject
 
-_ORDERS_SERVER = Path(__file__).parents[2] / "examples" / "mcp_servers" / "orders_server.py"
+_ORDERS_SERVER = Path(__file__).parent / "fixtures" / "orders_server.py"
 _FORM = {"type": "object", "properties": {"pin": {"type": "integer"}}, "required": ["pin"]}
 _DONE = {"resultType": "complete", "content": [{"type": "text", "text": "done"}]}
 

@@ -164,7 +164,7 @@ room = await kit.create_room(orchestration=Discussion(
   asked at broadcast, names read, turns queued, under the room lock (use
   `PostgresAdvisoryLockManager` across processes). One process that
   installed it gives the turns under a 15 s lease it renews; another takes
-  over once it expires. Example: `examples/discussion_two_workers.py`.
+  over once it expires. Example: `roomkit-examples/python/orchestration/discussion_two_workers.py`.
   Text only in this version.
 - `kit.install_strategy(room_id, Discussion(...))` on a room that holds a
   discussion, installed here or stored by another process, takes its place
@@ -248,7 +248,7 @@ await kit.cancel_task(task.id)
   after 30s.`; its run's failed entry names `task_end_reason` too (the
   task's, `timeout`, `cancelled` or `error`). A worker's last narration
   stays on `result.output`, for the host alone
-  (`examples/task_end_reason.py`).
+  (`roomkit-examples/python/orchestration/task_end_reason.py`).
 - `hand_back="relay"`: the agent is told the result and says it in a turn of
   its own, at the front of the queue. `"post"`: the result is posted as the
   agent's message, as it is, with no generation; it waits at the front of the
@@ -263,13 +263,13 @@ await kit.cancel_task(task.id)
   installs attached, keyed by the result's id, so the process that held it
   posts nothing more. One a closing kit did not post, or whose post failed,
   waits for the next uninstall.
-  Example: `examples/discussion_background.py`.
+  Example: `roomkit-examples/python/orchestration/discussion_background.py`.
 
 **External agents.** An `ACPChannel` (Claude Code, Codex) is an agent like
 any other: its `name`, `role` and `description` present it, `instructions`
 go once per session, each turn's prompt ends with the turn's notes, and
 `listen_only` on it while it speaks cancels its prompt. Its tools are its
-own. Example: `examples/discussion_acp.py`.
+own. Example: `roomkit-examples/python/orchestration/discussion_acp.py`.
 
 A **dispatch policy** decides who takes a person's message that names no
 agent, in place of giving it to the agents that asked that person, else to
@@ -310,7 +310,7 @@ Discussion(
   `/v1/systemone` server such as Ollama or a LiteLLM proxy, `LlamaCppClassifier` for a
   decision model RoomKit runs through llama.cpp, `LLMClassifier`); `MockDispatchPolicy` scripts decisions for tests; any
   `DispatchPolicy.decide(DispatchTurn) -> DispatchDecision` will do.
-  Example: `examples/discussion_dispatch.py`.
+  Example: `roomkit-examples/python/orchestration/discussion_dispatch.py`.
 
 A full-screen terminal for such a room (`pip install roomkit[console]`): the
 room on the left, the agents with their identity and live state on the right,
@@ -334,7 +334,7 @@ await kit.attach_channel(room_id, "you")
 await DiscussionConsole(kit, room_id, channel_id="you", log_file="room.log").run()
 ```
 
-Example: `examples/discussion_console.py`.
+Example: `roomkit-examples/python/orchestration/discussion_console.py`.
 
 ### Installing a strategy while the room lives
 
@@ -366,7 +366,7 @@ calling its `install()` directly, it should call
 do; with `organization_id=` (RFC §17.2), another organization's room is not
 found. The claim reads the room as an install does: a discussion another
 process stored refuses another strategy in a process that never saw it.
-Example: `examples/strategy_on_the_fly.py`.
+Example: `roomkit-examples/python/orchestration/strategy_on_the_fly.py`.
 
 ## Using Orchestration
 

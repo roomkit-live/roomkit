@@ -82,12 +82,12 @@ Provider notes:
   replaces any token it repeats with `[***]`, and the source is neither
   serialized nor shown in the config's repr. An `Authorization` among
   `default_headers` replaces the token, and the source is then not asked. See
-  `examples/openai_responses_token_source.py`.
+  `roomkit-examples/python/models/openai_responses_token_source.py`.
 
 - **Gemini on Vertex AI** (`roomkit.providers.gemini.vertex`) — subclass of `GeminiAIProvider` serving the same Gemini models through a Google Cloud project with a pinned region (`GeminiVertexConfig` requires `project` and `location`, e.g. `"northamerica-northeast1"`; no API key — the identity is `impersonate_service_account`, else `service_account_json`, else ADC). Use it when data residency matters (Québec Law 25 / PIPEDA). Generation, streaming, thinking, and the model catalog are inherited; the one addition is billing labels: `GeminiVertexConfig.labels` (`{"tenant": "acme"}`) rides every request as `GenerateContentConfig.labels`, so Cloud Billing splits one project's spend per tenant or partner: metadata only, 24 to 48 h behind in the report, never a source of truth; Google's label rules (64 labels, 63 characters, lowercase letters, digits, `_`, `-`, a key starts with a letter) are enforced when the config is built, and the field is Vertex-only because the Developer API refuses it.
 - **OpenRouter** (`roomkit.providers.openrouter`) — subclass of `OpenAIAIProvider` pointed at `https://openrouter.ai/api/v1`; `OpenRouterConfig` subclasses `OpenAIConfig` (adds `site_url`/`app_name` attribution headers) and `model` is a required slug like `"anthropic/claude-sonnet-5"`. Reasoning is forwarded to any upstream model via OpenRouter's unified `reasoning` object. Model-listing nuance: OpenRouter's `/models` items omit the `object`/`owned_by` fields the OpenAI SDK expects, so `list_models()` reads the raw JSON instead.
 - **LiteLLM proxy** (`roomkit.providers.litellm`) — subclass of `OpenAIAIProvider` pointed at a self-hosted LiteLLM gateway (default `http://localhost:4000`); the extra installs the `openai` SDK, deliberately **not** the `litellm` package (the gateway keeps keys/budgets/routing server-side). `model` is the deployment's public alias and `api_key` a virtual or master key, both required. Reasoning rides LiteLLM's cross-provider normalisation: `reasoning_effort` passes through, `thinking_budget>0` maps to a `thinking` token budget, and the trace comes back in `reasoning_content`; `thinking_budget=0` sends no reasoning params at all (LiteLLM has no disable token every upstream translator accepts — force-off belongs in the proxy's per-model config or `extra_body`). `available_models()` is empty (the model list is the operator's config); `list_models()` reads the proxy's `/model/info` — context window, vision flag, and per-token costs per alias, with a load-balanced group merged into the one entry every deployment can honour (smallest window, vision and price only when unanimous) and LiteLLM's `0`-for-unknown costs mapped to "unpriced" rather than free.
-- **Outbound policy** (`transport=`) — `OpenAIAIProvider(config, transport=...)`, and every provider built on it (`AzureAIProvider`, `OpenRouterAIProvider`, `create_vllm_provider(config, transport=...)`, the inherited xAI, DeepSeek, Qwen, LiteLLM, Cerebras, Meta, MiniMax, Kimi), sends every request through an `httpx2.AsyncBaseTransport` placed inside the SDK's own default client (redirects followed, each hop through the transport; per-request timeout kept). The `openai` SDK 3.x runs on httpx2: a transport built on `httpx` raises `TypeError` when the provider is built. The transport owns its connection pool and limits, and httpx2 reads no environment proxy beside a transport. The seam for a policy that judges the address actually dialled when users name the endpoint, or a `MockTransport` in a test; closed with the provider. LiteLLM's and OpenRouter's `list_models()` go through it too. The image and vision clients on the `openai` SDK take the same `transport=` keyword: `OpenAIImageProvider`, `AzureImageProvider`, `XAIImageProvider`, `MetaImageProvider` (edits included) and `OpenAIVisionProvider(config, transport=...)`, whose client is built on first use and closes with it. `OpenRouterImageProvider`, whose httpx2 client RoomKit builds itself, takes the same keyword and refuses an httpx transport the same way. `OpenAIClassifier` takes a `client=` of the caller's instead. See `examples/openai_outbound_policy.py`.
+- **Outbound policy** (`transport=`) — `OpenAIAIProvider(config, transport=...)`, and every provider built on it (`AzureAIProvider`, `OpenRouterAIProvider`, `create_vllm_provider(config, transport=...)`, the inherited xAI, DeepSeek, Qwen, LiteLLM, Cerebras, Meta, MiniMax, Kimi), sends every request through an `httpx2.AsyncBaseTransport` placed inside the SDK's own default client (redirects followed, each hop through the transport; per-request timeout kept). The `openai` SDK 3.x runs on httpx2: a transport built on `httpx` raises `TypeError` when the provider is built. The transport owns its connection pool and limits, and httpx2 reads no environment proxy beside a transport. The seam for a policy that judges the address actually dialled when users name the endpoint, or a `MockTransport` in a test; closed with the provider. LiteLLM's and OpenRouter's `list_models()` go through it too. The image and vision clients on the `openai` SDK take the same `transport=` keyword: `OpenAIImageProvider`, `AzureImageProvider`, `XAIImageProvider`, `MetaImageProvider` (edits included) and `OpenAIVisionProvider(config, transport=...)`, whose client is built on first use and closes with it. `OpenRouterImageProvider`, whose httpx2 client RoomKit builds itself, takes the same keyword and refuses an httpx transport the same way. `OpenAIClassifier` takes a `client=` of the caller's instead. See `roomkit-examples/python/models/openai_outbound_policy.py`.
 - **xAI (Grok)** (`roomkit.providers.xai`) — subclass of `OpenAIAIProvider` pointed at `https://api.x.ai/v1`; defaults to `max_completion_tokens` and stream usage. `XAIRealtimeProvider` (Grok speech-to-speech) is a separate import from `roomkit.providers.xai.realtime`.
 - **PolarGrid** (`roomkit.providers.polargrid`) — Canadian-hosted inference network (edges in Toronto, Vancouver, Montréal) via the official `polargrid-sdk` async client; OpenAI-shaped chat-completions surface. Supports tool calling, thinking (`PolarGridConfig(thinking=True)` sets the `enable_thinking` request flag; reasoning is surfaced as `AIResponse.thinking` / `StreamThinkingDelta`), and vision (`image_url` content parts). Pin `region` in production when residency matters.
 
@@ -177,7 +177,7 @@ spent. With a router, `channel.provider` is `None`, `channel.router` returns
 it and `channel.provider_name` is its `name` (its class name by default). The
 provider that served an answer is on its message (`ai_provider`, `ai_model`),
 and `BEFORE_AI_GENERATION` names the provider the turn starts on. See
-`examples/ai_router_local_or_hosted.py`.
+`roomkit-examples/python/models/ai_router_local_or_hosted.py`.
 
 ## Model Catalog and Pricing
 
@@ -266,7 +266,7 @@ await kit.attach_channel(room_id, "meteo")  # an intelligence binding
   (it returns `None`) fails with `no_executor` and goes to no other executor;
   the room's next turns go to that executor too while it lives, so every
   executor declaring a prefix must build every agent under it
-  (`examples/turns_executor_pool.py`).
+  (`roomkit-examples/python/infrastructure/turns_executor_pool.py`).
 - An executor serves the organizations it declares:
   `TurnExecutor(build, hosts={"*"}, organizations={org_id})` takes the
   turns of the rooms whose
@@ -286,7 +286,7 @@ await kit.attach_channel(room_id, "meteo")  # an intelligence binding
   declare any organization, so who may join the backend is the host's to
   control. Agent ids stay unique across the kit: a multi-tenant host assigns
   them itself and never lets a tenant choose one
-  (`examples/turns_executor_organizations.py`).
+  (`roomkit-examples/python/infrastructure/turns_executor_organizations.py`).
 - One build serves every room its agent is attached to, two turns at once
   included: each turn reads its own room, which its request carries, and
   RoomKit's channels, memories, plans and skill activations keep what they
@@ -324,7 +324,7 @@ await kit.attach_channel(room_id, "meteo")  # an intelligence binding
   backend of your own that does not implement `executors()` has nothing
   published for the agents the kit holds by declaration, and
   `agent_presence` reads them offline. `DiscussionConsole` marks an agent no
-  executor serves `offline` (`examples/agent_presence.py`).
+  executor serves `offline` (`roomkit-examples/python/rooms/agent_presence.py`).
 - A host that places its turns by rules of its own (a slot it reserved on
   one worker) wraps the turn backend its kit is given and submits each turn
   with `await backend.submit_to(request, executor)`, `executor` an
@@ -336,7 +336,7 @@ await kit.attach_channel(room_id, "meteo")  # an intelligence binding
   `no_executor` before anything is handed (`request.handed` stays false):
   the host may reserve another. Any other reason comes after the hand-over
   (`executor_lost` when it never answered): the turn may have begun, and is
-  never submitted elsewhere (`examples/turns_submit_to_executor.py`).
+  never submitted elsewhere (`roomkit-examples/python/infrastructure/turns_submit_to_executor.py`).
 - The kit holds a `DeclaredChannel` under the id: a binding takes its
   `capabilities`, routing plans its turns, `delegate` / `start_task` name it,
   `send_greeting` and auto-greet read its identity (`auto_greet` defaults to
@@ -368,7 +368,7 @@ await kit.attach_channel(room_id, "meteo")  # an intelligence binding
   another non-`Agent` intelligence channel, its `set_language()` included
   (the session runs each agent's own prompt).
 
-Runnable: `examples/declared_agent.py`, `examples/declared_supervisor.py`.
+Runnable: `roomkit-examples/python/agents/declared_agent.py`, `roomkit-examples/python/orchestration/declared_supervisor.py`.
 
 ## A Room's Turns One After the Other
 
@@ -406,7 +406,7 @@ worker = Agent("worker", provider=provider, serialize_room_turns=True)
 - An agent the kit holds by its declaration says so with
   `ChannelDeclaration(..., serializes_room_turns=True)`.
 
-Runnable: `examples/agent_turns_in_order.py`.
+Runnable: `roomkit-examples/python/agents/agent_turns_in_order.py`.
 
 ### Writing to an agent while it works (`steer_room_turns`)
 
@@ -438,7 +438,8 @@ coder = Agent("coder", provider=provider, tools=[list_files], steer_room_turns=T
 - An agent the kit holds by its declaration says so with
   `ChannelDeclaration(..., steers_room_turns=True)`.
 
-Runnable: `examples/agent_steered_turn.py`.
+Run `uv run --locked python -m agents.agent_steered_turn` from
+`roomkit-examples/python/` to see the agent answer the revised request.
 
 ## Steering a Running Turn
 
@@ -460,7 +461,7 @@ A loop is reachable once its turn has started
 `steer()` returns 0. A loop reads its directives before each round and once
 the model has answered: an `InjectMessage` that came during the answer has the
 same turn ask the model again. Once the loop has read its queue for the last
-time it is reached no more, so what `steer()` counts is read. See `examples/ai_shared_agent_rooms.py`.
+time it is reached no more, so what `steer()` counts is read. See `roomkit-examples/python/agents/ai_shared_agent_rooms.py`.
 
 The agent's turns run through the kit's turn backend (RFC §10.6), so a host
 that may run them in another process steers through the kit, which reaches
@@ -686,7 +687,8 @@ A failed or refused writer invalidates nothing. Stored tool events and
 `AFTER_TOOL_ROUND` keep the real results. RoomKit never retries a call
 because of invalidation. The default mapping is empty. This option affects
 model replay within the current turn, independently of `changes_state`.
-Run `uv run python examples/desktop_observations.py` for a simulated desktop.
+Run `uv run --locked python -m desktop.desktop_observations` from
+`roomkit-examples/python/` for a simulated desktop.
 
 ### A fresh observation for each generation
 
@@ -748,7 +750,7 @@ async def show(event: ToolCallEvent, ctx) -> None:
   delegates to takes the property out of its calls' arguments, but reports
   them through the session, whose reports carry none.
 
-See `examples/tool_call_intent.py`.
+See `roomkit-examples/python/tools/agent_tools/tool_call_intent.py`.
 
 ### Tool Protocol (Tool ABC)
 
@@ -812,7 +814,7 @@ turn's: a name two sources give is declared and served by the later one.
 `tools=mcp.get_tools()` keeps the tools as listed when the provider connected,
 as before. Its own `current_tools()` is what the channel
 reads, and any object with `current_tools()` and `as_tool_handler()` is a tool
-source (`examples/mcp_tool_source.py`).
+source (`roomkit-examples/python/tools/mcp/mcp_tool_source.py`).
 
 A listed tool is its server's declaration: its description and its
 parameters reach the model as the server wrote them, in the request's tools
@@ -875,7 +877,7 @@ sends the declaration and does nothing else for it (it declares and handles
 `io.modelcontextprotocol/tasks` itself). An identifier that is not
 `<prefix>/<name>` (SEP-2133: dot-separated labels, a `/`, a name), or settings
 that are no JSON object with text keys, raise `ValueError`.
-See `examples/mcp_apps_host.py`.
+See `roomkit-examples/python/tools/mcp/mcp_apps_host.py`.
 
 #### Questions a server asks: `question_handler=`
 
@@ -935,7 +937,7 @@ async with MCPToolProvider.from_url(ORDERS_URL, label="orders", question_handler
   (`prompts/get`, say) comes back as its result, for the host to read.
 
 On a connection of an earlier revision nothing is declared, and no question is
-answered. See `examples/mcp_question_handler.py`.
+answered. See `roomkit-examples/python/tools/mcp/mcp_question_handler.py`.
 
 #### A tool call that runs as a task
 
@@ -970,7 +972,7 @@ agent = AIChannel(
   call failed.
 
 The turn waits for the task: there is no task in the background, and none is
-found again after a restart. See `examples/mcp_tasks.py`.
+found again after a restart. See `roomkit-examples/python/tools/mcp/mcp_tasks.py`.
 
 #### Several servers: `label=`
 
@@ -1022,7 +1024,7 @@ async with (
 `allow=["mcp__crm__*"]` alone admits nothing: the tool's own name fails it.
 Declared under their bare names, a server's tools still run on a server the
 policy admits: with the archive first in the chain and kept out, a bare
-`delete_records` runs on the CRM. Runnable: `examples/mcp_server_labels.py`.
+`delete_records` runs on the CRM. Runnable: `roomkit-examples/python/tools/mcp/mcp_server_labels.py`.
 
 #### Server instructions
 
@@ -1133,7 +1135,7 @@ Notes:
   skill gates still apply. Realtime sessions retain called schemas until their
   catalogue is replaced or the session ends. `list_tools` reveals nothing.
 
-See `examples/ai_tool_search.py` for a runnable, no-API-key walkthrough.
+See `roomkit-examples/python/tools/agent_tools/ai_tool_search.py` for a runnable, no-API-key walkthrough.
 
 ## Agent Skills
 
@@ -1279,9 +1281,9 @@ channel still runs their scripts behind its own gate: pass
 channel uses, so a script outside its skill is refused there too.
 `RunSkillScriptTool.name` is the name it is declared and called under.
 
-Runnable, no API key needed for the last one: `examples/agent_skills.py`
-(discovery and activation), `examples/skill_visibility.py` (the three states plus
-a recommender hook), `examples/skill_active_manifest.py` (a host manifest reading
+Runnable, no API key needed for the last one: `roomkit-examples/python/tools/skills/agent_skills.py`
+(discovery and activation), `roomkit-examples/python/tools/skills/skill_visibility.py` (the three states plus
+a recommender hook), `roomkit-examples/python/tools/skills/skill_active_manifest.py` (a host manifest reading
 the active set).
 
 ### Skills served over MCP
@@ -1359,7 +1361,7 @@ await registry.add_mcp_server(
 - **The connection**: `MCPToolProvider.server_extensions` is what the server
   declared when it connected, and `request(method, params)` sends a raw request.
 
-`examples/mcp_skills.py` lists huggingface.co/mcp's skills, loads one and reads
+`roomkit-examples/python/tools/mcp/mcp_skills.py` lists huggingface.co/mcp's skills, loads one and reads
 a file with no API key, then chats with an agent using them (`--chat`).
 
 ## Per-Room Configuration
@@ -1420,7 +1422,7 @@ every tool round, independently of concurrent turns on the same channel.
 skills, orchestration), sandbox tools and human-input tools retain their own
 dispatch, and tools absent from the turn remain refused. The callback does not
 mutate `AIChannel.tool_handler`; binding metadata cannot carry a callable.
-See `examples/turn_tool_handler.py` for two rooms sharing one channel while
+See `roomkit-examples/python/tools/agent_tools/turn_tool_handler.py` for two rooms sharing one channel while
 each turn calls its own backend.
 
 Resolve the skills with the turn by returning `skills`, a `SkillRegistry`:
@@ -1612,7 +1614,7 @@ conversation = sorted(await kit.get_timeline(room_id), key=place)
 ```
 
 A row without the key reads at its index: a buffered response, and every row
-stored before the key existed. `examples/conversation_order.py` shows a screen
+stored before the key existed. `roomkit-examples/python/rooms/conversation_order.py` shows a screen
 doing it while the turn runs (RFC §6.4).
 
 A round the loop tries again without a call, a continuation the channel's
@@ -1887,7 +1889,7 @@ present whether or not they have spoken yet.]
 
 So an agent that joins a meeting where Alice speaks while Bob listens reads `Alice: "Who is here?"` from her first turn and knows Bob is there. A `ConferenceChannel` keeps the roster; an integration that bridges a meeting into one stream writes it with `kit.add_member(room_id, channel_id, participant_id, display_name=...)`, takes people off with `kit.remove_member`, and matches each voice to its person in an `ON_TRANSCRIPTION` hook (`dataclasses.replace(event, participant_id=...)`; the participant's record then names the words, unless the hook also gives `sender_name`): a voice only named like a participant reads as another person (`Alice (2, not Alice)`). A room with one person on its roster, or none, gets no label and no note from it; a standalone instruction carries no list. A speak policy's `SpeakTurn.people` is the same list.
 
-There is nothing to configure. See `examples/ai_multi_speaker.py` and `examples/ai_people_taking_part.py`.
+There is nothing to configure. See `roomkit-examples/python/agents/ai_multi_speaker.py` and `roomkit-examples/python/conferencing/ai_people_taking_part.py`.
 
 ## Agentic Features
 

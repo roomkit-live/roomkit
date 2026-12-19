@@ -103,7 +103,7 @@ docs: llms-check docs-imports
 	uv run --extra docs mkdocs build --strict -f $(DOCS_DIR)/mkdocs.yml
 
 # The docs site's pages import roomkit names from public paths only, as
-# tests/test_public_imports.py checks roomkit's own examples and documents.
+# tests/test_public_imports.py checks the SDK's own documents.
 docs-imports:
 	uv run python -m tests.public_imports $(DOCS_DIR)/docs
 

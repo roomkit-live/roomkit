@@ -4,11 +4,12 @@ RoomKit is a pure async Python library for multi-channel conversations with room
 
 ## Related Repositories
 
-The RoomKit ecosystem spans three repos under `../` (relative to this repo root):
+The SDK uses these repositories in a side-by-side checkout.
 
 | Repo | Path | Purpose |
 |------|------|---------|
-| **roomkit** | `.` (this repo) | Library source, tests, examples |
+| **roomkit** | `.` (this repo) | Python library source and tests |
+| **roomkit-examples** | `../roomkit-examples/` | Runnable Python and Rust examples grouped by topic, with shared helpers for each language |
 | **roomkit-docs** | `../roomkit-docs/` | MkDocs documentation site (`docs/` with 42 pages, guides, API reference) |
 | **roomkit-specs** | `../roomkit-specs/` | Normative RFC specification (`roomkit-rfc.md`) |
 
@@ -157,7 +158,7 @@ src/roomkit/
 ├── telemetry/      # Telemetry providers
 └── console/        # Terminal displays for agent development
 tests/              # 800+ test files, conftest.py with shared fixtures
-examples/           # 250+ runnable examples
+examples/           # Guide to ../roomkit-examples/python/
 ```
 
 ## Important Patterns
@@ -280,7 +281,7 @@ Every new feature, provider, or channel type **must** include:
 
 1. **Tests** — unit tests + integration tests where applicable
 2. **Documentation** — update or add a guide in `../roomkit-docs/docs/guides/`, add a section to `../roomkit-docs/docs/features.md`, and update `../roomkit-docs/mkdocs.yml` nav if adding a new guide page
-3. **Example** — add a runnable example in `examples/` demonstrating the feature end-to-end
+3. **Example** — add a runnable example in `../roomkit-examples/python/` demonstrating the feature end-to-end
 
 #### Where an implementation lives
 
@@ -298,7 +299,7 @@ vendors. It holds its own ABCs — `providers/ai/base.py`, `providers/sms/base.p
 *those* at once, which is what earns the vendor-first grouping there and only
 there.
 
-**New provider** (messaging or AI): config in `providers/<name>/config.py`, implementation in `providers/<name>/<type>.py`, export from `providers/<name>/__init__.py`, add tests, add example in `examples/`, add to docs.
+**New provider** (messaging or AI): config in `providers/<name>/config.py`, implementation in `providers/<name>/<type>.py`, export from `providers/<name>/__init__.py`, add tests, add example in `../roomkit-examples/python/`, add to docs.
 
 **New backend for a subsystem ABC** (conference, voice transport, STT, TTS, recorder, store, realtime, identity): implementation beside the ABC it implements — `conference/<name>.py`, `voice/backends/<name>.py`, `voice/stt/<name>.py`, `recorder/<name>.py` — self-contained, with its own config dataclass, exported from the subsystem `__init__.py`. Optional runtime deps get their own extra in `pyproject.toml`, named for the vendor. Add tests, example and docs as above.
 

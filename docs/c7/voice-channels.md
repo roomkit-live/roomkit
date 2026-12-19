@@ -164,7 +164,7 @@ Rime TTS streams mono PCM16 at 8/16/24/48 kHz and supports streamed text input.
 `synthesize()` returns a WAV data URL. Each synthesis owns its connection, so
 cancelling one leaves other calls active. Use `list_voices(language="fr")` to
 query voices for the configured model; select a matching voice and language.
-The standalone `examples/voice_rime.py` combines synthesis and transcription.
+The standalone `roomkit-examples/python/voice/tts/voice_rime.py` combines synthesis and transcription.
 
 ```python
 from roomkit.voice.tts import ElevenLabsConfig, ElevenLabsTTSProvider
@@ -238,7 +238,7 @@ Gradium voices two or three speakers together. With `roomkit[gradium]`,
 `synthesize_dialogue_stream_input(turns, voices)` with an async iterator of
 complete `DialogueTurn` lines. Check `supports_dialogue_streaming` first.
 `dialogue_events(turns, voices, separate_output_streams=True)` yields aligned
-speaker tracks and timed words. See `examples/radio_orbite.py`.
+speaker tracks and timed words. See `roomkit-examples/python/voice/assistants/radio_orbite.py`.
 
 ## Voice Backends
 

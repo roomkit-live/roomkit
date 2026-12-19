@@ -32,9 +32,13 @@ Look for issues tagged with these labels:
 If you want to contribute but nothing in the tracker appeals to you, here are areas that always welcome help:
 
 - **New provider integrations** — add support for a new SMS, email, or chat platform
-- **Example scripts** — runnable demos in `examples/` showing real-world usage
+- **Example scripts** — runnable demos in `roomkit-examples/python/` showing real-world usage
 - **Test coverage** — we target 80%+; run `make coverage` to find gaps
 - **Documentation** — guides, tutorials, and API doc improvements in `../roomkit-docs/`
+
+For [runnable examples](examples/README.md), edit
+`roomkit-examples/python/` and run `make check` at the root of that repository.
+Keep the SDK's regression tests here.
 
 ## Development Workflow
 
@@ -102,7 +106,7 @@ Every new feature, provider, or channel type **must** include:
 
 1. **Tests** — unit tests covering the happy path and error cases
 2. **Documentation** — update relevant pages in `../roomkit-docs/docs/`
-3. **Example** — a runnable script in `examples/` demonstrating the feature
+3. **Example** — a runnable script in `roomkit-examples/python/` demonstrating the feature
 
 ### New Provider Checklist
 
@@ -110,7 +114,7 @@ Every new feature, provider, or channel type **must** include:
 2. Implementation in `src/roomkit/providers/<name>/<type>.py`
 3. Export from the provider package's `__init__.py` (its `__all__`)
 4. Tests in `tests/test_providers/test_<name>.py`
-5. Example in `examples/`
+5. Example in `roomkit-examples/python/`
 6. Docs update in `../roomkit-docs/`
 
 ### New Pipeline Stage Checklist

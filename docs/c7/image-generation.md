@@ -48,7 +48,7 @@ client RoomKit builds itself, takes it too. Each is an
 `httpx2.AsyncBaseTransport`: the clients run on httpx2, and an httpx transport
 raises `TypeError` when the provider is built. Every request, an edit's
 included, goes through it, the seam for a policy that judges the address
-dialled when users name `base_url` (`examples/openai_outbound_policy.py`). A
+dialled when users name `base_url` (`roomkit-examples/python/models/openai_outbound_policy.py`). A
 policy that refuses by raising `httpx2.ConnectError` or a subclass is read as
 a request that never left:
 OpenAI's and Azure's attempt is `failed`, not `unknown` (possibly billed),
@@ -120,7 +120,7 @@ await kit.send_event(
 The usual wiring is a tool: the `AIChannel` calls a `generate_image` tool, the
 handler draws through the `ImageProvider` and posts the `MediaContent`, and
 returns *text* to the model ("Drew 1 image"). See
-`examples/image_generation.py` for the complete runnable version.
+`roomkit-examples/python/media/images/image_generation.py` for the complete runnable version.
 
 ## Usage and cost
 

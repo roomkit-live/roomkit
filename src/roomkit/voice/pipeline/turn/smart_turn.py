@@ -57,7 +57,7 @@ Tuning the threshold
   Better for conversational, multi-sentence responses from the user.
 - **Default (0.5)**: balanced for general conversational use.
 
-See ``examples/voice_smart_turn.py`` for a full working example.
+See ``roomkit-examples/python/voice/audio/voice_smart_turn.py`` for a full working example.
 """
 
 from __future__ import annotations

@@ -107,20 +107,20 @@ calls with their results.
 
 ## Interactive test bed
 
-`examples/ollama_cli.py` exercises every knob in one place — `--think`,
+`roomkit-examples/python/models/ollama_cli.py` exercises every knob in one place — `--think`,
 `--no-think`, `--stream`, `--no-stream`, `--mcp <url>` for MCP tool
 discovery — with a Rich-powered display that labels thinking output
 in italics and answer output in bold.
 
 ```bash
 # Default: model decides whether to think, streams tokens, no tools
-uv run python examples/ollama_cli.py --model qwen3:8b
+uv run --locked --extra ollama python -m models.ollama_cli --model qwen3:8b
 
 # Force thinking off — fast, single-pass response
-uv run python examples/ollama_cli.py --model qwen3:8b --no-think
+uv run --locked --extra ollama python -m models.ollama_cli --model qwen3:8b --no-think
 
 # Wire in MCP tools
-uv run python examples/ollama_cli.py --model qwen3:8b \
+uv run --locked --extra ollama python -m models.ollama_cli --model qwen3:8b \
     --mcp http://localhost:8080/mcp
 ```
 

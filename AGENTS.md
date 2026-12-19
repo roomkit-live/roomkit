@@ -4,11 +4,12 @@
 
 ## Related Repositories
 
-The RoomKit ecosystem spans three repos (sibling directories at `../`):
+The SDK uses these repositories in a side-by-side checkout.
 
 | Repo | Path | Purpose |
 |------|------|---------|
-| **roomkit** | `.` (this repo) | Library source, tests, examples |
+| **roomkit** | `.` (this repo) | Python library source and tests |
+| **roomkit-examples** | `../roomkit-examples/` | Runnable Python and Rust examples grouped by topic, with shared helpers for each language |
 | **roomkit-docs** | `../roomkit-docs/` | MkDocs documentation site (42 pages: features, architecture, guides, API reference) |
 | **roomkit-specs** | `../roomkit-specs/` | Normative RFC specification (`roomkit-rfc.md`) |
 
@@ -193,7 +194,7 @@ tests/
 ├── text_conformance/        # Same tool scenarios on every AI provider, one driver per wire
 └── test_providers/          # Provider-specific tests
 
-examples/                    # 32 runnable examples (uv run python examples/<name>.py)
+examples/                    # Guide to ../roomkit-examples/python/
 ```
 
 ## Architecture Patterns
