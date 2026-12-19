@@ -11,6 +11,7 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.backends.local import LocalAudioBackend
 from roomkit.voice.base import AudioChunk, VoiceCapability, VoiceSessionState
 from roomkit.voice.capture import MockCaptureSource
 from tests.voice.backends.fake_audio_devices import FakeMic, FakeSpeaker
@@ -32,8 +33,6 @@ def _make_backend(**kwargs):
     """Create a LocalAudioBackend with mocked sounddevice."""
     sd = _mock_sounddevice()
     with patch.dict("sys.modules", {"sounddevice": sd}):
-        from roomkit.voice.backends.local import LocalAudioBackend
-
         backend = LocalAudioBackend(**kwargs)
         backend._sd = sd
         return backend, sd
@@ -667,7 +666,6 @@ class TestLocalAudioLazyLoader:
         sd = _mock_sounddevice()
         with patch.dict("sys.modules", {"sounddevice": sd}):
             from roomkit.voice import get_local_audio_backend
-            from roomkit.voice.backends.local import LocalAudioBackend
 
             cls = get_local_audio_backend()
             assert cls is LocalAudioBackend
@@ -1039,8 +1037,6 @@ def _make_backend_with_source(source, **kwargs):
     """Create a LocalAudioBackend bound to a shared capture source."""
     sd = _mock_sounddevice()
     with patch.dict("sys.modules", {"sounddevice": sd}):
-        from roomkit.voice.backends.local import LocalAudioBackend
-
         backend = LocalAudioBackend(source=source, **kwargs)
         backend._sd = sd
         return backend, sd
