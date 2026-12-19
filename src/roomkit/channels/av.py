@@ -781,7 +781,10 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
                 frame = result.event.frame
         except Exception:
             logger.exception("Error firing BEFORE_BRIDGE_VIDEO hook")
-        self._video_bridge.forward(session, frame)
+        # A call that changed room meanwhile: the hooks of its new room did
+        # not see this frame.
+        if self.resolve_trace_room(session.id) == room_id:
+            self._video_bridge.forward(session, frame)
 
     # -- Capabilities ----------------------------------------------------------
 

@@ -14,6 +14,7 @@ from roomkit import (
     AudioVideoChannel,
     ChannelType,
     HookExecution,
+    HookResult,
     HookTrigger,
     RoomKit,
     VideoChannel,
@@ -1157,6 +1158,35 @@ async def test_a_live_call_moves_to_another_room_with_its_media() -> None:
         await settled(rooms.channel)
         assert rooms.hooks == [("ON_VIDEO_SESSION_ENDED", "meeting", "alice")]
         assert await rooms.heard_and_seen_by(bob) == (set(), set())
+    finally:
+        await rooms.kit.close()
+
+
+@pytest.mark.parametrize(
+    "trigger", [HookTrigger.BEFORE_BRIDGE_AUDIO, HookTrigger.BEFORE_BRIDGE_VIDEO]
+)
+async def test_what_a_room_s_hooks_let_through_reaches_no_other_room(trigger: HookTrigger) -> None:
+    rooms = _TwoRooms()
+    asked, answer = asyncio.Event(), asyncio.Event()
+
+    @rooms.kit.hook(trigger)
+    async def allow(event: Any, ctx: Any) -> HookResult:
+        if ctx.room.id == "lobby":
+            asked.set()
+            await answer.wait()
+        return HookResult.allow()
+
+    await rooms.open()
+    alice, bob = rooms.alice, rooms.bob
+    try:
+        under_way = asyncio.create_task(rooms.heard_and_seen_by(alice))
+        await asyncio.wait_for(asked.wait(), 1)
+        await rooms.kit.join("meeting", "av", session=alice)
+        answer.set()
+        heard, seen = await under_way
+        held = heard if trigger is HookTrigger.BEFORE_BRIDGE_AUDIO else seen
+        assert held == set()
+        assert await rooms.heard_and_seen_by(alice) == ({bob.id}, {bob.id})
     finally:
         await rooms.kit.close()
 

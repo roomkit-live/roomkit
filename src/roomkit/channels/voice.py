@@ -1150,7 +1150,10 @@ class VoiceChannel(
                     frame = result.event.frame
         except Exception:
             logger.exception("Error firing BEFORE_BRIDGE_AUDIO hook")
-        self._bridge.forward(session, frame)
+        # A call that changed room meanwhile: the hooks of its new room did
+        # not see this frame.
+        if self.resolve_trace_room(session.id) == room_id:
+            self._bridge.forward(session, frame)
 
     def _process_bridge_outbound(self, target_session: VoiceSession, frame: AudioFrame) -> Any:
         """Process bridged audio through the outbound pipeline for a target.
