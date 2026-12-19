@@ -382,8 +382,10 @@ class VoiceOpsMixin(HelpersMixin):
             return
 
         # The session's own transport (one added with add_backend() serves
-        # its sessions), resolved before unbinding forgets it.
+        # its sessions), and the room the call is in, which may not be the one
+        # it was opened for: resolved before unbinding forgets them.
         backend = channel._resolve_session_backend(session)
+        room_id = channel.resolve_trace_room(session.id) or session.room_id
         # The kit announces the end below, once the transport let the session
         # go; a session the transport already unbound was announced then.
         was_bound = channel._unbind_for_kit(session)
@@ -397,7 +399,7 @@ class VoiceOpsMixin(HelpersMixin):
             return
         await self._emit_framework_event(
             "voice_session_ended",
-            room_id=session.room_id,
+            room_id=room_id,
             channel_id=session.channel_id,
             data=session_ended_data(session, session.channel_id),
         )

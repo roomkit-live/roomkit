@@ -1695,7 +1695,8 @@ class VoiceChannel(
 
     def _room_works(self, session: VoiceSession) -> bool:
         kit = self._framework
-        return kit is not None and kit._room_tasks.any_for(session.room_id)
+        room_id = self.resolve_trace_room(session.id) or session.room_id
+        return kit is not None and kit._room_tasks.any_for(room_id)
 
     def _answer_expected(self, session: VoiceSession) -> bool:
         # A voice sent whole is over: what is left of its playback is echo.

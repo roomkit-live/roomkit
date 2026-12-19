@@ -432,6 +432,20 @@ async def test_a_turn_under_way_holds_a_voice_session(clock):
     assert [event.data["reason"] for event in ended] == ["silence"]
 
 
+async def test_a_voice_session_is_held_and_ended_in_the_room_it_went_to(clock):
+    kit, _, [session], ended = await voice_call(SessionEnding(silence_seconds=15))
+    await kit.create_room(room_id="next")
+    await kit.attach_channel("next", "voice")
+    await kit.join("next", "voice", session=session)
+    kit._room_tasks.start("task-1", "next", "tool")
+    kit._room_tasks.start("task-2", "room", "tool")
+    await clock.passes(100)
+    assert ended == []
+    kit._room_tasks.end("task-1", "completed")
+    await clock.passes(16)
+    assert [(event.room_id, event.data["reason"]) for event in ended] == [("next", "silence")]
+
+
 async def test_hanging_up_a_voice_session_lets_the_voice_finish(clock):
     _, channel, [session], ended = await voice_call(None)
     playing = asyncio.Event()
