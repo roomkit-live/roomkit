@@ -7,25 +7,33 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.126.0] — 2026-12-19
+
 ### Added
 
-- `OpenAILiveProvider.negotiate_webrtc` accepts authorized browser offers for GPT-Live 1.2 camera input. The direct peer owns media and hangup. The managed audio path is unchanged.
-
-- `GeminiAIProvider` lists `gemini-helium` with its context window and pricing. Each turn can choose a reasoning level from `minimal` through `xhigh`.
-- `OpenAILiveProvider` lists `gpt-live-1.2` for audio and ten new voices. Set `speech_eagerness` in `provider_config` to adjust when replies start. Changing it during a call reconnects the provider.
-- `ConferenceChannel` can analyse cameras and shared screens on demand or from startup. The next AI turn receives the latest view with its publisher.
-
-- `IMessageChannel` routes replies to the original chat and preserves the author of each message. Implement `IMessageProvider` to connect a messaging service. Use `MockIMessageProvider` for offline tests.
+- **A conference's assistant can see the cameras and shared screens of the meeting, with `vision`** (`ConferenceChannel`): it heard the participants but could not answer a question about the slide on screen. Give a `VisionProvider` at construction, or plug one in mid-meeting with `plug_vision()` and remove it with `unplug_vision()`. The next AI turn reads the latest accepted view with its publisher (`Screen share of alice: ...`), and a view is dropped when its source is muted, unpublished or no longer collected. `vision_kinds=[TrackKind.SCREEN_SHARE]` leaves the cameras out, `vision_interval_ms` (2,000) spaces the analyses of one track and `max_concurrent_analyses` (2) bounds those of a room. A backend that delivers encoded frames needs a decoder in `video_pipeline`. `VisionEvent` gains `participant_id` and `track_id`, set for a conference. An end-to-end encrypted conference refuses vision with `ValueError`.
+- **`IMessageChannel` connects a text service that speaks iMessage**: a reply goes to the chat the message came from (`metadata["chat_id"]`, kept as `imessage_chat_id` on the binding), and the author of each message stays in `sender_id`, so a group chat keeps its people apart. RoomKit ships no service: implement `IMessageProvider` (`roomkit.providers.imessage`) for yours, and use `MockIMessageProvider` for offline tests.
+- **`OpenAILiveProvider.negotiate_webrtc(offer)` opens a GPT-Live session between a browser and OpenAI, camera included**: the managed WebSocket path carries audio only. Build the offer with `WebRTCOffer(sdp, video=True)` (`roomkit.voice.realtime`) once your server has authorized the caller, and return the `WebRTCAnswer`'s `session_id` and `sdp`. Video needs `gpt-live-1.2` and H.264. The browser then owns the media, the events and the hangup: no room, hook, tool or recording of RoomKit sees that call. The managed audio path is unchanged.
+- `OpenAILiveProvider` lists `gpt-live-1.2` (audio; the default stays `gpt-live-1.1`) and ten new voices. `provider_config={"speech_eagerness": "low"}` gives the caller more time to finish, `"high"` answers sooner; changing it during a call reconnects the provider.
+- `GeminiAIProvider` lists `gemini-helium` with its 1,048,576-token window and rates ($1.50 input, $7.50 output, $0.075 cached input per million). Its reasoning level goes from `minimal` to `xhigh`, per turn or with `GeminiConfig.thinking_level`.
 
 ### Changed
 
-- Runnable Python examples moved to [roomkit-examples](https://github.com/roomkit-live/roomkit-examples/tree/main/python). The [migration table](https://github.com/roomkit-live/roomkit-examples/blob/main/MIGRATION.md) maps the previous paths to the new topic directories.
+- The runnable Python examples moved to [roomkit-examples](https://github.com/roomkit-live/roomkit-examples/tree/main/python). The [migration table](https://github.com/roomkit-live/roomkit-examples/blob/main/MIGRATION.md) maps the previous paths to the new topic directories.
+- An asynchronous avatar given to `RealtimeAVBridge` stays with its first video call, where its frames went to every active call: the other calls keep their audio, and a later video call needs a fresh avatar instance. On a backend that carries video, an audio-only call does not take the avatar. `AudioVideoChannel` keeps its avatar to one call since 0.124.0.
+- Video calls that share one `RealtimeAVBridge` encoder no longer receive each other's pictures. The encoder starts again each time the call changes, so calls that run together use more bitrate than one call alone.
 
 ### Fixed
 
-- `RealtimeAVBridge` uses the declared transport sample rate for raw PCM. An audio frame’s own sample rate still takes precedence.
-- Classic and realtime audio-video calls now record processed video when the pipeline supplies both recording settings. A refusal aborts the call and hangup finalizes the recording.
-- `RealtimeAVBridge` sends encoded frames over the call's public video track. Late avatar frames stay isolated from other calls.
+- **Combined audio-video calls record their video** (`AudioVideoChannel` and `RealtimeAudioVideoChannel`): a `VideoPipelineConfig` with a `recorder` and a `recording_config` recorded nothing there, only in `VideoChannel`. The file holds the processed frames and is finalized at hangup. A recorder that refuses to start refuses the call.
+- A combined call under a `video_bridge` whose transport fails to switch its video to passthrough leaves nothing behind, where the call stayed bound. Frames still queued when a video track ends no longer reach the taps and vision.
+- `RealtimeAVBridge` sends encoded video on every backend with a `video` facet, where only SIP calls received it. A late packet of an ended call no longer reaches a new call that reuses its id, in either direction.
+- `RealtimeAVBridge` announces to the provider the rate a transport declares as `transport_sample_rate` in its session's metadata, where it always announced 16 kHz. The SIP, FastRTC and WebTransport backends do not declare it: an 8 kHz phone call is still announced as 16 kHz.
+- A conference whose collection is switched off then on again while the bot is still unsubscribing listens again, where it stayed deaf. Unplugging the last provider after the bot lost its connection no longer brings the bot back into the meeting, and `info` reports the bot as present until it has left.
+- A participant who leaves a conference ends their audio track even when the service reports no unpublish: their last words are transcribed, then their recording is closed and announced, where it stayed open until the channel left. Somebody else who then publishes under the same track id is transcribed and recorded under their own name, where their words went to the participant who had left.
+- **A live call joined to another room leaves the first one** (`kit.join(room_id, channel_id, session=call)` on a `VoiceChannel` or an `AudioVideoChannel`): with an audio bridge, the first room went on hearing and recording the caller, and the new one heard nothing. Refused by the new room, the call stays where it was. On an `AudioVideoChannel` its video moves too, and its own video recording is split, one file per room.
+- What a caller says in one room no longer completes a turn in the next room the call joins, nor in a later call that reuses its session id. A call that hangs up or changes room while it is still joining is no longer recorded by the room it left.
+- `voice_session_ended` names the room the call is in, where it named the one it was opened for, and a hang-up that waits for a room's background tasks waits for that room's.
 
 ## [0.125.0] — 2026-12-18
 
@@ -21107,7 +21115,8 @@ See entries `0.7.0a1` through `0.7.0a18` below.
 - `STTProvider.transcribe()` returns `TranscriptionResult` (Phase 3.1)
 - Framework event names enriched with payloads (Phase 4)
 
-[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.125.0...HEAD
+[Unreleased]: https://github.com/roomkit-live/roomkit/compare/v0.126.0...HEAD
+[0.126.0]: https://github.com/roomkit-live/roomkit/compare/v0.125.0...v0.126.0
 [0.125.0]: https://github.com/roomkit-live/roomkit/compare/v0.124.0...v0.125.0
 [0.124.0]: https://github.com/roomkit-live/roomkit/compare/v0.123.0...v0.124.0
 [0.123.0]: https://github.com/roomkit-live/roomkit/compare/v0.122.0...v0.123.0

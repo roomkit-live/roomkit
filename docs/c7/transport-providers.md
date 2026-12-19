@@ -176,6 +176,24 @@ messenger = MessengerChannel("messenger", provider=FacebookMessengerProvider(Mes
 
 Webhook parser: `parse_messenger_webhook(request_data, channel_id="messenger")` — returns `list[InboundMessage]`.
 
+## iMessage
+
+```python
+from roomkit import IMessageChannel
+from roomkit.providers.imessage import MockIMessageProvider
+
+imessage = IMessageChannel("support", provider=MockIMessageProvider())  # records sends in .sent
+```
+
+RoomKit ships no iMessage service: implement `IMessageProvider`
+(`async send(event, to) -> ProviderResult`, where `to` is the chat's id and
+success means the service accepted the message). `verify_signature` raises
+`NotImplementedError` until you implement it, and `close()` releases the client.
+Build each `InboundMessage` with the conversation in `metadata["chat_id"]` and
+the author in `sender_id`, and refuse a message without a chat id: one author
+can be in several chats. The chat id is kept as `imessage_chat_id` on the
+binding; set it yourself to attach an existing conversation.
+
 ## Telegram
 
 ```python

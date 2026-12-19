@@ -6,14 +6,14 @@
 > identity resolution, hooks, and realtime events.
 > Python 3.12+, Pydantic 2.x, fully typed, requiring only Pydantic, PyYAML and httpx2.
 
-> Minimum version: 0.125.0 | Python 3.12+
+> Minimum version: 0.126.0 | Python 3.12+
 
 RoomKit is a pure async Python library for building multi-channel conversation systems. It provides a **room-based abstraction** where conversations happen in rooms, participants communicate through channels, and hooks let you intercept and modify the flow.
 
 ## Key Concepts
 
 - **Room** — A container for a conversation. Holds participants, channel bindings, and an ordered event timeline.
-- **Channel** — A communication endpoint (SMS, Email, WhatsApp, Telegram, Discord, Buzz/Nostr, Voice, Video, Conference/SFU, AI, ACP coding agents, WebSocket, CLI, etc. — 23 `ChannelType` values). Registered once, attached to many rooms.
+- **Channel** — A communication endpoint (SMS, Email, WhatsApp, iMessage, Telegram, Discord, Buzz/Nostr, Voice, Video, Conference/SFU, AI, ACP coding agents, WebSocket, CLI, etc. — 25 `ChannelType` values). Registered once, attached to many rooms.
 - **Hook** — A function that intercepts events at specific points in the pipeline (85 triggers). Can block, modify, or observe messages.
 - **Event Router** — Broadcasts events to all channels attached to a room, with content transcoding per channel capabilities.
 - **Identity Pipeline** — Maps external sender IDs to known participants with challenge/response flows.
@@ -564,7 +564,7 @@ timer transitions first, and a delivered message resumes a PAUSED room.
 
 ## Channel Types
 
-The `ChannelType` enum names 24 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, `WHATSAPP`, `WHATSAPP_PERSONAL`, `WEBSOCKET`, `AI`, `VOICE`, `REALTIME_VOICE`, `REALTIME_AUDIO_VIDEO`, `PUSH`, `MESSENGER`, `TELEGRAM`, `TEAMS`, `DISCORD`, `BUZZ`, `WEBHOOK`, `VIDEO`, `AUDIO_VIDEO`, `CONFERENCE`, `CLI`, `HOST`, `SYSTEM`. A type is an open name (RFC 6.2): a channel for a platform the list does not hold names its own, `ChannelType("slack")` (lowercase letters, digits, `_`, `-`), and declares its addressing (`TransportChannel(..., addressing=ChannelAddressing(Addressing.CHAT, recipient_key="slack_channel_id", chat_key="channel_id"))`); an unknown name's addresses are otherwise read as written. RoomKit ships with these factories and channel classes:
+The `ChannelType` enum names 25 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, `WHATSAPP`, `WHATSAPP_PERSONAL`, `WEBSOCKET`, `AI`, `VOICE`, `REALTIME_VOICE`, `REALTIME_AUDIO_VIDEO`, `PUSH`, `IMESSAGE`, `MESSENGER`, `TELEGRAM`, `TEAMS`, `DISCORD`, `BUZZ`, `WEBHOOK`, `VIDEO`, `AUDIO_VIDEO`, `CONFERENCE`, `CLI`, `HOST`, `SYSTEM`. A type is an open name (RFC 6.2): a channel for a platform the list does not hold names its own, `ChannelType("slack")` (lowercase letters, digits, `_`, `-`), and declares its addressing (`TransportChannel(..., addressing=ChannelAddressing(Addressing.CHAT, recipient_key="slack_channel_id", chat_key="channel_id"))`); an unknown name's addresses are otherwise read as written. RoomKit ships with these factories and channel classes:
 
 | Channel | Factory / Class | Category | Use Case |
 |---------|----------------|----------|----------|
@@ -573,6 +573,7 @@ The `ChannelType` enum names 24 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, 
 | Email | `EmailChannel(id, provider=...)` | TRANSPORT | Email via ElasticEmail, SendGrid |
 | WhatsApp | `WhatsAppChannel(id, provider=...)` | TRANSPORT | WhatsApp Business API |
 | WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via neonize |
+| iMessage | `IMessageChannel(id, provider=...)` | TRANSPORT | iMessage through a service of your choice (implement `IMessageProvider`) |
 | Messenger | `MessengerChannel(id, provider=...)` | TRANSPORT | Facebook Messenger |
 | Telegram | `TelegramChannel(id, provider=...)` | TRANSPORT | Telegram Bot API |
 | Teams | `TeamsChannel(id, provider=...)` | TRANSPORT | Microsoft Teams Bot Framework |
@@ -877,8 +878,8 @@ recipient and its chat are (RFC §5.7, Appendix A).
 | TEAMS | its chat | `teams_conversation_id` | `conversation_id` |
 | any other | as written | — | — |
 
-Discord (`discord_channel_id` / `channel_id`) and Buzz (`buzz_channel_id`)
-declare chat keys of their own; a webhook forwards a binding's `recipient_id`
+Discord (`discord_channel_id` / `channel_id`), iMessage (`imessage_chat_id` /
+`chat_id`) and Buzz (`buzz_channel_id`) declare chat keys of their own; a webhook forwards a binding's `recipient_id`
 to its provider, which names no one. A recipient, and a chat, is a string
 that is not blank or an integer (a chat id). A binding with the key absent,
 null or a blank string holds no recipient: routing reads no correspondent in
@@ -6313,6 +6314,11 @@ ConferenceChannel(
     channel_id,
     *,
     backend,                 # ConferenceBackend (required)
+    vision=None,             # VisionProvider — cameras and shared screens
+    video_pipeline=None,     # VideoPipelineConfig: decoder for encoded tracks, resizer, filters (or its vision=)
+    vision_interval_ms=2000, # time between two analyses of one track
+    vision_kinds=None,       # None: VIDEO and SCREEN_SHARE; [TrackKind.SCREEN_SHARE] leaves cameras out
+    max_concurrent_analyses=2,  # per room
     stt=None,                # STTProvider — per-track transcription
     tts=None,                # TTSProvider — the bot's voice
     realtime=None,           # ConferenceRealtimeConfig — speech-to-speech (excludes tts)
@@ -6331,7 +6337,7 @@ ConferenceChannel(
 )
 ```
 
-Refused at construction (and identically at plug time): `e2ee=True` with stt/recording/realtime (bot receives ciphertext); a `recording` without a `recorder`, or a `recorder` without a `recording`; `tts` + `realtime` together (one bot track, one voice); `realtime.tools` without `tool_handler`; a `pipeline` without a VAD when stt/realtime is set.
+Refused at construction (and identically at plug time): `e2ee=True` with stt/recording/realtime/vision (bot receives ciphertext); a `recording` without a `recorder`, or a `recorder` without a `recording`; `tts` + `realtime` together (one bot track, one voice); `realtime.tools` without `tool_handler`; a `pipeline` without a VAD when stt/realtime is set.
 
 `mint_access(room_id, participant_id, *, grants=None, attributes=None, organization_id=None)` reads the room with `organization_id` first (RFC §17.2): another organization's room raises `RoomNotFoundError` and nothing is minted; left unset, no room is read for the scope.
 
@@ -6339,13 +6345,13 @@ Public surface: `mint_access()`, `plug_*/unplug_*()`, `set_bot_grants()`, `may_i
 
 ## How the Bridge Works
 
-The bot joins lazily, only when the channel has a need (stt/tts/recording/realtime) and someone is coming: a `mint_access()`, an arrival, an occupancy probe. With no need configured the channel is pure transport — admission gate and roster, no bot in the meeting.
+The bot joins lazily, only when the channel has a need (stt/tts/recording/realtime/vision) and someone is coming: a `mint_access()`, an arrival, an occupancy probe. With no need configured the channel is pure transport — admission gate and roster, no bot in the meeting.
 
 Those triggers start the join without waiting on it. A host that must know the bot is in (to listen before it lets a meeting begin) awaits `await channel.ensure_bot(room_id) -> BotSession` (RFC §12.10.4): a live session is returned as is, concurrent calls and the triggers join once, a lost session is joined again, and a new join fires `ON_SESSION_STARTED` before it returns. `RoomNotAttachedError` when the channel is not attached to the room or is detached mid-join; `ConferenceCapabilityError` on a pure-transport channel, whose bot would be a silent observer.
 
 - **Inbound**: each subscribed AUDIO track gets its own `ConferenceLane` (queue + task + VAD state). The VAD segments utterances; one utterance → one STT call → one `RoomEvent` attributed to the track's `participant_id` (track identity replaces diarization). A full lane drops oldest frames.
 - **Outbound**: `deliver()` speaks AI-channel TextContent on the single bot track via TTS (all text events if `speak_text_events=True`); with `realtime`, text is injected into the provider's context instead, an edit, a delete or a reaction silently, so the model does not answer it.
-- **Video**: never subscribed — `capabilities()` announces AUDIO only.
+- **Video**: subscribed only when a vision provider is set, at construction or with `await channel.plug_vision(vision)` (`unplug_vision()` removes it). The pipeline decodes every frame in order; each track keeps its latest waiting view for the next analysis. The next AI turn reads the latest accepted view in its `<vision>` note, with its publisher (`Screen share of alice: ...`); an image alone starts no conversation. Muting or unpublishing the source, closing collection or unplugging clears the view. `ON_VISION_RESULT` can block or edit a result first; its `VisionEvent` and the `video_vision_result` event carry `participant_id` and `track_id`. `info["vision_configured"]` and `info["rooms"][id]["vision_active"]` disclose it. `capabilities()` still announces AUDIO only: the bot publishes no video for it.
 
 ```python
 from roomkit import ConferenceTranscription, HookResult, HookTrigger
@@ -7441,6 +7447,24 @@ messenger = MessengerChannel("messenger", provider=FacebookMessengerProvider(Mes
 - Capabilities: text + rich + media + template, `max_length=2000`, buttons (3), quick replies. A Send API message carries a text or an attachment, never both: a `MediaContent` goes out as an attachment of the type its MIME type names (`image`, `video`, `audio`, else `file`), linked by its http(s) URL or, for a `data:` URI, its bytes uploaded as `filedata`, and its caption is the text message after it; a `CompositeContent` is sent part by part, in order. The result names the first message that Meta gives an id. A media Meta cannot be sent — a reference (RFC §6.4), a `data:` URI that does not decode, a media type holding a control character — is `invalid_media`, before any message is sent. The webhook's verify token is the application's: `MessengerConfig` takes none.
 
 Webhook parser: `parse_messenger_webhook(request_data, channel_id="messenger")` — returns `list[InboundMessage]`.
+
+## iMessage
+
+```python
+from roomkit import IMessageChannel
+from roomkit.providers.imessage import MockIMessageProvider
+
+imessage = IMessageChannel("support", provider=MockIMessageProvider())  # records sends in .sent
+```
+
+RoomKit ships no iMessage service: implement `IMessageProvider`
+(`async send(event, to) -> ProviderResult`, where `to` is the chat's id and
+success means the service accepted the message). `verify_signature` raises
+`NotImplementedError` until you implement it, and `close()` releases the client.
+Build each `InboundMessage` with the conversation in `metadata["chat_id"]` and
+the author in `sender_id`, and refuse a message without a chat id: one author
+can be in several chats. The chat id is kept as `imessage_chat_id` on the
+binding; set it yourself to attach an existing conversation.
 
 ## Telegram
 
@@ -8935,6 +8959,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `FrameworkAwareChannel` | Channel base handed the framework it is registered with |
 | `HostChannel` | The host application's own voice in a room: a `HOST` transport, never delivered to, that `kit.post()` speaks from (RFC §10.5) |
 | `HTTPChannel` | HTTP webhook transport channel factory |
+| `IMessageChannel` | iMessage transport channel factory: replies go to the chat, the author stays the sender |
 | `MessengerChannel` | Facebook Messenger transport channel factory |
 | `RCSChannel` | RCS transport channel factory |
 | `RealtimeAudioVideoChannel` | Realtime speech-to-speech with video |
@@ -9001,7 +9026,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 |--------|-------------|
 | `Access` | Channel access levels: READ_WRITE, READ_ONLY, WRITE_ONLY, NONE |
 | `ChannelCategory` | TRANSPORT or INTELLIGENCE |
-| `ChannelType` | An open name (RFC 6.2); the well-known ones are members: SMS, MMS, RCS, EMAIL, WHATSAPP, WHATSAPP_PERSONAL, WEBSOCKET, AI, VOICE, REALTIME_VOICE, REALTIME_AUDIO_VIDEO, PUSH, MESSENGER, TELEGRAM, TEAMS, DISCORD, BUZZ, WEBHOOK, VIDEO, AUDIO_VIDEO, CONFERENCE, CLI, HOST, SYSTEM; `ChannelType("slack")` names another |
+| `ChannelType` | An open name (RFC 6.2); the well-known ones are members: SMS, MMS, RCS, EMAIL, WHATSAPP, WHATSAPP_PERSONAL, WEBSOCKET, AI, VOICE, REALTIME_VOICE, REALTIME_AUDIO_VIDEO, PUSH, IMESSAGE, MESSENGER, TELEGRAM, TEAMS, DISCORD, BUZZ, WEBHOOK, VIDEO, AUDIO_VIDEO, CONFERENCE, CLI, HOST, SYSTEM; `ChannelType("slack")` names another |
 | `EventStatus` | PENDING, DELIVERED, READ, FAILED, BLOCKED |
 | `EventType` | 28 values (MESSAGE, SYSTEM, EDIT, DELETE, TOOL_CALL_START, DTMF, etc.) |
 | `HookExecution` | SYNC or ASYNC |

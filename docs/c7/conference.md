@@ -9,6 +9,11 @@ ConferenceChannel(
     channel_id,
     *,
     backend,                 # ConferenceBackend (required)
+    vision=None,             # VisionProvider — cameras and shared screens
+    video_pipeline=None,     # VideoPipelineConfig: decoder for encoded tracks, resizer, filters (or its vision=)
+    vision_interval_ms=2000, # time between two analyses of one track
+    vision_kinds=None,       # None: VIDEO and SCREEN_SHARE; [TrackKind.SCREEN_SHARE] leaves cameras out
+    max_concurrent_analyses=2,  # per room
     stt=None,                # STTProvider — per-track transcription
     tts=None,                # TTSProvider — the bot's voice
     realtime=None,           # ConferenceRealtimeConfig — speech-to-speech (excludes tts)
@@ -27,7 +32,7 @@ ConferenceChannel(
 )
 ```
 
-Refused at construction (and identically at plug time): `e2ee=True` with stt/recording/realtime (bot receives ciphertext); a `recording` without a `recorder`, or a `recorder` without a `recording`; `tts` + `realtime` together (one bot track, one voice); `realtime.tools` without `tool_handler`; a `pipeline` without a VAD when stt/realtime is set.
+Refused at construction (and identically at plug time): `e2ee=True` with stt/recording/realtime/vision (bot receives ciphertext); a `recording` without a `recorder`, or a `recorder` without a `recording`; `tts` + `realtime` together (one bot track, one voice); `realtime.tools` without `tool_handler`; a `pipeline` without a VAD when stt/realtime is set.
 
 `mint_access(room_id, participant_id, *, grants=None, attributes=None, organization_id=None)` reads the room with `organization_id` first (RFC §17.2): another organization's room raises `RoomNotFoundError` and nothing is minted; left unset, no room is read for the scope.
 
@@ -35,13 +40,13 @@ Public surface: `mint_access()`, `plug_*/unplug_*()`, `set_bot_grants()`, `may_i
 
 ## How the Bridge Works
 
-The bot joins lazily, only when the channel has a need (stt/tts/recording/realtime) and someone is coming: a `mint_access()`, an arrival, an occupancy probe. With no need configured the channel is pure transport — admission gate and roster, no bot in the meeting.
+The bot joins lazily, only when the channel has a need (stt/tts/recording/realtime/vision) and someone is coming: a `mint_access()`, an arrival, an occupancy probe. With no need configured the channel is pure transport — admission gate and roster, no bot in the meeting.
 
 Those triggers start the join without waiting on it. A host that must know the bot is in (to listen before it lets a meeting begin) awaits `await channel.ensure_bot(room_id) -> BotSession` (RFC §12.10.4): a live session is returned as is, concurrent calls and the triggers join once, a lost session is joined again, and a new join fires `ON_SESSION_STARTED` before it returns. `RoomNotAttachedError` when the channel is not attached to the room or is detached mid-join; `ConferenceCapabilityError` on a pure-transport channel, whose bot would be a silent observer.
 
 - **Inbound**: each subscribed AUDIO track gets its own `ConferenceLane` (queue + task + VAD state). The VAD segments utterances; one utterance → one STT call → one `RoomEvent` attributed to the track's `participant_id` (track identity replaces diarization). A full lane drops oldest frames.
 - **Outbound**: `deliver()` speaks AI-channel TextContent on the single bot track via TTS (all text events if `speak_text_events=True`); with `realtime`, text is injected into the provider's context instead, an edit, a delete or a reaction silently, so the model does not answer it.
-- **Video**: never subscribed — `capabilities()` announces AUDIO only.
+- **Video**: subscribed only when a vision provider is set, at construction or with `await channel.plug_vision(vision)` (`unplug_vision()` removes it). The pipeline decodes every frame in order; each track keeps its latest waiting view for the next analysis. The next AI turn reads the latest accepted view in its `<vision>` note, with its publisher (`Screen share of alice: ...`); an image alone starts no conversation. Muting or unpublishing the source, closing collection or unplugging clears the view. `ON_VISION_RESULT` can block or edit a result first; its `VisionEvent` and the `video_vision_result` event carry `participant_id` and `track_id`. `info["vision_configured"]` and `info["rooms"][id]["vision_active"]` disclose it. `capabilities()` still announces AUDIO only: the bot publishes no video for it.
 
 ```python
 from roomkit import ConferenceTranscription, HookResult, HookTrigger

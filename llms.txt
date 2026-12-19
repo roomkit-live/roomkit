@@ -1,6 +1,6 @@
 # RoomKit
 
-> Minimum version: 0.125.0 | Python 3.12+
+> Minimum version: 0.126.0 | Python 3.12+
 
 > Full documentation: [llms-full.txt](llms-full.txt)
 
@@ -29,7 +29,7 @@ with distributed implementations (Redis, PostgreSQL, etc.) for production deploy
 ## Channels
 
 - [Channel ABC](docs/api/channel.md): Base class for all channels - handle_inbound, deliver, on_event, capabilities
-- [Built-in Channels](docs/api/channels.md): SMSChannel, RCSChannel, EmailChannel, WhatsAppChannel, WhatsAppPersonalChannel, MessengerChannel, TelegramChannel, TeamsChannel, DiscordChannel, BuzzChannel, HTTPChannel, WebSocketChannel, AIChannel, VoiceChannel, RealtimeVoiceChannel, VideoChannel, AudioVideoChannel, RealtimeAudioVideoChannel, ConferenceChannel, ACPChannel, CLIChannel
+- [Built-in Channels](docs/api/channels.md): SMSChannel, RCSChannel, EmailChannel, WhatsAppChannel, WhatsAppPersonalChannel, MessengerChannel, IMessageChannel, TelegramChannel, TeamsChannel, DiscordChannel, BuzzChannel, HTTPChannel, WebSocketChannel, AIChannel, VoiceChannel, RealtimeVoiceChannel, VideoChannel, AudioVideoChannel, RealtimeAudioVideoChannel, ConferenceChannel, ACPChannel, CLIChannel
 - [Voice Channel](docs/api/providers-voice.md): VoiceBackend ABC, STTProvider, TTSProvider, DeepgramSTTProvider, ElevenLabsTTSProvider, FastRTCVoiceBackend - real-time voice with barge-in support
 - [Shared Microphone Capture](docs/guides/shared-mic-capture.md): AudioCaptureSource ABC, LocalMicSource, MockCaptureSource - device capture that outlives a session, with a bounded backlog ring so a wake word can replay the utterance that triggered it; WakeWordListener and SherpaOnnxWakeWordDetector for French phrases chosen at run time
 - [Audio Focus](docs/guides/audio-focus.md): AudioFocus, AudioFocusConfig, DuckingProvider ABC, MockDuckingProvider - the other applications lowered while a local voice session lasts (`LocalAudioBackend(audio_focus=...)`), held by counted holders (a session, a wake word) and brought back when the last one leaves
@@ -60,6 +60,7 @@ with distributed implementations (Redis, PostgreSQL, etc.) for production deploy
 - [RCS Providers](docs/api/providers-rcs.md): RCSProvider ABC, Twilio and Telnyx implementations - rich cards, carousels, suggested replies
 - [Email Providers](docs/api/providers-email.md): EmailProvider ABC, ElasticEmailProvider, SendGridProvider
 - [Telegram Providers](docs/api/providers-telegram.md): TelegramProvider ABC, TelegramBotProvider (Telegram Bot API)
+- [iMessage Providers](docs/api/providers-imessage.md): IMessageProvider ABC, MockIMessageProvider - implement it for your iMessage service
 - [Discord Providers](docs/api/providers-discord.md): DiscordProvider ABC, DiscordBotProvider (Discord Bot API)
 - [Buzz Providers](docs/api/providers-buzz.md): BuzzRelayProvider ABC, BuzzProvider - Buzz (Nostr relay) workspace messaging via buzzkit
 - [HTTP Providers](docs/api/providers-http.md): HTTPProvider ABC, WebhookHTTPProvider - generic webhook integration

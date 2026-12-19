@@ -55,7 +55,7 @@ timer transitions first, and a delivered message resumes a PAUSED room.
 
 ## Channel Types
 
-The `ChannelType` enum names 24 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, `WHATSAPP`, `WHATSAPP_PERSONAL`, `WEBSOCKET`, `AI`, `VOICE`, `REALTIME_VOICE`, `REALTIME_AUDIO_VIDEO`, `PUSH`, `MESSENGER`, `TELEGRAM`, `TEAMS`, `DISCORD`, `BUZZ`, `WEBHOOK`, `VIDEO`, `AUDIO_VIDEO`, `CONFERENCE`, `CLI`, `HOST`, `SYSTEM`. A type is an open name (RFC 6.2): a channel for a platform the list does not hold names its own, `ChannelType("slack")` (lowercase letters, digits, `_`, `-`), and declares its addressing (`TransportChannel(..., addressing=ChannelAddressing(Addressing.CHAT, recipient_key="slack_channel_id", chat_key="channel_id"))`); an unknown name's addresses are otherwise read as written. RoomKit ships with these factories and channel classes:
+The `ChannelType` enum names 25 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, `WHATSAPP`, `WHATSAPP_PERSONAL`, `WEBSOCKET`, `AI`, `VOICE`, `REALTIME_VOICE`, `REALTIME_AUDIO_VIDEO`, `PUSH`, `IMESSAGE`, `MESSENGER`, `TELEGRAM`, `TEAMS`, `DISCORD`, `BUZZ`, `WEBHOOK`, `VIDEO`, `AUDIO_VIDEO`, `CONFERENCE`, `CLI`, `HOST`, `SYSTEM`. A type is an open name (RFC 6.2): a channel for a platform the list does not hold names its own, `ChannelType("slack")` (lowercase letters, digits, `_`, `-`), and declares its addressing (`TransportChannel(..., addressing=ChannelAddressing(Addressing.CHAT, recipient_key="slack_channel_id", chat_key="channel_id"))`); an unknown name's addresses are otherwise read as written. RoomKit ships with these factories and channel classes:
 
 | Channel | Factory / Class | Category | Use Case |
 |---------|----------------|----------|----------|
@@ -64,6 +64,7 @@ The `ChannelType` enum names 24 well-known types: `SMS`, `MMS`, `RCS`, `EMAIL`, 
 | Email | `EmailChannel(id, provider=...)` | TRANSPORT | Email via ElasticEmail, SendGrid |
 | WhatsApp | `WhatsAppChannel(id, provider=...)` | TRANSPORT | WhatsApp Business API |
 | WhatsApp Personal | `WhatsAppPersonalChannel(id, provider=...)` | TRANSPORT | WhatsApp via neonize |
+| iMessage | `IMessageChannel(id, provider=...)` | TRANSPORT | iMessage through a service of your choice (implement `IMessageProvider`) |
 | Messenger | `MessengerChannel(id, provider=...)` | TRANSPORT | Facebook Messenger |
 | Telegram | `TelegramChannel(id, provider=...)` | TRANSPORT | Telegram Bot API |
 | Teams | `TeamsChannel(id, provider=...)` | TRANSPORT | Microsoft Teams Bot Framework |
@@ -368,8 +369,8 @@ recipient and its chat are (RFC §5.7, Appendix A).
 | TEAMS | its chat | `teams_conversation_id` | `conversation_id` |
 | any other | as written | — | — |
 
-Discord (`discord_channel_id` / `channel_id`) and Buzz (`buzz_channel_id`)
-declare chat keys of their own; a webhook forwards a binding's `recipient_id`
+Discord (`discord_channel_id` / `channel_id`), iMessage (`imessage_chat_id` /
+`chat_id`) and Buzz (`buzz_channel_id`) declare chat keys of their own; a webhook forwards a binding's `recipient_id`
 to its provider, which names no one. A recipient, and a chat, is a string
 that is not blank or an integer (a chat id). A binding with the key absent,
 null or a blank string holds no recipient: routing reads no correspondent in

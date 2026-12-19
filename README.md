@@ -323,6 +323,7 @@ Hooks support filtering by channel type, channel ID, and direction.
 | WhatsApp | text, media, location, templates | Cloud API, Neonize (Personal) |
 | Messenger | text, rich, templates | Facebook Messenger |
 | Teams | text, rich | Bot Framework |
+| iMessage | text | your own service (`IMessageProvider`) |
 | Telegram | text, rich, media | Telegram Bot API |
 | Discord | text, rich, media | Discord Bot API |
 | Buzz | text | Nostr relays (buzzkit) |

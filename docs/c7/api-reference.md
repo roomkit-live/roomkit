@@ -33,6 +33,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 | `FrameworkAwareChannel` | Channel base handed the framework it is registered with |
 | `HostChannel` | The host application's own voice in a room: a `HOST` transport, never delivered to, that `kit.post()` speaks from (RFC §10.5) |
 | `HTTPChannel` | HTTP webhook transport channel factory |
+| `IMessageChannel` | iMessage transport channel factory: replies go to the chat, the author stays the sender |
 | `MessengerChannel` | Facebook Messenger transport channel factory |
 | `RCSChannel` | RCS transport channel factory |
 | `RealtimeAudioVideoChannel` | Realtime speech-to-speech with video |
@@ -99,7 +100,7 @@ RoomKit exports **348 symbols** from `roomkit`. Providers and voice types import
 |--------|-------------|
 | `Access` | Channel access levels: READ_WRITE, READ_ONLY, WRITE_ONLY, NONE |
 | `ChannelCategory` | TRANSPORT or INTELLIGENCE |
-| `ChannelType` | An open name (RFC 6.2); the well-known ones are members: SMS, MMS, RCS, EMAIL, WHATSAPP, WHATSAPP_PERSONAL, WEBSOCKET, AI, VOICE, REALTIME_VOICE, REALTIME_AUDIO_VIDEO, PUSH, MESSENGER, TELEGRAM, TEAMS, DISCORD, BUZZ, WEBHOOK, VIDEO, AUDIO_VIDEO, CONFERENCE, CLI, HOST, SYSTEM; `ChannelType("slack")` names another |
+| `ChannelType` | An open name (RFC 6.2); the well-known ones are members: SMS, MMS, RCS, EMAIL, WHATSAPP, WHATSAPP_PERSONAL, WEBSOCKET, AI, VOICE, REALTIME_VOICE, REALTIME_AUDIO_VIDEO, PUSH, IMESSAGE, MESSENGER, TELEGRAM, TEAMS, DISCORD, BUZZ, WEBHOOK, VIDEO, AUDIO_VIDEO, CONFERENCE, CLI, HOST, SYSTEM; `ChannelType("slack")` names another |
 | `EventStatus` | PENDING, DELIVERED, READ, FAILED, BLOCKED |
 | `EventType` | 28 values (MESSAGE, SYSTEM, EDIT, DELETE, TOOL_CALL_START, DTMF, etc.) |
 | `HookExecution` | SYNC or ASYNC |
