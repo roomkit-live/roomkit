@@ -497,6 +497,9 @@ class MockConferenceBackend(ConferenceBackend):
             return None
         self.subscriptions.discard(track_id)
         self.track_formats.pop(track_id, None)
+        owner = self.participants.get(track.room_id, {}).get(track.participant_id)
+        if owner is not None:
+            owner.tracks[:] = [t for t in owner.tracks if t.id != track_id]
         await self._emit_track_unpublished(track.room_id, track)
         return track
 

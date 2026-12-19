@@ -1193,6 +1193,10 @@ class ConferenceChannel(
             if not admitted:
                 return
             # Some services report departure without separate unpublish signals.
+            for snapshot in self._conference_vision.pending(room_id):
+                snapshot.departed.add(participant.participant_id)
+            retired = []
+            bot = room.bot
             for track in list(room.subscribed.values()):
                 if (
                     track.kind != TrackKind.AUDIO
@@ -1201,7 +1205,9 @@ class ConferenceChannel(
                     room.bump_track(track.id)
                     room.forget_subscription(track.id)
                     self._conference_vision.stop(track.id)
-                    await self._unsubscribe_quietly(room.bot, track.id)
+                    retired.append(track.id)
+            for track_id in retired:
+                await self._unsubscribe_quietly(bot, track_id)
             await self._record_departure(room_id, room, participant)
 
     async def _record_departure(

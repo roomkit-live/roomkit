@@ -140,11 +140,11 @@ class ConferenceAttachmentMixin:
         room.binding = binding
         if room.may_collect() == was_collecting:
             return
-        for track in room.subscribed.values():
-            if room.may_collect():
+        if room.may_collect():
+            for track in room.subscribed.values():
                 self._conference_vision.start(track)
-            else:
-                self._conference_vision.stop(track.id)
+        else:
+            self._conference_vision.stop_room(room_id)
         room.spawn(self._apply_collection_state(room_id))
 
     async def on_room_attached(self, room_id: str, binding: ChannelBinding) -> None:
@@ -299,8 +299,7 @@ class ConferenceAttachmentMixin:
         # a re-attach would otherwise finalize a recording the new attachment
         # has since opened under the same track id.
         track_ids = room.forget_subscriptions()
-        for track_id in track_ids:
-            self._conference_vision.stop(track_id)
+        self._conference_vision.stop_room(room_id)
         lanes = [lane for tid in track_ids if (lane := self._lanes.pop(tid, None)) is not None]
         recordings = self._recorder.detach_room(room_id) if self._recorder is not None else []
         if bot is not None:

@@ -28,7 +28,7 @@ from roomkit.models.enums import HookTrigger
 
 if TYPE_CHECKING:
     from roomkit.channels._conference_activity import RoomActivity
-    from roomkit.channels._conference_vision import ConferenceVision
+    from roomkit.channels._conference_vision import ConferenceVision, VideoSnapshot
     from roomkit.conference.base import ConferenceBackend
     from roomkit.conference.models import BotSession, ConferenceRecordingConfig
     from roomkit.voice.stt.base import STTProvider
@@ -91,6 +91,7 @@ class ConferenceSubscriptionMixin:
         # land, and a generation read afterwards would take that unpublish for
         # the starting state and subscribe to a track nobody is publishing.
         track_token = room.track_token(track.id)
+        snapshot = self._conference_vision.observe(room_id)
         async with self._activity.track(room_id):
             if not room.attached:
                 return
@@ -120,7 +121,7 @@ class ConferenceSubscriptionMixin:
             return
         generation = room.generation
         bot = await self._ensure_bot(room_id)
-        await self._subscribe_track(room_id, track, bot, generation, track_token)
+        await self._subscribe_track(room_id, track, bot, generation, snapshot, track_token)
 
     async def _on_track_unpublished(self, room_id: str, track: ConferenceTrack) -> None:
         room = self._attached_room(room_id)
@@ -132,6 +133,8 @@ class ConferenceSubscriptionMixin:
         # flight for this track sees the unpublish when it re-reads the token.
         # Closing the lane only reaches a track that already has one.
         room.bump_track(track.id)
+        for snapshot in self._conference_vision.pending(room_id):
+            snapshot.removed.add(track.id)
         async with self._activity.track(room_id):
             if not room.attached:
                 return
@@ -187,6 +190,9 @@ class ConferenceSubscriptionMixin:
         async with self._activity.track(room_id):
             if not room.attached:
                 return
+            muted = trigger == HookTrigger.ON_CONFERENCE_TRACK_MUTED
+            for snapshot in self._conference_vision.pending(room_id):
+                snapshot.muted[track.id, track.participant_id, track.kind] = muted
             source = room.subscribed.get(track.id)
             if (
                 source is not None
@@ -194,7 +200,7 @@ class ConferenceSubscriptionMixin:
                 and source.participant_id == track.participant_id
                 and source.kind == track.kind
             ):
-                source.muted = trigger == HookTrigger.ON_CONFERENCE_TRACK_MUTED
+                source.muted = muted
                 if source.muted:
                     self._conference_vision.stop(track.id)
                 elif room.may_collect():
@@ -289,10 +295,18 @@ class ConferenceSubscriptionMixin:
 
     async def _apply_collection_state(self, room_id: str) -> None:
         """Bring subscriptions in line with what the binding now allows."""
+        async with self._room(room_id).reconcile:
+            retired = await self._reconcile_subscriptions(room_id)
+        # Closing an audio lane can wait on hooks. The transport is already
+        # reconciled, so let a newer binding take effect while it drains.
+        for track_id in retired:
+            await self._stop_consuming(track_id)
+
+    async def _reconcile_subscriptions(self, room_id: str) -> list[str]:
         room = self._room(room_id)
         bot = room.bot
         if bot is None:
-            return
+            return []
         if not room.may_collect():
             # Forget, then unsubscribe, then tear down. Forgetting the
             # subscription is what stops frames being routed and unsubscribing
@@ -301,24 +315,24 @@ class ConferenceSubscriptionMixin:
             track_ids = room.forget_subscriptions()
             for track_id in track_ids:
                 await self._unsubscribe_quietly(bot, track_id)
-            for track_id in track_ids:
-                await self._stop_consuming(track_id)
-            return
+            return track_ids
         generation = room.generation
+        snapshot = self._conference_vision.observe(room_id)
         with self._operations.use(
             ConferenceResource.BACKEND, what=f"listing participants of room {room_id}"
         ):
             participants = await self._backend.list_participants(room_id)
         if not room.is_current(generation, bot):
-            return
+            return []
         for participant in participants:
             for track in participant.tracks:
                 if self._is_own_bot(room_id, track.participant_id):
                     continue
                 if not self._consumes(track.kind) or room.is_subscribed(track.id):
                     continue
-                if not await self._subscribe_track(room_id, track, bot, generation):
-                    return
+                if not await self._subscribe_track(room_id, track, bot, generation, snapshot):
+                    return []
+        return []
 
     async def _subscribe_track(
         self,
@@ -326,6 +340,7 @@ class ConferenceSubscriptionMixin:
         track: ConferenceTrack,
         bot: BotSession,
         generation: int,
+        snapshot: VideoSnapshot,
         track_token: int | None = None,
     ) -> bool:
         """Subscribe to a track and start consuming it, or undo the subscription.
@@ -356,6 +371,10 @@ class ConferenceSubscriptionMixin:
         await ahead of this one may leave it out.
         """
         room = self._room(room_id)
+        if not room.is_current(generation, bot) or not room.may_collect():
+            return False
+        if not snapshot.current(track):
+            return True
         if track_token is None:
             track_token = room.track_token(track.id)
         with self._operations.use(
@@ -365,6 +384,7 @@ class ConferenceSubscriptionMixin:
             room_current = room.is_current(generation, bot) and room.may_collect()
             if (
                 room_current
+                and snapshot.current(track)
                 and room.track_token(track.id) == track_token
                 and self._consumes(track.kind)
             ):

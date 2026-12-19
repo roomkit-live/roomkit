@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import suppress
+from copy import deepcopy
 from dataclasses import replace
 
 import pytest
 
 from roomkit import ConferenceChannel, MockConferenceBackend, RoomKit
 from roomkit.channels.ai import AIChannel
-from roomkit.conference.models import TrackKind
+from roomkit.conference.models import BotSession, ConferenceParticipant, TrackKind
 from roomkit.models.enums import Access, ChannelCategory, HookExecution, HookTrigger
 from roomkit.models.hook import HookResult
 from roomkit.models.vision_event import VisionEvent
@@ -164,16 +165,16 @@ async def test_decode_precedes_per_track_sampling() -> None:
         a = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
         b = await backend.simulate_track_published("r1", "alice", TrackKind.SCREEN_SHARE)
         done = _analysed(kit)
-        for track, ts in ((a, 0), (a, 1999), (b, 1999), (a, 2000)):
+        for track, ts in ((a, 0), (a, 1999), (b, 1999), (b, 1), (a, 2000)):
             done.clear()
             await backend.simulate_video(
                 track, replace(_raw_frame(ts), codec="h264", timestamp_ms=float(ts))
             )
-            if track is b or ts != 1999:
+            if (track is b and ts == 1999) or ts in (0, 2000):
                 await asyncio.wait_for(done.wait(), 2)
             else:
                 await asyncio.sleep(0)
-        assert decoder.call_count == 4
+        assert decoder.call_count == 5
         assert all(f.is_raw for f in vision.calls)
         assert [f.sequence for f in vision.calls] == [0, 1999, 2000]
 
@@ -186,3 +187,178 @@ def test_encrypted_video_and_invalid_options_are_rejected() -> None:
         ConferenceChannel("conf", backend=backend, vision_kinds=[TrackKind.AUDIO])
     with pytest.raises(ValueError, match="max_concurrent"):
         ConferenceChannel("conf", backend=backend, max_concurrent_analyses=0)
+
+
+async def test_departure_during_video_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    entered = asyncio.Event()
+    release = asyncio.Event()
+    subscribe = backend.subscribe_track
+
+    async def delayed(bot: BotSession, track_id: str) -> None:
+        entered.set()
+        await release.wait()
+        await subscribe(bot, track_id)
+
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        monkeypatch.setattr(backend, "subscribe_track", delayed)
+        task = asyncio.create_task(
+            backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        )
+        await asyncio.wait_for(entered.wait(), 2)
+        await backend.simulate_participant_left("r1", "alice")
+        release.set()
+        track = await task
+        assert track.id not in backend.subscriptions
+        assert not channel.info["rooms"]["r1"]["vision_active"]
+
+
+async def test_unplug_after_bot_loss_cancels_rejoin(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("roomkit.channels._conference_session.REJOIN_DELAYS_S", (0,))
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        await backend.simulate_bot_disconnected(backend.bots[0])
+        await channel.unplug_vision()
+        await asyncio.gather(*channel._room("r1").tasks)
+        assert backend.bots == []
+
+
+@pytest.mark.parametrize("during_listing", [False, True])
+async def test_unpublished_screen_is_not_recovered_by_hotplug(
+    monkeypatch: pytest.MonkeyPatch, during_listing: bool
+) -> None:
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, stt=MockSTTProvider())
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        screen = await backend.simulate_track_published("r1", "alice", TrackKind.SCREEN_SHARE)
+        listing = backend.list_participants
+
+        async def stale(room_id: str) -> list[ConferenceParticipant]:
+            people = deepcopy(await listing(room_id))
+            await backend.simulate_track_unpublished(screen.id)
+            return people
+
+        if during_listing:
+            monkeypatch.setattr(backend, "list_participants", stale)
+        else:
+            await backend.simulate_track_unpublished(screen.id)
+        await channel.plug_vision(MockVisionProvider())
+        assert screen.id not in backend.subscriptions
+
+
+async def test_reset_failure_cannot_keep_a_revoked_screen_in_the_next_turn() -> None:
+    class Faulty(_Decode):
+        def reset_session(self, session_id: str) -> None:
+            raise RuntimeError("test reset failure")
+
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel(
+        "conf",
+        backend=backend,
+        vision=MockVisionProvider(),
+        video_pipeline=VideoPipelineConfig(decoder=Faulty()),
+    )
+    model = MockAIProvider(responses=["No view."])
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        kit.register_channel(AIChannel("ai", provider=model))
+        kit.register_channel(SimpleChannel("sms"))
+        await kit.attach_channel("r1", "ai", category=ChannelCategory.INTELLIGENCE)
+        await kit.attach_channel("r1", "sms")
+        await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        screen = await backend.simulate_track_published("r1", "alice", TrackKind.SCREEN_SHARE)
+        done = _analysed(kit)
+        await backend.simulate_video(screen, _raw_frame(1))
+        await asyncio.wait_for(done.wait(), 2)
+        await kit.set_access("r1", "conf", Access.NONE)
+        await _ask(kit)
+        assert "<vision>" not in str(model.calls[-1].messages[-1].content)
+
+
+async def test_muting_the_last_track_keeps_the_room_quota() -> None:
+    class SlowCancel(_Delayed):
+        async def analyze_frame(self, frame: VideoFrame, **kwargs: object) -> VisionResult:  # type: ignore[override]
+            with suppress(asyncio.CancelledError):
+                return await super().analyze_frame(frame)
+            await self.release.wait()
+            return VisionResult(description="late")
+
+    backend = MockConferenceBackend()
+    vision = SlowCancel()
+    channel = ConferenceChannel("conf", backend=backend, vision=vision, max_concurrent_analyses=1)
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        await backend.simulate_video(track, _raw_frame(1))
+        assert await vision.next() == 1
+        await backend.simulate_track_muted(track.id)
+        await backend.simulate_track_unmuted(track.id)
+        await backend.simulate_video(track, _raw_frame(2))
+        await asyncio.sleep(0)
+        vision.release.set()
+        assert vision.started.empty()
+        assert await vision.next() == 2
+
+
+async def test_hook_can_unplug_the_current_provider() -> None:
+    closed = asyncio.Event()
+
+    class Provider(MockVisionProvider):
+        async def close(self) -> None:
+            closed.set()
+
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=Provider())
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+
+        @kit.hook(HookTrigger.ON_VISION_RESULT, execution=HookExecution.SYNC, timeout=0.5)
+        async def unplug(event: VisionEvent, context: object) -> HookResult:
+            await channel.unplug_vision()
+            return HookResult.allow()
+
+        track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        await backend.simulate_video(track, _raw_frame(0))
+        await asyncio.wait_for(closed.wait(), 2)
+        assert not channel.info["vision_configured"]
+
+
+async def test_reopening_access_during_unsubscribe_preserves_the_new_session(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    entered = asyncio.Event()
+    resume = asyncio.Event()
+    unsubscribe = backend.unsubscribe_track
+
+    async def delayed(bot: BotSession, track_id: str) -> None:
+        await unsubscribe(bot, track_id)
+        entered.set()
+        await resume.wait()
+
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        cam = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        monkeypatch.setattr(backend, "unsubscribe_track", delayed)
+        await kit.set_access("r1", "conf", Access.NONE)
+        await asyncio.wait_for(entered.wait(), 2)
+        await kit.set_access("r1", "conf", Access.READ_WRITE)
+        await asyncio.sleep(0)
+        resume.set()
+        await asyncio.gather(*channel._room("r1").tasks)
+        done = _analysed(kit)
+        assert await backend.simulate_video(cam, _raw_frame(0))
+        await asyncio.wait_for(done.wait(), 2)

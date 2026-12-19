@@ -174,13 +174,23 @@ class ConferencePlugMixin:
             provider = self._conference_vision.unplug()
             if provider is None:
                 return
-            await self._settle_rooms()
-            if self._close_providers:
-                await self._close_retired(
-                    resources=(ConferenceResource.VISION,),
-                    closer=provider.close,
-                    what="vision provider",
-                )
+            try:
+                await self._settle_rooms()
+            finally:
+                if self._close_providers:
+                    # A hook can unplug its own source. Keep retirement alive
+                    # if that hook times out or its worker is cancelled.
+                    task = asyncio.create_task(
+                        self._close_retired(
+                            resources=(ConferenceResource.VISION,),
+                            closer=provider.close,
+                            what="vision provider",
+                        )
+                    )
+                    self._deferred_closes.add(task)
+                    task.add_done_callback(self._deferred_closes.discard)
+                    task.add_done_callback(log_task_exception)
+                    await asyncio.shield(task)
 
     async def plug_stt(
         self, stt: STTProvider, *, pipeline: AudioPipelineConfig | None = None
@@ -657,6 +667,7 @@ class ConferencePlugMixin:
         ]
         for track_id in dropped:
             room.forget_subscription(track_id)
+            self._conference_vision.stop(track_id)
         for track_id in dropped:
             await self._unsubscribe_quietly(bot, track_id)
         for track_id in dropped:
@@ -676,6 +687,7 @@ class ConferencePlugMixin:
         if room.bot is None and not room.joining:
             return
         room.bump()
+        self._conference_vision.stop_room(room_id)
         bot = room.bot
         room.bot = None
         if bot is None:

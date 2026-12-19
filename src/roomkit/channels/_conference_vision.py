@@ -5,9 +5,10 @@ from __future__ import annotations
 import asyncio
 import logging
 import math
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import TYPE_CHECKING
 from uuid import uuid4
+from weakref import WeakSet, WeakValueDictionary
 
 from roomkit import _clock
 from roomkit.channels._conference_operations import ConferenceResource
@@ -36,6 +37,27 @@ class _Lane:
     slots: asyncio.Semaphore
     pending: VideoFrame | None = None
     worker: asyncio.Task[None] | None = None
+
+
+@dataclass(eq=False)
+class VideoSnapshot:
+    """Changes since a publication or roster lookup started, kept only while it awaits."""
+
+    room_id: str
+    departed: set[str] = field(default_factory=set)
+    removed: set[str] = field(default_factory=set)
+    muted: dict[tuple[str, str, TrackKind], bool] = field(default_factory=dict)
+    revoked: bool = False
+
+    def current(self, track: ConferenceTrack) -> bool:
+        if track.kind == TrackKind.AUDIO:
+            return True
+        if self.revoked or track.id in self.removed or track.participant_id in self.departed:
+            return False
+        key = (track.id, track.participant_id, track.kind)
+        if key in self.muted:
+            track.muted = self.muted[key]
+        return True
 
 
 class ConferenceVision(VideoHooksMixin):
@@ -70,10 +92,27 @@ class ConferenceVision(VideoHooksMixin):
         self._video_pipeline = VideoPipeline(replace(config, vision=None)) if config else None
         self._session_bindings: dict[str, _Lane] = {}
         self._lanes: dict[str, _Lane] = {}
+        self._snapshots: WeakSet[VideoSnapshot] = WeakSet()
+        self._quotas: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
         self._last_vision_ts = {}
         self._last_vision_results = {}
         self._room_vision = {}
         self._vision_epochs = {}
+
+    def observe(self, room_id: str) -> VideoSnapshot:
+        snapshot = VideoSnapshot(room_id)
+        self._snapshots.add(snapshot)
+        return snapshot
+
+    def pending(self, room_id: str) -> list[VideoSnapshot]:
+        return [s for s in self._snapshots if s.room_id == room_id]
+
+    def stop_room(self, room_id: str) -> None:
+        for snapshot in self.pending(room_id):
+            snapshot.revoked = True
+        for lane in list(self._lanes.values()):
+            if lane.track.room_id == room_id:
+                self.stop(lane.track.id)
 
     def consumes(self, kind: TrackKind) -> bool:
         return self._vision is not None and kind in self._kinds
@@ -81,10 +120,8 @@ class ConferenceVision(VideoHooksMixin):
     def start(self, track: ConferenceTrack) -> None:
         if track.muted or not self.consumes(track.kind) or track.id in self._lanes:
             return
-        shared = next(
-            (lane.slots for lane in self._lanes.values() if lane.track.room_id == track.room_id),
-            None,
-        )
+        # A cancelled analysis may still hold a permit after the last track leaves.
+        shared = self._quotas.setdefault(track.room_id, asyncio.Semaphore(self._limit))
         session = VideoSession(
             id=uuid4().hex,
             room_id=track.room_id,
@@ -93,13 +130,15 @@ class ConferenceVision(VideoHooksMixin):
             state=VideoSessionState.ACTIVE,
             provider_session_id=track.id,
         )
-        lane = _Lane(track, session, shared or asyncio.Semaphore(self._limit))
+        lane = _Lane(track, session, shared)
         self._lanes[track.id] = self._session_bindings[session.id] = lane
 
     def active(self, room_id: str) -> bool:
         return any(lane.track.room_id == room_id for lane in self._lanes.values())
 
     def stop_all(self) -> None:
+        for snapshot in self._snapshots:
+            snapshot.revoked = True
         for track_id in list(self._lanes):
             self.stop(track_id)
 
@@ -116,7 +155,10 @@ class ConferenceVision(VideoHooksMixin):
         if lane.worker and lane.worker is not asyncio.current_task():
             lane.worker.cancel()
         if self._video_pipeline:
-            self._video_pipeline.reset(session_id)
+            try:
+                self._video_pipeline.reset(session_id)
+            except Exception:
+                logger.exception("Could not reset a retired conference video session")
 
     def _vision_source(self, session: VideoSession) -> dict[str, str]:
         track = self._session_bindings[session.id].track
@@ -160,23 +202,25 @@ class ConferenceVision(VideoHooksMixin):
     async def _run(self, lane: _Lane) -> None:
         session = lane.session
         try:
-            with self._operations.use(
-                ConferenceResource.VISION, what="analyzing conference video"
-            ):
-                while lane.pending is not None:
-                    async with lane.slots:
-                        if self._session_bindings.get(session.id) is not lane:
-                            return
-                        frame, lane.pending = lane.pending, None
-                        now = frame.timestamp_ms
-                        if now is None:
-                            now = _clock.monotonic() * 1000.0
-                        last = self._last_vision_ts.get(session.id)
-                        if last is not None and 0 <= now - last < self._interval:
-                            continue
-                        await self._analyze_frame(session, frame, session.room_id)
+            while lane.pending is not None:
+                async with lane.slots:
+                    if self._session_bindings.get(session.id) is not lane:
+                        return
+                    frame, lane.pending = lane.pending, None
+                    now = frame.timestamp_ms
+                    if now is None:
+                        now = _clock.monotonic() * 1000.0
+                    last = self._last_vision_ts.get(session.id)
+                    if self._interval and last is not None and now - last < self._interval:
+                        continue
+                    await self._analyze_frame(session, frame, session.room_id)
         except Exception:
             logger.exception("Conference frame analysis failed")
+
+    async def _request_vision(self, vision: VisionProvider, frame: VideoFrame) -> VisionResult:
+        # The result hook may unplug vision. Only the provider call owns a lease.
+        with self._operations.use(ConferenceResource.VISION, what="analyzing conference video"):
+            return await vision.analyze_frame(frame)
 
     def unplug(self) -> VisionProvider | None:
         provider, self._vision = self._vision, None

@@ -194,6 +194,9 @@ class VideoHooksMixin:
                 return vision
         return self._vision
 
+    async def _request_vision(self, vision: VisionProvider, frame: VideoFrame) -> VisionResult:
+        return await vision.analyze_frame(frame)
+
     async def _analyze_frame(self, session: VideoSession, frame: VideoFrame, room_id: str) -> None:
         """Run vision analysis on a frame. Interval check done in caller."""
         vision = self._vision_provider
@@ -203,7 +206,7 @@ class VideoHooksMixin:
         binding = bindings.get(session.id)
         t0 = time.perf_counter()
         try:
-            result = await vision.analyze_frame(frame)
+            result = await self._request_vision(vision, frame)
         except Exception:
             logger.exception("Vision analysis failed for session %s", session.id)
             return

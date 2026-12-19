@@ -126,6 +126,7 @@ class ConferenceRoomState:
         # still in flight discover that its track is gone. The room generation
         # cannot answer that: the room is current, the track stopped existing.
         self.track_epochs: dict[str, int] = {}
+        self.reconcile = asyncio.Lock()
         # What the bot is subscribed to. The lanes cannot stand in for it: a
         # channel that records without transcribing has no lanes, and the
         # subscriptions would be left behind by every path reading the lanes to

@@ -61,6 +61,7 @@ from roomkit.models.session_event import SessionStartedEvent
 if TYPE_CHECKING:
     from roomkit.channels._conference_activity import RoomActivity
     from roomkit.channels._conference_operations import ConferenceOperations
+    from roomkit.channels._conference_vision import ConferenceVision
     from roomkit.conference.base import ConferenceBackend
     from roomkit.core.framework import RoomKit
 
@@ -138,6 +139,7 @@ class ConferenceSessionMixin:
     _room: Any
     _attached_room: Any
     _voice: Any
+    _conference_vision: ConferenceVision
     _realtime: Any
     _stop_consuming: Any
     _emit_framework_event: Any
@@ -694,6 +696,7 @@ class ConferenceSessionMixin:
         realtime_session = self._realtime.detach_room(bot.room_id)
         if realtime_session is not None:
             room.spawn(self._realtime.disconnect_detached(realtime_session))
+        self._conference_vision.stop_room(bot.room_id)
         for track_id in room.forget_subscriptions():
             await self._stop_consuming(track_id)
         await self._announce_end(bot.room_id, bot)
@@ -719,7 +722,12 @@ class ConferenceSessionMixin:
         room = self._room(room_id)
         for delay in REJOIN_DELAYS_S:
             await asyncio.sleep(delay)
-            if room.generation != generation or room.bot is not None or not room.may_collect():
+            if (
+                self._transport_only
+                or room.generation != generation
+                or room.bot is not None
+                or not room.may_collect()
+            ):
                 return
             try:
                 await self._ensure_bot(room_id)

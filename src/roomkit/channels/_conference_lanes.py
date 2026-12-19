@@ -158,7 +158,6 @@ class ConferenceLanesMixin:
         the recording opens on the first one, so a participant who stayed
         silent leaves no file to report.
         """
-        self._conference_vision.stop(track_id)
         lane = self._lanes.get(track_id)
         if lane is not None:
             self._realtime.mixer.drop_track(lane.room_id, track_id)
