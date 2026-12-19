@@ -323,44 +323,61 @@ class ConferenceSubscriptionMixin:
 
     async def _apply_collection_state(self, room_id: str) -> None:
         """Bring subscriptions in line with what the binding now allows."""
-        async with self._room(room_id).reconcile:
-            retired = await self._reconcile_subscriptions(room_id)
+        if self._room(room_id).may_collect():
+            await self._open_collection(room_id)
+            return
         # Closing an audio lane can wait on hooks. The transport is already
         # reconciled, so let a newer binding take effect while it drains.
-        for track_id in retired:
+        for track_id in await self._close_collection(room_id):
             await self._stop_consuming(track_id)
 
-    async def _reconcile_subscriptions(self, room_id: str) -> list[str]:
+    async def _close_collection(self, room_id: str) -> list[str]:
+        """Drop every subscription. Returns the tracks whose lane and recording
+        are left to close."""
         room = self._room(room_id)
-        bot = room.bot
-        if bot is None:
-            return []
-        if not room.may_collect():
+        async with room.reconcile:
+            # Reopened while this waited: the opening does what there is to do.
+            if room.bot is None or room.may_collect():
+                return []
             # Forget, then unsubscribe, then tear down. Forgetting the
             # subscription is what stops frames being routed and unsubscribing
             # is what stops them arriving; neither should queue behind a task
             # cancellation, which is only cleanup.
+            bot = room.bot
             track_ids = room.forget_subscriptions()
             for track_id in track_ids:
                 await self._unsubscribe_quietly(bot, track_id)
             return track_ids
-        generation = room.generation
-        snapshot = self._conference_vision.observe(room_id)
+
+    async def _open_collection(self, room_id: str) -> None:
+        """Subscribe to the tracks the service lists and the channel consumes.
+
+        The listing runs outside the lock: it takes as long as the service
+        does, and closing the binding meanwhile must not wait for it.
+        """
+        room = self._room(room_id)
+        # Behind a closing still unsubscribing, whose tracks this takes back.
+        async with room.reconcile:
+            bot, generation = room.bot, room.generation
+            snapshot = self._conference_vision.observe(room_id)
+            epochs = dict(room.track_epochs)
+        if bot is None:
+            return
         with self._operations.use(
             ConferenceResource.BACKEND, what=f"listing participants of room {room_id}"
         ):
             participants = await self._backend.list_participants(room_id)
-        if not room.is_current(generation, bot):
-            return []
-        for participant in participants:
-            for track in participant.tracks:
+        async with room.reconcile:
+            for track in [t for p in participants for t in p.tracks]:
                 if self._is_own_bot(room_id, track.participant_id):
                     continue
                 if not self._consumes(track.kind) or room.is_subscribed(track.id):
                     continue
+                if room.track_token(track.id) != epochs.get(track.id, 0):
+                    # Unpublished since the service was asked.
+                    continue
                 if not await self._subscribe_track(room_id, track, bot, generation, snapshot):
-                    return []
-        return []
+                    return
 
     async def _subscribe_track(
         self,

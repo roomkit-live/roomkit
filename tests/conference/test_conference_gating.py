@@ -10,6 +10,7 @@ text needs redacting — getting their say first.
 from __future__ import annotations
 
 import asyncio
+from copy import deepcopy
 
 import pytest
 
@@ -20,6 +21,7 @@ from roomkit import (
     RoomKit,
 )
 from roomkit.channels.conference import ConferenceChannel
+from roomkit.conference.models import BotSession, ConferenceParticipant
 from roomkit.models.enums import Access, ChannelType, HookExecution, HookTrigger
 from roomkit.models.event import TextContent
 from roomkit.models.hook import HookResult
@@ -112,6 +114,69 @@ class TestCollectionGate:
         await asyncio.sleep(0)
 
         assert track.id in backend.subscriptions
+
+    async def test_closing_does_not_wait_for_the_reopening_to_list(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        """The listing takes as long as the service does, and the tracks of a
+        closed binding must not keep arriving meanwhile.
+        """
+        kit, _, backend = await _kit(stt=MockSTTProvider())
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        await backend.simulate_track_published(ROOM, "p-alice")
+        listing, answer, unsubscribed = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        list_participants, unsubscribe_track = backend.list_participants, backend.unsubscribe_track
+
+        async def slow(room_id: str) -> list[ConferenceParticipant]:
+            listing.set()
+            await answer.wait()
+            return await list_participants(room_id)
+
+        async def noted(bot: BotSession, track_id: str) -> None:
+            await unsubscribe_track(bot, track_id)
+            if track_id == bob.id:
+                unsubscribed.set()
+
+        monkeypatch.setattr(backend, "list_participants", slow)
+        monkeypatch.setattr(backend, "unsubscribe_track", noted)
+        await kit.mute(ROOM, "conf")
+        await kit.unmute(ROOM, "conf")
+        await asyncio.wait_for(listing.wait(), timeout=2.0)
+        bob = await backend.simulate_track_published(ROOM, "p-bob")
+        assert bob.id in backend.subscriptions
+
+        await kit.mute(ROOM, "conf")
+        await asyncio.wait_for(unsubscribed.wait(), timeout=2.0)
+
+        answer.set()
+        await kit.detach_channel(ROOM, "conf")
+        assert not backend.subscriptions
+
+    async def test_a_track_unpublished_while_the_reopening_lists_is_not_subscribed(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        kit, channel, backend = await _kit(stt=MockSTTProvider())
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        track = await backend.simulate_track_published(ROOM, "p-alice")
+        await kit.set_access(ROOM, "conf", Access.NONE)
+        await asyncio.sleep(0)
+        listed = asyncio.Event()
+        list_participants = backend.list_participants
+
+        async def stale(room_id: str) -> list[ConferenceParticipant]:
+            people = deepcopy(await list_participants(room_id))
+            await backend.simulate_track_unpublished(track.id)
+            listed.set()
+            return people
+
+        monkeypatch.setattr(backend, "list_participants", stale)
+        await kit.set_access(ROOM, "conf", Access.READ_WRITE)
+        await asyncio.wait_for(listed.wait(), timeout=2.0)
+        await asyncio.sleep(0)
+
+        # Once, at its publication.
+        assert [call.method for call in backend.calls].count("subscribe_track") == 1
+        assert not channel.active_lanes
 
     async def test_a_track_published_while_closed_is_not_subscribed(self) -> None:
         kit, _, backend = await _kit(stt=MockSTTProvider())
