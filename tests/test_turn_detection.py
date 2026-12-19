@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import dataclasses
 import math
 import threading
 
@@ -909,3 +910,22 @@ class TestACallThatChangesRoom:
                 await rooms.kit.join("meeting", "voice", session=rooms.call)
 
             assert await rooms.said() == {"lobby": ["in the lobby"], "meeting": []}
+
+    @pytest.mark.parametrize("same_call", [True, False], ids=["bound again", "next of its id"])
+    async def test_the_last_words_of_a_call_join_no_turn_of_the_next_bound(self, same_call):
+        rooms = _LobbyAndMeeting()
+        rooms.detector.release.set()
+        async with rooms.kit, asyncio.timeout(2):
+            await rooms.start()
+            await rooms.speak()
+            await rooms.stt.hearing.wait()
+            await rooms.backend.simulate_client_disconnected(rooms.call)
+            rooms.stt.release.set()
+            await rooms.waiting["lobby"].wait()
+
+            if not same_call:
+                rooms.call = dataclasses.replace(rooms.call)
+            await rooms.kit.join("meeting", "voice", session=rooms.call)
+            await rooms.speak()
+
+            assert (await rooms.said())["meeting"] == ["in the meeting"]

@@ -1501,16 +1501,18 @@ class VoiceChannel(
         """
         # A bridge with no room left refuses the session before anything binds
         # it: refused, it gets no binding, no pipeline and no speech (RFC §12.7.2).
-        moves = self._bound_elsewhere(session, room_id)
+        stays = self.resolve_trace_room(session.id) == room_id
         passage = self._passage_sessions.get(session.id)
         if passage is not None and passage.session is not session:
             raise ValueError("voice session id is already bound")
-        if self._segmented_diarization and self._stt and (passage is None or moves):
+        if self._segmented_diarization and self._stt and (passage is None or not stays):
             passage = PassageBinding(session, self._stt.open_diarization_session())
         bridge_backend = backend or self._added_backend_holding(session) or self._backend
         if self._bridge is not None and bridge_backend is not None:
             self._bridge.add_session(session, room_id, bridge_backend)
-        if moves:
+        if not stays:
+            # What it was saying to the room it left, or the last words of the
+            # call that had this id, transcribed once it was over.
             self._close_turn(session.id)
         if self._tts_context is not None:
             self._tts_context.open(session.id)
