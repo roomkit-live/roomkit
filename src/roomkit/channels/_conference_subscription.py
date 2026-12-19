@@ -45,8 +45,8 @@ class ConferenceSubscriptionMixin:
         _stt, _recording: what decides whether a kind of track is consumed.
         _room / _attached_room: the per-room record (ConferenceRoomState).
         _ensure_bot, _is_own_bot, _fire: reached on the way to a subscription.
-        _open_lane, _stop_consuming, _finish_track: what a subscription starts
-            and ends.
+        _open_lane, _stop_consuming, _finish_track, _close_former_publisher: what a
+            subscription starts and ends.
     """
 
     channel_id: str
@@ -67,6 +67,7 @@ class ConferenceSubscriptionMixin:
     _open_lane: Any
     _stop_consuming: Any
     _finish_track: Any
+    _close_former_publisher: Any
 
     def _consumes(self, kind: TrackKind) -> bool:
         """Whether anything configured on this channel consumes a track kind.
@@ -434,6 +435,7 @@ class ConferenceSubscriptionMixin:
                 return True
             if track_token is None:
                 track_token = room.track_token(track.id)
+            await self._close_former_publisher(track)
             with self._operations.use(
                 ConferenceResource.BACKEND, what=f"subscribing track {track.id}"
             ):

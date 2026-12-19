@@ -608,6 +608,19 @@ class TestADepartureWithoutUnpublishes:
         events = await kit.store.list_events(ROOM)
         assert [w for e in events for w in ("bye", "back") if _says(e, w)] == ["bye", "back"]
 
+    async def test_somebody_else_under_the_same_track_speaks_for_themselves(self) -> None:
+        stt = HeldSTT(["hello"])
+        kit, channel, backend, track = await self._leave_on_last_words(stt)
+
+        await backend.simulate_participant_joined(ROOM, "p-bob")
+        bobs = await backend.simulate_track_published(ROOM, "p-bob", track_id=track.id)
+        await say(backend, bobs)
+        stt.release.set()
+        await drain(channel, track.id)
+
+        events = await kit.store.list_events(ROOM)
+        assert [e.source.participant_id for e in events if _says(e, "hello")] == ["p-bob"]
+
     async def test_a_detach_does_not_leave_the_lane_behind(self) -> None:
         kit, channel, _, _ = await self._leave_on_last_words(HeldSTT(["bye"]))
 

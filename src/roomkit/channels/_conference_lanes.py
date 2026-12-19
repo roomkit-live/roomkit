@@ -159,15 +159,34 @@ class ConferenceLanesMixin:
         the recording opens on the first one, so a participant who stayed
         silent leaves no file to report.
         """
+        recorder = self._recorder
+        # Read before the lane's close is awaited: the id may be published
+        # again meanwhile, and its new recording is not this one to close.
+        recording = recorder.recording_of(track_id) if recorder is not None else None
         lane = self._lanes.get(track_id)
         if lane is not None:
             self._realtime.mixer.drop_track(lane.room_id, track_id)
         await self._close_lane(track_id)
-        if self._recorder is None:
+        if recorder is None or recording is None:
             return
-        finished = await self._recorder.close_track(track_id)
+        finished = await recorder.close_track(recording)
         if finished is not None:
             await self._recording_events.stopped(finished)
+
+    async def _close_former_publisher(self, track: ConferenceTrack) -> None:
+        """Close what a track's id still feeds for another participant.
+
+        A lane and a recording carry the words of one speaker. A departed
+        speaker's may still be finishing when somebody else publishes under the
+        same id, and would take the newcomer's words for theirs.
+        """
+        lane = self._lanes.get(track.id)
+        recording = self._recorder.recording_of(track.id) if self._recorder is not None else None
+        owners = {lane.participant_id} if lane is not None else set()
+        if recording is not None:
+            owners.add(recording.track.participant_id)
+        if owners - {track.participant_id}:
+            await self._stop_consuming(track.id)
 
     async def _finish_track(self, room_id: str, track_id: str) -> None:
         """Close what a departed speaker's track was feeding, once its lane has
@@ -184,8 +203,9 @@ class ConferenceLanesMixin:
         closing.add_done_callback(log_task_exception)
 
     async def _close_unless_back(self, room_id: str, track_id: str) -> None:
-        """Close a departed speaker's track, unless it is published again: its
-        lane and its recording then go on."""
+        """Close a departed speaker's track, unless they are back under the same
+        id: its lane and its recording then go on. Somebody else publishing
+        under it has closed them already."""
         if not self._room(room_id).is_subscribed(track_id):
             await self._stop_consuming(track_id)
 

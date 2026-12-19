@@ -397,18 +397,23 @@ class ConferenceRecording:
         finished = await asyncio.gather(*(self._finish_one(recording) for recording in recordings))
         return [one for one in finished if one is not None]
 
-    async def close_track(self, track_id: str) -> FinishedRecording | None:
-        """Finalize one track's recording, if it ever had one.
+    def recording_of(self, track_id: str) -> TrackRecording | None:
+        """The recording open on a track, if a frame has opened one."""
+        return self._open.get(track_id)
 
-        Returns ``None`` for a track that was subscribed but never carried a
-        frame, which is not an error: the recording is opened by the first
-        frame, so a participant who stayed silent leaves nothing to close. A
-        recording the recorder could not close returns ``None`` too — for the
+    async def close_track(self, recording: TrackRecording) -> FinishedRecording | None:
+        """Finalize one track's recording, unless somebody already did.
+
+        Named by the recording rather than by the track: the id may have been
+        published again since the caller looked, and the recording open on it
+        is then another one.
+
+        A recording the recorder could not close returns ``None`` too — for the
         caller they are the same, since neither leaves anything to announce.
         """
-        recording = self._open.pop(track_id, None)
-        if recording is None:
+        if self._open.get(recording.track.id) is not recording:
             return None
+        del self._open[recording.track.id]
         return await self._finish_one(recording)
 
     async def _finish_one(self, recording: TrackRecording) -> FinishedRecording | None:

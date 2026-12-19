@@ -32,7 +32,7 @@ from roomkit.channels import _conference_activity as activity_module
 from roomkit.channels.conference import ConferenceChannel
 from roomkit.conference.models import ConferenceTrack
 from roomkit.models.enums import Access, ChannelType, HookExecution, HookTrigger
-from roomkit.models.event import TextContent
+from roomkit.models.event import AudioContent, TextContent
 from roomkit.recorder.base import (
     MediaRecordingConfig,
     MediaRecordingHandle,
@@ -40,6 +40,7 @@ from roomkit.recorder.base import (
 )
 from roomkit.recorder.mock import MockMediaRecorder
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.base import AudioChunk, TranscriptionResult
 from roomkit.voice.pipeline.recorder.base import RecordingEncryption
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.mock import MockTTSProvider
@@ -786,6 +787,70 @@ class TestADepartureEndsTheRecording:
         await channel.unplug_stt()
 
         assert await asyncio.wait_for(stopped.get(), timeout=5.0) == alice.id
+
+
+class _SlowToStopSTT(HeldSTT):
+    """Takes its time to give up once cancelled, as a network client does."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.cancelled = asyncio.Event()
+        self.give_up = asyncio.Event()
+
+    async def transcribe(
+        self,
+        audio: AudioContent | AudioChunk | AudioFrame,
+        *,
+        language: str | None = None,
+    ) -> TranscriptionResult:
+        try:
+            return await super().transcribe(audio, language=language)
+        except asyncio.CancelledError:
+            self.cancelled.set()
+            await self.give_up.wait()
+            raise
+
+
+class TestATrackIdUsedAgain:
+    """A recording carries one participant: whoever publishes under an id that
+    somebody else has just given up gets a recording of their own.
+    """
+
+    async def test_after_a_departure_whose_last_words_are_not_done(self) -> None:
+        stt = HeldSTT()
+        _, channel, backend, recorder = await _recording_conference(stt=stt)
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        alice = await backend.simulate_track_published(ROOM, "p-alice")
+        await say(backend, alice)
+        await asyncio.wait_for(stt.entered.wait(), timeout=5.0)
+        await backend.simulate_participant_left(ROOM, "p-alice")
+        await asyncio.sleep(0)
+
+        bob = await backend.simulate_track_published(ROOM, "p-bob", track_id=alice.id)
+        await backend.simulate_audio(bob, speech_frame())
+        await drain_recordings(channel)
+
+        assert _tracks_of(recorder, "p-bob") == [alice.id]
+        assert _tracks_of(recorder, "p-alice") == []
+
+    async def test_while_the_unpublished_lane_is_still_closing(self) -> None:
+        stt = _SlowToStopSTT()
+        _, channel, backend, recorder = await _recording_conference(stt=stt)
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        alice = await backend.simulate_track_published(ROOM, "p-alice")
+        await say(backend, alice)
+        await asyncio.wait_for(stt.entered.wait(), timeout=5.0)
+        unpublishing = asyncio.create_task(backend.simulate_track_unpublished(alice.id))
+        await asyncio.wait_for(stt.cancelled.wait(), timeout=5.0)
+
+        bob = await backend.simulate_track_published(ROOM, "p-bob", track_id=alice.id)
+        await backend.simulate_audio(bob, speech_frame())
+        stt.give_up.set()
+        await unpublishing
+        await drain_recordings(channel)
+
+        assert _tracks_of(recorder, "p-bob") == [alice.id]
+        assert _tracks_of(recorder, "p-alice") == []
 
 
 class TestRecordingResultReported:
