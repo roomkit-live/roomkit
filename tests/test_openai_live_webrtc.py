@@ -28,6 +28,22 @@ def provider(model: str = "gpt-live-1.2") -> OpenAILiveProvider:
 
 
 @pytest.mark.parametrize("video", [False, True])
+def test_bundle_only_sections_are_offered_not_disabled(video: bool) -> None:
+    """Firefox with bundlePolicy "max-bundle" gives port 0 to every section but the first."""
+    bundled = (VIDEO if video else "") + DATA
+    bundled = bundled.replace(" 9 UDP", " 0 UDP")
+    marked = bundled.replace("SAVPF 96 98\r\n", "SAVPF 96 98\r\na=bundle-only\r\n")
+    marked += "a=bundle-only\r\n"
+    offer = WebRTCOffer(AUDIO + marked, video=video)
+    answer = ANSWER if video else AUDIO + DATA
+    assert offer.accept("s", answer).sdp == answer
+    with pytest.raises(ValueError, match="Disabled"):
+        WebRTCOffer(AUDIO + bundled, video=video)
+    with pytest.raises(ValueError, match="Disabled"):
+        offer.accept("s", (AUDIO + marked).replace("sendonly", "recvonly"))
+
+
+@pytest.mark.parametrize("video", [False, True])
 async def test_exchange(monkeypatch: pytest.MonkeyPatch, video: bool) -> None:
     sent = []
     offer = WebRTCOffer(OFFER if video else AUDIO + DATA, video=video)

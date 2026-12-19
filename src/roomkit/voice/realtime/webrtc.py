@@ -18,6 +18,7 @@ def _media(sdp: str, video: bool, *, answer: bool) -> tuple[str, ...]:
     if video:
         expected["video"] = "recvonly" if answer else "sendonly"
     directions: dict[str, str] = {}
+    disabled: set[str] = set()
     section = ""
     for line in lines:
         if line.startswith("m="):
@@ -25,18 +26,26 @@ def _media(sdp: str, video: bool, *, answer: bool) -> tuple[str, ...]:
             if len(parts) < 4 or parts[0] not in expected or parts[0] in directions:
                 raise ValueError("Unexpected WebRTC media section")
             kind, port, protocol, *formats = parts
-            if not port.isascii() or not port.isdecimal() or not 0 < int(port) <= 65535:
-                raise ValueError("Disabled WebRTC media section")
+            if not port.isascii() or not port.isdecimal() or int(port) > 65535:
+                raise ValueError("Invalid WebRTC media port")
+            if int(port) == 0:
+                disabled.add(kind)
             if kind == "application" and (
                 "SCTP" not in protocol.split("/") or "webrtc-datachannel" not in formats
             ):
                 raise ValueError("Expected a WebRTC data channel")
             section = kind
             directions[kind] = ""
+        elif line == "a=bundle-only" and not answer:
+            # Port 0 here means "on the first section's transport" (RFC 8843),
+            # as Firefox writes it under bundlePolicy "max-bundle".
+            disabled.discard(section)
         elif line.startswith("a=") and line[2:] in _DIRECTIONS:
             if directions.get(section):
                 raise ValueError("Conflicting WebRTC directions")
             directions[section] = line[2:]
+    if disabled:
+        raise ValueError("Disabled WebRTC media section")
     default = directions.pop("", "sendrecv")
     if len(directions) != len(expected):
         raise ValueError("Missing WebRTC media section")
