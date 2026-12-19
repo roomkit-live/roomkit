@@ -65,6 +65,7 @@ from roomkit.voice._g711 import _get_codec
 from roomkit.voice.base import VoiceSession, VoiceSessionState
 from roomkit.voice.pipeline.resampler.linear import LinearResamplerProvider
 from roomkit.voice.realtime.provider import VoiceInfo
+from roomkit.voice.realtime.webrtc import WebRTCAnswer, WebRTCOffer
 
 __all__ = ["HostedReasoning", "IntegratorReasoning", "OpenAILiveProvider"]
 
@@ -291,7 +292,7 @@ class OpenAILiveProvider(
         system_prompt: str | None,
         voice: str | None,
         tools: list[dict[str, Any]],
-        audio_format: dict[str, Any],
+        audio_format: dict[str, Any] | None,
         pc: dict[str, Any],
     ) -> dict[str, Any]:
         config: dict[str, Any] = {"model": self._model}
@@ -300,10 +301,13 @@ class OpenAILiveProvider(
         instructions = joined(system_prompt, self._policy(tools))
         if instructions:
             config["instructions"] = instructions
-        audio: dict[str, Any] = {"format": audio_format}
+        audio: dict[str, Any] = {}
+        if audio_format is not None:
+            audio["format"] = audio_format
         if voice:
             audio["output"] = {"voice": voice}
-        config["audio"] = audio
+        if audio:
+            config["audio"] = audio
         config["delegation"] = self._delegation.to_config(tools)
         history = pc.get("history")
         if history:
@@ -311,6 +315,34 @@ class OpenAILiveProvider(
             if items:
                 config["input"] = items
         return config
+
+    async def negotiate_webrtc(
+        self,
+        offer: WebRTCOffer,
+        *,
+        system_prompt: str | None = None,
+        voice: str | None = None,
+        provider_config: dict[str, Any] | None = None,
+    ) -> WebRTCAnswer:
+        """Exchange a caller-owned peer's offer for a direct GPT-Live session.
+
+        Authenticate the caller and authorize video before creating the offer.
+        The peer owns the tracks, data channel, delegation events and hangup.
+        This does not join a room or install RoomKit hooks, tools or recording.
+        """
+        from roomkit.providers.openai.live_webrtc import exchange, require_h264
+
+        pc = provider_config or {}
+        if "codec" in pc:
+            raise ValueError("WebRTC negotiates codecs in SDP")
+        if offer.video:
+            if self._model != "gpt-live-1.2":
+                raise ValueError("GPT-Live video requires gpt-live-1.2")
+            require_h264(offer.sdp)
+        config = self._build_session_config(
+            system_prompt=system_prompt, voice=voice, tools=[], audio_format=None, pc=pc
+        )
+        return await exchange(self._base_url, self._auth_headers(), config, offer)
 
     async def connect(
         self,

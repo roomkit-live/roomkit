@@ -1,0 +1,53 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "video/webrtc-caller-video",
+  "title": "Only a negotiated caller track is shared with the provider and an audio-only call stays audio-only",
+  "rules": [
+    "§12.4.3"
+  ],
+  "requirements": [
+    "RK-12.4.3-002",
+    "RK-12.4.3-003"
+  ],
+  "requires_features": [
+    "realtime",
+    "video"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "av.webrtc",
+      "offer": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n",
+      "answer": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n",
+      "session_id": "session-1",
+      "expect": {
+        "result": {
+          "outcome": "accepted",
+          "sent": [
+            "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+          ],
+          "session_id": "session-1",
+          "sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+        }
+      }
+    },
+    {
+      "call": "av.webrtc",
+      "offer": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=video 9 UDP/TLS/RTP/SAVPF 98\r\na=rtpmap:98 H264/90000\r\na=sendonly\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n",
+      "answer": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=video 9 UDP/TLS/RTP/SAVPF 98\r\na=rtpmap:98 H264/90000\r\na=recvonly\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n",
+      "session_id": "session-1",
+      "video": true,
+      "expect": {
+        "result": {
+          "outcome": "accepted",
+          "sent": [
+            "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=video 9 UDP/TLS/RTP/SAVPF 98\r\na=rtpmap:98 H264/90000\r\na=sendonly\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+          ],
+          "session_id": "session-1",
+          "sdp": "v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=sendrecv\r\nm=video 9 UDP/TLS/RTP/SAVPF 98\r\na=rtpmap:98 H264/90000\r\na=recvonly\r\nm=application 9 UDP/DTLS/SCTP webrtc-datachannel\r\n"
+        }
+      }
+    }
+  ],
+  "expect": {}
+}

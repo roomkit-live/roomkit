@@ -1,0 +1,130 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>RoomKit · GPT-Live camera</title>
+<style>
+  body { margin: 8vh auto; max-width: 38rem; padding: 0 1rem; font: 1rem/1.5 system-ui; color: #153432 }
+  video { width: 100%; border-radius: 12px; background: #102425; aspect-ratio: 16/9; object-fit: contain }
+  button { font: inherit; margin: .6rem .3rem 0 0; padding: .6rem 1rem; border: 0; border-radius: 9px; background: #066459; color: white }
+  button:disabled { background: #e5ebeb; color: #476261 }
+  #end:not(:disabled) { background: #98312a }
+</style>
+<h1>GPT-Live camera</h1>
+<p>Your microphone goes directly to OpenAI when you start. The camera stays off until you share it. Audio and video use different rates.</p>
+<video id="preview" autoplay muted playsinline hidden></video>
+<audio id="speech" autoplay></audio>
+<button id="start">Start call</button>
+<button id="camera" disabled>Share camera</button>
+<button id="end" disabled>End call</button>
+<p id="status" role="status">Ready</p>
+<script>
+const byId = id => document.getElementById(id);
+const start = byId("start"), camera = byId("camera"), end = byId("end");
+const preview = byId("preview"), speech = byId("speech"), statusLine = byId("status");
+let current;
+
+function release(call) {
+  call.track?.stop();
+  call.track = null;
+  preview.srcObject = null;
+  preview.hidden = true;
+  camera.textContent = "Share camera";
+}
+
+function hangup(call, message = "Call ended") {
+  if (!call || call !== current) return;
+  current = null;
+  clearTimeout(call.timer);
+  call.abort.abort();
+  release(call);
+  call.mic?.stop();
+  call.pc.close();
+  speech.srcObject = null;
+  camera.disabled = end.disabled = true;
+  start.disabled = false;
+  statusLine.textContent = message;
+}
+
+async function share(call) {
+  camera.disabled = true;
+  try {
+    if (call.track) {
+      release(call);
+      await call.sender.replaceTrack(null);
+    } else {
+      const stream = await navigator.mediaDevices.getUserMedia({video: true, audio: false});
+      const [track] = stream.getVideoTracks();
+      if (call !== current) return track.stop();
+      call.track = track;
+      await call.sender.replaceTrack(track);
+      if (call !== current) return track.stop();
+      track.onended = () => {
+        if (current === call && call.track === track) share(call);
+      };
+      preview.hidden = false;
+      preview.srcObject = stream;
+      camera.textContent = "Stop sharing";
+    }
+    if (call === current) statusLine.textContent = call.track ? "Camera on" : "Camera off";
+  } catch {
+    if (call !== current) return;
+    release(call);
+    statusLine.textContent = "Camera unavailable. Audio is still connected.";
+  } finally {
+    if (current === call) camera.disabled = false;
+  }
+}
+
+start.onclick = async () => {
+  const pc = new RTCPeerConnection();
+  const call = current = { pc, abort: new AbortController() };
+  start.disabled = true;
+  end.disabled = false;
+  statusLine.textContent = "Connecting…";
+  try {
+    const mic = await navigator.mediaDevices.getUserMedia({audio:true});
+    if (current !== call) return mic.getTracks().forEach(t => t.stop());
+    [call.mic] = mic.getAudioTracks();
+    pc.addTrack(call.mic, mic);
+    const video = pc.addTransceiver("video", {direction:"sendonly"});
+    call.sender = video.sender;
+    pc.ontrack = ({track}) => {
+      if (current === call && track.kind === "audio") speech.srcObject = new MediaStream([track]);
+    };
+    pc.onconnectionstatechange = () => {
+      if (["failed", "closed"].includes(pc.connectionState)) hangup(call);
+    };
+    const events = pc.createDataChannel("oai-events");
+    events.onclose = () => hangup(call);
+    events.onmessage = ({data}) => {
+      if (current !== call) return;
+      const {type} = JSON.parse(data);
+      if (type === "session.started") {
+        clearTimeout(call.timer);
+        camera.disabled = video.currentDirection !== "sendonly";
+        statusLine.textContent = "Connected · Camera off";
+      } else if (type === "session.ended" || type === "error") hangup(call);
+    };
+    call.timer = setTimeout(() => hangup(call, "Connection timed out"), 30000);
+    await pc.setLocalDescription(await pc.createOffer());
+    if (pc.iceGatheringState !== "complete") await new Promise((resolve, reject) => {
+      pc.onicegatheringstatechange = () => {
+        if (pc.iceGatheringState === "complete") resolve();
+      };
+      call.abort.signal.addEventListener("abort", reject, {once:true});
+    });
+    const response = await fetch("/session", { method:"POST", signal:call.abort.signal,
+      headers:{"Content-Type":"application/sdp"}, body:pc.localDescription.sdp });
+    if (!response.ok) throw new Error();
+    const {sdp} = await response.json();
+    await pc.setRemoteDescription({type:"answer", sdp});
+  } catch {
+    hangup(call, "Could not start the call. Check microphone access and server configuration.");
+  }
+};
+camera.onclick = () => share(current);
+end.onclick = () => hangup(current);
+window.addEventListener("pagehide", () => hangup(current));
+</script>
+</html>

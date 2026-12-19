@@ -1900,6 +1900,8 @@
     "TranscriptLine",
     "VoiceInfo",
     "VoiceInjectionResult",
+    "WebRTCAnswer",
+    "WebRTCOffer",
     "WebSocketRealtimeTransport",
     "mount_fastrtc_realtime",
     "render_transcript_request"

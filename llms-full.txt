@@ -5891,6 +5891,16 @@ from roomkit.providers.xai import XAIRealtimeConfig, XAIRealtimeProvider
 provider = XAIRealtimeProvider(XAIRealtimeConfig(api_key="..."))
 ```
 
+### GPT-Live 1.2 camera input
+
+For direct WebRTC signaling, authenticate the caller and authorize video
+on the server. Use `WebRTCOffer` from `roomkit.voice.realtime` and
+`answer = await provider.negotiate_webrtc(WebRTCOffer(sdp, video=True))`.
+The browser offers audio, send-only H.264 and an event channel. After
+`session.started`, attach the camera on user action. The peer owns events
+and hangup. No RoomKit room hooks or recording run on the direct path.
+See `examples/openai_live_webrtc.py` for a loopback example.
+
 ### Qwen Audio Live
 
 Use `QwenLiveProvider(QwenLiveConfig(api_key=key, backend_model="qwen4-max", frontend_tools=True))`

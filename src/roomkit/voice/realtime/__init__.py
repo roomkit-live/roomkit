@@ -37,6 +37,7 @@ from roomkit.voice.realtime.reasoning import (
     TranscriptLine,
     render_transcript_request,
 )
+from roomkit.voice.realtime.webrtc import WebRTCAnswer, WebRTCOffer
 
 if TYPE_CHECKING:
     from roomkit.voice.realtime.fastrtc_transport import (
@@ -87,6 +88,8 @@ __all__ = [
     # Transports
     "FastRTCRealtimeTransport",
     "SIPRealtimeTransport",
+    "WebRTCAnswer",
+    "WebRTCOffer",
     "WebSocketRealtimeTransport",
     "mount_fastrtc_realtime",
     # Events

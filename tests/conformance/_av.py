@@ -376,7 +376,29 @@ async def _record_session(
     }
 
 
+async def _webrtc(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> dict[str, Any]:
+    """Hand the actual offer to a scripted peer and validate its answer."""
+    from roomkit.voice.realtime import WebRTCOffer
+
+    try:
+        offer = WebRTCOffer(spec["offer"], video=spec.get("video", False))
+    except ValueError:
+        return {"outcome": "invalid_offer", "sent": []}
+    sent = [offer.sdp]
+    try:
+        answer = offer.accept(spec["session_id"], spec["answer"])
+    except ValueError:
+        return {"outcome": "invalid_answer", "sent": sent}
+    return {
+        "outcome": "accepted",
+        "sent": sent,
+        "session_id": answer.session_id,
+        "sdp": answer.sdp,
+    }
+
+
 AV_CALLS = {
+    "av.webrtc": _webrtc,
     "av.record_session": _record_session,
     "av.incoming_video": _incoming_video,
     "av.open": _open,
@@ -386,6 +408,7 @@ AV_CALLS = {
     "av.read": _read,
 }
 AV_ARGUMENTS = {
+    "av.webrtc": {"offer", "answer", "session_id", "video"},
     "av.record_session": {
         "room_id",
         "channel_id",

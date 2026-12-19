@@ -4533,6 +4533,7 @@
     "list_voices": ["async def"],
     "model_name": ["property"],
     "name": ["property"],
+    "negotiate_webrtc": ["async def", "offer", "*", "system_prompt=None", "voice=None", "provider_config=None"],
     "on_audio": ["def", "callback"],
     "on_delegation": ["def", "callback"],
     "on_error": ["def", "callback"],
@@ -8272,6 +8273,13 @@
     "set_trace_emitter": ["def", "emitter"],
     "supports_playback_callback": ["property"],
     "wait_playback": ["async def", "session"]
+  },
+  "roomkit.voice.realtime.WebRTCAnswer": {
+    "__init__": ["def", "session_id", "sdp"]
+  },
+  "roomkit.voice.realtime.WebRTCOffer": {
+    "__init__": ["def", "sdp", "*", "video=False"],
+    "accept": ["def", "session_id", "sdp"]
   },
   "roomkit.voice.realtime.WebSocketRealtimeTransport": {
     "__init__": ["def", "*", "authenticate=None", "audio_format='binary'"],
