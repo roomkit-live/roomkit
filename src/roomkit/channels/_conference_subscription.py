@@ -45,8 +45,8 @@ class ConferenceSubscriptionMixin:
         _stt, _recording: what decides whether a kind of track is consumed.
         _room / _attached_room: the per-room record (ConferenceRoomState).
         _ensure_bot, _is_own_bot, _fire: reached on the way to a subscription.
-        _open_lane, _stop_consuming, _finish_track, _close_former_publisher: what a
-            subscription starts and ends.
+        _open_lane, _stop_consuming, _finish_track, _finishing_tracks,
+            _close_former_publisher: what a subscription starts and ends.
     """
 
     channel_id: str
@@ -67,6 +67,7 @@ class ConferenceSubscriptionMixin:
     _open_lane: Any
     _stop_consuming: Any
     _finish_track: Any
+    _finishing_tracks: Any
     _close_former_publisher: Any
 
     def _consumes(self, kind: TrackKind) -> bool:
@@ -345,10 +346,11 @@ class ConferenceSubscriptionMixin:
             # is what stops them arriving; neither should queue behind a task
             # cancellation, which is only cleanup.
             bot = room.bot
+            finishing = self._finishing_tracks(room_id)
             track_ids = room.forget_subscriptions()
             for track_id in track_ids:
                 await self._unsubscribe_quietly(bot, track_id)
-            return track_ids
+            return [*track_ids, *finishing]
 
     async def _open_collection(self, room_id: str) -> None:
         """Subscribe to the tracks the service lists and the channel consumes.

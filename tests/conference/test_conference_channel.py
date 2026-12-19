@@ -565,10 +565,10 @@ class TestADepartureWithoutUnpublishes:
     """Some services report that a participant left and nothing of their tracks."""
 
     async def _leave_on_last_words(
-        self, stt: HeldSTT
+        self, stt: HeldSTT, backend: MockConferenceBackend | None = None
     ) -> tuple[RoomKit, ConferenceChannel, MockConferenceBackend, ConferenceTrack]:
         """Alice speaks and is gone before the recognizer has answered."""
-        kit, channel, backend = await _kit_with_channel(stt=stt)
+        kit, channel, backend = await _kit_with_channel(backend, stt=stt)
         await backend.simulate_participant_joined(ROOM, "p-alice")
         track = await backend.simulate_track_published(ROOM, "p-alice")
         await say(backend, track)
@@ -621,12 +621,30 @@ class TestADepartureWithoutUnpublishes:
         events = await kit.store.list_events(ROOM)
         assert [e.source.participant_id for e in events if _says(e, "hello")] == ["p-bob"]
 
-    async def test_a_detach_does_not_leave_the_lane_behind(self) -> None:
-        kit, channel, _, _ = await self._leave_on_last_words(HeldSTT(["bye"]))
+    @pytest.mark.parametrize("end", ["mute", "detach", "bot lost", "bot replaced"])
+    async def test_what_ends_the_collection_ends_the_last_words(self, end: str) -> None:
+        """Nothing goes on working on the audio of a room the channel may no
+        longer hear, nor speaks into it once its conference was announced over.
+        """
+        stt = HeldSTT(["bye"])
+        # Without BOT_GRANT_UPDATE, a synthesizer takes a new bot.
+        backend = MockConferenceBackend(capabilities=ConferenceCapability(0))
+        kit, channel, _, _ = await self._leave_on_last_words(stt, backend)
 
-        await kit.detach_channel(ROOM, "conf")
+        match end:
+            case "mute":
+                await kit.mute(ROOM, "conf")
+            case "detach":
+                await kit.detach_channel(ROOM, "conf")
+            case "bot lost":
+                await backend.simulate_bot_disconnected(backend.bots[0])
+            case "bot replaced":
+                await channel.plug_tts(MockTTSProvider())
+        await _until(lambda: not channel.active_lanes, timeout=1.0)
 
-        assert not channel.active_lanes
+        stt.release.set()
+        await asyncio.sleep(0)
+        assert not [e for e in await kit.store.list_events(ROOM) if _says(e, "bye")]
 
 
 def _says(event: RoomEvent, body: str) -> bool:

@@ -768,7 +768,8 @@ class TestADepartureEndsTheRecording:
 
         assert await asyncio.wait_for(stopped.get(), timeout=5.0) == alice.id
 
-    async def test_even_when_the_recognizer_is_unplugged_on_the_last_words(self) -> None:
+    @pytest.mark.parametrize("then", ["recognizer unplugged", "binding muted"])
+    async def test_even_when_the_last_words_are_cut(self, then: str) -> None:
         stt = HeldSTT()
         kit, channel, backend, _ = await _recording_conference(stt=stt)
         stopped: asyncio.Queue[str] = asyncio.Queue()
@@ -784,9 +785,12 @@ class TestADepartureEndsTheRecording:
         await backend.simulate_participant_left(ROOM, "p-alice")
 
         await asyncio.sleep(0)
-        await channel.unplug_stt()
+        if then == "binding muted":
+            await kit.mute(ROOM, "conf")
+        else:
+            await channel.unplug_stt()
 
-        assert await asyncio.wait_for(stopped.get(), timeout=5.0) == alice.id
+        assert await asyncio.wait_for(stopped.get(), timeout=2.0) == alice.id
 
 
 class _SlowToStopSTT(HeldSTT):

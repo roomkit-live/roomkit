@@ -93,6 +93,15 @@ class ConferenceLanesMixin:
         """Tracks with a lane in a room, as a snapshot safe to close over."""
         return [track_id for track_id, lane in self._lanes.items() if lane.room_id == room_id]
 
+    def _finishing_tracks(self, room_id: str) -> list[str]:
+        """Tracks off the books whose lane still works: a departed speaker's,
+        on their last words. Whatever ends the room's collection ends them too.
+        """
+        room = self._room(room_id)
+        return [
+            track_id for track_id in self._lane_ids(room_id) if not room.is_subscribed(track_id)
+        ]
+
     def _open_lane(self, room_id: str, track: ConferenceTrack) -> None:
         """Start a processing lane for a subscribed track.
 

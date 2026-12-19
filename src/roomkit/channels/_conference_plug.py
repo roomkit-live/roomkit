@@ -102,7 +102,7 @@ class ConferencePlugMixin:
             the constructor's own validation and wiring, reused so a plug can
             refuse exactly what construction refuses.
         _ensure_bot, _ensure_bot_for_resume, _apply_collection_state,
-            _open_lane, _unsubscribe_quietly, _stop_consuming,
+            _open_lane, _unsubscribe_quietly, _stop_consuming, _finishing_tracks,
             _close_lane_instance, _leave_and_record, _announce_end: the join,
             subscription and departure machinery every change steers.
         _emit_framework_event: how a grant change on a connected session is
@@ -147,6 +147,7 @@ class ConferencePlugMixin:
     _open_lane: Any
     _unsubscribe_quietly: Any
     _stop_consuming: Any
+    _finishing_tracks: Any
     _close_lane_instance: Any
     _leave_and_record: Any
     _announce_end: Any
@@ -706,10 +707,11 @@ class ConferencePlugMixin:
         realtime_session = self._realtime.detach_room(room_id)
         if realtime_session is not None:
             await self._realtime.disconnect_detached(realtime_session)
+        finishing = self._finishing_tracks(room_id)
         track_ids = room.forget_subscriptions()
         for track_id in track_ids:
             await self._unsubscribe_quietly(bot, track_id)
-        for track_id in track_ids:
+        for track_id in [*track_ids, *finishing]:
             await self._stop_consuming(track_id)
         if await self._leave_and_record(room_id, bot):
             await self._announce_end(room_id, bot)

@@ -142,6 +142,7 @@ class ConferenceSessionMixin:
     _conference_vision: ConferenceVision
     _realtime: Any
     _stop_consuming: Any
+    _finishing_tracks: Any
     _emit_framework_event: Any
     _announce_end: Any
 
@@ -697,7 +698,8 @@ class ConferenceSessionMixin:
         if realtime_session is not None:
             room.spawn(self._realtime.disconnect_detached(realtime_session))
         self._conference_vision.stop_room(bot.room_id)
-        for track_id in room.forget_subscriptions():
+        finishing = self._finishing_tracks(bot.room_id)
+        for track_id in [*room.forget_subscriptions(), *finishing]:
             await self._stop_consuming(track_id)
         await self._announce_end(bot.room_id, bot)
         # The meeting is still running and the room still wants its audio
