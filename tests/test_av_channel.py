@@ -636,6 +636,23 @@ class TestAvatarVideoGoesThroughTheCallsVideo:
         step = 1000.0 / MockAvatarProvider().fps
         assert first[alice.id].timestamp_ms == first[bob.id].timestamp_ms == step
 
+    async def test_a_call_s_avatar_goes_on_in_the_room_it_moves_to(self) -> None:
+        backend = _CallsWithVideo()
+        kit, av = await self._room(backend, [b"\x41\x9a"])
+        await kit.create_room(room_id="r2")
+        await kit.attach_channel("r2", "av")
+        call = await kit.join("r1", "av", participant_id="alice")
+        await av.say(call, "Hello there")
+        assert await asyncio.to_thread(backend.video.first_sent.wait, 2.0)
+        await kit.join("r2", "av", session=call)
+        backend.video.first_sent.clear()
+        await av.say(call, "Hello there")
+        assert await asyncio.to_thread(backend.video.first_sent.wait, 2.0)
+        await kit.close()
+
+        clock = [frame.timestamp_ms for _, frame in backend.video.sent]
+        assert len(clock) > 1 and clock == sorted(set(clock))
+
     async def test_reusing_a_track_id_cannot_inherit_a_pending_frame_count(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
@@ -1037,6 +1054,133 @@ async def test_a_live_call_gives_its_id_to_no_other(keeps_calls: bool) -> None:
         backend.video._deliver(call.id, _make_video_frame())
         assert channel.resolve_trace_room(call.id) == "room"
         assert len(shown) == 1
+
+
+class _TwoRooms:
+    """A lobby and a meeting on one bridged and recorded channel: alice and
+    carol in the lobby, bob in the meeting."""
+
+    def __init__(self, *, bridge: int = 10, video_bridge: int = 10) -> None:
+        from roomkit.video import MockVideoRecorder, VideoRecordingConfig
+        from roomkit.video.pipeline import VideoPipelineConfig
+
+        self.kit = RoomKit()
+        self.backend = _CallsWithVideo(without_video=frozenset({"dave"}))
+        self.recorder = MockVideoRecorder()
+        self.rooms = {"lobby": MockMediaRecorder(), "meeting": MockMediaRecorder()}
+        self.channel = AudioVideoChannel(
+            "av",
+            backend=self.backend,
+            pipeline=AudioPipelineConfig(),
+            bridge=AudioBridgeConfig(max_participants=bridge),
+            video_bridge=VideoBridgeConfig(max_participants=video_bridge),
+            video_pipeline=VideoPipelineConfig(
+                recorder=self.recorder, recording_config=VideoRecordingConfig()
+            ),
+        )
+        self.hooks: list[tuple[str, str, str]] = []
+
+    async def open(self) -> None:
+        kit = self.kit
+        kit.register_channel(self.channel)
+        for trigger in (
+            HookTrigger.ON_SESSION_STARTED,
+            HookTrigger.ON_VIDEO_SESSION_STARTED,
+            HookTrigger.ON_VIDEO_SESSION_ENDED,
+        ):
+
+            async def record(event: Any, ctx: Any, name: str = trigger.name) -> None:
+                self.hooks.append((name, ctx.room.id, event.participant_id))
+
+            kit.hook(trigger, execution=HookExecution.ASYNC)(record)
+        for room_id, recorder in self.rooms.items():
+            binding = RoomRecorderBinding(recorder=recorder, config=MediaRecordingConfig())
+            await kit.create_room(room_id=room_id, recorders=[binding])
+            await kit.attach_channel(room_id, "av")
+        self.alice = await kit.join("lobby", "av", participant_id="alice")
+        self.carol = await kit.join("lobby", "av", participant_id="carol")
+        self.bob = await kit.join("meeting", "av", participant_id="bob")
+        await settled(self.channel)
+
+    async def heard_and_seen_by(self, call: VoiceSession) -> tuple[set[str], set[str]]:
+        """Who gets what *call* says and shows now."""
+        from roomkit.voice.audio_frame import AudioFrame
+
+        self.backend.sent_audio.clear()
+        self.backend.video.sent.clear()
+        self.backend.video._deliver(call.id, VideoFrame(data=b"I", keyframe=True))
+        await self.backend.simulate_audio_received(call, AudioFrame(data=b"\x01\x00" * 320))
+        await settled(self.channel)
+        return (
+            {sid for sid, _ in self.backend.sent_audio},
+            {sid for sid, _ in self.backend.video.sent},
+        )
+
+    def recorded(self) -> list[tuple[str, str, int]]:
+        """Each call's own recordings, as the recorder holds them."""
+        return [
+            (r.handle.session_id, r.handle.state, len(r.frames))
+            for r in self.recorder.recordings.values()
+        ]
+
+
+async def test_a_live_call_moves_to_another_room_with_its_media() -> None:
+    rooms = _TwoRooms()
+    await rooms.open()
+    alice, bob, carol = rooms.alice, rooms.bob, rooms.carol
+    try:
+        assert await rooms.heard_and_seen_by(alice) == ({carol.id}, {carol.id})
+        left = len(rooms.rooms["lobby"].chunks)
+        rooms.hooks.clear()
+        await rooms.kit.join("meeting", "av", session=alice)
+        assert await rooms.heard_and_seen_by(alice) == ({bob.id}, {bob.id})
+        assert await rooms.heard_and_seen_by(bob) == ({alice.id}, {alice.id})
+        assert await rooms.heard_and_seen_by(carol) == (set(), set())
+        # The room's own recording follows, and the call's starts anew.
+        assert {chunk.track_id for chunk in rooms.rooms["lobby"].chunks[left:]} == {
+            f"audio:{carol.id}",
+            f"video:{carol.id}",
+        }
+        assert f"video:{alice.id}" in {c.track_id for c in rooms.rooms["meeting"].chunks}
+        assert rooms.recorded() == [
+            (alice.id, "stopped", 1),
+            (carol.id, "recording", 1),
+            (bob.id, "recording", 1),
+            (alice.id, "recording", 1),
+        ]
+        assert rooms.hooks == []
+        await rooms.kit.leave(alice)
+        await settled(rooms.channel)
+        assert rooms.hooks == [("ON_VIDEO_SESSION_ENDED", "meeting", "alice")]
+        assert await rooms.heard_and_seen_by(bob) == (set(), set())
+    finally:
+        await rooms.kit.close()
+
+
+@pytest.mark.parametrize("full", ["bridge", "video_bridge"])
+async def test_a_call_a_full_room_refuses_stays_where_it_was(full: str) -> None:
+    rooms = _TwoRooms(**{full: 2})
+    await rooms.open()
+    alice, carol = rooms.alice, rooms.carol
+    try:
+        await rooms.kit.join(
+            "meeting", "av", participant_id="dave" if full == "bridge" else "erin"
+        )
+        before = rooms.recorded()
+        with pytest.raises(RuntimeError, match="max bridge participants"):
+            await rooms.kit.join("meeting", "av", session=alice)
+        assert rooms.channel.resolve_trace_room(alice.id) == "lobby"
+        assert await rooms.heard_and_seen_by(alice) == ({carol.id}, {carol.id})
+        assert await rooms.heard_and_seen_by(carol) == ({alice.id}, {alice.id})
+        assert rooms.recorded()[:2] == [
+            (alice.id, "recording", 1),
+            (carol.id, "recording", 1),
+        ]
+        added = rooms.recorded()[len(before) :]
+        assert [state for _, state, _ in added] == ["stopped"] * (full == "bridge")
+        assert f"video:{alice.id}" in {c.track_id for c in rooms.rooms["lobby"].chunks}
+    finally:
+        await rooms.kit.close()
 
 
 @pytest.mark.parametrize("lose_track", [False, True])

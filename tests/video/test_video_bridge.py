@@ -444,6 +444,27 @@ class TestVideoBridge:
         await asyncio.sleep(0)
         assert len(backend.sent_video) == 1
 
+    async def test_a_session_added_to_another_room_leaves_the_first(self) -> None:
+        backend = MockVideoBackend()
+        bridge = VideoBridge()
+        alice = await backend.connect("lobby", "alice", "video")
+        carol = await backend.connect("lobby", "carol", "video")
+        bob = await backend.connect("meeting", "bob", "video")
+        for session in (alice, carol, bob):
+            bridge.add_session(session, session.room_id, backend)
+        bridge.forward(alice, _frame(b"lobby"))
+        bridge.add_session(alice, "meeting", backend)
+        bridge.forward(alice, _frame(b"meeting"))
+        bridge.add_session(alice, "lobby", backend)
+        # What carol missed meanwhile leaves her decoder without a reference.
+        bridge.forward(alice, _frame(b"delta", keyframe=False))
+        bridge.forward(alice, _frame(b"back"))
+        assert backend.sent_video == [
+            (carol.id, b"lobby"),
+            (bob.id, b"meeting"),
+            (carol.id, b"back"),
+        ]
+
 
 class TestVideoBridgeCapacity:
     """A video join past ``max_participants`` is refused before its session is

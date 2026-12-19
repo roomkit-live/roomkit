@@ -157,8 +157,6 @@ class VideoBridge:
                 room_id=room_id,
                 backend=backend,
             )
-            # New target starts with no keyframes delivered from any source
-            self._keyframe_delivered[session.id] = set()
             logger.info(
                 "VideoBridge: added session %s to room %s (%d participants)",
                 session.id[:8],
@@ -167,11 +165,19 @@ class VideoBridge:
             )
 
     def _activate(self, session: VideoSession, room_id: str) -> None:
+        """Open the place held for *session*, which leaves the room it was in."""
         with self._lock:
             room = self._rooms.get(room_id, {})
             peer = room.get(session.id)
             if peer is None or peer.session is not session:
                 return
+            left = [other for other in self._rooms_of(session.id) if other != room_id]
+            for other in left:
+                self._leave_room(session.id, other)
+            if left:
+                self._forget_links(session.id)
+            # New target starts with no keyframes delivered from any source
+            self._keyframe_delivered[session.id] = set()
             existing = [bs for bs in room.values() if bs.active]
             peer.active = True
 
@@ -189,6 +195,13 @@ class VideoBridge:
                     "Failed to request keyframe from %s", bs.session.id[:8], exc_info=True
                 )
 
+    def _cancel(self, session_id: str, room_id: str) -> None:
+        """Give up the place held in *room_id*. A session that was to move
+        there keeps the one it has."""
+        with self._lock:
+            if session_id in self._rooms.get(room_id, {}):
+                self._leave_room(session_id, room_id)
+
     def remove_session(self, session_id: str) -> None:
         """Unregister a session from video bridging.
 
@@ -196,34 +209,19 @@ class VideoBridge:
             session_id: The session to remove.
         """
         with self._lock:
-            found_room_id: str | None = None
-            for room_id, room in self._rooms.items():
-                if session_id in room:
-                    del room[session_id]
-                    found_room_id = room_id
-                    break
-            if found_room_id is not None:
-                if not self._rooms[found_room_id]:
-                    del self._rooms[found_room_id]
-                total = self._frame_counts.pop(session_id, 0)
-                keys = self._keyframe_counts.pop(session_id, 0)
-                self._last_pli_at.pop(session_id, None)
-                self._last_keyframes.pop(session_id, None)
-                self._keyframe_delivered.pop(session_id, None)
-                # Remove this session from other targets' delivered sets
-                for delivered in self._keyframe_delivered.values():
-                    delivered.discard(session_id)
-                # Drop the hold timers this session appears in, either side
-                for pair in [p for p in self._delta_hold_since if session_id in p]:
-                    del self._delta_hold_since[pair]
-                logger.info(
-                    "VideoBridge: removed session %s from room %s "
-                    "(forwarded %d frames, %d keyframes)",
-                    session_id[:8],
-                    found_room_id,
-                    total,
-                    keys,
-                )
+            rooms = self._rooms_of(session_id)
+            if not rooms:
+                return
+            for room_id in rooms:
+                self._leave_room(session_id, room_id)
+            self._forget_links(session_id)
+            logger.info(
+                "VideoBridge: removed session %s from room %s (forwarded %d frames, %d keyframes)",
+                session_id[:8],
+                rooms[0],
+                self._frame_counts.pop(session_id, 0),
+                self._keyframe_counts.pop(session_id, 0),
+            )
 
     def forward(self, session: VideoSession, frame: VideoFrame) -> None:
         """Forward a video frame from this session to others in the room.
@@ -298,6 +296,29 @@ class VideoBridge:
     # ------------------------------------------------------------------
     # Internal helpers
     # ------------------------------------------------------------------
+
+    def _rooms_of(self, session_id: str) -> list[str]:
+        """The rooms holding a place for a session: two while it moves. Caller holds the lock."""
+        return [room_id for room_id, room in self._rooms.items() if session_id in room]
+
+    def _leave_room(self, session_id: str, room_id: str) -> None:
+        """Free a session's place in a room. Caller holds the lock."""
+        del self._rooms[room_id][session_id]
+        if not self._rooms[room_id]:
+            del self._rooms[room_id]
+
+    def _forget_links(self, session_id: str) -> None:
+        """Drop the keyframes exchanged with the peers of a room, either way,
+        and when one was last requested. Caller holds the lock."""
+        self._last_pli_at.pop(session_id, None)
+        self._last_keyframes.pop(session_id, None)
+        self._keyframe_delivered.pop(session_id, None)
+        # Remove this session from other targets' delivered sets
+        for delivered in self._keyframe_delivered.values():
+            delivered.discard(session_id)
+        # Drop the hold timers this session appears in, either side
+        for pair in [p for p in self._delta_hold_since if session_id in p]:
+            del self._delta_hold_since[pair]
 
     def _request_periodic_keyframes(self, source: VideoSession, now: float) -> None:
         """Request keyframes from all sessions in the source's room if due.

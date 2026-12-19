@@ -46,6 +46,17 @@ class CallVideoRecordings:
             handle = self._recorder.start(track, self._config)
             self._active[call.id] = _Recording(call, track, handle)
 
+    def pause(self, call: VoiceSession) -> _Recording | None:
+        """Take no more frames in the recording of *call*, and return it still
+        open: another may start, then the caller ends this one or resumes it."""
+        with self._lock:
+            entry = self._active.get(call.id)
+            return self._active.pop(call.id) if entry and entry.call is call else None
+
+    def resume(self, recording: _Recording) -> None:
+        with self._lock:
+            self._active[recording.call.id] = recording
+
     def tap(self, session: VoiceSession | VideoSession, frame: VideoFrame) -> None:
         if self._recorder is None:
             return
@@ -68,23 +79,28 @@ class CallVideoRecordings:
             finally:
                 entry.writing = False
                 if entry.ending:
-                    self.stop(session)
+                    self.end(entry)
 
     def stop(self, session: VoiceSession | VideoSession) -> Exception | None:
         with self._lock:
             entry = self._active.get(session.id)
             if not entry or (session is not entry.call and session is not entry.track):
                 return None
-            # A recorder callback can synchronously disconnect the call.
-            entry.ending = True
-            if entry.writing:
-                return None
             del self._active[session.id]
+            return self.end(entry)
+
+    def end(self, recording: _Recording) -> Exception | None:
+        """Stop a recording that takes no more frames."""
+        with self._lock:
+            # A recorder callback can synchronously disconnect the call.
+            recording.ending = True
+            if recording.writing:
+                return None
             assert self._recorder is not None
             try:
-                self._recorder.stop(entry.handle)
+                self._recorder.stop(recording.handle)
             except Exception as exc:
-                logger.exception("Video recording %s failed to stop", entry.handle.id)
+                logger.exception("Video recording %s failed to stop", recording.handle.id)
                 return exc
             return None
 
