@@ -1,0 +1,281 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-regeneration-waits-for-an-injected-event-in-the-same-round",
+  "title": "A regeneration waits for an injected event in the same round and finds the room closed",
+  "rules": [
+    "§13.6",
+    "§9.4 Injected events",
+    "§5.1",
+    "§9.5.1 Other commit paths"
+  ],
+  "requirements": [
+    "RK-13.6-028",
+    "RK-9.4-021",
+    "RK-9.4-022",
+    "RK-9.5.1-066",
+    "RK-5.1-012"
+  ],
+  "notes": "A hook on the answer requests regeneration. A hook on level-a, which the answer injects, closes the room. Each injection runs its own locked pass after its cause (RK-9.4-021, RK-9.4-022, RK-9.5.1-066). The last hook delays closure so that a turn starting as soon as the requesting hook releases the lock would reach the agent. The last pass is refused at commit (RK-5.1-012). Python finishes the buffered answer and its injected passes in one delivery round before taking the regeneration, which then sees the closed room (RK-13.6-028). The agent receives only first and second.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Second answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "Regenerated"
+                }
+              }
+            ]
+          }
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "injects",
+        "trigger": "before_broadcast",
+        "priority": 0,
+        "reactions": [
+          {
+            "when": {
+              "text": "Second answer"
+            },
+            "result": {
+              "action": "allow",
+              "injected_events": [
+                {
+                  "event": {
+                    "content": {
+                      "type": "text",
+                      "body": "level-a"
+                    }
+                  },
+                  "target_channel_ids": [
+                    "ws"
+                  ]
+                }
+              ]
+            }
+          }
+        ]
+      },
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "priority": 1,
+        "reactions": [
+          {
+            "when": {
+              "text": "Second answer"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1",
+                "expect": {
+                  "result": {
+                    "event": {
+                      "id": "room-1#2"
+                    },
+                    "blocked": false,
+                    "response_events": []
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "closes",
+        "trigger": "before_broadcast",
+        "priority": 2,
+        "reactions": [
+          {
+            "when": {
+              "text": "level-a"
+            },
+            "delay_ms": 100,
+            "do": [
+              {
+                "call": "close_room",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "second"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 2
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "first"
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "First answer"
+          }
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "second"
+          }
+        },
+        {
+          "index": 3,
+          "content": {
+            "body": "Second answer"
+          }
+        }
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "status": "closed"
+      }
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "content": {
+              "body": "first"
+            }
+          },
+          {
+            "content": {
+              "body": "second"
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "event_processed",
+          "event_id": "room-1#0"
+        },
+        {
+          "event": "event_processed",
+          "event_id": "room-1#2"
+        },
+        "room_closed",
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "reentry",
+          "event_type": "message"
+        },
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "regenerate",
+          "event_type": "message",
+          "event_id": "room-1#2"
+        }
+      ]
+    }
+  }
+}
