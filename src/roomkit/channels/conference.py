@@ -264,6 +264,7 @@ class ConferenceChannel(
         self._conference_vision = ConferenceVision(
             channel_id,
             self._operations,
+            self._activity,
             vision,
             video_pipeline,
             vision_interval_ms,
@@ -1402,6 +1403,7 @@ class ConferenceChannel(
                 detail=f"{len(unfinished_teardowns)} teardown(s) still running after the budget",
             )
         await self._activity.drain_all()
+        await self._conference_vision.cut_hooks()
 
         # Same reason the detach path does it, and the same deadline having
         # passed: a credential still being minted would be admission to a

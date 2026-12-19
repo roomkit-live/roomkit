@@ -6,20 +6,25 @@ import asyncio
 import logging
 import math
 from dataclasses import dataclass, field, replace
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 from uuid import uuid4
 from weakref import WeakSet, WeakValueDictionary
 
 from roomkit import _clock
+
+# Read through the module, so an override of its budgets applies here too.
+from roomkit.channels import _conference_activity
 from roomkit.channels._conference_operations import ConferenceResource
 from roomkit.channels._video_hooks import VideoHooksMixin
 from roomkit.conference.models import TrackKind
+from roomkit.core.task_utils import acting_tasks
 from roomkit.video.base import VideoSession, VideoSessionState
 from roomkit.video.pipeline.engine import VideoPipeline
 
 if TYPE_CHECKING:
     from collections.abc import Iterable
 
+    from roomkit.channels._conference_activity import RoomActivity
     from roomkit.channels._conference_operations import ConferenceOperations
     from roomkit.conference.models import ConferenceTrack
     from roomkit.video.pipeline.config import VideoPipelineConfig
@@ -67,6 +72,7 @@ class ConferenceVision(VideoHooksMixin):
         self,
         channel_id: str,
         operations: ConferenceOperations,
+        activity: RoomActivity,
         provider: VisionProvider | None,
         config: VideoPipelineConfig | None,
         interval: float,
@@ -75,6 +81,7 @@ class ConferenceVision(VideoHooksMixin):
     ) -> None:
         self.channel_id = channel_id
         self._operations = operations
+        self._activity = activity
         self._framework = None
         self._vision = provider
         self._interval = interval
@@ -93,6 +100,8 @@ class ConferenceVision(VideoHooksMixin):
         self._session_bindings: dict[str, _Lane] = {}
         self._lanes: dict[str, _Lane] = {}
         self._snapshots: WeakSet[VideoSnapshot] = WeakSet()
+        # The tasks inside integrator hooks: no source's stop cuts them.
+        self._in_hooks: set[asyncio.Task[Any]] = set()
         self._gates: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._quotas: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
         self._last_vision_ts = {}
@@ -156,7 +165,12 @@ class ConferenceVision(VideoHooksMixin):
         self._forget_session_vision(session_id)
         self._last_vision_ts.pop(session_id, None)
         self._last_vision_results.pop(session_id, None)
-        if lane.worker and lane.worker is not caller and lane.worker is not asyncio.current_task():
+        lane.pending = None
+        # The provider's answer is of no use any more. A hook already running
+        # ends on its own: it is often what stopped the source, and has the
+        # rest of its work to do. What it allows is discarded.
+        spared = {caller, asyncio.current_task(), *self._in_hooks}
+        if lane.worker and lane.worker not in spared:
             lane.worker.cancel()
         if self._video_pipeline:
             try:
@@ -225,6 +239,34 @@ class ConferenceVision(VideoHooksMixin):
         # The result hook may unplug vision. Only the provider call owns a lease.
         with self._operations.use(ConferenceResource.VISION, what="analyzing conference video"):
             return await vision.analyze_frame(frame)
+
+    async def _publish_vision(
+        self,
+        session: VideoSession,
+        binding: object,
+        result: VisionResult,
+        room_id: str,
+        elapsed_ms: float,
+    ) -> None:
+        """Publish a result as work of its room: a detach or a close waits for
+        its hooks, on the budget it gives every announcement."""
+        worker = asyncio.current_task()
+        assert worker is not None
+        self._in_hooks.add(worker)
+        try:
+            async with self._activity.track(room_id):
+                await super()._publish_vision(session, binding, result, room_id, elapsed_ms)
+        finally:
+            self._in_hooks.discard(worker)
+
+    async def cut_hooks(self) -> None:
+        """Cut the hooks a channel's close waited for in vain, but not one the
+        close is called from."""
+        left = self._in_hooks - acting_tasks()
+        for task in left:
+            task.cancel()
+        if left:
+            await asyncio.wait(left, timeout=_conference_activity.CANCEL_GRACE_S)
 
     def unplug(self, caller: asyncio.Task[object] | None = None) -> VisionProvider | None:
         provider, self._vision = self._vision, None

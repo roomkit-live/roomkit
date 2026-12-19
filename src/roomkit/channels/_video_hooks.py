@@ -246,11 +246,23 @@ class VideoHooksMixin:
             # the room's turns read (RFC §12.8.7).
             self._forget_session_vision(session.id)
             return
+        await self._publish_vision(session, binding, result, room_id, elapsed_ms)
+
+    async def _publish_vision(
+        self,
+        session: VideoSession,
+        binding: object,
+        result: VisionResult,
+        room_id: str,
+        elapsed_ms: float,
+    ) -> None:
+        """Put a result through ON_VISION_RESULT, then into the room's event
+        and its AI turns' notes, while *session* is still bound to *binding*."""
         if not self._framework:
             return
-
         # An empty result can clear the view while a hook or subscriber waits.
         epoch = self._vision_epochs.setdefault(session.id, object())
+        bindings = getattr(self, "_session_bindings", {})
 
         def current() -> bool:
             return self._vision_epochs.get(session.id) is epoch and (

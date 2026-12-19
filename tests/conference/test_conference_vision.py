@@ -119,31 +119,102 @@ async def test_per_room_bound_and_latest_pending_frame() -> None:
         assert vision.started.empty()
 
 
-async def test_revocation_during_hook_discards_the_old_session() -> None:
+@pytest.mark.parametrize("stop", ["mute", "unpublish", "leave", "access", "unplug"])
+async def test_a_result_hook_outlives_its_source_but_not_its_result(stop: str) -> None:
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    model = MockAIProvider(responses=["No view."])
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        kit.register_channel(AIChannel("ai", provider=model))
+        kit.register_channel(SimpleChannel("sms"))
+        await _room(kit, channel, backend)
+        await kit.attach_channel("r1", "ai", category=ChannelCategory.INTELLIGENCE)
+        await kit.attach_channel("r1", "sms")
+        track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        reached, resume, ended = asyncio.Event(), asyncio.Event(), asyncio.Event()
+        published = _analysed(kit)
+
+        @kit.hook(HookTrigger.ON_VISION_RESULT, execution=HookExecution.SYNC)
+        async def moderate(event: VisionEvent, context: object) -> HookResult:
+            assert (event.participant_id, event.track_id) == ("alice", track.id)
+            reached.set()
+            await resume.wait()
+            ended.set()
+            return HookResult.allow()
+
+        await backend.simulate_video(track, _raw_frame(0))
+        await asyncio.wait_for(reached.wait(), 2)
+        match stop:
+            case "mute":
+                await backend.simulate_track_muted(track.id)
+            case "unpublish":
+                await backend.simulate_track_unpublished(track.id)
+            case "leave":
+                await backend.simulate_participant_left("r1", "alice")
+            case "access":
+                await kit.set_access("r1", "conf", Access.NONE)
+            case "unplug":
+                await channel.unplug_vision()
+        resume.set()
+        await asyncio.wait_for(ended.wait(), 2)
+        await _ask(kit)
+        assert "<vision>" not in str(model.calls[-1].messages[-1].content)
+        assert not published.is_set()
+
+
+async def test_the_conference_does_not_end_under_a_running_result_hook() -> None:
     backend = MockConferenceBackend()
     channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
     async with RoomKit() as kit:
         kit.register_channel(channel)
         await _room(kit, channel, backend)
         track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
-        reached = asyncio.Event()
-        resume = asyncio.Event()
-        done = _analysed(kit)
+        reached, over = asyncio.Event(), asyncio.Event()
+        ended_during_the_hook: list[bool] = []
 
         @kit.hook(HookTrigger.ON_VISION_RESULT, execution=HookExecution.SYNC)
-        async def wait_for_access(event: VisionEvent, context: object) -> HookResult:
-            assert (event.participant_id, event.track_id) == ("alice", track.id)
+        async def note(event: VisionEvent, context: object) -> HookResult:
             reached.set()
-            with suppress(asyncio.CancelledError):
-                await resume.wait()
+            with suppress(TimeoutError):
+                await asyncio.wait_for(over.wait(), 0.05)
+            ended_during_the_hook.append(over.is_set())
+            return HookResult.allow()
+
+        @kit.on("conference_ended")
+        async def ended(event: object) -> None:
+            over.set()
+
+        await backend.simulate_video(track, _raw_frame(0))
+        await asyncio.wait_for(reached.wait(), 2)
+        await kit.detach_channel("r1", "conf")
+        assert over.is_set()
+        assert ended_during_the_hook == [False]
+
+
+async def test_a_close_cuts_a_result_hook_past_its_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("roomkit.channels._conference_activity.DRAIN_TIMEOUT_S", 0.01)
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    reached, cut = asyncio.Event(), asyncio.Event()
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+
+        @kit.hook(HookTrigger.ON_VISION_RESULT, execution=HookExecution.SYNC)
+        async def hang(event: VisionEvent, context: object) -> HookResult:
+            reached.set()
+            try:
+                await asyncio.Event().wait()
+            finally:
+                cut.set()
             return HookResult.allow()
 
         await backend.simulate_video(track, _raw_frame(0))
         await asyncio.wait_for(reached.wait(), 2)
-        await kit.set_access("r1", "conf", Access.NONE)
-        resume.set()
-        await channel.unplug_vision()
-        assert not done.is_set()
+        await channel.close()
+        assert cut.is_set()
 
 
 class _Decode(MockVideoDecoderProvider):
