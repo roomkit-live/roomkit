@@ -1,0 +1,124 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/text-after-early-call",
+  "title": "Text following the last early read is a separate message",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-561",
+    "RK-6.4-563"
+  ],
+  "notes": "The next round answers after the first round has spoken.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "read",
+            "description": "Run read.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "read done"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "stream": [
+                {
+                  "call": {
+                    "id": "c1",
+                    "name": "read",
+                    "arguments": {}
+                  }
+                },
+                {
+                  "text": "Checking."
+                }
+              ]
+            },
+            {
+              "text": "done"
+            }
+          ]
+        },
+        "early_tools": [
+          "read"
+        ]
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "type": "message"
+        },
+        {
+          "type": "tool_call_start"
+        },
+        {
+          "type": "message",
+          "content": {
+            "body": "Checking."
+          }
+        },
+        {
+          "type": "tool_call_end"
+        },
+        {
+          "type": "message",
+          "content": {
+            "body": "done"
+          }
+        }
+      ]
+    }
+  }
+}

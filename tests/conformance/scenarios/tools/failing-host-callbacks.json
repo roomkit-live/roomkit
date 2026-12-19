@@ -1,0 +1,131 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/failing-host-callbacks",
+  "title": "An unavailable view and failing host predicates do not stop a turn",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-567",
+    "RK-6.4-570",
+    "RK-6.4-571"
+  ],
+  "notes": "An observation failure omits the sample. A failed barrier test isolates the call. A failed wait test leaves it ordinary.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "read",
+            "description": "Run read.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "read done"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "read",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "done"
+            }
+          ]
+        },
+        "failing_callbacks": [
+          "observe",
+          "tool_barriers",
+          "is_wait"
+        ],
+        "tool_barriers": [
+          "read"
+        ],
+        "tool_repeat_policy": "consecutive_rounds",
+        "observations": {
+          "invalidate_after": [],
+          "samples": [
+            {
+              "sequence": 1,
+              "description": "unavailable"
+            }
+          ]
+        }
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {
+          "messages": [
+            {
+              "role": "user",
+              "text": "go"
+            }
+          ]
+        },
+        {
+          "tool_results": [
+            {
+              "tool_call_id": "c1",
+              "content": "read done",
+              "is_error": false
+            }
+          ]
+        }
+      ]
+    }
+  }
+}

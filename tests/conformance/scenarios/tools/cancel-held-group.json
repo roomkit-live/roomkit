@@ -1,0 +1,182 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/cancel-held-group",
+  "title": "Cancel stops the second call held back by an exclusive group",
+  "rules": [
+    "§21.3",
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-21.3-007",
+    "RK-21.3-008"
+  ],
+  "notes": "The first handler remains active. The second was announced but must never enter its handler.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "click",
+            "description": "Run click.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "click done",
+            "gate": "started"
+          },
+          {
+            "name": "read",
+            "description": "Run read.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "read done"
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "id": "c1",
+                  "name": "click",
+                  "arguments": {}
+                },
+                {
+                  "id": "c2",
+                  "name": "read",
+                  "arguments": {
+                    "barrier": true
+                  }
+                }
+              ]
+            },
+            {
+              "text": "done"
+            }
+          ]
+        },
+        "tool_concurrency": {
+          "click": {
+            "exclusive": "desktop"
+          },
+          "read": {
+            "exclusive": "desktop"
+          }
+        },
+        "audit": "tool_auditor"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "defer_delivery": true,
+      "as": "pending"
+    },
+    {
+      "wait_for": "started"
+    },
+    {
+      "call": "steer",
+      "room_id": "room-1",
+      "channel_id": "agent",
+      "directive": {
+        "type": "cancel",
+        "reason": "stop"
+      },
+      "expect": {
+        "result": 1
+      }
+    },
+    {
+      "open": "started"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "models": {
+      "agent": [
+        {}
+      ]
+    },
+    "tool_audit": {
+      "$unordered": [
+        {
+          "tool_name": "click",
+          "status": "ok"
+        }
+      ]
+    },
+    "timeline": {
+      "room-1": {
+        "$unordered": [
+          {
+            "type": "message"
+          },
+          {
+            "type": "tool_call_start",
+            "content": {
+              "tool_id": "c1"
+            }
+          },
+          {
+            "type": "tool_call_start",
+            "content": {
+              "tool_id": "c2"
+            }
+          },
+          {
+            "type": "tool_call_end",
+            "content": {
+              "tool_id": "c1",
+              "outcome": "served"
+            }
+          },
+          {
+            "type": "tool_call_end",
+            "content": {
+              "tool_id": "c2",
+              "status": "failed",
+              "outcome": "cancelled",
+              "result": "{\"error\": \"Tool call cancelled\", \"tool\": \"read\", \"hint\": \"The turn ended before its result.\"}",
+              "error": "{\"error\": \"Tool call cancelled\", \"tool\": \"read\", \"hint\": \"The turn ended before its result.\"}"
+            }
+          }
+        ]
+      }
+    }
+  }
+}

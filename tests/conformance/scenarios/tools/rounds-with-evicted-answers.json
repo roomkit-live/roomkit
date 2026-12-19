@@ -1,0 +1,173 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "tools/rounds-with-evicted-answers",
+  "title": "Eight identical answers count even when previews name different calls",
+  "rules": [
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-6.4-569"
+  ],
+  "notes": "The limit forces each answer out of the prompt. Only the full values are identical.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "tools": [
+          {
+            "name": "read",
+            "description": "Run read.",
+            "parameters": {
+              "type": "object"
+            },
+            "returns": "same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer same answer "
+          }
+        ],
+        "model": {
+          "rounds": [
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t1",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t2",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t3",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t4",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t5",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t6",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t7",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "calls": [
+                {
+                  "name": "read",
+                  "id": "t8",
+                  "arguments": {}
+                }
+              ]
+            },
+            {
+              "text": "Stopped."
+            }
+          ]
+        },
+        "tool_repeat_policy": "consecutive_rounds",
+        "evict_threshold_tokens": 10
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "report",
+        "trigger": "on_ai_response",
+        "execution": "async"
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "go"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "error": null
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "report": [
+        {
+          "response": {
+            "loop_end_reason": "force_stopped",
+            "round_count": 8,
+            "tool_calls_count": 8
+          }
+        }
+      ]
+    }
+  }
+}

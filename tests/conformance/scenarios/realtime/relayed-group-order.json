@@ -1,0 +1,205 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "realtime/relayed-group-order",
+  "title": "A delegated call waits for both the session and agent groups",
+  "rules": [
+    "§12.4.1",
+    "§19",
+    "§6.4"
+  ],
+  "requirements": [
+    "RK-12.4-138"
+  ],
+  "notes": "Dictation holds the keyboard. Typing needs both keyboard and desktop. Clicking needs the desktop and stays behind typing. An unrelated probe remains free.",
+  "requires_features": [
+    "realtime"
+  ],
+  "setup": {
+    "channels": [
+      {
+        "id": "rt",
+        "type": "realtime_voice",
+        "realtime": {
+          "tools": {
+            "dictate": {
+              "result": "ok",
+              "gate": "dictate"
+            },
+            "type": {
+              "result": "ok",
+              "gate": "type"
+            },
+            "click": {
+              "result": "ok",
+              "gate": "click"
+            },
+            "probe": {
+              "result": "ok",
+              "gate": "probe"
+            }
+          },
+          "reasoning": {
+            "agent": {
+              "id": "reasoner",
+              "type": "ai",
+              "model": {
+                "rounds": [
+                  {
+                    "calls": [
+                      {
+                        "id": "c1",
+                        "name": "type",
+                        "arguments": {}
+                      },
+                      {
+                        "id": "c2",
+                        "name": "click",
+                        "arguments": {}
+                      },
+                      {
+                        "id": "c3",
+                        "name": "probe",
+                        "arguments": {}
+                      }
+                    ]
+                  },
+                  {
+                    "text": "Found it."
+                  }
+                ]
+              },
+              "tool_concurrency": {
+                "type": {
+                  "exclusive": "desktop"
+                },
+                "click": {
+                  "exclusive": "desktop"
+                }
+              }
+            }
+          },
+          "tool_concurrency": {
+            "dictate": {
+              "exclusive": "keyboard"
+            },
+            "type": {
+              "exclusive": "keyboard"
+            }
+          }
+        }
+      },
+      {
+        "id": "src",
+        "type": "websocket"
+      }
+    ],
+    "hooks": [
+      {
+        "name": "reports",
+        "trigger": "on_tool_call",
+        "execution": "async"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "r1",
+        "bindings": [
+          {
+            "channel_id": "src"
+          },
+          {
+            "channel_id": "rt"
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "realtime.start",
+      "channel_id": "rt",
+      "room_id": "r1",
+      "participant_id": "alice"
+    },
+    {
+      "call": "realtime.transcribe",
+      "channel_id": "rt",
+      "text": "What is my account balance?",
+      "role": "user",
+      "is_final": false
+    },
+    {
+      "call": "realtime.tool_call",
+      "channel_id": "rt",
+      "call_id": "s1",
+      "name": "dictate"
+    },
+    {
+      "wait_for": "dictate"
+    },
+    {
+      "call": "realtime.delegate",
+      "channel_id": "rt",
+      "delegation_id": "d1",
+      "target": "integrator"
+    },
+    {
+      "wait_for": "probe"
+    },
+    {
+      "open": "probe"
+    },
+    {
+      "open": "dictate"
+    },
+    {
+      "wait_for": "type",
+      "after": "dictate"
+    },
+    {
+      "open": "type"
+    },
+    {
+      "wait_for": "click",
+      "after": "type"
+    },
+    {
+      "open": "click"
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "hooks": {
+      "reports": {
+        "$unordered": [
+          {
+            "tool_call": {
+              "name": "dictate",
+              "is_error": false
+            }
+          },
+          {
+            "tool_call": {
+              "name": "type",
+              "is_error": false
+            }
+          },
+          {
+            "tool_call": {
+              "name": "click",
+              "is_error": false
+            }
+          },
+          {
+            "tool_call": {
+              "name": "probe",
+              "is_error": false
+            }
+          }
+        ]
+      }
+    }
+  }
+}

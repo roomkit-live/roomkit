@@ -1,0 +1,73 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "voice/detection-history-boundary",
+  "title": "A long speech segment ends even when its audio no longer fits in history",
+  "rules": [
+    "§12.3.2"
+  ],
+  "requirements": [
+    "RK-12.3.2-007"
+  ],
+  "requires_features": [
+    "voice_pipeline_playback"
+  ],
+  "setup": {},
+  "steps": [
+    {
+      "call": "voice.detection_audio",
+      "samples": [
+        7
+      ],
+      "segment_seconds": 40,
+      "delay_ms": 0,
+      "expect": {
+        "result": {
+          "observed": [
+            [
+              [
+                7,
+                640000
+              ]
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "call": "voice.detection_audio",
+      "samples": [
+        7
+      ],
+      "segment_seconds": 65,
+      "delay_ms": 0,
+      "expect": {
+        "result": {
+          "observed": [
+            [
+              [
+                7,
+                1040000
+              ]
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "call": "voice.detection_audio",
+      "samples": [
+        7
+      ],
+      "segment_seconds": 70,
+      "delay_ms": 0,
+      "expect": {
+        "result": {
+          "observed": [
+            []
+          ]
+        }
+      }
+    }
+  ],
+  "expect": {}
+}
