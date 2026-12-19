@@ -145,6 +145,9 @@ class AudioBridge:
     ) -> None:
         """Register a session for audio bridging.
 
+        A session bridged in another room leaves it once this one has taken
+        it: refused, it stays there.
+
         Args:
             session: The voice session to bridge.
             room_id: The room this session belongs to.
@@ -162,6 +165,7 @@ class AudioBridge:
                     f"Room {room_id} has reached max bridge participants "
                     f"({self._config.max_participants})"
                 )
+            peers, stopped = ([], None) if session.id in room else self._take_out(session.id)
             room[session.id] = _BridgedSession(
                 session=session,
                 room_id=room_id,
@@ -180,6 +184,8 @@ class AudioBridge:
                 sample_rate,
                 output_rate,
             )
+        stop_clock(stopped)
+        self._release_legs(session.id, peers)
 
     def remove_session(self, session_id: str) -> None:
         """Unregister a session from audio bridging.
@@ -187,29 +193,8 @@ class AudioBridge:
         Args:
             session_id: The session to remove.
         """
-        peers: list[str] = []
-        stopped: asyncio.Task[None] | None = None
         with self._lock:
-            found_room_id: str | None = None
-            for room_id, room in self._rooms.items():
-                if session_id in room:
-                    del room[session_id]
-                    found_room_id = room_id
-                    peers = list(room)
-                    break
-            if found_room_id is not None:
-                buf = self._mix_buffers.get(found_room_id)
-                if buf is not None:
-                    buf.drop(session_id)
-                if not self._rooms[found_room_id]:
-                    del self._rooms[found_room_id]
-                    gone = self._mix_buffers.pop(found_room_id, None)
-                    stopped = gone.clock if gone is not None else None
-                logger.info(
-                    "Bridge: removed session %s from room %s",
-                    session_id,
-                    found_room_id,
-                )
+            peers, stopped = self._take_out(session_id)
         stop_clock(stopped)
         self._release_legs(session_id, peers)
 
@@ -443,6 +428,25 @@ class AudioBridge:
             if session_id in room:
                 return room_id
         return None
+
+    def _take_out(self, session_id: str) -> tuple[list[str], asyncio.Task[None] | None]:
+        """Take a session out of its room, if any (caller holds lock). Returns
+        the peers it leaves there, and the mixing clock of a room it leaves
+        empty, for the caller to release without the lock."""
+        room_id = self._find_room_id(session_id)
+        if room_id is None:
+            return [], None
+        room = self._rooms[room_id]
+        del room[session_id]
+        buf = self._mix_buffers.get(room_id)
+        if buf is not None:
+            buf.drop(session_id)
+        logger.info("Bridge: removed session %s from room %s", session_id, room_id)
+        if room:
+            return list(room), None
+        del self._rooms[room_id]
+        gone = self._mix_buffers.pop(room_id, None)
+        return [], gone.clock if gone is not None else None
 
     def _get_targets(self, source_id: str) -> list[_BridgedSession]:
         """Get target sessions for forwarding (caller holds lock)."""

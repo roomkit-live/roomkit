@@ -1486,6 +1486,9 @@ class VoiceChannel(
     ) -> None:
         """Bind a voice session to a room for message routing.
 
+        A live session bound to another room moves to this one: it leaves the
+        other's bridge, its recording and the turn under way there.
+
         Args:
             session: The voice session to bind.
             room_id: Target room ID.
@@ -1497,11 +1500,13 @@ class VoiceChannel(
 
         Raises:
             RuntimeError: The bridge already holds ``max_participants``
-                sessions in the room; the session is left unbound.
+                sessions in the room; the session is left unbound, or in
+                the room it was in.
         """
         # A bridge with no room left refuses the session before anything binds
         # it: refused, it gets no binding, no pipeline and no speech (RFC §12.7.2).
-        stays = self.resolve_trace_room(session.id) == room_id
+        left_room = self.resolve_trace_room(session.id)
+        stays = left_room == room_id
         passage = self._passage_sessions.get(session.id)
         if passage is not None and passage.session is not session:
             raise ValueError("voice session id is already bound")
@@ -1511,9 +1516,7 @@ class VoiceChannel(
         if self._bridge is not None and bridge_backend is not None:
             self._bridge.add_session(session, room_id, bridge_backend)
         if not stays:
-            # What it was saying to the room it left, or the last words of the
-            # call that had this id, transcribed once it was over.
-            self._close_turn(session.id)
+            self._leave_room(session.id, left_room)
         if self._tts_context is not None:
             self._tts_context.open(session.id)
         with self._state_lock:
@@ -1796,6 +1799,15 @@ class VoiceChannel(
                 kit_work=True,
             )
 
+    def _leave_room(self, session_id: str, left_room: str | None) -> None:
+        """Let go of what the session has of the room it was in: the turn under
+        way, the room's recording, what the bridge keeps for a peer left alone.
+        Of a call that ended, its last words, transcribed since, may be left."""
+        self._close_turn(session_id)
+        self._release_room_capture(session_id)
+        if left_room is not None:
+            self._settle_bridge(left_room)
+
     def _close_turn(self, session_id: str) -> None:
         """Drop what the session was saying to the room it leaves: the speech
         being recognized, and the turn that waits for more of it."""
@@ -1813,18 +1825,19 @@ class VoiceChannel(
         self._unheard_turns.release(session_id)
 
     def _leave_bridge(self, session: VoiceSession, room_id: str) -> None:
-        """Take *session* out of the audio bridge.
+        """Take *session* out of the audio bridge."""
+        if self._bridge is not None:
+            self._bridge.remove_session(session.id)
+            self._settle_bridge(room_id)
 
-        Once fewer than two sessions are left in the room, the bridge feeds
+    def _settle_bridge(self, room_id: str) -> None:
+        """Once fewer than two sessions are left in the room, the bridge feeds
         the one left nothing more: its AEC stops modelling bridged audio,
         and what its outbound resampler kept of the bridge goes, so a party
         bridged in later does not open with the end of this one.
         """
         bridge = self._bridge
-        if bridge is None:
-            return
-        bridge.remove_session(session.id)
-        if bridge.get_participant_count(room_id) >= 2 or self._pipeline is None:
+        if bridge is None or self._pipeline is None or bridge.get_participant_count(room_id) >= 2:
             return
         with self._state_lock:
             remaining_session_ids = [

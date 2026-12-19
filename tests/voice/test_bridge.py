@@ -13,6 +13,8 @@ from benchmarks.media import resample as figures
 from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, _clock
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelType
+from roomkit.recorder.base import MediaRecordingConfig, RoomRecorderBinding
+from roomkit.recorder.mock import MockMediaRecorder
 from roomkit.voice import MockVADProvider, VADEvent, VADEventType
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
@@ -942,7 +944,7 @@ class TestNPartyMixing:
 
         assert _heard(backend, b) == [(10, 1000), (10, 2000)]
 
-    @pytest.mark.parametrize("ending", ["close", "last session leaves"])
+    @pytest.mark.parametrize("ending", ["close", "last session leaves", "last session moves"])
     async def test_a_mixing_room_that_ends_stops_its_clock(
         self, ending: str, mixing_clock: VirtualClock
     ) -> None:
@@ -955,7 +957,10 @@ class TestNPartyMixing:
             bridge.close()
         else:
             bridge.remove_session(a.id)
-            bridge.remove_session(b.id)
+            if ending == "last session moves":
+                bridge.add_session(b, "room-2", backend)
+            else:
+                bridge.remove_session(b.id)
         for _ in range(5):
             await asyncio.sleep(0)
 
@@ -1315,7 +1320,10 @@ async def test_the_bridge_removes_what_the_listener_s_rate_cannot_carry(
     assert figures.level_db(heard, sent.astype(np.float64)) <= figures.ALIAS_DB
 
 
-async def test_a_session_back_in_the_bridge_does_not_open_with_what_it_said_before() -> None:
+@pytest.mark.parametrize("moves", [False, True], ids=["removed", "in another room"])
+async def test_a_session_back_in_the_bridge_does_not_open_with_what_it_said_before(
+    moves: bool,
+) -> None:
     """The bridge's conversion keeps a leg's last samples for its next frame:
     a session that leaves takes its legs with it (RMK-2283)."""
     backend = MockVoiceBackend()
@@ -1323,7 +1331,10 @@ async def test_a_session_back_in_the_bridge_does_not_open_with_what_it_said_befo
     speaker, listener = await _bridged_pair(bridge, backend, 48000, 8000)
     for frame in _tone_frames(48000, figures.TONE_HZ)[:5]:
         bridge.forward(speaker, frame)
-    bridge.remove_session(speaker.id)
+    if moves:
+        bridge.add_session(speaker, "room-2", backend)
+    else:
+        bridge.remove_session(speaker.id)
     bridge.add_session(speaker, "room-1", backend)
     backend.sent_audio.clear()
 
@@ -1779,6 +1790,91 @@ class TestBridgeCapacity:
         with pytest.raises(RuntimeError, match="max bridge participants"):
             await kit.join("r1", "voice", participant_id="carol")
         await kit.close()
+
+
+class _TwoRecordedRooms:
+    """Alice and carol in the lobby, bob in the meeting, on one voice channel."""
+
+    def __init__(self, clock: VirtualClock, **bridge: object) -> None:
+        self._clock = clock
+        self.backend = MockVoiceBackend()
+        self.kit = RoomKit()
+        self.kit.register_channel(
+            VoiceChannel(
+                "voice",
+                backend=self.backend,
+                pipeline=AudioPipelineConfig(),
+                bridge=AudioBridgeConfig(**bridge),  # type: ignore[arg-type]
+            )
+        )
+        self.recorders = {"lobby": MockMediaRecorder(), "meeting": MockMediaRecorder()}
+        self.calls: dict[str, VoiceSession] = {}
+
+    async def open(self) -> None:
+        for room_id, recorder in self.recorders.items():
+            recording = RoomRecorderBinding(recorder=recorder, config=MediaRecordingConfig())
+            await self.kit.create_room(room_id=room_id, recorders=[recording])
+            await self.kit.attach_channel(room_id, "voice")
+        for name, room_id in (("alice", "lobby"), ("carol", "lobby"), ("bob", "meeting")):
+            await self.join(name, room_id)
+
+    async def join(self, name: str, room_id: str) -> None:
+        """Have *name* join *room_id*, from the room they are in, if any."""
+        self.calls[name] = await self.kit.join(
+            room_id, "voice", participant_id=name, session=self.calls.get(name)
+        )
+
+    async def reached_by(self, speaker: str) -> tuple[set[str], set[str]]:
+        """Who hears what *speaker* says now, and the rooms that record it."""
+        self.backend.sent_audio.clear()
+        for recorder in self.recorders.values():
+            recorder.chunks.clear()
+        await self.backend.simulate_audio_received(self.calls[speaker], _make_frame([1000] * 320))
+        for _ in range(2):  # the other room's wait may pend, this one's not yet
+            await _past_a_mixing_window(self._clock)
+        return (
+            {name for name, call in self.calls.items() if _heard(self.backend, call)},
+            {room_id for room_id, recorder in self.recorders.items() if recorder.chunks},
+        )
+
+
+@pytest.mark.parametrize("strategy", ["forward", "mix"])
+class TestACallThatChangesRoom:
+    """A live call joined to another room is heard and recorded there alone."""
+
+    async def test_it_leaves_the_bridge_and_the_recording_of_the_first(
+        self, strategy: str, mixing_clock: VirtualClock
+    ) -> None:
+        rooms = _TwoRecordedRooms(mixing_clock, mixing_strategy=strategy)
+        async with rooms.kit:
+            await rooms.open()
+            assert await rooms.reached_by("alice") == ({"carol"}, {"lobby"})
+
+            await rooms.join("alice", "meeting")
+
+            assert await rooms.reached_by("alice") == ({"bob"}, {"meeting"})
+            assert await rooms.reached_by("bob") == ({"alice"}, {"meeting"})
+            assert await rooms.reached_by("carol") == (set(), {"lobby"})
+
+            await rooms.join("alice", "lobby")
+
+            assert await rooms.reached_by("alice") == ({"carol"}, {"lobby"})
+            assert await rooms.reached_by("bob") == (set(), {"meeting"})
+
+    async def test_refused_it_stays_in_the_first(
+        self, strategy: str, mixing_clock: VirtualClock
+    ) -> None:
+        rooms = _TwoRecordedRooms(mixing_clock, mixing_strategy=strategy, max_participants=2)
+        async with rooms.kit:
+            await rooms.open()
+            await rooms.join("dave", "meeting")
+
+            with pytest.raises(RuntimeError, match="max bridge participants"):
+                await rooms.join("alice", "meeting")
+
+            assert await rooms.reached_by("alice") == ({"carol"}, {"lobby"})
+            assert await rooms.reached_by("carol") == ({"alice"}, {"lobby"})
+            assert await rooms.reached_by("bob") == ({"dave"}, {"meeting"})
 
 
 class TestBridgeWithSTT:

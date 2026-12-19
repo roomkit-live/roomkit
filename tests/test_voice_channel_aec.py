@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
+import pytest
+
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.enums import ChannelType
 from roomkit.voice.audio_frame import AudioFrame
@@ -219,7 +221,8 @@ class TestSetupPipelineFeedsAEC:
 class TestBridgeAECActivity:
     """Bridge playback participates in per-session AEC lifecycle."""
 
-    def test_bridge_keeps_aec_active_until_last_peer_leaves(self):
+    @pytest.mark.parametrize("moves", [False, True], ids=["hangs up", "goes to another room"])
+    def test_bridge_keeps_aec_active_until_last_peer_leaves(self, moves):
         """Forwarded audio activates AEC and a one-party bridge deactivates it."""
         aec = MockAECProvider()
         backend = _StubBackend()
@@ -251,7 +254,10 @@ class TestBridgeAECActivity:
         assert aec.reference_streams[-1] == "bob"
         aec.reset_streams.clear()
 
-        channel.unbind_session(alice)
+        if moves:
+            channel.bind_session(alice, "r2", binding.model_copy(update={"room_id": "r2"}))
+        else:
+            channel.unbind_session(alice)
 
         assert aec.active_changes == [("bob", True), ("bob", False)]
         assert "bob" not in aec.reset_streams

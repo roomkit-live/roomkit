@@ -267,7 +267,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             if left_room is None:
                 self._bind_call(session, room_id, binding, backend)
             else:
-                self._move_call(session, left_room, room_id, binding, backend)
+                self._move_call(session, room_id, binding, backend)
         finally:
             with self._state_lock:
                 self._video_admissions.discard(session.id)
@@ -312,30 +312,22 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
     def _move_call(
         self,
         session: VoiceSession,
-        left_room: str,
         room_id: str,
         binding: ChannelBinding,
         backend: VoiceBackend | None,
     ) -> None:
-        """Take a live call from *left_room* to *room_id*, as the same call:
-        its start is not reported again. What it held of the room it leaves
-        goes with it: its places in the bridges, its recordings, its view.
-        Refused by *room_id*, it stays where it was."""
-        bridge = self._bridge
-        transport = bridge.get_session_backend(session.id) if bridge is not None else None
-        self._leave_bridge(session, left_room)
+        """Take a live call to *room_id* from the room it is in, as the same
+        call: its start is not reported again, and its video is recorded and
+        viewed anew. Refused by *room_id*, it stays where it was."""
         recording = self._recordings.pause(session)
         try:
             self._bind_call(session, room_id, binding, backend)
         except Exception:
             if recording is not None:
                 self._recordings.resume(recording)
-            if bridge is not None and transport is not None:
-                bridge.add_session(session, left_room, transport)
             raise
         if recording is not None:
             self._recordings.end(recording)
-        self._release_room_capture(session.id)
         self._forget_session_vision(session.id)
 
     def _bind_call(
