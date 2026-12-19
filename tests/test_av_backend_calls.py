@@ -198,6 +198,39 @@ async def test_a_call_the_channel_ends_reports_its_video_ended_once() -> None:
 
 
 @pytest.mark.parametrize("has_video", [False, True])
+async def test_a_call_takes_over_the_id_of_one_the_host_hung_up(has_video: bool) -> None:
+    """The caller chooses the id (X-Session-ID), and a hang-up through the
+    backend reports no disconnect: the channel still holds the ended call."""
+    kit, av, backend, fired = await _room_answering_calls()
+    over: list[str] = []
+
+    @kit.on("voice_session_ended")
+    async def record(event: Any) -> None:
+        over.append(event.room_id)
+
+    @backend.on_call
+    async def answer(call: Any) -> None: ...
+
+    await kit.create_room(room_id="next")
+    await kit.attach_channel("next", "av")
+    try:
+        for room_id in (ROOM, "next"):
+            await _invite(backend, has_video=has_video)
+            call = backend.get_session("session-1")
+            await kit.join(room_id, "av", session=call)
+            await _until(lambda n=1 + (room_id == "next"): len(fired["call"]) == n)
+            if room_id == ROOM:
+                await backend.disconnect(call)
+
+        assert av.resolve_trace_room("session-1") == "next"
+        assert over == [ROOM]
+        assert fired["video_started"] == ["session-1"] * 2 * has_video
+        assert fired["video_ended"] == ["session-1"] * has_video
+    finally:
+        await kit.close()
+
+
+@pytest.mark.parametrize("has_video", [False, True])
 async def test_the_realtime_bridge_lets_a_call_go_on_its_bye(has_video: bool) -> None:
     from roomkit.voice.realtime.bridge import RealtimeAVBridge
 

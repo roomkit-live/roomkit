@@ -904,6 +904,141 @@ async def test_call_video_recording_needs_a_track_and_stops_once_on_close() -> N
     assert stopped == [call.id]
 
 
+class _VideoFirst(_CallsWithVideo):
+    """Reports a call's video live before the call itself."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.on_session_ready(self._open_video)
+
+    def _open_video(self, call: VoiceSession) -> None:
+        self._video._started(_track_of(call))
+
+    connect = MockVoiceBackend.connect
+
+
+class _Silent(_CallsWithVideo):
+    """Reports neither a call nor its video live."""
+
+    async def connect(self, *args: Any, **kwargs: Any) -> VoiceSession:
+        self._session_ready_callbacks.clear()
+        call = await MockVoiceBackend.connect(self, *args, **kwargs)
+        self._video._add(_track_of(call))
+        return call
+
+
+def _track_of(call: VoiceSession) -> VideoSession:
+    return VideoSession(
+        id=call.id,
+        room_id=call.room_id,
+        participant_id=call.participant_id,
+        channel_id=call.channel_id,
+        state=VideoSessionState.ACTIVE,
+    )
+
+
+@pytest.mark.parametrize("by_kit", [True, False])
+@pytest.mark.parametrize("transport", [_CallsWithVideo, _VideoFirst, _Silent])
+async def test_a_call_that_ended_lets_go_of_its_room_to_the_next_of_its_id(
+    monkeypatch: pytest.MonkeyPatch, transport: type[_CallsWithVideo], by_kit: bool
+) -> None:
+    """The host hung it up through the backend, and the transport never says
+    that its video is over either."""
+    from roomkit.video import MockVideoRecorder, VideoRecordingConfig
+    from roomkit.video.pipeline import VideoPipelineConfig
+
+    ids = iter([MagicMock(hex=hex_id) for hex_id in ("reused", "carol", "reused")])
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: next(ids))
+    backend, recorder = transport(), MockVideoRecorder()
+    channel = AudioVideoChannel(
+        "av",
+        backend=backend,
+        video_bridge=True,
+        video_pipeline=VideoPipelineConfig(
+            recorder=recorder, recording_config=VideoRecordingConfig()
+        ),
+    )
+    kit = RoomKit()
+    kit.register_channel(channel)
+    started: list[tuple[str, str]] = []
+    ended: list[tuple[str, str]] = []
+    for trigger, reports in (
+        (HookTrigger.ON_VIDEO_SESSION_STARTED, started),
+        (HookTrigger.ON_VIDEO_SESSION_ENDED, ended),
+    ):
+
+        async def record(event: Any, ctx: Any, reports: Any = reports) -> None:
+            reports.append((event.room_id, event.participant_id))
+
+        kit.hook(trigger, execution=HookExecution.ASYNC)(record)
+    over: list[tuple[str, str]] = []
+
+    @kit.on("voice_session_ended")
+    async def record_end(event: Any) -> None:
+        over.append((event.room_id, event.data["participant_id"]))
+
+    try:
+        for room_id in ("room", "next"):
+            await kit.create_room(room_id=room_id)
+            await kit.attach_channel(room_id, "av")
+        alice = await kit.join("room", "av", participant_id="alice")
+        carol = await kit.join("room", "av", participant_id="carol")
+        await settled(channel)
+        started.clear()
+        await backend.disconnect(alice)
+        bob = await backend.connect("next", "bob", "av")
+        assert bob.id == alice.id
+        if by_kit:
+            await kit.join("next", "av", session=bob)
+        else:
+            channel.bind_session(
+                bob,
+                "next",
+                ChannelBinding(
+                    room_id="next", channel_id="av", channel_type=ChannelType.AUDIO_VIDEO
+                ),
+            )
+        for call in (bob, carol):
+            backend.video._deliver(call.id, VideoFrame(data=b"I", keyframe=True))
+        await settled(channel)
+        assert over == [("room", "alice")]
+        if transport is not _Silent:
+            assert ended == [("room", "alice")]
+            assert started == [("next", "bob")]
+        assert backend.video.sent == []
+        recordings = recorder.recordings.values()
+        assert [r.handle.state for r in recordings] == ["stopped", "recording", "recording"]
+        assert [len(r.frames) for r in recordings] == [0, 1, 1]
+    finally:
+        await kit.close()
+
+
+@pytest.mark.parametrize("keeps_calls", [True, False])
+async def test_a_live_call_gives_its_id_to_no_other(keeps_calls: bool) -> None:
+    from roomkit.voice.backends.base import VoiceBackend
+
+    class Untracked(_CallsWithVideo):
+        get_session = VoiceBackend.get_session
+
+    backend = _CallsWithVideo() if keeps_calls else Untracked()
+    channel = AudioVideoChannel("av", backend=backend)
+    shown: list[VideoFrame] = []
+    channel.add_video_media_tap(lambda _, frame: shown.append(frame))
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        for room_id in ("room", "next"):
+            await kit.create_room(room_id=room_id)
+            await kit.attach_channel(room_id, "av")
+        call = await kit.join("room", "av", participant_id="alice")
+        other = VoiceSession(id=call.id, room_id="next", participant_id="bob", channel_id="av")
+        await backend.simulate_session_ready(other)
+        with pytest.raises(RuntimeError, match="already bound"):
+            await kit.join("next", "av", session=other)
+        backend.video._deliver(call.id, _make_video_frame())
+        assert channel.resolve_trace_room(call.id) == "room"
+        assert len(shown) == 1
+
+
 @pytest.mark.parametrize("lose_track", [False, True])
 async def test_refused_call_cannot_receive_a_keyframe_or_leave_a_recording(
     lose_track: bool,

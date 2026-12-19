@@ -23,6 +23,8 @@ from roomkit.video.backends.av import AudioVideoBackend, _is_video_of, _video_fo
 from roomkit.video.base import VideoSessionState
 from roomkit.video.bridge import VideoBridge, VideoBridgeConfig
 from roomkit.video.video_frame import VideoFrame
+from roomkit.voice.backends.base import VoiceBackend
+from roomkit.voice.base import VoiceSession, VoiceSessionState
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -35,8 +37,6 @@ if TYPE_CHECKING:
     from roomkit.video.pipeline.config import VideoPipelineConfig
     from roomkit.video.pipeline.encoder.base import VideoEncoderProvider
     from roomkit.video.vision.base import VisionProvider, VisionResult
-    from roomkit.voice.backends.base import VoiceBackend
-    from roomkit.voice.base import VoiceSession
     from roomkit.voice.pipeline.config import AudioPipelineConfig
     from roomkit.voice.stt.base import STTProvider
     from roomkit.voice.tts.base import TTSProvider
@@ -106,10 +106,10 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         self._vision_epochs: dict[str, object] = {}
         self._video_media_taps: list[Callable[[VideoSession, VideoFrame], None]] = []
         # Dual-signal: sessions whose video was reported live before
-        # bind_session, and those whose video start was reported (so its end
+        # bind_session, and the videos whose start was reported (so their end
         # is reported once, and only after it).
         self._session_ready_pending_video: set[str] = set()
-        self._video_reported: set[str] = set()
+        self._video_reported: dict[str, VideoSession] = {}
 
         # Video pipeline (decoder, resizer, vision)
         self._video_resources = _VideoResources(video_pipeline, vision)
@@ -255,6 +255,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         A call whose video the video bridge has no room left for is refused
         before anything binds it, as one the audio bridge refuses (RFC §12.8.9).
         """
+        self._release_ended_call(session)
         with self._state_lock:
             if session.id in self._bound_calls or session.id in self._video_admissions:
                 raise RuntimeError("Call already bound")
@@ -264,6 +265,43 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         finally:
             with self._state_lock:
                 self._video_admissions.discard(session.id)
+
+    def _bind_for_kit(
+        self,
+        session: VoiceSession,
+        room_id: str,
+        binding: ChannelBinding,
+        *,
+        backend: VoiceBackend | None = None,
+    ) -> None:
+        # Before the kit takes over the id's announcements: it announces the
+        # start of the new call, not the end of the one before it.
+        self._release_ended_call(session)
+        super()._bind_for_kit(session, room_id, binding, backend=backend)
+
+    def _release_ended_call(self, call: VoiceSession | None) -> None:
+        """Unbind the call bound under *call*'s id before it, once it ended.
+
+        A host may hang up through the backend, which reports nothing to the
+        channel, and a transport may let the caller choose the id: the next
+        call would otherwise find its id taken for good.
+        """
+        held = self._bound_calls.get(call.id) if call is not None else None
+        if held is None or held is call or not self._has_ended(held):
+            return
+        self.unbind_session(held)
+
+    def _has_ended(self, call: VoiceSession) -> bool:
+        """Whether *call* is over: it says so, or its transport let it go. One
+        that keeps no calls cannot tell."""
+        if call.state is VoiceSessionState.ENDED:
+            return True
+        backend = self._resolve_session_backend(call)
+        return (
+            backend is not None
+            and type(backend).get_session is not VoiceBackend.get_session
+            and backend.get_session(call.id) is not call
+        )
 
     def _bind_call(
         self,
@@ -314,8 +352,14 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         self._video_bridge._reserve(video_session, room_id, self._video_backend)
         return True
 
+    def _on_session_ready(self, session: VoiceSession) -> None:
+        self._release_ended_call(session)
+        super()._on_session_ready(session)
+
     def _on_video_session_ready(self, video_session: VideoSession) -> None:
         """The backend reports a call's video live: report it once bound."""
+        if self._backend is not None:
+            self._release_ended_call(self._backend.get_session(video_session.id))
         with self._state_lock:
             binding_info = self._session_bindings.get(video_session.id)
             if binding_info is None:
@@ -341,7 +385,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         with self._state_lock:
             if video_session.id in self._video_reported:
                 return
-            self._video_reported.add(video_session.id)
+            self._video_reported[video_session.id] = video_session
         if self._framework:
             self._schedule(
                 self._emit_session_event("video_session_started", video_session, room_id),
@@ -360,9 +404,9 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
         """Report a call's video ended, once, after its start; the kit's work
         as :meth:`_report_video_started`'s."""
         with self._state_lock:
-            if video_session.id not in self._video_reported:
+            if self._video_reported.get(video_session.id) is not video_session:
                 return
-            self._video_reported.discard(video_session.id)
+            del self._video_reported[video_session.id]
         if self._framework:
             self._schedule(
                 self._emit_session_event("video_session_ended", video_session, room_id),
@@ -392,7 +436,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
 
         # A call unbound while its video is still live (the channel ends it):
         # its video ends here. One its backend already ended was reported then.
-        video_session = _video_for_call(self._video_backend, session)
+        video_session = self._video_reported.get(session.id)
         if video_session is not None and binding_info is not None:
             self._report_video_ended(video_session, binding_info[0])
 
