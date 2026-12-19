@@ -55,9 +55,11 @@ class VideoSnapshot:
     muted: dict[tuple[str, str, TrackKind], bool] = field(default_factory=dict)
 
     def current(self, track: ConferenceTrack) -> bool:
+        if track.participant_id in self.departed:
+            return False
         if track.kind == TrackKind.AUDIO:
             return True
-        if track.id in self.removed or track.participant_id in self.departed:
+        if track.id in self.removed:
             return False
         key = (track.id, track.participant_id, track.kind)
         if key in self.muted:

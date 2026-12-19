@@ -34,6 +34,7 @@ from roomkit.channels._conference_metadata import (
     MAX_VALUE_CHARS,
 )
 from roomkit.channels.conference import ConferenceChannel
+from roomkit.conference.models import ConferenceTrack
 from roomkit.core.exceptions import (
     ConferenceAlreadyAttachedError,
     ParticipantNotAdmittedError,
@@ -51,11 +52,12 @@ from roomkit.models.enums import (
     IdentificationStatus,
     ParticipantStatus,
 )
+from roomkit.models.event import RoomEvent
 from roomkit.models.identity import Identity
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.mock import MockTTSProvider
-from tests.conference.lane_audio import drain, say
-from tests.conference.test_conference_races import _settle
+from tests.conference.lane_audio import HeldSTT, drain, say
+from tests.conference.test_conference_races import _settle, _until
 
 ROOM = "room-1"
 
@@ -557,6 +559,65 @@ class TestTranscription:
         assert alice.id in channel.active_lanes
         assert bob.id in channel.active_lanes
         assert channel.active_lanes[alice.id] != channel.active_lanes[bob.id]
+
+
+class TestADepartureWithoutUnpublishes:
+    """Some services report that a participant left and nothing of their tracks."""
+
+    async def _leave_on_last_words(
+        self, stt: HeldSTT
+    ) -> tuple[RoomKit, ConferenceChannel, MockConferenceBackend, ConferenceTrack]:
+        """Alice speaks and is gone before the recognizer has answered."""
+        kit, channel, backend = await _kit_with_channel(stt=stt)
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        track = await backend.simulate_track_published(ROOM, "p-alice")
+        await say(backend, track)
+        await asyncio.wait_for(stt.entered.wait(), timeout=5.0)
+        await backend.simulate_participant_left(ROOM, "p-alice")
+        backend.subscriptions.discard(track.id)
+        await asyncio.sleep(0)
+        return kit, channel, backend, track
+
+    async def test_the_last_words_still_reach_the_room(self) -> None:
+        stt = HeldSTT(["bye"])
+        kit, channel, _, _ = await self._leave_on_last_words(stt)
+
+        stt.release.set()
+        await _until(lambda: not channel.active_lanes)
+
+        events = await kit.store.list_events(ROOM)
+        assert [e.source.participant_id for e in events if _says(e, "bye")] == ["p-alice"]
+
+    @pytest.mark.parametrize("last_words_done", [True, False])
+    async def test_a_speaker_back_under_the_same_track_is_heard(
+        self, last_words_done: bool
+    ) -> None:
+        stt = HeldSTT(["bye", "back"])
+        kit, channel, backend, track = await self._leave_on_last_words(stt)
+        if last_words_done:
+            stt.release.set()
+            await _until(lambda: not channel.active_lanes)
+
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        await backend.simulate_track_published(ROOM, "p-alice", track_id=track.id)
+        stt.release.set()
+        await drain(channel, track.id)
+        await say(backend, track)
+        await drain(channel, track.id)
+
+        events = await kit.store.list_events(ROOM)
+        assert [w for e in events for w in ("bye", "back") if _says(e, w)] == ["bye", "back"]
+
+    async def test_a_detach_does_not_leave_the_lane_behind(self) -> None:
+        kit, channel, _, _ = await self._leave_on_last_words(HeldSTT(["bye"]))
+
+        await kit.detach_channel(ROOM, "conf")
+
+        assert not channel.active_lanes
+
+
+def _says(event: RoomEvent, body: str) -> bool:
+    return getattr(event.content, "body", None) == body
 
 
 class TestRosterAfterDeparture:

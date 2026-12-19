@@ -11,12 +11,16 @@ is written once.
 
 from __future__ import annotations
 
+import asyncio
 import struct
 
 from roomkit.channels.conference import ConferenceChannel
 from roomkit.conference.mock import MockConferenceBackend
 from roomkit.conference.models import ConferenceTrack
+from roomkit.models.event import AudioContent
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.base import AudioChunk, TranscriptionResult
+from roomkit.voice.stt.mock import MockSTTProvider
 
 SAMPLE_RATE = 16_000
 FRAME_MS = 20
@@ -39,6 +43,26 @@ def speech_frame() -> AudioFrame:
 
 def silence_frame() -> AudioFrame:
     return AudioFrame(data=b"\x00\x00" * SAMPLES_PER_FRAME, sample_rate=SAMPLE_RATE)
+
+
+class HeldSTT(MockSTTProvider):
+    """Holds every transcription until released: the last words of a speaker,
+    caught between their mouth and the room."""
+
+    def __init__(self, transcripts: list[str] | None = None) -> None:
+        super().__init__(transcripts=transcripts)
+        self.entered = asyncio.Event()
+        self.release = asyncio.Event()
+
+    async def transcribe(
+        self,
+        audio: AudioContent | AudioChunk | AudioFrame,
+        *,
+        language: str | None = None,
+    ) -> TranscriptionResult:
+        self.entered.set()
+        await self.release.wait()
+        return await super().transcribe(audio, language=language)
 
 
 async def say(

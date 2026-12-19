@@ -61,7 +61,8 @@ async def test_the_next_turn_reads_the_shared_screen_only_while_it_is_live() -> 
         await kit.attach_channel("r1", "ai", category=ChannelCategory.INTELLIGENCE)
         await kit.attach_channel("r1", "sms")
         cam = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
-        mic = await backend.simulate_track_published("r1", "alice")
+        await backend.simulate_participant_joined("r1", "bob")
+        mic = await backend.simulate_track_published("r1", "bob")
         screen = await backend.simulate_track_published("r1", "alice", TrackKind.SCREEN_SHARE)
         assert cam.id not in backend.subscriptions
         assert set(channel.active_lanes) == {mic.id}
@@ -347,9 +348,14 @@ def test_encrypted_video_and_invalid_options_are_rejected() -> None:
         ConferenceChannel("conf", backend=backend, max_concurrent_analyses=0)
 
 
-async def test_departure_during_video_subscription(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize("kind", [TrackKind.VIDEO, TrackKind.AUDIO])
+async def test_departure_during_a_subscription(
+    kind: TrackKind, monkeypatch: pytest.MonkeyPatch
+) -> None:
     backend = MockConferenceBackend()
-    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    channel = ConferenceChannel(
+        "conf", backend=backend, stt=MockSTTProvider(), vision=MockVisionProvider()
+    )
     entered = asyncio.Event()
     release = asyncio.Event()
     subscribe = backend.subscribe_track
@@ -363,14 +369,13 @@ async def test_departure_during_video_subscription(monkeypatch: pytest.MonkeyPat
         kit.register_channel(channel)
         await _room(kit, channel, backend)
         monkeypatch.setattr(backend, "subscribe_track", delayed)
-        task = asyncio.create_task(
-            backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
-        )
+        task = asyncio.create_task(backend.simulate_track_published("r1", "alice", kind))
         await asyncio.wait_for(entered.wait(), 2)
         await backend.simulate_participant_left("r1", "alice")
         release.set()
         track = await task
         assert track.id not in backend.subscriptions
+        assert not channel.active_lanes
         assert not channel.info["rooms"]["r1"]["vision_active"]
 
 

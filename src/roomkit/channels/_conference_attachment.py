@@ -119,6 +119,7 @@ class ConferenceAttachmentMixin:
     _room: Any
     _apply_collection_state: Any
     _abandon_mints: Any
+    _lane_ids: Any
     _close_lane_instance: Any
     _leave_and_record: Any
     _close_room: Any
@@ -298,9 +299,12 @@ class ConferenceAttachmentMixin:
         # recordings for the same reason as the lanes: a teardown deferred past
         # a re-attach would otherwise finalize a recording the new attachment
         # has since opened under the same track id.
-        track_ids = room.forget_subscriptions()
+        #
+        # The room's lanes rather than the subscribed tracks': a departed
+        # speaker's lane finishes after its track is off the books.
+        room.forget_subscriptions()
         self._conference_vision.stop_room(room_id)
-        lanes = [lane for tid in track_ids if (lane := self._lanes.pop(tid, None)) is not None]
+        lanes = [self._lanes.pop(track_id) for track_id in self._lane_ids(room_id)]
         recordings = self._recorder.detach_room(room_id) if self._recorder is not None else []
         if bot is not None:
             # The bot is out of `_bots` but still in the conference, and RFC 17.7

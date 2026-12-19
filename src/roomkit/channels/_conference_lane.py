@@ -370,6 +370,8 @@ class ConferenceLane:
 
     def _open_barrier(self) -> None:
         """Say that nothing of this lane's is inside the shared providers."""
+        # What is still queued will not be processed: a drain stops waiting.
+        self._backlog.task_done(len(self._backlog.take_ready()))
         self._released.set()
         if self._lease is not None:
             self._lease.release()

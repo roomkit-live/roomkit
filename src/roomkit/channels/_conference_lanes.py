@@ -30,6 +30,7 @@ from roomkit.channels._conference_operations import ConferenceResource
 from roomkit.channels._conference_recording import TrackFormat
 from roomkit.channels._room_hooks import RoomHooks
 from roomkit.conference.models import ConferenceTrack, TrackKind
+from roomkit.core.task_utils import log_task_exception
 from roomkit.models.delivery import InboundMessage
 from roomkit.models.enums import HookTrigger
 from roomkit.models.event import TextContent
@@ -167,6 +168,26 @@ class ConferenceLanesMixin:
         finished = await self._recorder.close_track(track_id)
         if finished is not None:
             await self._recording_events.stopped(finished)
+
+    async def _finish_track(self, room_id: str, track_id: str) -> None:
+        """Close what a departed speaker's track was feeding, once its lane has
+        put what it was already given into the room.
+
+        Only the wait is the caller's to cancel. The closing is work of the
+        room, so a detach waits for it: the recording it finalizes is announced
+        before the end of the conference.
+        """
+        lane = self._lanes.get(track_id)
+        if lane is not None:
+            await lane.drain()
+        closing = self._activity.spawn(room_id, self._close_unless_back(room_id, track_id))
+        closing.add_done_callback(log_task_exception)
+
+    async def _close_unless_back(self, room_id: str, track_id: str) -> None:
+        """Close a departed speaker's track, unless it is published again: its
+        lane and its recording then go on."""
+        if not self._room(room_id).is_subscribed(track_id):
+            await self._stop_consuming(track_id)
 
     async def _on_track_video(self, track: ConferenceTrack, frame: VideoFrame) -> None:
         room = self._attached_room(track.room_id)

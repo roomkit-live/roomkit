@@ -45,7 +45,8 @@ class ConferenceSubscriptionMixin:
         _stt, _recording: what decides whether a kind of track is consumed.
         _room / _attached_room: the per-room record (ConferenceRoomState).
         _ensure_bot, _is_own_bot, _fire: reached on the way to a subscription.
-        _open_lane, _stop_consuming: what a subscription starts and ends.
+        _open_lane, _stop_consuming, _finish_track: what a subscription starts
+            and ends.
     """
 
     channel_id: str
@@ -65,6 +66,7 @@ class ConferenceSubscriptionMixin:
     _fire: Any
     _open_lane: Any
     _stop_consuming: Any
+    _finish_track: Any
 
     def _consumes(self, kind: TrackKind) -> bool:
         """Whether anything configured on this channel consumes a track kind.
@@ -160,6 +162,31 @@ class ConferenceSubscriptionMixin:
                     f"Screen share stopped by {track.participant_id}",
                     {"track_id": track.id, "participant_id": track.participant_id},
                 )
+
+    async def _retire_publisher(self, room_id: str, participant_id: str) -> None:
+        """Stop collecting every track a departed participant published.
+
+        Some services report a departure without an unpublish per track. A track
+        left on the books would be taken for one already collected when its
+        publisher comes back under the same id, and never subscribed again.
+
+        The views go at once. A lane ends behind the departure's announcement,
+        once what the speaker had already said has reached the room.
+        """
+        room = self._room(room_id)
+        bot = room.bot
+        for snapshot in self._conference_vision.pending(room_id):
+            snapshot.departed.add(participant_id)
+        retired = [t for t in room.subscribed.values() if t.participant_id == participant_id]
+        for track in retired:
+            room.bump_track(track.id)
+            room.forget_subscription(track.id)
+            if track.kind is TrackKind.AUDIO:
+                room.spawn(self._finish_track(room_id, track.id))
+            else:
+                self._conference_vision.stop(track.id)
+        for track in retired:
+            await self._unsubscribe_quietly(bot, track.id)
 
     async def _on_track_muted(self, room_id: str, track: ConferenceTrack) -> None:
         """Relay a publisher muting their track — "camera off" included.

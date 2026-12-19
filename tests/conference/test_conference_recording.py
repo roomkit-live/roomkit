@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 
 import pytest
 
@@ -32,13 +33,24 @@ from roomkit.channels.conference import ConferenceChannel
 from roomkit.conference.models import ConferenceTrack
 from roomkit.models.enums import Access, ChannelType, HookExecution, HookTrigger
 from roomkit.models.event import TextContent
-from roomkit.recorder.base import MediaRecordingConfig, MediaRecordingHandle
+from roomkit.recorder.base import (
+    MediaRecordingConfig,
+    MediaRecordingHandle,
+    MediaRecordingResult,
+)
 from roomkit.recorder.mock import MockMediaRecorder
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.pipeline.recorder.base import RecordingEncryption
 from roomkit.voice.stt.mock import MockSTTProvider
 from roomkit.voice.tts.mock import MockTTSProvider
-from tests.conference.lane_audio import drain, drain_recordings, say, speech_frame
+from tests.conference.lane_audio import (
+    SILENCE_FRAMES,
+    HeldSTT,
+    drain,
+    drain_recordings,
+    say,
+    speech_frame,
+)
 from tests.conference.test_conference_outbound import _Source
 from tests.conference.test_conference_races import _settle, _until
 
@@ -92,6 +104,20 @@ class _ConfigCapturingRecorder(MockMediaRecorder):
     def on_recording_start(self, config: MediaRecordingConfig) -> MediaRecordingHandle:
         self.configs.append(config)
         return super().on_recording_start(config)
+
+
+class _HeldStopRecorder(MockMediaRecorder):
+    """Holds the closing of a recording, on the thread it runs on."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.stopping = threading.Event()
+        self.release = threading.Event()
+
+    def on_recording_stop(self, handle: MediaRecordingHandle) -> MediaRecordingResult:
+        self.stopping.set()
+        self.release.wait(5.0)
+        return super().on_recording_stop(handle)
 
 
 class TestPerTrackRecordings:
@@ -685,6 +711,81 @@ class TestEventOrdering:
         await kit.detach_channel(ROOM, "conf")
 
         assert order == ["recording_stopped", "conference_ended"]
+
+    async def test_a_handler_of_the_departure_may_detach(self) -> None:
+        """The departed speaker's recording ends behind the announcement of the
+        departure: a handler that closes the conference there must not lose it.
+        """
+        recorder = _HeldStopRecorder()
+        kit, _, backend, _ = await _recording_conference(recorder=recorder)
+        order: list[str] = []
+        over = asyncio.Event()
+
+        @kit.hook(HookTrigger.ON_RECORDING_STOPPED, execution=HookExecution.ASYNC)
+        async def _stopped(event: object, ctx: object) -> None:
+            order.append("recording_stopped")
+
+        @kit.on("conference_participant_left")
+        async def _left(event: object) -> None:
+            await _until(recorder.stopping.is_set)
+            await kit.detach_channel(ROOM, "conf")
+            recorder.release.set()
+
+        @kit.on("conference_ended")
+        async def _ended(event: object) -> None:
+            order.append("conference_ended")
+            over.set()
+
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        alice = await backend.simulate_track_published(ROOM, "p-alice")
+        await backend.simulate_audio(alice, speech_frame())
+
+        await backend.simulate_participant_left(ROOM, "p-alice")
+
+        await asyncio.wait_for(over.wait(), timeout=5.0)
+        assert order == ["recording_stopped", "conference_ended"]
+
+
+class TestADepartureEndsTheRecording:
+    """A participant who left has nothing more to record, whether or not the
+    service unpublished their track first.
+    """
+
+    async def test_its_recording_is_reported(self) -> None:
+        kit, _, backend, _ = await _recording_conference()
+        stopped: asyncio.Queue[str] = asyncio.Queue()
+
+        @kit.hook(HookTrigger.ON_RECORDING_STOPPED, execution=HookExecution.ASYNC)
+        async def _stopped(event: ConferenceRecordingStopped, ctx: object) -> None:
+            stopped.put_nowait(event.track_id)
+
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        alice = await backend.simulate_track_published(ROOM, "p-alice")
+        await backend.simulate_audio(alice, speech_frame())
+
+        await backend.simulate_participant_left(ROOM, "p-alice")
+
+        assert await asyncio.wait_for(stopped.get(), timeout=5.0) == alice.id
+
+    async def test_even_when_the_recognizer_is_unplugged_on_the_last_words(self) -> None:
+        stt = HeldSTT()
+        kit, channel, backend, _ = await _recording_conference(stt=stt)
+        stopped: asyncio.Queue[str] = asyncio.Queue()
+
+        @kit.hook(HookTrigger.ON_RECORDING_STOPPED, execution=HookExecution.ASYNC)
+        async def _stopped(event: ConferenceRecordingStopped, ctx: object) -> None:
+            stopped.put_nowait(event.track_id)
+
+        await backend.simulate_participant_joined(ROOM, "p-alice")
+        alice = await backend.simulate_track_published(ROOM, "p-alice")
+        await say(backend, alice, silence=SILENCE_FRAMES + 5)
+        await asyncio.wait_for(stt.entered.wait(), timeout=5.0)
+        await backend.simulate_participant_left(ROOM, "p-alice")
+
+        await asyncio.sleep(0)
+        await channel.unplug_stt()
+
+        assert await asyncio.wait_for(stopped.get(), timeout=5.0) == alice.id
 
 
 class TestRecordingResultReported:
