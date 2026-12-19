@@ -13,7 +13,7 @@ What genuinely needs a server — joining, subscribing, frames, teardown — is 
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
 from functools import partial
@@ -26,7 +26,7 @@ from roomkit.channels import _conference_activity
 from roomkit.conference import _livekit_departure as departure_module
 from roomkit.conference._livekit_bridge import MAX_QUEUED_EVENTS, EventBridge
 from roomkit.conference._livekit_departure import SessionDeparture
-from roomkit.conference._livekit_media import TrackPumps
+from roomkit.conference._livekit_media import TrackPumps, pump_video
 from roomkit.conference._livekit_room_view import RoomView
 from roomkit.conference._livekit_session import ConferenceEmissions, LiveKitBotSession
 from roomkit.conference._livekit_voice import BotVoiceTrack, VoicePublicationError
@@ -34,9 +34,11 @@ from roomkit.conference.livekit import LiveKitConferenceBackend, LiveKitConfig
 from roomkit.conference.models import BotSession, ConferenceGrants, ConferenceTrack, TrackKind
 from roomkit.core.exceptions import ConferenceCapabilityError
 from roomkit.video.video_frame import VideoFrame
+from roomkit.video.vision.encode import frame_to_jpeg
 from roomkit.voice.base import AudioChunk
 
 api = pytest.importorskip("livekit.api")
+rtc = pytest.importorskip("livekit.rtc")
 jwt = pytest.importorskip("jwt")
 
 API_KEY = "devkey"
@@ -1524,6 +1526,40 @@ class TestTrackPumps:
         pumps.start(record, SimpleNamespace())
 
         assert pumps._pumps == {}
+
+    async def test_a_camera_frame_can_be_sent_to_a_vision_model(self) -> None:
+        """LiveKit decodes to I420, which no vision provider encodes."""
+        delivered: list[VideoFrame] = []
+
+        async def sink(record: ConferenceTrack, frame: VideoFrame) -> None:
+            delivered.append(frame)
+
+        record = ConferenceTrack(
+            id="TR_1", room_id="room-1", participant_id="p", kind=TrackKind.VIDEO
+        )
+        camera = SimpleNamespace(VideoStream=_Camera, VideoBufferType=rtc.VideoBufferType)
+
+        await pump_video(rtc=camera, track=SimpleNamespace(), record=record, sink=sink)
+
+        (frame,) = delivered
+        assert (frame.width, frame.height, frame.timestamp_ms) == (64, 48, 40.0)
+        assert frame_to_jpeg(frame).startswith(b"\xff\xd8")
+
+
+class _Camera:
+    """An ``rtc.VideoStream`` of one red picture, decoded and converted by the SDK."""
+
+    def __init__(self, *, track: Any, format: Any) -> None:
+        luma, blue, red = (bytes([level]) for level in (76, 85, 255))
+        planes = luma * (64 * 48) + blue * (32 * 24) + red * (32 * 24)
+        self._decoded = rtc.VideoFrame(64, 48, rtc.VideoBufferType.I420, planes)
+        self._format = format
+
+    async def __aiter__(self) -> AsyncIterator[Any]:
+        yield SimpleNamespace(frame=self._decoded.convert(self._format), timestamp_us=40_000)
+
+    async def aclose(self) -> None:
+        return None
 
 
 class _Publication:

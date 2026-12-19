@@ -84,14 +84,16 @@ async def pump_video(
     record: ConferenceTrack,
     sink: VideoSink,
 ) -> None:
-    """Deliver a track's video as raw I420.
+    """Deliver a track's video as raw RGB24.
 
     One layout is requested rather than taking whatever the decoder emits, so
     that what arrives is the same shape whichever codec the publisher
-    negotiated. Each frame still declares its own: a decoder that answered with
-    something else must not be described as I420.
+    negotiated: RGB24, which the pipeline's filters and transforms and the
+    vision providers read, as from the framework's own decoder. Each frame
+    still declares its own: a decoder that answered with something else must
+    not be described as RGB24.
     """
-    stream = rtc.VideoStream(track=track, format=rtc.VideoBufferType.I420)
+    stream = rtc.VideoStream(track=track, format=rtc.VideoBufferType.RGB24)
     sequence = 0
     try:
         async for event in stream:
