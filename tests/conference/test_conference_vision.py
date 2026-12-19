@@ -11,7 +11,12 @@ import pytest
 
 from roomkit import ConferenceChannel, MockConferenceBackend, RoomKit
 from roomkit.channels.ai import AIChannel
-from roomkit.conference.models import BotSession, ConferenceParticipant, TrackKind
+from roomkit.conference.models import (
+    BotSession,
+    ConferenceGrants,
+    ConferenceParticipant,
+    TrackKind,
+)
 from roomkit.models.enums import Access, ChannelCategory, HookExecution, HookTrigger
 from roomkit.models.hook import HookResult
 from roomkit.models.vision_event import VisionEvent
@@ -550,6 +555,45 @@ async def test_restoring_access_during_subscribe_preserves_the_new_subscription(
         done = _analysed(kit)
         assert await backend.simulate_video(track, _raw_frame(0))
         await asyncio.wait_for(done.wait(), 2)
+
+
+@pytest.mark.parametrize(
+    ("kind", "change"),
+    [(TrackKind.VIDEO, "toggle"), (TrackKind.AUDIO, "toggle"), (TrackKind.VIDEO, "unplug")],
+)
+async def test_a_publication_pending_on_the_join_follows_what_the_channel_consumes_after_it(
+    kind: TrackKind, change: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel(
+        "conf", backend=backend, stt=MockSTTProvider(), vision=MockVisionProvider()
+    )
+    entered = asyncio.Event()
+    resume = asyncio.Event()
+    join = backend.join_as_bot
+
+    async def delayed(room_id: str, identity: str, grants: ConferenceGrants) -> BotSession:
+        entered.set()
+        await resume.wait()
+        return await join(room_id, identity, grants)
+
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await kit.create_room("r1")
+        await kit.attach_channel("r1", "conf")
+        monkeypatch.setattr(backend, "join_as_bot", delayed)
+        task = asyncio.create_task(backend.simulate_track_published("r1", "alice", kind))
+        await asyncio.wait_for(entered.wait(), 2)
+        if change == "toggle":
+            await kit.mute("r1", "conf")
+            await kit.unmute("r1", "conf")
+        else:
+            await channel.unplug_vision()
+        resume.set()
+        track = await task
+        wanted = change == "toggle"
+        assert backend.subscriptions == ({track.id} if wanted else set())
+        assert any(call.method == "subscribe_track" for call in backend.calls) == wanted
 
 
 async def test_cancelled_unplug_still_retires_the_bot(monkeypatch: pytest.MonkeyPatch) -> None:

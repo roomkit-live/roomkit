@@ -382,7 +382,11 @@ class ConferenceSubscriptionMixin:
         async with gate:
             if not room.is_current(generation, bot) or not room.may_collect():
                 return False
-            if not snapshot.current(track) or room.is_subscribed(track.id):
+            if (
+                not self._consumes(track.kind)
+                or not snapshot.current(track)
+                or room.is_subscribed(track.id)
+            ):
                 return True
             if track_token is None:
                 track_token = room.track_token(track.id)

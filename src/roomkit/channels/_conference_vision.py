@@ -53,12 +53,11 @@ class VideoSnapshot:
     departed: set[str] = field(default_factory=set)
     removed: set[str] = field(default_factory=set)
     muted: dict[tuple[str, str, TrackKind], bool] = field(default_factory=dict)
-    revoked: bool = False
 
     def current(self, track: ConferenceTrack) -> bool:
         if track.kind == TrackKind.AUDIO:
             return True
-        if self.revoked or track.id in self.removed or track.participant_id in self.departed:
+        if track.id in self.removed or track.participant_id in self.departed:
             return False
         key = (track.id, track.participant_id, track.kind)
         if key in self.muted:
@@ -122,8 +121,6 @@ class ConferenceVision(VideoHooksMixin):
         return [s for s in self._snapshots if s.room_id == room_id]
 
     def stop_room(self, room_id: str) -> None:
-        for snapshot in self.pending(room_id):
-            snapshot.revoked = True
         for lane in list(self._lanes.values()):
             if lane.track.room_id == room_id:
                 self.stop(lane.track.id)
@@ -151,8 +148,6 @@ class ConferenceVision(VideoHooksMixin):
         return any(lane.track.room_id == room_id for lane in self._lanes.values())
 
     def stop_all(self, caller: asyncio.Task[object] | None = None) -> None:
-        for snapshot in self._snapshots:
-            snapshot.revoked = True
         for track_id in list(self._lanes):
             self.stop(track_id, caller)
 
