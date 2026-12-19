@@ -67,6 +67,7 @@ from roomkit.providers.ai.tool_calls import is_malformed_call
 from roomkit.providers.utils import _aclose_stream
 from roomkit.tasks import CancelTaskTool, TaskStatusTool, post_task_progress
 from roomkit.tools import (
+    ConsecutiveRounds,
     ToolRepeatPolicy,
     current_response_metadata,
     current_tool_actor_id,
@@ -955,6 +956,12 @@ def scripted_agent(
         says = spec["describe_empty_event"]["says"]
         kwargs["describe_empty_event"] = lambda event: says
     kwargs.update(tool_schedule(spec))
+    failing = spec.get("failing_callbacks", ())
+
+    def check_callback(name: str) -> None:
+        if name in failing:
+            raise RuntimeError(f"scripted {name} failure")
+
     if "observations" in spec:
         from roomkit import ModelObservation, ObservationPolicy, ObservationRequest
 
@@ -962,16 +969,27 @@ def scripted_agent(
         samples = iter(config["samples"])
 
         async def observe(request: ObservationRequest) -> ModelObservation | None:
+            check_callback("observe")
             item = next(samples, None)
             return ModelObservation(**item) if item else None
 
         kwargs["observations"] = ObservationPolicy(observe, frozenset(config["invalidate_after"]))
     if "tool_barriers" in spec:
-        kwargs["tool_barriers"] = {
-            name: lambda args: args.get("barrier") is True for name in spec["tool_barriers"]
-        }
+
+        def barrier(args: dict[str, Any]) -> bool:
+            check_callback("tool_barriers")
+            return args.get("barrier") is True
+
+        kwargs["tool_barriers"] = dict.fromkeys(spec["tool_barriers"], barrier)
     if "tool_repeat_policy" in spec:
         kwargs["tool_repeat_policy"] = ToolRepeatPolicy(spec["tool_repeat_policy"])
+        if spec["tool_repeat_policy"] == "consecutive_rounds" and "is_wait" in failing:
+
+            def is_wait(_name: str, _args: dict[str, Any], _elapsed: float) -> bool:
+                check_callback("is_wait")
+                return False
+
+            kwargs["tool_repeat_policy"] = ConsecutiveRounds(is_wait)
     if "early_tools" in spec:
         kwargs["early_tools"] = spec["early_tools"]
     if "tool_timeouts_ms" in spec:

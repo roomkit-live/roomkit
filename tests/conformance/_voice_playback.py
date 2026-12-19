@@ -98,22 +98,30 @@ class _Silence(MockDenoiserProvider):
 async def detection_audio(
     _kit: RoomKit, _harness: Harness, spec: Mapping[str, Any]
 ) -> dict[str, Any]:
-    vad = MockVADProvider(
-        [None] * 3
-        + [
-            VADEvent(VADEventType.SPEECH_START, bytes(640)),
-            VADEvent(VADEventType.SPEECH_END, bytes(1280)),
-        ]
-    )
+    samples = spec["samples"]
+    if "segment_seconds" in spec:
+        samples = samples * (50 * spec["segment_seconds"])
+        vad = MockVADProvider(
+            [None] * (len(samples) - 1)
+            + [VADEvent(VADEventType.SPEECH_END, bytes(640 * len(samples)))]
+        )
+    else:
+        vad = MockVADProvider(
+            [None] * 3
+            + [
+                VADEvent(VADEventType.SPEECH_START, bytes(640)),
+                VADEvent(VADEventType.SPEECH_END, bytes(1280)),
+            ]
+        )
     adapter = DenoisedVADProvider(vad, _Silence(), delay_ms=spec["delay_ms"])
     observed = []
     try:
-        for value in spec["samples"]:
+        for value in samples:
             event = adapter.process(_block(value), "speech")
-            if event and event.audio_bytes:
+            if event and event.audio_bytes is not None:
                 groups = groupby(struct.iter_unpack("<h", event.audio_bytes))
                 observed.append([[v[0], len(list(g))] for v, g in groups])
-        assert len(vad.frames) == 5 and all(f.data == bytes(640) for f in vad.frames)
+        assert len(vad.frames) == len(samples) and all(f.data == bytes(640) for f in vad.frames)
     finally:
         adapter.close()
     return {"observed": observed}

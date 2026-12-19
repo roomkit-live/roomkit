@@ -429,7 +429,7 @@ VOICE_ARGUMENTS = {
     "voice.diagnostic_pcm8": {"audio_bytes"},
     "voice.recording_lifecycle": {"hold_start", "actions"},
     "voice.playback": {"actions"},
-    "voice.detection_audio": {"samples", "delay_ms"},
+    "voice.detection_audio": {"samples", "delay_ms", "segment_seconds"},
     "voice.aec_lifecycle": {"provider", "actions", "include_frames"},
     "voice.process_inbound": {
         "inputs",

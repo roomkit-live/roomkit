@@ -396,7 +396,7 @@ REALTIME_ARGUMENTS = {
     },
     "realtime.cancel": {"channel_id", "call_ids"},
     "realtime.delegate": {"channel_id", "delegation_id", "target"},
-    "realtime.error": {"channel_id", "code", "message"},
+    "realtime.error": {"channel_id", "code", "message", "reconnect"},
     "realtime.configure": {"channel_id", "tools", "system_prompt", "voice"},
     "realtime.set_state": {"channel_id", "state"},
     **IO_ARGUMENTS,
@@ -445,6 +445,19 @@ async def realtime_call(kit: RoomKit, harness: Harness, spec: Mapping[str, Any])
                 fixture.session, spec["delegation_id"], spec["target"]
             )
         case "realtime.error":
+            if spec.get("reconnect"):
+                pending = True
+
+                async def reconnect(session: VoiceSession, _code: str, _message: str) -> None:
+                    nonlocal pending
+                    if not pending:
+                        return
+                    pending = False
+                    session.renegotiate()
+                    await provider.connect(session)
+
+                provider.on_error(reconnect)
+                await provider.disconnect(fixture.session)
             await provider.simulate_error(fixture.session, spec["code"], spec["message"])
         case "realtime.configure":
             fixture.configure(spec)
