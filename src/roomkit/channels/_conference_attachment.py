@@ -50,6 +50,7 @@ if TYPE_CHECKING:
     from roomkit.channels._conference_realtime import ConferenceRealtime
     from roomkit.channels._conference_recording import ConferenceRecording, TrackRecording
     from roomkit.channels._conference_recording_events import ConferenceRecordingEvents
+    from roomkit.channels._conference_vision import ConferenceVision
     from roomkit.channels._conference_voice import ConferenceVoice
     from roomkit.conference.base import ConferenceBackend
     from roomkit.conference.models import BotSession
@@ -101,6 +102,7 @@ class ConferenceAttachmentMixin:
     """
 
     channel_id: str
+    _conference_vision: ConferenceVision
     _backend: ConferenceBackend
     _activity: RoomActivity
     _operations: Any
@@ -138,6 +140,11 @@ class ConferenceAttachmentMixin:
         room.binding = binding
         if room.may_collect() == was_collecting:
             return
+        for track in room.subscribed.values():
+            if room.may_collect():
+                self._conference_vision.start(track)
+            else:
+                self._conference_vision.stop(track.id)
         room.spawn(self._apply_collection_state(room_id))
 
     async def on_room_attached(self, room_id: str, binding: ChannelBinding) -> None:
@@ -292,6 +299,8 @@ class ConferenceAttachmentMixin:
         # a re-attach would otherwise finalize a recording the new attachment
         # has since opened under the same track id.
         track_ids = room.forget_subscriptions()
+        for track_id in track_ids:
+            self._conference_vision.stop(track_id)
         lanes = [lane for tid in track_ids if (lane := self._lanes.pop(tid, None)) is not None]
         recordings = self._recorder.detach_room(room_id) if self._recorder is not None else []
         if bot is not None:

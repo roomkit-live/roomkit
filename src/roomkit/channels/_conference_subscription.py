@@ -28,6 +28,7 @@ from roomkit.models.enums import HookTrigger
 
 if TYPE_CHECKING:
     from roomkit.channels._conference_activity import RoomActivity
+    from roomkit.channels._conference_vision import ConferenceVision
     from roomkit.conference.base import ConferenceBackend
     from roomkit.conference.models import BotSession, ConferenceRecordingConfig
     from roomkit.voice.stt.base import STTProvider
@@ -47,6 +48,7 @@ class ConferenceSubscriptionMixin:
     """
 
     channel_id: str
+    _conference_vision: ConferenceVision
     _backend: ConferenceBackend
     _operations: Any
     _activity: RoomActivity
@@ -76,7 +78,7 @@ class ConferenceSubscriptionMixin:
                 or self._recording is not None
                 or self._realtime_config is not None
             )
-        return False
+        return self._conference_vision.consumes(kind)
 
     async def _on_track_published(self, room_id: str, track: ConferenceTrack) -> None:
         room = self._attached_room(room_id)
@@ -185,6 +187,18 @@ class ConferenceSubscriptionMixin:
         async with self._activity.track(room_id):
             if not room.attached:
                 return
+            source = room.subscribed.get(track.id)
+            if (
+                source is not None
+                and source.kind != TrackKind.AUDIO
+                and source.participant_id == track.participant_id
+                and source.kind == track.kind
+            ):
+                source.muted = trigger == HookTrigger.ON_CONFERENCE_TRACK_MUTED
+                if source.muted:
+                    self._conference_vision.stop(track.id)
+                elif room.may_collect():
+                    self._conference_vision.start(source)
             await self._fire(
                 room_id,
                 trigger,
@@ -212,6 +226,7 @@ class ConferenceSubscriptionMixin:
         RFC 12.10.4 step 4 asks for all three of unsubscribe, teardown and
         hooks, and the one that failed is the one that gets logged.
         """
+        self._conference_vision.stop(track_id)
         await self._unsubscribe_quietly(bot, track_id)
         await self._stop_consuming(track_id)
 
@@ -348,7 +363,11 @@ class ConferenceSubscriptionMixin:
         ):
             await self._backend.subscribe_track(bot, track.id)
             room_current = room.is_current(generation, bot) and room.may_collect()
-            if room_current and room.track_token(track.id) == track_token:
+            if (
+                room_current
+                and room.track_token(track.id) == track_token
+                and self._consumes(track.kind)
+            ):
                 room.subscribe(track)
                 self._open_lane(room_id, track)
                 return True

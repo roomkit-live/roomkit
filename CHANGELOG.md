@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `GeminiAIProvider` lists `gemini-helium` with its context window and pricing. Each turn can choose a reasoning level from `minimal` through `xhigh`.
 - `OpenAILiveProvider` lists `gpt-live-1.2` for audio and ten new voices. Set `speech_eagerness` in `provider_config` to adjust when replies start. Changing it during a call reconnects the provider.
+- `ConferenceChannel` can analyse cameras and shared screens on demand or from startup. The next AI turn receives the latest view with its publisher.
 
 - `IMessageChannel` routes replies to the original chat and preserves the author of each message. Implement `IMessageProvider` to connect a messaging service. Use `MockIMessageProvider` for offline tests.
 

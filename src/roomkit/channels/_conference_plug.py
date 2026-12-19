@@ -42,7 +42,7 @@ from typing import TYPE_CHECKING, Any
 from roomkit.channels import _conference_activity
 from roomkit.channels._conference_operations import ConferenceResource
 from roomkit.conference.models import ConferenceCapability, ConferenceGrants
-from roomkit.core.exceptions import RoomNotAttachedError
+from roomkit.core.exceptions import KitClosedError, RoomNotAttachedError
 from roomkit.core.task_utils import log_task_exception
 from roomkit.voice.pipeline.engine import AudioPipeline
 from roomkit.voice.stt.base import diarizes
@@ -51,6 +51,8 @@ if TYPE_CHECKING:
     from collections.abc import Awaitable, Callable
 
     from roomkit.channels._conference_recording import ConferenceRecording
+    from roomkit.channels._conference_shutdown import ConferenceShutdownCoordinator
+    from roomkit.channels._conference_vision import ConferenceVision
     from roomkit.channels._conference_voice import ConferenceVoice
     from roomkit.conference.base import ConferenceBackend
     from roomkit.conference.models import (
@@ -59,6 +61,7 @@ if TYPE_CHECKING:
         ConferenceRecordingConfig,
     )
     from roomkit.recorder.base import MediaRecorder
+    from roomkit.video.vision.base import VisionProvider
     from roomkit.voice.pipeline.config import AudioPipelineConfig
     from roomkit.voice.realtime.provider import RealtimeVoiceProvider
     from roomkit.voice.stt.base import STTProvider
@@ -107,6 +110,8 @@ class ConferencePlugMixin:
     """
 
     channel_id: str
+    _conference_vision: ConferenceVision
+    _shutdown: ConferenceShutdownCoordinator
     _backend: ConferenceBackend
     _voice: ConferenceVoice
     _stt: STTProvider | None
@@ -150,6 +155,32 @@ class ConferencePlugMixin:
     # -------------------------------------------------------------------------
     # Plugging — a need arrives
     # -------------------------------------------------------------------------
+
+    async def plug_vision(self, vision: VisionProvider) -> None:
+        """Analyze selected video tracks, including those already published."""
+        async with self._plug_lock:
+            if self._shutdown.started:
+                raise KitClosedError("The conference channel is closing")
+            if self._e2ee:
+                raise ValueError("Vision cannot read an end-to-end encrypted conference")
+            if self._conference_vision._vision is not None:
+                raise ValueError("A vision provider is already plugged into this channel")
+            self._conference_vision._vision = vision
+            await self._wake_rooms()
+
+    async def unplug_vision(self) -> None:
+        """Stop video collection while leaving audio consumers alone."""
+        async with self._plug_lock:
+            provider = self._conference_vision.unplug()
+            if provider is None:
+                return
+            await self._settle_rooms()
+            if self._close_providers:
+                await self._close_retired(
+                    resources=(ConferenceResource.VISION,),
+                    closer=provider.close,
+                    what="vision provider",
+                )
 
     async def plug_stt(
         self, stt: STTProvider, *, pipeline: AudioPipelineConfig | None = None

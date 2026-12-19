@@ -25,6 +25,7 @@ from roomkit import (
     TrackKind,
 )
 from roomkit.recorder.mock import MockMediaRecorder
+from roomkit.video.vision.mock import MockVisionProvider
 from roomkit.voice.realtime.mock import MockRealtimeProvider
 from roomkit.voice.stt.mock import MockSTTProvider
 from tests.conformance._calls import UnreadableError
@@ -86,6 +87,7 @@ _ROOM_INFO = (
     "collecting",
     "active_lanes",
     "stt_active",
+    "vision_active",
     "realtime_active",
     "recording_active",
 )
@@ -200,6 +202,8 @@ async def _ensure_bot(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -
 async def _plug(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     channel = _fixture(harness, spec).channel
     match spec["kind"]:
+        case "vision":
+            await channel.plug_vision(MockVisionProvider())
         case "stt":
             await channel.plug_stt(MockSTTProvider())
         case "tts":
@@ -222,6 +226,7 @@ async def _plug(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
 async def _unplug(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None:
     channel = _fixture(harness, spec).channel
     unplugs: dict[str, Callable[[], Awaitable[None]]] = {
+        "vision": channel.unplug_vision,
         "stt": channel.unplug_stt,
         "tts": channel.unplug_tts,
         "recording": channel.unplug_recording,

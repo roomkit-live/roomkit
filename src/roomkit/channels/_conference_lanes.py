@@ -41,8 +41,10 @@ if TYPE_CHECKING:
     from roomkit.channels._conference_recording import ConferenceRecording, TrackRecording
     from roomkit.channels._conference_recording_events import ConferenceRecordingEvents
     from roomkit.channels._conference_room_state import ConferenceRoomState
+    from roomkit.channels._conference_vision import ConferenceVision
     from roomkit.channels._conference_voice import ConferenceVoice
     from roomkit.core.framework import RoomKit
+    from roomkit.video.video_frame import VideoFrame
     from roomkit.voice.base import AudioChunk
     from roomkit.voice.pipeline.engine import AudioPipeline
     from roomkit.voice.stt.base import STTProvider
@@ -67,6 +69,7 @@ class ConferenceLanesMixin:
     """
 
     channel_id: str
+    _conference_vision: ConferenceVision
     _framework: RoomKit | None
     _activity: RoomActivity
     _voice: ConferenceVoice
@@ -102,6 +105,9 @@ class ConferenceLanesMixin:
         STT lease would hold the unplugged recognizer open for as long as
         the meeting runs.
         """
+        if track.kind != TrackKind.AUDIO:
+            self._conference_vision.start(track)
+            return
         if self._pipeline is None or track.id in self._lanes:
             return
         resources = [ConferenceResource.PIPELINE]
@@ -152,6 +158,7 @@ class ConferenceLanesMixin:
         the recording opens on the first one, so a participant who stayed
         silent leaves no file to report.
         """
+        self._conference_vision.stop(track_id)
         lane = self._lanes.get(track_id)
         if lane is not None:
             self._realtime.mixer.drop_track(lane.room_id, track_id)
@@ -161,6 +168,11 @@ class ConferenceLanesMixin:
         finished = await self._recorder.close_track(track_id)
         if finished is not None:
             await self._recording_events.stopped(finished)
+
+    async def _on_track_video(self, track: ConferenceTrack, frame: VideoFrame) -> None:
+        room = self._attached_room(track.room_id)
+        if room and room.may_collect() and room.is_subscribed(track.id):
+            await self._conference_vision.feed(track, frame)
 
     async def _on_track_audio(self, track: ConferenceTrack, frame: AudioFrame) -> None:
         """Hand a track's audio to its lane and to its recording.
@@ -187,9 +199,14 @@ class ConferenceLanesMixin:
         records.
         """
         room = self._attached_room(track.room_id)
-        if room is None or not room.is_subscribed(track.id):
+        if track.kind != TrackKind.AUDIO or room is None or not room.is_subscribed(track.id):
             return
-        if not room.may_collect():
+        source = room.subscribed[track.id]
+        if (
+            not room.may_collect()
+            or source.kind != track.kind
+            or source.participant_id != track.participant_id
+        ):
             return
         lane = self._lanes.get(track.id)
         if lane is not None:

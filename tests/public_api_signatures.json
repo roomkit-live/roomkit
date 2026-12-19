@@ -559,7 +559,7 @@
   },
   "roomkit.ConferenceCapabilityError": {},
   "roomkit.ConferenceChannel": {
-    "__init__": ["def", "channel_id", "*", "backend", "stt=None", "tts=None", "realtime=None", "pipeline=None", "interruption=None", "recording=None", "recorder=None", "bot_identity='roomkit'", "bot_grants=None", "default_grants=None", "e2ee=False", "close_room_on_detach=False", "speak_text_events=False", "close_providers=True", "max_queued_frames=100", "identity_address_keys=None", "identity_trusts_unasserted_metadata=False"],
+    "__init__": ["def", "channel_id", "*", "backend", "vision=None", "video_pipeline=None", "vision_interval_ms=2000", "vision_kinds=None", "max_concurrent_analyses=2", "stt=None", "tts=None", "realtime=None", "pipeline=None", "interruption=None", "recording=None", "recorder=None", "bot_identity='roomkit'", "bot_grants=None", "default_grants=None", "e2ee=False", "close_room_on_detach=False", "speak_text_events=False", "close_providers=True", "max_queued_frames=100", "identity_address_keys=None", "identity_trusts_unasserted_metadata=False"],
     "active_lanes": ["property"],
     "active_turns": ["property"],
     "capabilities": ["def"],
@@ -592,6 +592,7 @@
     "plug_recording": ["async def", "recording", "*", "recorder"],
     "plug_stt": ["async def", "stt", "*", "pipeline=None"],
     "plug_tts": ["async def", "tts"],
+    "plug_vision": ["async def", "vision"],
     "provider_name": ["property"],
     "realtime_model_plugged": ["property"],
     "recent_events_window": ["property"],
@@ -613,6 +614,7 @@
     "unplug_recording": ["async def"],
     "unplug_stt": ["async def"],
     "unplug_tts": ["async def"],
+    "unplug_vision": ["async def"],
     "update_binding": ["def", "room_id", "binding"],
     "wait_idle": ["async def", "room_id", "timeout=15.0", "*", "session_ids=None"]
   },

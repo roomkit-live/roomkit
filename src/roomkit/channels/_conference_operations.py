@@ -42,6 +42,7 @@ class ConferenceResource(Enum):
     BACKEND = "backend"
     PIPELINE = "pipeline"
     STT = "stt"
+    VISION = "vision"
     TTS = "tts"
     REALTIME = "realtime"
 

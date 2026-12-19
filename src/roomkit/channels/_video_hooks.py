@@ -48,7 +48,8 @@ def room_vision_note(channels: Mapping[str, object], context: RoomContext) -> st
     seen = [
         channel._latest_vision(context.room.id)
         for binding in context.bindings
-        if isinstance(channel := channels.get(binding.channel_id), VideoHooksMixin)
+        if (source := channels.get(binding.channel_id)) is not None
+        if isinstance(channel := getattr(source, "_conference_vision", source), VideoHooksMixin)
     ]
     latest = max((s for s in seen if s is not None), key=lambda s: s[0], default=None)
     return None if latest is None else vision_note(latest[1])
@@ -147,6 +148,9 @@ class VideoHooksMixin:
         except Exception:
             logger.exception("Error emitting %s", event_type)
 
+    def _vision_source(self, session: VideoSession) -> dict[str, str]:
+        return {}
+
     async def _inject_vision_event(
         self,
         session: VideoSession,
@@ -163,6 +167,7 @@ class VideoHooksMixin:
             data={
                 "session_id": session.id,
                 "channel_id": self.channel_id,
+                **self._vision_source(session),
                 "description": result.description,
                 "labels": result.labels,
                 "confidence": result.confidence,
@@ -253,7 +258,12 @@ class VideoHooksMixin:
         context = await self._framework._build_context(room_id)
         from roomkit.models.vision_event import VisionEvent
 
+        if not current():
+            return
+        source = self._vision_source(session)
         vision_event = VisionEvent(
+            participant_id=source.get("participant_id"),
+            track_id=source.get("track_id"),
             session=session,
             description=result.description,
             labels=result.labels,

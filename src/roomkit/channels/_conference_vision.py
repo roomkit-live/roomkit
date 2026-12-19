@@ -1,0 +1,193 @@
+"""Per-publication video processing for a conference's incoming tracks."""
+
+from __future__ import annotations
+
+import asyncio
+import logging
+import math
+from dataclasses import dataclass, replace
+from typing import TYPE_CHECKING
+from uuid import uuid4
+
+from roomkit import _clock
+from roomkit.channels._conference_operations import ConferenceResource
+from roomkit.channels._video_hooks import VideoHooksMixin
+from roomkit.conference.models import TrackKind
+from roomkit.video.base import VideoSession, VideoSessionState
+from roomkit.video.pipeline.engine import VideoPipeline
+
+if TYPE_CHECKING:
+    from collections.abc import Iterable
+
+    from roomkit.channels._conference_operations import ConferenceOperations
+    from roomkit.conference.models import ConferenceTrack
+    from roomkit.video.pipeline.config import VideoPipelineConfig
+    from roomkit.video.video_frame import VideoFrame
+    from roomkit.video.vision.base import VisionProvider, VisionResult
+
+logger = logging.getLogger("roomkit.channels.conference")
+_VIDEO = frozenset((TrackKind.VIDEO, TrackKind.SCREEN_SHARE))
+
+
+@dataclass
+class _Lane:
+    track: ConferenceTrack
+    session: VideoSession
+    slots: asyncio.Semaphore
+    pending: VideoFrame | None = None
+    worker: asyncio.Task[None] | None = None
+
+
+class ConferenceVision(VideoHooksMixin):
+    """Decode every frame in order. Only the latest eligible view waits for inference."""
+
+    def __init__(
+        self,
+        channel_id: str,
+        operations: ConferenceOperations,
+        provider: VisionProvider | None,
+        config: VideoPipelineConfig | None,
+        interval: float,
+        kinds: Iterable[TrackKind] | None,
+        limit: int,
+    ) -> None:
+        self.channel_id = channel_id
+        self._operations = operations
+        self._framework = None
+        self._vision = provider
+        self._interval = interval
+        self._limit = limit
+        self._kinds = _VIDEO if kinds is None else frozenset(kinds)
+        if not self._kinds or not self._kinds <= _VIDEO:
+            raise ValueError("vision_kinds must select video or screen_share")
+        if not math.isfinite(interval) or interval < 0 or type(limit) is not int or limit < 1:
+            raise ValueError("Invalid vision_interval_ms or max_concurrent_analyses")
+        if config is not None and config.vision is not None:
+            if provider is not None and provider is not config.vision:
+                raise ValueError("Choose one conference vision provider")
+            self._vision = config.vision
+        # The hot-pluggable slot owns the provider independently of the stages.
+        self._video_pipeline = VideoPipeline(replace(config, vision=None)) if config else None
+        self._session_bindings: dict[str, _Lane] = {}
+        self._lanes: dict[str, _Lane] = {}
+        self._last_vision_ts = {}
+        self._last_vision_results = {}
+        self._room_vision = {}
+        self._vision_epochs = {}
+
+    def consumes(self, kind: TrackKind) -> bool:
+        return self._vision is not None and kind in self._kinds
+
+    def start(self, track: ConferenceTrack) -> None:
+        if track.muted or not self.consumes(track.kind) or track.id in self._lanes:
+            return
+        shared = next(
+            (lane.slots for lane in self._lanes.values() if lane.track.room_id == track.room_id),
+            None,
+        )
+        session = VideoSession(
+            id=uuid4().hex,
+            room_id=track.room_id,
+            participant_id=track.participant_id,
+            channel_id=self.channel_id,
+            state=VideoSessionState.ACTIVE,
+            provider_session_id=track.id,
+        )
+        lane = _Lane(track, session, shared or asyncio.Semaphore(self._limit))
+        self._lanes[track.id] = self._session_bindings[session.id] = lane
+
+    def active(self, room_id: str) -> bool:
+        return any(lane.track.room_id == room_id for lane in self._lanes.values())
+
+    def stop_all(self) -> None:
+        for track_id in list(self._lanes):
+            self.stop(track_id)
+
+    def stop(self, track_id: str) -> None:
+        lane = self._lanes.pop(track_id, None)
+        if lane is None:
+            return
+        session_id = lane.session.id
+        lane.session.state = VideoSessionState.ENDED
+        self._session_bindings.pop(session_id)
+        self._forget_session_vision(session_id)
+        self._last_vision_ts.pop(session_id, None)
+        self._last_vision_results.pop(session_id, None)
+        if lane.worker and lane.worker is not asyncio.current_task():
+            lane.worker.cancel()
+        if self._video_pipeline:
+            self._video_pipeline.reset(session_id)
+
+    def _vision_source(self, session: VideoSession) -> dict[str, str]:
+        track = self._session_bindings[session.id].track
+        return {"participant_id": track.participant_id, "track_id": track.id}
+
+    def _note_room_vision(self, session: VideoSession, room_id: str, result: VisionResult) -> None:
+        track = self._session_bindings[session.id].track
+        kind = "Camera" if track.kind == TrackKind.VIDEO else "Screen share"
+        description = f"{kind} of {track.participant_id}: {result.description}"
+        super()._note_room_vision(session, room_id, replace(result, description=description))
+
+    async def feed(self, track: ConferenceTrack, frame: VideoFrame) -> None:
+        lane = self._lanes.get(track.id)
+        if (
+            lane is None
+            or lane.track.room_id != track.room_id
+            or lane.track.participant_id != track.participant_id
+            or lane.track.kind != track.kind
+            or track.muted
+            or not self.consumes(track.kind)
+        ):
+            return
+        session = lane.session
+        if self._video_pipeline:
+            processed = self._video_pipeline.process_inbound(session.id, frame)
+            for event in self._video_pipeline.drain_events(session.id):
+                if event.data is not None:
+                    event.data.session = session
+                    await self._fire_video_detection_hook(session, event.data, track.room_id)
+            if processed is None or self._lanes.get(track.id) is not lane:
+                return
+            frame = processed
+        if frame.is_encoded:
+            return
+        lane.pending = frame
+        if lane.worker is None or lane.worker.done():
+            lane.worker = asyncio.create_task(
+                self._run(lane), name=f"conference-vision:{session.id}"
+            )
+
+    async def _run(self, lane: _Lane) -> None:
+        session = lane.session
+        try:
+            with self._operations.use(
+                ConferenceResource.VISION, what="analyzing conference video"
+            ):
+                while lane.pending is not None:
+                    async with lane.slots:
+                        if self._session_bindings.get(session.id) is not lane:
+                            return
+                        frame, lane.pending = lane.pending, None
+                        now = frame.timestamp_ms
+                        if now is None:
+                            now = _clock.monotonic() * 1000.0
+                        last = self._last_vision_ts.get(session.id)
+                        if last is not None and 0 <= now - last < self._interval:
+                            continue
+                        await self._analyze_frame(session, frame, session.room_id)
+        except Exception:
+            logger.exception("Conference frame analysis failed")
+
+    def unplug(self) -> VisionProvider | None:
+        provider, self._vision = self._vision, None
+        self.stop_all()
+        return provider
+
+    async def close(self) -> None:
+        provider = self.unplug()
+        try:
+            if provider is not None:
+                await provider.close()
+        finally:
+            if self._video_pipeline:
+                await self._video_pipeline.aclose()

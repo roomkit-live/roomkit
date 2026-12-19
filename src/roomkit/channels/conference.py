@@ -5,19 +5,9 @@ per-track processing lanes, and represents the AI's voice in the conference. It
 never carries media between human participants: the SFU does that, and the
 channel's only media connection is the bot session it joins with.
 
-See RFC section 12.10.4. Vision and bot video are out of scope here; this is
-the audio core those build on. Framework-side recording is in scope and runs
-on the same collection gate as transcription (RFC section 12.10.8), and so is
-speech-to-speech composition (RFC section 12.10.12): a realtime provider
-plugged in as the conference's intelligence hears the lanes mixed N→1 and
-speaks on the bot track — see ``_conference_realtime`` and
-``_conference_mixer``.
-
-Which is why the channel announces AUDIO alone. Vision is a SHOULD in RFC
-section 12.10.11, so an audio-only conference conforms; announcing a media type
-no code carries does not. Nothing here registers ``on_track_video`` and
-selective subscription never subscribes a video track, so a binding claiming
-VIDEO would promise frames that never arrive.
+Incoming cameras and screen shares can feed a vision provider independently
+of transcription (RFC §12.10.4). Routing advertises audio because vision
+does not publish video to the meeting.
 """
 
 from __future__ import annotations
@@ -62,6 +52,7 @@ from roomkit.channels._conference_roster import ConferenceRoster
 from roomkit.channels._conference_session import ConferenceSessionMixin
 from roomkit.channels._conference_shutdown import CloseStatus, ConferenceShutdownCoordinator
 from roomkit.channels._conference_subscription import ConferenceSubscriptionMixin
+from roomkit.channels._conference_vision import ConferenceVision
 from roomkit.channels._conference_voice import ConferenceVoice
 from roomkit.channels._mark_copies import compile_mark_patterns
 from roomkit.channels._realtime_host_hooks import broadcast_text, injected_text
@@ -105,6 +96,8 @@ if TYPE_CHECKING:
     from roomkit.core.framework import RoomKit
     from roomkit.models.identity import IdentityResult
     from roomkit.recorder.base import MediaRecorder
+    from roomkit.video.pipeline.config import VideoPipelineConfig
+    from roomkit.video.vision.base import VisionProvider
     from roomkit.voice.base import VoiceSession
     from roomkit.voice.realtime.injection import VoiceInjectionResult
     from roomkit.voice.stt.base import STTProvider
@@ -194,6 +187,11 @@ class ConferenceChannel(
         channel_id: str,
         *,
         backend: ConferenceBackend,
+        vision: VisionProvider | None = None,
+        video_pipeline: VideoPipelineConfig | None = None,
+        vision_interval_ms: float = 2000,
+        vision_kinds: Sequence[TrackKind] | None = None,
+        max_concurrent_analyses: int = 2,
         stt: STTProvider | None = None,
         tts: TTSProvider | None = None,
         realtime: ConferenceRealtimeConfig | None = None,
@@ -221,6 +219,8 @@ class ConferenceChannel(
                 "dropping its oldest frames — the backpressure guarantee the bound "
                 "exists for."
             )
+        if e2ee and (vision is not None or (video_pipeline and video_pipeline.vision is not None)):
+            raise ValueError("Vision cannot read an end-to-end encrypted conference")
         if e2ee and stt is not None:
             # RFC 12.10.2: an implementation offering E2EE must either admit the
             # bot as a key holder in the conference's key exchange, or refuse
@@ -261,6 +261,15 @@ class ConferenceChannel(
         # a resource is closed only once no lease on it remains — see
         # _conference_operations and _conference_shutdown.
         self._operations = ConferenceOperations()
+        self._conference_vision = ConferenceVision(
+            channel_id,
+            self._operations,
+            vision,
+            video_pipeline,
+            vision_interval_ms,
+            vision_kinds,
+            max_concurrent_analyses,
+        )
         self._shutdown = ConferenceShutdownCoordinator(channel_id, self._operations)
         self._voice = ConferenceVoice(
             backend=backend,
@@ -345,6 +354,7 @@ class ConferenceChannel(
         backend.on_track_muted(self._on_track_muted)
         backend.on_track_unmuted(self._on_track_unmuted)
         backend.on_track_audio(self._on_track_audio)
+        backend.on_track_video(self._on_track_video)
         backend.on_active_speaker_changed(self._on_active_speaker_changed)
         backend.on_connection_quality(self._on_connection_quality)
         backend.on_bot_session_ended(self._on_bot_session_ended)
@@ -592,12 +602,7 @@ class ConferenceChannel(
         return dict(self._lanes)
 
     def capabilities(self) -> ChannelCapabilities:
-        """Audio, and only audio — see the module docstring for why.
-
-        The binding copies this at attachment and it is what routing and
-        transcoding read, so it is the one place an integrator can find out
-        what a conference carries without waiting for frames that never come.
-        """
+        """The bot publishes audio. Vision only consumes incoming tracks."""
         return ChannelCapabilities(
             media_types=[ChannelMediaType.AUDIO],
         )
@@ -640,11 +645,7 @@ class ConferenceChannel(
             "realtime_provider": (
                 self._realtime_config.provider.name if self._realtime_config is not None else None
             ),
-            # Constant because there is nothing to configure: the channel takes
-            # no VisionProvider and announces no VIDEO. The key stays so the
-            # disclosure surface answers the question rather than omitting it —
-            # "no" is an answer, a missing key is not.
-            "vision_configured": False,
+            "vision_configured": self._conference_vision._vision is not None,
             "recording_configured": self._recording is not None,
             "e2ee": self._e2ee,
             # A record exists for every room the channel has ever served; the
@@ -745,10 +746,10 @@ class ConferenceChannel(
             # Audio the mix discarded to stay near-live, in whole windows
             # (RFC 12.10.4 asks for loss to be exposed, not only logged).
             "realtime_dropped_windows": self._realtime.mixer.dropped_windows(room_id),
-            # No video track is ever subscribed here, so no room can be an
-            # exception to `vision_configured` above.
-            "vision_active": False,
-            "recording_active": self._recorder is not None and live and bool(room.subscribed),
+            "vision_active": live and self._conference_vision.active(room_id),
+            "recording_active": self._recorder is not None
+            and live
+            and any(t.kind == TrackKind.AUDIO for t in room.subscribed.values()),
             "recording_dropped_frames": (
                 0 if self._recorder is None else self._recorder.dropped_frames(room_id)
             ),
@@ -813,6 +814,7 @@ class ConferenceChannel(
         awaits them itself — see :mod:`roomkit.channels._conference_attachment`.
         """
         self._framework = framework
+        self._conference_vision._framework = framework
         self._voice.set_framework(framework)
         self._realtime.set_framework(framework)
         self._roster.set_store(
@@ -1190,6 +1192,16 @@ class ConferenceChannel(
         async with self._participant_callback() as admitted:
             if not admitted:
                 return
+            # Some services report departure without separate unpublish signals.
+            for track in list(room.subscribed.values()):
+                if (
+                    track.kind != TrackKind.AUDIO
+                    and track.participant_id == participant.participant_id
+                ):
+                    room.bump_track(track.id)
+                    room.forget_subscription(track.id)
+                    self._conference_vision.stop(track.id)
+                    await self._unsubscribe_quietly(room.bot, track.id)
             await self._record_departure(room_id, room, participant)
 
     async def _record_departure(
@@ -1360,6 +1372,7 @@ class ConferenceChannel(
         # every response in flight is given its end — and their sessions are
         # disconnected below, before the bots leave the conferences their
         # audio was published into.
+        self._conference_vision.stop_all()
         self._voice.abandon_all()
         realtime_sessions = self._realtime.abandon_all()
         for room in self._rooms.values():
@@ -1509,6 +1522,12 @@ class ConferenceChannel(
         # under.
         await self._settle_the_roster()
         if self._close_providers:
+            await self._shutdown.close_resource(
+                (ConferenceResource.VISION,),
+                self._conference_vision.close,
+                step="closing conference video",
+                blockers=set(unfinished_teardowns),
+            )
             await self._shutdown.close_resource(
                 (ConferenceResource.PIPELINE, ConferenceResource.STT),
                 self._close_owned_providers,

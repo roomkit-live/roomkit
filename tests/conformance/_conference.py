@@ -2,11 +2,14 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 from roomkit import ConferenceChannel, MockConferenceBackend, TrackKind
+from roomkit.video.video_frame import VideoFrame
+from roomkit.video.vision.mock import MockVisionProvider
 from roomkit.voice.stt.mock import MockSTTProvider
 from tests.conformance._conference_faults import (
     FAULT_ARGUMENTS,
@@ -86,6 +89,8 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
     realtime = None
     if model is not None:
         realtime = replace(realtime_config(spec, harness, model, kept), **realtime_settings(spec))
+    if "vision" in spec:
+        options["vision"] = MockVisionProvider(spec["vision"])
     channel = ConferenceChannel(spec["channel_id"], backend=backend, realtime=realtime, **options)
     watch_mix(channel)
     kit.register_channel(channel)
@@ -96,7 +101,7 @@ async def _open(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> None
 
 
 CONFERENCE_ARGUMENTS = {
-    "conference.open": {"channel_id", "room_id", "tools"}
+    "conference.open": {"channel_id", "room_id", "tools", "vision"}
     | MEDIA_OPEN
     | OPTIONS_OPEN
     | FAULT_OPEN
@@ -104,6 +109,7 @@ CONFERENCE_ARGUMENTS = {
     "conference.join": {"channel_id", "participant_id"} | ARRIVAL,
     "conference.leave": {"channel_id", "participant_id"},
     "conference.publish": {"channel_id", "participant_id", "track_id", "kind"},
+    "conference.frame": {"channel_id", "track_id"},
     "conference.unpublish": {"channel_id", "track_id"},
     "conference.mute": {"channel_id", "track_id"},
     "conference.unmute": {"channel_id", "track_id"},
@@ -135,6 +141,19 @@ async def _notify(kit: RoomKit, harness: Harness, spec: Mapping[str, Any]) -> An
             await backend.simulate_track_published(
                 room, spec["participant_id"], TrackKind(spec["kind"]), track_id=spec["track_id"]
             )
+        case "conference.frame":
+            track = backend.tracks[spec["track_id"]]
+            events = harness.observed.media_events
+            start = len(events)
+            frame = VideoFrame(data=bytes(3), width=1, height=1, codec="raw_rgb24")
+            if not await backend.simulate_video(track, frame):
+                raise ValueError("the conference video track is not subscribed")
+            async with asyncio.timeout(2):
+                while not any(
+                    e["event"] == "video_vision_result" and e.get("track_id") == track.id
+                    for e in events[start:]
+                ):
+                    await asyncio.sleep(0)
         case "conference.unpublish":
             await backend.simulate_track_unpublished(spec["track_id"])
         case "conference.mute":

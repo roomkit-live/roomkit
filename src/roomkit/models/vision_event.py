@@ -35,3 +35,9 @@ class VisionEvent:
 
     elapsed_ms: int = 0
     """Vision analysis duration in milliseconds."""
+
+    participant_id: str | None = None
+    """Publishing participant in a conference."""
+
+    track_id: str | None = None
+    """Published conference track."""
