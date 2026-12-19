@@ -477,7 +477,10 @@ class VoiceTTSMixin:
                     target_sessions.append(session)
 
         if not target_sessions:
-            target_sessions = self._room_sessions(room_id)
+            # Calls bound nowhere. A backend goes on listing a call under the
+            # room it was answered in, which it may have left for another.
+            elsewhere = {sid for sid, (bound, _) in bindings_snapshot if bound != room_id}
+            target_sessions = [s for s in self._room_sessions(room_id) if s.id not in elsewhere]
         return target_sessions
 
     async def deliver_stream(

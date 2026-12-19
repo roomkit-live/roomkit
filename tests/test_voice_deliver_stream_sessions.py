@@ -7,7 +7,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 
-from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel
+from roomkit import HookExecution, HookTrigger, RoomKit, VoiceChannel, WebSocketChannel
 from roomkit.channels._stream_fanout import StreamBranch, StreamFanOut
 from roomkit.models.channel import ChannelBinding
 from roomkit.models.context import RoomContext
@@ -247,6 +247,32 @@ class TestDeliverSeveralSessions:
 
         assert tts.calls == [["Hello both."], ["Hello both."]]
         await kit.close()
+
+
+class TestDeliverToARoomACallLeft:
+    @pytest.mark.parametrize("somebody_stays", [False, True])
+    async def test_what_the_room_says_is_not_spoken_to_the_call(
+        self, somebody_stays: bool
+    ) -> None:
+        """Its backend goes on listing the call under the room it was answered in."""
+        backend = MockVoiceBackend()
+        async with RoomKit() as kit:
+            kit.register_channel(VoiceChannel("voice", tts=_RecordingTTS(), backend=backend))
+            kit.register_channel(WebSocketChannel("ws"))
+            for room_id in ("lobby", "meeting"):
+                await kit.create_room(room_id=room_id)
+                await kit.attach_channel(room_id, "voice")
+                await kit.attach_channel(room_id, "ws")
+            if somebody_stays:
+                await kit.join("lobby", "voice", participant_id="carol")
+            call = await kit.join("lobby", "voice", participant_id="alice")
+            await kit.join("meeting", "voice", session=call)
+
+            await kit.send_event("lobby", "ws", TextContent(body="for the lobby"))
+            await kit.send_event("meeting", "ws", TextContent(body="for the meeting"))
+
+        heard = [data for session_id, data in backend.sent_audio if session_id == call.id]
+        assert heard == [_audio("for the meeting")]
 
 
 async def _items(items: list[str], pulled: list[str]) -> AsyncIterator[str]:
