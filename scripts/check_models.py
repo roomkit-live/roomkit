@@ -277,6 +277,9 @@ MIRROR_ONLY: dict[str, str] = {
     # not serve them (GET /v1/models, 2026-09-27). roomkit reaches Glimmer
     # through a self-hosted server: vLLM, llama.cpp, Ollama.
     "meta/muse-glimmer-30b": "open-weight model the Meta Model API does not serve",
+    # dev.meta.ai/docs/models gives Glimmer no API endpoint, self-host only
+    # (2026-12-19).
+    "meta/muse-glimmer-1.5": "open-weight model the Meta Model API does not serve",
     # Same for Muse Spark Open, which the mirror describes as a coding-optimized
     # open-weight model: GET /v1/models on the Meta Model API lists no such id
     # (2026-10-16).
