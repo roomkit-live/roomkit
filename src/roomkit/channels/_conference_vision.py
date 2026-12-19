@@ -27,6 +27,7 @@ if TYPE_CHECKING:
     from roomkit.channels._conference_activity import RoomActivity
     from roomkit.channels._conference_operations import ConferenceOperations
     from roomkit.conference.models import ConferenceTrack
+    from roomkit.video.events import VideoDetectionEvent
     from roomkit.video.pipeline.config import VideoPipelineConfig
     from roomkit.video.video_frame import VideoFrame
     from roomkit.video.vision.base import VisionProvider, VisionResult
@@ -188,7 +189,9 @@ class ConferenceVision(VideoHooksMixin):
         description = f"{kind} of {track.participant_id}: {result.description}"
         super()._note_room_vision(session, room_id, replace(result, description=description))
 
-    async def feed(self, track: ConferenceTrack, frame: VideoFrame) -> None:
+    def feed(self, track: ConferenceTrack, frame: VideoFrame) -> None:
+        """Take one frame of a track. Never waits: what is awaited here holds
+        the track's next frames."""
         lane = self._lanes.get(track.id)
         if (
             lane is None
@@ -205,8 +208,8 @@ class ConferenceVision(VideoHooksMixin):
             for event in self._video_pipeline.drain_events(session.id):
                 if event.data is not None:
                     event.data.session = session
-                    await self._fire_video_detection_hook(session, event.data, track.room_id)
-            if processed is None or self._lanes.get(track.id) is not lane:
+                    self._tell_detection(lane, event.data)
+            if processed is None:
                 return
             frame = processed
         if frame.is_encoded:
@@ -216,6 +219,17 @@ class ConferenceVision(VideoHooksMixin):
             lane.worker = asyncio.create_task(
                 self._run(lane), name=f"conference-vision:{session.id}"
             )
+
+    def _tell_detection(self, lane: _Lane, event: VideoDetectionEvent) -> None:
+        """Start a detection's hooks as work of the room, off the frames' path."""
+        telling = self._activity.spawn(lane.track.room_id, self._run_detection_hooks(lane, event))
+        self._in_hooks.add(telling)
+        telling.add_done_callback(self._in_hooks.discard)
+
+    async def _run_detection_hooks(self, lane: _Lane, event: VideoDetectionEvent) -> None:
+        """Run them to their end, unless the source stopped before they started."""
+        if self._session_bindings.get(lane.session.id) is lane:
+            await self._fire_video_detection_hook(lane.session, event, lane.track.room_id)
 
     async def _run(self, lane: _Lane) -> None:
         session = lane.session

@@ -16,8 +16,11 @@ from roomkit.models.enums import Access, ChannelCategory, HookExecution, HookTri
 from roomkit.models.hook import HookResult
 from roomkit.models.vision_event import VisionEvent
 from roomkit.providers.ai.mock import MockAIProvider
+from roomkit.video.events import VideoDetectionEvent
 from roomkit.video.pipeline.config import VideoPipelineConfig
 from roomkit.video.pipeline.decoder.mock import MockVideoDecoderProvider
+from roomkit.video.pipeline.filter.base import FilterContext, FilterEvent
+from roomkit.video.pipeline.filter.mock import MockVideoFilterProvider
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import VisionResult
 from roomkit.video.vision.mock import MockVisionProvider
@@ -163,9 +166,85 @@ async def test_a_result_hook_outlives_its_source_but_not_its_result(stop: str) -
         assert not published.is_set()
 
 
-async def test_the_conference_does_not_end_under_a_running_result_hook() -> None:
+class _Detect(MockVideoFilterProvider):
+    """Reports one detection, on the frame numbered 0."""
+
+    def filter(self, frame: VideoFrame, context: FilterContext) -> VideoFrame:
+        if frame.sequence == 0:
+            seen = VideoDetectionEvent(session=None, kind="object_detected", labels=["dog"])
+            context.events.append(FilterEvent(kind=seen.kind, data=seen))
+        return super().filter(frame, context)
+
+
+def _detecting(backend: MockConferenceBackend) -> ConferenceChannel:
+    return ConferenceChannel(
+        "conf",
+        backend=backend,
+        vision=MockVisionProvider(),
+        video_pipeline=VideoPipelineConfig(filters=[_Detect()]),
+        vision_interval_ms=0,
+    )
+
+
+_VIDEO_HOOKS = [
+    (HookTrigger.ON_VISION_RESULT, HookExecution.SYNC),
+    (HookTrigger.ON_VIDEO_DETECTION, HookExecution.ASYNC),
+]
+
+
+async def test_a_slow_detection_hook_does_not_hold_the_next_frames() -> None:
     backend = MockConferenceBackend()
-    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    channel = _detecting(backend)
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        reached, resume = asyncio.Event(), asyncio.Event()
+        analysed = _analysed(kit)
+        detected: list[tuple[str | None, list[str]]] = []
+
+        @kit.hook(HookTrigger.ON_VIDEO_DETECTION, execution=HookExecution.ASYNC)
+        async def ask_somebody(event: VideoDetectionEvent, context: object) -> None:
+            reached.set()
+            await resume.wait()
+            detected.append((event.session.participant_id, event.labels))
+
+        async with asyncio.timeout(2):
+            await backend.simulate_video(track, _raw_frame(0))
+            await reached.wait()
+            await backend.simulate_video(track, _raw_frame(1))
+            await analysed.wait()
+        assert detected == []
+        resume.set()
+        await kit.detach_channel("r1", "conf")
+        assert detected == [("alice", ["dog"])]
+
+
+async def test_a_detection_hook_does_not_start_once_its_source_stopped() -> None:
+    backend = MockConferenceBackend()
+    channel = _detecting(backend)
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        detected: list[VideoDetectionEvent] = []
+
+        @kit.hook(HookTrigger.ON_VIDEO_DETECTION, execution=HookExecution.ASYNC)
+        async def note(event: VideoDetectionEvent, context: object) -> None:
+            detected.append(event)
+
+        await backend.simulate_video(track, _raw_frame(0))
+        await backend.simulate_track_muted(track.id)
+        await kit.detach_channel("r1", "conf")
+        assert detected == []
+
+
+@pytest.mark.parametrize(("trigger", "execution"), _VIDEO_HOOKS)
+async def test_the_conference_does_not_end_under_a_running_video_hook(
+    trigger: HookTrigger, execution: HookExecution
+) -> None:
+    backend = MockConferenceBackend()
+    channel = _detecting(backend)
     async with RoomKit() as kit:
         kit.register_channel(channel)
         await _room(kit, channel, backend)
@@ -173,8 +252,8 @@ async def test_the_conference_does_not_end_under_a_running_result_hook() -> None
         reached, over = asyncio.Event(), asyncio.Event()
         ended_during_the_hook: list[bool] = []
 
-        @kit.hook(HookTrigger.ON_VISION_RESULT, execution=HookExecution.SYNC)
-        async def note(event: VisionEvent, context: object) -> HookResult:
+        @kit.hook(trigger, execution=execution)
+        async def note(event: object, context: object) -> HookResult:
             reached.set()
             with suppress(TimeoutError):
                 await asyncio.wait_for(over.wait(), 0.05)
@@ -192,18 +271,21 @@ async def test_the_conference_does_not_end_under_a_running_result_hook() -> None
         assert ended_during_the_hook == [False]
 
 
-async def test_a_close_cuts_a_result_hook_past_its_budget(monkeypatch: pytest.MonkeyPatch) -> None:
+@pytest.mark.parametrize(("trigger", "execution"), _VIDEO_HOOKS)
+async def test_a_close_cuts_a_video_hook_past_its_budget(
+    trigger: HookTrigger, execution: HookExecution, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setattr("roomkit.channels._conference_activity.DRAIN_TIMEOUT_S", 0.01)
     backend = MockConferenceBackend()
-    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    channel = _detecting(backend)
     reached, cut = asyncio.Event(), asyncio.Event()
     async with RoomKit() as kit:
         kit.register_channel(channel)
         await _room(kit, channel, backend)
         track = await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
 
-        @kit.hook(HookTrigger.ON_VISION_RESULT, execution=HookExecution.SYNC)
-        async def hang(event: VisionEvent, context: object) -> HookResult:
+        @kit.hook(trigger, execution=execution)
+        async def hang(event: object, context: object) -> HookResult:
             reached.set()
             try:
                 await asyncio.Event().wait()

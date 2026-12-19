@@ -171,7 +171,7 @@ class ConferenceLanesMixin:
     async def _on_track_video(self, track: ConferenceTrack, frame: VideoFrame) -> None:
         room = self._attached_room(track.room_id)
         if room and room.may_collect() and room.is_subscribed(track.id):
-            await self._conference_vision.feed(track, frame)
+            self._conference_vision.feed(track, frame)
 
     async def _on_track_audio(self, track: ConferenceTrack, frame: AudioFrame) -> None:
         """Hand a track's audio to its lane and to its recording.
