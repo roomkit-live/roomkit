@@ -19,7 +19,7 @@ from roomkit.core.task_utils import cancel_and_wait
 from roomkit.models.channel import ChannelCapabilities
 from roomkit.models.enums import ChannelMediaType, ChannelType, HookTrigger
 from roomkit.video._annexb import access_unit
-from roomkit.video.backends.av import AudioVideoBackend, CallVideoBackend, _video_for_call
+from roomkit.video.backends.av import AudioVideoBackend, _is_video_of, _video_for_call
 from roomkit.video.base import VideoSessionState
 from roomkit.video.bridge import VideoBridge, VideoBridgeConfig
 from roomkit.video.video_frame import VideoFrame
@@ -176,18 +176,7 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             logger.debug("Video frame dropped (no binding): session=%s", session.id[:8])
             return
         call = self._bound_calls.get(session.id)
-        if call is not None and (
-            session.room_id != call.room_id
-            or session.participant_id != call.participant_id
-            or session.channel_id != call.channel_id
-            or (
-                (
-                    isinstance(self._video_backend, CallVideoBackend)
-                    or self._get_video_session(call.id) is not None
-                )
-                and _video_for_call(self._video_backend, call) is not session
-            )
-        ):
+        if call is not None and not _is_video_of(self._video_backend, session, call):
             return
         if frame.keyframe:
             logger.debug(

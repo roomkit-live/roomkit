@@ -165,7 +165,7 @@ class CallVideoBackend(VideoBackend):
             return False
         if self._calls.get(call.id) is None:
             current = self._owner.get_session(call.id)
-            if current is not None and current is not call:
+            if current is not call and (current is not None or not _answered_as(track, call)):
                 return False
             self._calls[call.id] = ref(call)
         return self._call_for_video(track) is call
@@ -209,20 +209,28 @@ class CallVideoBackend(VideoBackend):
     ) -> None: ...
 
 
+def _answered_as(track: VideoSession, call: VoiceSession) -> bool:
+    """Whether *track* was answered where *call* says it is. The host or the
+    backend may change a call's room or channel once it is up, so this tells
+    them apart only where no reference to the call was kept."""
+    return (
+        track.id == call.id
+        and track.room_id == call.room_id
+        and track.channel_id == call.channel_id
+        and track.participant_id == call.participant_id
+    )
+
+
+def _is_video_of(backend: VideoBackend | None, track: VideoSession, call: VoiceSession) -> bool:
+    """Whether *track* is the video of *call*, and not of another call of its
+    id: a transport may reuse the id of a call that ended."""
+    if isinstance(backend, CallVideoBackend):
+        return backend._owns_track(track, call)
+    held = backend.get_session(call.id) if backend is not None else None
+    return (held is None or held is track) and _answered_as(track, call)
+
+
 def _video_for_call(backend: VideoBackend | None, call: VoiceSession) -> VideoSession | None:
-    """A recycled transport id alone cannot establish ownership of a camera."""
-    if backend is None:
-        return None
-    track = backend.get_session(call.id)
-    if track is None:
-        return None
-    if (
-        track.id != call.id
-        or track.room_id != call.room_id
-        or track.channel_id != call.channel_id
-        or track.participant_id != call.participant_id
-    ):
-        return None
-    if isinstance(backend, CallVideoBackend) and not backend._owns_track(track, call):
-        return None
-    return track
+    """The video session of *call*; ``None`` for a call without video."""
+    track = backend.get_session(call.id) if backend is not None else None
+    return track if track is not None and _is_video_of(backend, track, call) else None

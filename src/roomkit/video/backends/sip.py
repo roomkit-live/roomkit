@@ -112,6 +112,22 @@ class SIPVideoBackend(SIPVoiceBackend, AudioVideoBackend):
         self._loop = asyncio.get_running_loop()
         await super().start()
 
+    async def connect(
+        self,
+        room_id: str,
+        participant_id: str,
+        channel_id: str,
+        *,
+        metadata: dict[str, Any] | None = None,
+    ) -> VoiceSession:
+        """Return the answered call named by ``metadata["session_id"]``, its
+        video following it to the room and the channel."""
+        session = await super().connect(room_id, participant_id, channel_id, metadata=metadata)
+        track = self._video.get_session(session.id)
+        if track is not None:
+            track.room_id, track.channel_id = room_id, channel_id
+        return session
+
     # -------------------------------------------------------------------------
     # INVITE handling
     # -------------------------------------------------------------------------

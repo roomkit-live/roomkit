@@ -11,7 +11,7 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from typing import Any
-from unittest.mock import patch
+from unittest.mock import ANY, MagicMock, patch
 
 import pytest
 
@@ -84,7 +84,9 @@ async def _room_answering_calls() -> tuple[RoomKit, AudioVideoChannel, Any, dict
 
 
 async def _invite(backend: Any, *, has_video: bool) -> _FakeCall:
-    call = _FakeCall(sdp_offer=_make_sdp_offer(has_video=has_video))
+    # Its ACK has landed, which a hang-up waits for before it sends its BYE.
+    dialog = MagicMock(state=ANY)
+    call = _FakeCall(sdp_offer=_make_sdp_offer(has_video=has_video), dialog=dialog)
     await backend._handle_invite(call)
     return call
 
@@ -142,6 +144,43 @@ async def test_a_call_with_video_reports_the_call_and_its_video_once_each() -> N
     assert backend.video.get_session("session-1") is None
     assert fired["call"] == ["session-1"] and fired["video_started"] == ["session-1"]
     await kit.close()
+
+
+@pytest.mark.parametrize("how", ["pulled", "named before", "named after"])
+async def test_a_call_keeps_its_video_when_its_room_or_channel_is_set(how: str) -> None:
+    """A SIP call is answered in the room its INVITE names, on the channel
+    "voice". Joined by ``session_id``, or named by the host for kit.leave(),
+    which finds the channel by it, it is the same call and the same video."""
+    kit, av, backend, fired = await _room_answering_calls()
+    frames: list[Any] = []
+    av.add_video_media_tap(lambda video, frame: frames.append(video))
+
+    @backend.on_call
+    async def join(call: Any) -> None:
+        if how == "pulled":
+            await kit.join(ROOM, "av", metadata={"session_id": call.id})
+            return
+        if how == "named before":
+            call.channel_id = "av"
+        await kit.join(ROOM, "av", session=call)
+        call.channel_id = "av"
+
+    try:
+        await _invite(backend, has_video=True)
+        await _until(lambda: bool(fired["call"]))
+        backend._video_call_sessions["session-1"].on_frame(b"\x65\x00\x01", 90000, True)
+        video = backend.video.get_session("session-1")
+        assert frames == [video]
+        assert fired["video_started"] == ["session-1"]
+        if how == "pulled":
+            assert backend.video.list_sessions(ROOM) == [video]
+            assert video.channel_id == "av"
+
+        await kit.leave(backend.get_session("session-1"))
+        await _until(lambda: bool(fired["video_ended"]))
+        assert fired["video_ended"] == ["session-1"]
+    finally:
+        await kit.close()
 
 
 async def test_a_call_the_channel_ends_reports_its_video_ended_once() -> None:

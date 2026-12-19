@@ -1020,6 +1020,34 @@ async def test_video_recording_without_a_voice_session_registry() -> None:
         await kit.close()
 
 
+@pytest.mark.parametrize("keeps_calls", [True, False])
+async def test_the_next_caller_of_an_id_is_never_shown_as_the_one_still_bound(
+    monkeypatch: pytest.MonkeyPatch, keeps_calls: bool
+) -> None:
+    from roomkit.voice.backends.base import VoiceBackend
+
+    class Untracked(_CallsWithVideo):
+        get_session = VoiceBackend.get_session
+
+    monkeypatch.setattr("roomkit.voice.backends.mock.uuid4", lambda: MagicMock(hex="reused"))
+    backend = _CallsWithVideo() if keeps_calls else Untracked()
+    channel = AudioVideoChannel("av", backend=backend)
+    shown: list[str] = []
+    channel.add_video_media_tap(lambda video, _: shown.append(video.participant_id))
+    kit = RoomKit()
+    kit.register_channel(channel)
+    try:
+        room = await kit.create_room()
+        await kit.attach_channel(room.id, "av")
+        call = await kit.join(room.id, "av", participant_id="alice")
+        backend.video._deliver(call.id, _make_video_frame())
+        await backend.connect(room.id, "bob", "av")
+        backend.video._deliver(call.id, _make_video_frame())
+        assert shown == ["alice"]
+    finally:
+        await kit.close()
+
+
 async def test_passthrough_failure_rolls_back_the_video_admission() -> None:
     from roomkit.video import MockVideoRecorder, VideoRecordingConfig
     from roomkit.video.pipeline import VideoPipelineConfig
