@@ -1,0 +1,256 @@
+{
+  "$schema": "../../scenario.schema.json",
+  "id": "regenerate/a-lifecycle-record-between-regenerations-does-not-split-the-round",
+  "title": "A lifecycle record between two unindexed regenerations does not split the round",
+  "rules": [
+    "§13.6",
+    "§8.2",
+    "§10.1 step 16",
+    "§5.1"
+  ],
+  "requirements": [
+    "RK-13.6-028",
+    "RK-8.2-020",
+    "RK-10.1-094",
+    "RK-5.1-012"
+  ],
+  "notes": "The first regeneration has no delivery index to advance. Its agent attaches a channel, so the cursor moves beyond its anchor. The second regeneration still belongs to this round and its refusal precedes event_processed for the message both regenerations name.",
+  "setup": {
+    "channels": [
+      {
+        "id": "ws",
+        "type": "websocket",
+        "category": "transport"
+      },
+      {
+        "id": "agent",
+        "type": "ai",
+        "category": "intelligence",
+        "on_event": [
+          {
+            "when": {
+              "text": "first"
+            },
+            "respond": [
+              {
+                "content": {
+                  "type": "text",
+                  "body": "First answer"
+                }
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1"
+              }
+            ]
+          },
+          {
+            "when": {
+              "text": "second"
+            },
+            "do": [
+              {
+                "call": "attach_channel",
+                "room_id": "room-1",
+                "channel_id": "extra"
+              },
+              {
+                "call": "process_inbound",
+                "room_id": "room-1",
+                "message": {
+                  "channel_id": "ws",
+                  "sender_id": "alice",
+                  "content": {
+                    "type": "text",
+                    "body": "third"
+                  }
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": "extra",
+        "type": "sms",
+        "category": "transport"
+      }
+    ],
+    "rooms": [
+      {
+        "id": "room-1",
+        "bindings": [
+          {
+            "channel_id": "ws"
+          },
+          {
+            "channel_id": "agent",
+            "category": "intelligence"
+          }
+        ]
+      }
+    ],
+    "hooks": [
+      {
+        "name": "regenerates",
+        "trigger": "before_broadcast",
+        "priority": 0,
+        "reactions": [
+          {
+            "when": {
+              "text": "third"
+            },
+            "do": [
+              {
+                "call": "regenerate_response",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "name": "closes",
+        "trigger": "before_broadcast",
+        "priority": 1,
+        "reactions": [
+          {
+            "when": {
+              "text": "third"
+            },
+            "do": [
+              {
+                "call": "close_room",
+                "room_id": "room-1"
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "steps": [
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "first"
+        }
+      }
+    },
+    {
+      "idle": true
+    },
+    {
+      "call": "process_inbound",
+      "room_id": "room-1",
+      "message": {
+        "channel_id": "ws",
+        "sender_id": "alice",
+        "content": {
+          "type": "text",
+          "body": "second"
+        }
+      },
+      "expect": {
+        "result": {
+          "blocked": false,
+          "event": {
+            "index": 2
+          }
+        }
+      }
+    },
+    {
+      "idle": true
+    }
+  ],
+  "expect": {
+    "timeline": {
+      "room-1": [
+        {
+          "index": 0,
+          "content": {
+            "body": "first"
+          }
+        },
+        {
+          "index": 1,
+          "content": {
+            "body": "First answer"
+          },
+          "responds_to": "room-1#0"
+        },
+        {
+          "index": 2,
+          "content": {
+            "body": "second"
+          }
+        }
+      ]
+    },
+    "rooms": {
+      "room-1": {
+        "status": "closed"
+      }
+    },
+    "turns": {
+      "room-1": {
+        "agent": [
+          {
+            "content": {
+              "body": "first"
+            }
+          },
+          {
+            "content": {
+              "body": "second"
+            }
+          },
+          {
+            "content": {
+              "body": "second"
+            }
+          }
+        ]
+      }
+    },
+    "framework_events": {
+      "room-1": [
+        {
+          "event": "event_processed",
+          "event_id": "room-1#0"
+        },
+        "room_channel_attached",
+        "room_closed",
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "inbound"
+        },
+        {
+          "event": "room_refused_event",
+          "status": "closed",
+          "operation": "regenerate",
+          "event_type": "message",
+          "event_id": "room-1#2"
+        },
+        {
+          "event": "event_processed",
+          "event_id": "room-1#2"
+        }
+      ]
+    }
+  }
+}
