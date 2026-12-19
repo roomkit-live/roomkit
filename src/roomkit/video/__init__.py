@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+from typing import TYPE_CHECKING
+
+from roomkit._lazy import lazy_exports
 from roomkit.video.ai_integration import setup_realtime_vision
 from roomkit.video.avatar import AvatarProvider, MockAvatarProvider, WebSocketAvatarProvider
 from roomkit.video.backends import (
@@ -48,9 +51,7 @@ from roomkit.video.recorder import (
 from roomkit.video.selection import FrameSelection, FrameTrigger
 from roomkit.video.video_frame import VideoFrame
 from roomkit.video.vision.base import FaceDetection, VisionProvider, VisionResult
-from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
 from roomkit.video.vision.mock import MockVisionProvider
-from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
 from roomkit.video.vision.screen_input import ScreenInputTools
 from roomkit.video.vision.screen_tool import DescribeScreenTool, capture_screen_frame
 from roomkit.video.vision.webcam_tool import (
@@ -61,6 +62,20 @@ from roomkit.video.vision.webcam_tool import (
     list_webcams,
     save_frame,
 )
+
+if TYPE_CHECKING:
+    from roomkit.video.vision.gemini import GeminiVisionConfig, GeminiVisionProvider
+    from roomkit.video.vision.openai import OpenAIVisionConfig, OpenAIVisionProvider
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "GeminiVisionConfig": "roomkit.video.vision.gemini",
+            "GeminiVisionProvider": "roomkit.video.vision.gemini",
+            "OpenAIVisionConfig": "roomkit.video.vision.openai",
+            "OpenAIVisionProvider": "roomkit.video.vision.openai",
+        },
+    )
 
 __all__ = [
     # Base types

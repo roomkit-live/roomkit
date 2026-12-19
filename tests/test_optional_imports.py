@@ -123,3 +123,27 @@ def test_the_providers_on_httpx2_build_without_httpx() -> None:
     )
     assert proc.returncode == 0, proc.stderr[-1200:]
     assert proc.stdout.strip() == "33"
+
+
+def test_sdk_contracts_do_not_load_vendor_configs() -> None:
+    code = """
+import sys
+import roomkit
+import roomkit.classifiers
+import roomkit.video.vision
+
+vendors = {"cerebras", "openai", "gemini", "llamacpp", "vllm"}
+loaded = {name for name in sys.modules if name.startswith("roomkit.providers.")
+          and name.split(".")[2] in vendors}
+assert not loaded, loaded
+from roomkit.providers.cerebras import CerebrasConfig
+assert roomkit.CerebrasConfig is CerebrasConfig
+from roomkit.classifiers import GeminiClassifier
+assert roomkit.GeminiClassifier is GeminiClassifier
+from roomkit.video.vision import OpenAIVisionConfig
+assert roomkit.video.OpenAIVisionConfig is OpenAIVisionConfig
+"""
+    proc = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, timeout=120, check=False
+    )
+    assert proc.returncode == 0, proc.stderr[-1200:]

@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Importing RoomKit, its classifier contracts or its video contracts no longer loads vendor configurations. The same public names are available on demand.
+
 ## [0.126.0] — 2026-12-19
 
 ### Added

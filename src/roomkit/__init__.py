@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import contextlib
+from typing import TYPE_CHECKING
 
+from roomkit._lazy import lazy_exports
 from roomkit._version import __version__
 from roomkit.channels import (
     TOOL_FIND_TOOLS,
@@ -74,15 +76,10 @@ from roomkit.classifiers import (
     ChoiceQuestion,
     Classifier,
     ClassifierError,
-    GeminiClassifier,
-    JevClassifier,
-    LlamaCppClassifier,
     LLMClassifier,
     MockClassifier,
-    OpenAIClassifier,
     ScoreAnswer,
     ScoreQuestion,
-    SystemOneClassifier,
     YesNoAnswer,
     YesNoQuestion,
 )
@@ -292,7 +289,6 @@ from roomkit.orchestration import (
     setup_handoff,
 )
 from roomkit.providers.ai import ModelPricing, ResponseSchemaError
-from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
 from roomkit.providers.image import (
     ImageAttempt,
     ImageCapabilities,
@@ -446,6 +442,30 @@ def get_ai_context() -> str:
     from roomkit.ai_docs import get_ai_context as _get_ai_context
 
     return _get_ai_context()
+
+
+if TYPE_CHECKING:
+    from roomkit.classifiers import (
+        GeminiClassifier,
+        JevClassifier,
+        LlamaCppClassifier,
+        OpenAIClassifier,
+        SystemOneClassifier,
+    )
+    from roomkit.providers.cerebras import CerebrasAIProvider, CerebrasConfig
+else:
+    __getattr__ = lazy_exports(
+        __name__,
+        {
+            "GeminiClassifier": "roomkit.classifiers",
+            "JevClassifier": "roomkit.classifiers",
+            "LlamaCppClassifier": "roomkit.classifiers",
+            "OpenAIClassifier": "roomkit.classifiers",
+            "SystemOneClassifier": "roomkit.classifiers",
+            "CerebrasAIProvider": "roomkit.providers.cerebras",
+            "CerebrasConfig": "roomkit.providers.cerebras",
+        },
+    )
 
 
 __all__ = [
