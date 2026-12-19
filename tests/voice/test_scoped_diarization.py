@@ -5,6 +5,8 @@ from __future__ import annotations
 import asyncio
 from unittest.mock import AsyncMock
 
+import pytest
+
 from roomkit import HookResult, HookTrigger, VoiceChannel
 from roomkit.voice.audio_frame import AudioFrame
 from roomkit.voice.backends.mock import MockVoiceBackend
@@ -28,7 +30,10 @@ class Recognizer(MockSTTProvider):
         return TranscriptionResult(text="hello", segments=[SpeakerSegment("A", "hello")])
 
 
-async def test_rebinding_the_same_session_during_a_hook_discards_the_old_passage() -> None:
+@pytest.mark.parametrize("moves", [False, True], ids=["bound again", "another room"])
+async def test_rebinding_the_same_session_during_a_hook_discards_the_old_passage(
+    moves: bool,
+) -> None:
     stt = Recognizer()
     backend = MockVoiceBackend()
     voice = VoiceChannel(
@@ -52,13 +57,22 @@ async def test_rebinding_the_same_session_during_a_hook_discards_the_old_passage
         _, binding = voice._session_bindings[session.id]
         await room.frames(3)
         await asyncio.wait_for(entered.wait(), 3)
-        voice.unbind_session(session)
-        voice.bind_session(session, room.room_id, binding)
+        left = room.room_id
+        if moves:
+            room.room_id = (await room.kit.create_room()).id
+            await room.kit.attach_channel(room.room_id, "voice-1")
+            await room.kit.join(room.room_id, "voice-1", session=session)
+        else:
+            voice.unbind_session(session)
+            voice.bind_session(session, room.room_id, binding)
         finish.set()
         await settled(voice)
         assert not await room.messages(0)
         await room.frames(3)
         assert [msg.content.body for msg in await room.messages(1)] == ["hello"]
+        if moves:
+            room.room_id = left
+            assert not await room.messages(0)
     finally:
         await room.kit.close()
 

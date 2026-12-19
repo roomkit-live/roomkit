@@ -34,6 +34,7 @@ class _TurnsSTT(STTProvider):
         self._finals = list(finals)
         self._keeps = keeps
         self.streams = 0
+        self.open = 0
         self.languages: list[str | None] = []
         self.chunks: list[AudioChunk] = []
 
@@ -56,12 +57,16 @@ class _TurnsSTT(STTProvider):
         self, audio_stream: AsyncIterator[AudioChunk], *, language: str | None = None
     ) -> AsyncIterator[TranscriptionResult]:
         self.streams += 1
+        self.open += 1
         self.languages.append(language)
-        async for chunk in audio_stream:
-            self.chunks.append(chunk)
-            if any(chunk.data) and self._finals:
-                yield TranscriptionResult(text="", is_final=False, is_speech_start=True)
-                yield TranscriptionResult(text=self._finals.pop(0), is_final=True)
+        try:
+            async for chunk in audio_stream:
+                self.chunks.append(chunk)
+                if any(chunk.data) and self._finals:
+                    yield TranscriptionResult(text="", is_final=False, is_speech_start=True)
+                    yield TranscriptionResult(text=self._finals.pop(0), is_final=True)
+        finally:
+            self.open -= 1
 
 
 class _Clock:
@@ -251,6 +256,24 @@ class TestVoiceChannelKeepsTheStream:
 
         assert stt.streams == 1
         assert messages == ["I would like a table for two."]
+
+    async def test_a_call_that_changes_room_closes_the_stream_of_the_room_it_leaves(self) -> None:
+        stt = _TurnsSTT(["In the lobby.", "In the meeting."])
+        room = _Room(stt)
+        await room.start()
+        await room.speak()
+        assert await room.said(1) == ["In the lobby."]
+
+        room.room_id = (await room.kit.create_room()).id
+        await room.kit.attach_channel(room.room_id, "voice-1")
+        await room.kit.join(room.room_id, "voice-1", session=room.session)
+        await room.speak()
+        messages = await room.said(1)
+        streams, still_open = stt.streams, stt.open
+        await room.channel.close()
+
+        assert messages == ["In the meeting."]
+        assert (streams, still_open) == (2, 1)
 
     async def test_a_language_change_opens_a_new_stream_with_it(self) -> None:
         # A language holds for the life of a stream (RFC §12.2).

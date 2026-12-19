@@ -8,15 +8,22 @@ import threading
 
 import pytest
 
-from roomkit import _clock
+from roomkit import HookResult, RoomKit, _clock
 from roomkit.channels.voice import VoiceChannel
-from roomkit.models.enums import HookTrigger
+from roomkit.models.enums import EventType, HookTrigger
 from roomkit.voice.audio_frame import AudioFrame
+from roomkit.voice.backends.mock import MockVoiceBackend
+from roomkit.voice.base import TranscriptionResult
+from roomkit.voice.bridge import AudioBridgeConfig
 from roomkit.voice.pipeline.config import AudioPipelineConfig
+from roomkit.voice.pipeline.diarization.base import DiarizationResult
+from roomkit.voice.pipeline.diarization.mock import MockDiarizationProvider
 from roomkit.voice.pipeline.turn.base import TurnDecision
 from roomkit.voice.pipeline.turn.mock import MockTurnDetector
 from roomkit.voice.pipeline.vad.base import VADEvent, VADEventType
 from roomkit.voice.pipeline.vad.mock import MockVADProvider
+from roomkit.voice.stt.mock import MockSTTProvider
+from tests.channel_tasks import settled
 from tests.conformance._clock import VirtualClock
 
 
@@ -745,3 +752,160 @@ class TestIncompleteTurnWait:
         )
         await backend.simulate_audio(session, AudioFrame(data=b"\x00\x00"))
         await _routed(fw, ["Combien de boards je vois ?"])  # long before the wait's 5 s
+
+
+class _LobbyThenMeetingSTT(MockSTTProvider):
+    """Hears "in the lobby", given once ``release`` is set, then "in the meeting"."""
+
+    def __init__(self) -> None:
+        super().__init__(transcripts=["in the lobby", "in the meeting"])
+        self.hearing, self.release = asyncio.Event(), asyncio.Event()
+
+    async def transcribe(self, audio, *, language=None) -> TranscriptionResult:
+        heard = await super().transcribe(audio, language=language)
+        if len(self.calls) == 1:
+            self.hearing.set()
+            await self.release.wait()
+        return heard
+
+
+class _VoiceOfEachRoom(MockDiarizationProvider):
+    """Hears one of *voices* in the lobby, the other in the meeting."""
+
+    def __init__(self, voices: str) -> None:
+        super().__init__()
+        self._voices = voices
+
+    def process(self, frame: AudioFrame, stream: str) -> DiarizationResult:
+        super().process(frame, stream)
+        voice = self._voices[0 if len(self.frames) <= 2 else 1]
+        return DiarizationResult(speaker_id=voice, confidence=0.9, is_new_speaker=False)
+
+
+class _LobbyThenMeetingDetector(MockTurnDetector):
+    """Gives the lobby's words *verdict* once ``release`` is set, and has the
+    meeting's words wait for more at once."""
+
+    def __init__(self, verdict: TurnDecision) -> None:
+        super().__init__()
+        self._verdict = verdict
+        self.judging, self.release = threading.Event(), threading.Event()
+
+    def evaluate(self, context) -> TurnDecision:
+        if context.transcript != "in the lobby":
+            return _INCOMPLETE
+        self.judging.set()
+        self.release.wait(2)
+        return self._verdict
+
+
+class _LobbyAndMeeting:
+    """Two rooms on one voice channel, and a call in the lobby."""
+
+    def __init__(self, verdict: TurnDecision = _INCOMPLETE, voices: str = "AA") -> None:
+        self.stt = _LobbyThenMeetingSTT()
+        self.detector = _LobbyThenMeetingDetector(verdict)
+        self.backend = MockVoiceBackend()
+        self._speech = [
+            VADEvent(type=VADEventType.SPEECH_START),
+            VADEvent(type=VADEventType.SPEECH_END, audio_bytes=b"\x01\x00" * 160),
+        ]
+        self.channel = VoiceChannel(
+            "voice",
+            stt=self.stt,
+            backend=self.backend,
+            pipeline=AudioPipelineConfig(
+                vad=MockVADProvider(events=self._speech),
+                diarization=_VoiceOfEachRoom(voices),
+                turn_detector=self.detector,
+                turn_incomplete_wait_ms=20,
+            ),
+            pipeline_speakers=True,
+            bridge=AudioBridgeConfig(max_participants=1),
+        )
+        self.kit = RoomKit(stt=self.stt, voice=self.backend)
+        self.kit.register_channel(self.channel)
+        self.waiting = {"lobby": asyncio.Event(), "meeting": asyncio.Event()}
+
+        @self.kit.hook(HookTrigger.ON_TURN_INCOMPLETE)
+        async def on_turn_incomplete(event, ctx) -> HookResult:
+            self.waiting[ctx.room.id].set()
+            return HookResult.allow()
+
+    async def start(self) -> None:
+        for room_id in self.waiting:
+            await self.kit.create_room(room_id=room_id)
+            await self.kit.attach_channel(room_id, "voice")
+        self.call = await self.kit.join("lobby", "voice", participant_id="alice")
+
+    async def speak(self) -> None:
+        for _ in self._speech:
+            frame = AudioFrame(data=b"\x01\x00" * 160)
+            await self.backend.simulate_audio_received(self.call, frame)
+
+    async def said(self) -> dict[str, list[str]]:
+        """What each room was told, once the channel has nothing under way."""
+        await settled(self.channel)
+        return {
+            room_id: [
+                event.content.body
+                for event in await self.kit.store.list_events(room_id)
+                if event.type == EventType.MESSAGE
+            ]
+            for room_id in self.waiting
+        }
+
+
+class TestACallThatChangesRoom:
+    """What a call says in a room joins no turn of another room: the turn under
+    way ends with the call's place in the room, as it does when the call ends."""
+
+    @pytest.mark.parametrize(
+        ("moved_while", "verdict", "voices", "lobby_hears"),
+        [
+            ("transcribed", _INCOMPLETE, "AA", ["in the lobby"]),
+            ("transcribed", _INCOMPLETE, "AB", ["in the lobby"]),
+            ("judged", _INCOMPLETE, "AA", []),
+            ("judged", TurnDecision(is_complete=True, confidence=0.9), "AA", []),
+            ("waiting", _INCOMPLETE, "AA", []),
+        ],
+        ids=["transcribed", "another voice", "judged incomplete", "judged complete", "waiting"],
+    )
+    async def test_each_room_gets_its_own_words(self, moved_while, verdict, voices, lobby_hears):
+        rooms = _LobbyAndMeeting(verdict, voices)
+        stt, detector = rooms.stt, rooms.detector
+        async with rooms.kit, asyncio.timeout(2):
+            await rooms.start()
+            if moved_while != "transcribed":
+                stt.release.set()
+            if moved_while != "judged":
+                detector.release.set()
+            await rooms.speak()
+            reached = {
+                "transcribed": stt.hearing.wait,
+                "judged": lambda: asyncio.to_thread(detector.judging.wait, 2),
+                "waiting": rooms.waiting["lobby"].wait,
+            }
+            await reached[moved_while]()
+
+            await rooms.kit.join("meeting", "voice", session=rooms.call)
+            await rooms.speak()
+            await rooms.waiting["meeting"].wait()
+            stt.release.set()
+            detector.release.set()
+
+            assert await rooms.said() == {"lobby": lobby_hears, "meeting": ["in the meeting"]}
+
+    async def test_a_room_that_refuses_the_call_leaves_its_turn_waiting(self):
+        rooms = _LobbyAndMeeting()
+        rooms.stt.release.set()
+        rooms.detector.release.set()
+        async with rooms.kit, asyncio.timeout(2):
+            await rooms.start()
+            await rooms.kit.join("meeting", "voice", participant_id="bob")  # its only place
+            await rooms.speak()
+            await rooms.waiting["lobby"].wait()
+            with pytest.raises(RuntimeError, match="max bridge participants"):
+                await rooms.kit.join("meeting", "voice", session=rooms.call)
+
+            assert await rooms.said() == {"lobby": ["in the lobby"], "meeting": []}

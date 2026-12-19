@@ -1498,14 +1498,17 @@ class VoiceChannel(
         """
         # A bridge with no room left refuses the session before anything binds
         # it: refused, it gets no binding, no pipeline and no speech (RFC §12.7.2).
+        moves = self._bound_elsewhere(session, room_id)
         passage = self._passage_sessions.get(session.id)
-        if self._segmented_diarization and self._stt and passage is None:
-            passage = PassageBinding(session, self._stt.open_diarization_session())
-        elif passage is not None and passage.session is not session:
+        if passage is not None and passage.session is not session:
             raise ValueError("voice session id is already bound")
+        if self._segmented_diarization and self._stt and (passage is None or moves):
+            passage = PassageBinding(session, self._stt.open_diarization_session())
         bridge_backend = backend or self._added_backend_holding(session) or self._backend
         if self._bridge is not None and bridge_backend is not None:
             self._bridge.add_session(session, room_id, bridge_backend)
+        if moves:
+            self._close_turn(session.id)
         if self._tts_context is not None:
             self._tts_context.open(session.id)
         with self._state_lock:
@@ -1727,18 +1730,13 @@ class VoiceChannel(
         if current is not None and current.session is not session:
             return
         self._endings.stop(session.id)
-        if current is not None:
-            current.cancel()
-        # Cancel any active streaming STT
-        self._cancel_stt_stream(session.id)
         with self._state_lock:
             self._session_ready_pending.pop(id(session), None)
             self._session_started.discard(session.id)
             self._bound_calls.pop(session.id, None)
-            self._forget_speech_state(session.id)
-            self._passage_sessions.pop(session.id, None)
             binding_info = self._session_bindings.pop(session.id, None)
             self._session_backends.pop(session.id, None)
+        self._close_turn(session.id)
         self._release_room_capture(session.id)
         if binding_info is None:
             return  # Already unbound — prevent double pipeline/telemetry calls
@@ -1753,16 +1751,9 @@ class VoiceChannel(
         finally:
             self._ending_session_rooms.pop(session.id, None)
         self._release_tts_context(session.id)
-        # Clear pending turns, audio, and interrupt cooldown
-        self._pending_turns.pop(session.id, None)
-        self._pending_turn_speakers.pop(session.id, None)
         self._speaker_trackers.pop(session.id, None)
-        self._transcript_locks.pop(session.id, None)
         if self._pipeline_speaker_tally is not None:
             self._pipeline_speaker_tally.reset(session.id)
-        self._pending_audio.pop(session.id, None)
-        self._cancel_turn_wait(session.id)
-        self._unheard_turns.release(session.id)
         self._release_waiters(session.id)
         self._last_tts_ended_at.pop(session.id, None)
         # Clear the session's STT language and what the lock knew about it
@@ -1798,6 +1789,22 @@ class VoiceChannel(
                 name=f"session_ended:{session.id}",
                 kit_work=True,
             )
+
+    def _close_turn(self, session_id: str) -> None:
+        """Drop what the session was saying to the room it leaves: the speech
+        being recognized, and the turn that waits for more of it."""
+        self._cancel_stt_stream(session_id)
+        with self._state_lock:
+            self._forget_speech_state(session_id)
+            passage = self._passage_sessions.pop(session_id, None)
+        if passage is not None:
+            passage.cancel()
+        self._pending_turns.pop(session_id, None)
+        self._pending_turn_speakers.pop(session_id, None)
+        self._pending_audio.pop(session_id, None)
+        self._transcript_locks.pop(session_id, None)
+        self._cancel_turn_wait(session_id)
+        self._unheard_turns.release(session_id)
 
     def _leave_bridge(self, session: VoiceSession, room_id: str) -> None:
         """Take *session* out of the audio bridge.

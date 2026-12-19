@@ -166,7 +166,9 @@ class VoiceTurnMixin:
         routed first, as its own message. ``await_delivery=False`` returns once
         a routed turn is committed, without waiting for the reply to it.
         ``transcript`` is settled once ``text`` has joined the turn and been
-        judged, so a wait the turn is under may end from there.
+        judged, so a wait the turn is under may end from there. Words said to a
+        room the session left since join no turn of the next one: they go alone
+        to the room they were said to.
         """
         if not self._framework or not self._pipeline_config:
             return
@@ -180,6 +182,11 @@ class VoiceTurnMixin:
         from roomkit.voice.pipeline.turn.base import TurnContext, TurnEntry
 
         await self._close_turn_of_another_speaker(session, room_id, hooks, speaker)
+        if self._bound_elsewhere(session, room_id):
+            await self._route_text(
+                session, text, room_id, speaker=speaker, await_delivery=await_delivery
+            )
+            return
         # Accumulate entry
         entries = self._pending_turns.setdefault(session.id, [])
         entries.append(TurnEntry(text=text, role="user"))
@@ -245,6 +252,13 @@ class VoiceTurnMixin:
                 logger.exception("Error firing ON_TURN_INCOMPLETE hook")
             self._arm_turn_wait(session, room_id, hooks, decision.suggested_wait_ms, speech_before)
 
+    def _bound_elsewhere(self, session: VoiceSession, room_id: str) -> bool:
+        """Whether the session is bound to another room than *room_id*: what it
+        keeps of a turn is that room's."""
+        with self._state_lock:
+            bound_room_id, _ = self._session_bindings.get(session.id, (None, None))
+        return bound_room_id not in (None, room_id)
+
     async def _close_turn_of_another_speaker(
         self,
         session: VoiceSession,
@@ -259,7 +273,7 @@ class VoiceTurnMixin:
         pending = self._pending_turn_speakers.get(session.id)
         if pending is None or speaker is None or pending.same_voice(speaker):
             return
-        if not self._pending_turns.get(session.id):
+        if not self._pending_turns.get(session.id) or self._bound_elsewhere(session, room_id):
             return
         task = self._turn_wait_tasks.pop(session.id, None)
         if task is not None:
@@ -276,7 +290,7 @@ class VoiceTurnMixin:
         await_delivery: bool = True,
     ) -> None:
         """Route the session's accumulated turn, after its ON_TURN_COMPLETE hook."""
-        if not self._framework:
+        if not self._framework or self._bound_elsewhere(session, room_id):
             return
         entries = self._pending_turns.pop(session.id, [])
         speaker = self._pending_turn_speakers.pop(session.id, None)
@@ -309,6 +323,8 @@ class VoiceTurnMixin:
         A later evaluation of the same turn replaces the wait: it either completes
         the turn or arms a new one.
         """
+        if self._bound_elsewhere(session, room_id):
+            return
         default_ms = self._pipeline_config.turn_incomplete_wait_ms if self._pipeline_config else 0
         wait_ms = suggested_wait_ms if suggested_wait_ms is not None else default_ms
         previous = self._turn_wait_tasks.pop(session.id, None)
