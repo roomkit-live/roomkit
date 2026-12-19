@@ -418,10 +418,13 @@ async def test_cancelled_unplug_still_retires_the_bot(monkeypatch: pytest.Monkey
         monkeypatch.setattr(backend, "unsubscribe_track", delayed)
         task = asyncio.create_task(channel.unplug_vision())
         await asyncio.wait_for(entered.wait(), 2)
+        visible = channel.info["rooms"]["r1"]["bot_present"]
         task.cancel()
         with pytest.raises(asyncio.CancelledError):
             await task
         resume.set()
         await asyncio.wait_for(channel.unplug_vision(), 2)
+        assert visible
+        assert not channel.info["rooms"]["r1"]["bot_present"]
         assert backend.bots == []
         assert not backend.subscriptions

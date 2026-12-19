@@ -696,6 +696,8 @@ class ConferencePlugMixin:
             # generation after connecting, sees this bump, and leaves the
             # session it opened.
             return
+        # The service still hosts this bot throughout unsubscribe and drain.
+        room.start_leaving(bot)
         self._voice.forget_room(room_id)
         # The provider session hung on this bot's connection; it goes with it.
         # Usually already off the books — an unplug deactivates before it
@@ -709,7 +711,6 @@ class ConferencePlugMixin:
             await self._unsubscribe_quietly(bot, track_id)
         for track_id in track_ids:
             await self._stop_consuming(track_id)
-        room.start_leaving(bot)
         if await self._leave_and_record(room_id, bot):
             await self._announce_end(room_id, bot)
 
