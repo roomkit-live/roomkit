@@ -2361,6 +2361,122 @@ async def test_bridge_async_avatar_frames_never_reach_another_call() -> None:
         await bridge.close()
 
 
+class _CloudAvatar(_GatedAvatar):
+    """An asynchronous avatar: its frames come through ``on_video`` alone."""
+
+    @property
+    def is_async(self) -> bool:
+        return True
+
+    def feed_audio(self, pcm_data: bytes, sample_rate: int = 16000) -> list[VideoFrame]:
+        return []
+
+
+def _seen_by(bridge: RealtimeAVBridge) -> list[str]:
+    """The session id of each call a frame is shown on, as they come."""
+    seen: list[str] = []
+    bridge.add_video_tap(lambda session, frame: seen.append(session.id))
+    return seen
+
+
+def _without_avatar(caplog: pytest.LogCaptureFixture) -> int:
+    """How many times the bridge logged that a call goes without its avatar."""
+    return sum("goes without the avatar" in record.getMessage() for record in caplog.records)
+
+
+async def test_an_audio_only_call_leaves_the_avatar_to_the_video_calls(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    from tests.test_av_channel import _CallsWithVideo
+
+    backend = _CallsWithVideo(without_video=frozenset({"alice"}))
+    provider, avatar = MockRealtimeProvider(), _CloudAvatar()
+    bridge = RealtimeAVBridge(provider, backend, avatar=avatar)
+    seen = _seen_by(bridge)
+    try:
+        await bridge.connect(await backend.connect("r", "alice", "phone"))
+        assert avatar.starts == 0
+        bob = await bridge.connect(await backend.connect("r", "bob", "phone"))
+        avatar.show(_frame())
+        assert _without_avatar(caplog) == 0
+        await bridge.disconnect(bob.id)
+        await bridge.connect(await backend.connect("r", "carol", "phone"))
+        avatar.show(_frame())
+        assert seen == [bob.id]
+        assert _without_avatar(caplog) == 1
+    finally:
+        await bridge.close()
+    assert not avatar.session_open
+
+
+async def test_over_a_backend_without_video_the_avatar_shows_on_the_taps() -> None:
+    avatar = _CloudAvatar()
+    bridge = RealtimeAVBridge(MockRealtimeProvider(), MockVoiceBackend(), avatar=avatar)
+    try:
+        call = await bridge.connect(_call())
+        seen = _seen_by(bridge)  # a tap may come once the call is up
+        avatar.show(_frame())
+        assert seen == [call.id]
+    finally:
+        await bridge.close()
+
+
+@pytest.mark.parametrize("failure", ["avatar", "provider", "hang-up"])
+@pytest.mark.parametrize("another", [True, False])
+async def test_a_call_that_never_connected_gives_its_avatar_back(
+    failure: str, another: bool
+) -> None:
+    """The next call gets it; with no other, close() still stops it."""
+    provider = _GatedProvider(connect_error=ConnectionError() if failure == "provider" else None)
+    backend = MockVoiceBackend()
+    avatar = _CloudAvatar(failing=failure == "avatar")
+    bridge = RealtimeAVBridge(provider, backend, avatar=avatar)
+    seen = _seen_by(bridge)
+    if failure == "hang-up":
+        provider.gate.clear()
+        connecting = asyncio.create_task(bridge.connect(_call("first")))
+        await provider.connecting.wait()
+        await backend.simulate_client_disconnected(_call("first"))
+        provider.gate.set()
+        await asyncio.gather(connecting, return_exceptions=True)
+    else:
+        with pytest.raises(ConnectionError):
+            await bridge.connect(_call("first"))
+    try:
+        provider._connect_error = None
+        avatar.show(_frame())
+        if another:
+            await bridge.connect(_call("second"))
+            avatar.show(_frame())
+            assert seen == ["second"]
+    finally:
+        await bridge.close()
+    assert not avatar.session_open
+
+
+async def test_an_avatar_a_failed_call_spoke_to_shows_on_no_other() -> None:
+    """Its frames of what that call said may still come."""
+    provider = _GatedProvider(connect_error=ConnectionError("refused"))
+    provider.gate.clear()
+    backend, avatar = MockVoiceBackend(), _CloudAvatar()
+    bridge = RealtimeAVBridge(provider, backend, avatar=avatar)
+    seen = _seen_by(bridge)
+    try:
+        call = await backend.connect("r", "alice", "phone")
+        connecting = asyncio.create_task(bridge.connect(call))
+        await provider.connecting.wait()
+        await provider.simulate_audio(call, b"\x01\x00" * 160)
+        provider.gate.set()
+        with pytest.raises(ConnectionError):
+            await connecting
+        provider._connect_error = None
+        await bridge.connect(await backend.connect("r", "bob", "phone"))
+        avatar.show(_frame())
+        assert seen == []
+    finally:
+        await bridge.close()
+
+
 async def test_bridge_discards_old_audio_and_video_when_an_id_is_reused(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

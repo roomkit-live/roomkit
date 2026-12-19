@@ -45,7 +45,8 @@ class AvatarProvider(ABC):
     """
 
     # Asynchronous frames carry no call id. Never recycle the owner, even
-    # after hangup: a callback from the previous call may still arrive.
+    # after hangup: a callback from the previous call may still arrive. Only
+    # a call that never connected gives the avatar back.
     _claim_lock = threading.Lock()
     _call_owner: object | None = None
 
@@ -55,6 +56,11 @@ class AvatarProvider(ABC):
                 return False
             self._call_owner = owner
             return True
+
+    def _unclaim_call(self, owner: object) -> None:
+        with self._claim_lock:
+            if self._call_owner is owner:
+                self._call_owner = None
 
     @property
     @abstractmethod

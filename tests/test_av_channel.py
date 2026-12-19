@@ -762,7 +762,9 @@ class _CallbackAvatar(MockAvatarProvider):
         return []
 
 
-async def test_async_avatar_remains_with_one_call_across_rooms_and_hangup() -> None:
+async def test_async_avatar_remains_with_one_call_across_rooms_and_hangup(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
     kit = RoomKit()
     avatar = _CallbackAvatar()
     await avatar.start(b"", width=1, height=1)
@@ -795,6 +797,8 @@ async def test_async_avatar_remains_with_one_call_across_rooms_and_hangup() -> N
         assert [sid for sid, _ in backend.video.sent] == [first.id]
         assert [sid for sid, _ in backend.sent_audio] == [first.id, second.id, third.id]
         assert avatar.fed == [backend.sent_audio[0][1]]
+        without = [r for r in caplog.records if "goes without the avatar" in r.getMessage()]
+        assert len(without) == 2
     finally:
         await kit.close()
 

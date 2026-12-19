@@ -134,6 +134,7 @@ class _CallState:
     frame_count: int = 0
     audio_out_count: int = 0
     frame_seq: int = 0
+    connected: bool = False
     closed: bool = False
     encoder_key: object = field(default_factory=object)
 
@@ -556,15 +557,7 @@ class RealtimeAVBridge:
                 raise ValueError("Invalid transport sample rate")
             state.input_rate = rate
         state.video_track = _video_for_call(self._video, backend_session)
-        avatar = self._avatar
-        if (
-            avatar is not None
-            and self._avatar_call is None
-            and (not avatar.is_async or avatar._claim_call(self._avatar_owner))
-        ):
-            self._avatar_call = state
-            self._hear_avatar(avatar)
-        if avatar is not None and (not avatar.is_async or self._avatar_call is state):
+        if self._avatar is not None and self._has_avatar(self._avatar, state):
             await self._start_avatar()
         if self._closed:
             raise RuntimeError("RealtimeAVBridge closed while the call connected")
@@ -597,6 +590,7 @@ class RealtimeAVBridge:
                 raise RuntimeError("RealtimeAVBridge closed while the call connected")
             return
 
+        state.connected = True
         logger.info(
             "Bridge connected: %s in %.0fms",
             backend_session.id[:8],
@@ -638,6 +632,32 @@ class RealtimeAVBridge:
         del self._calls[session_id]
         self._forget_video(state)
         return True
+
+    def _has_avatar(self, avatar: AvatarProvider, state: _CallState) -> bool:
+        """Whether *state*'s call has *avatar*, taken for it here. One that
+        returns its frames serves every call. The frames of an asynchronous
+        one name no call: it serves its first video call, for life (RFC
+        §12.8.8), and the video calls after it go without."""
+        if avatar.is_async:
+            if not self._is_video_call(state):
+                return False
+            if not avatar._claim_call(self._avatar_owner):
+                logger.warning(
+                    "RealtimeAVBridge: call %s goes without the avatar, which had its one "
+                    "video call: an asynchronous avatar serves no other",
+                    state.backend_session.id[:8],
+                )
+                return False
+        elif self._avatar_call is not None:
+            return True
+        self._avatar_call = state
+        self._hear_avatar(avatar)
+        return True
+
+    def _is_video_call(self, state: _CallState) -> bool:
+        """Whether *state*'s call shows video. Over a backend that carries no
+        video, any call may: its frames go to the taps alone."""
+        return self._video is None or state.video_track is not None
 
     def _hear_avatar(self, avatar: AvatarProvider) -> None:
         """Register for the frames *avatar* hands over, once for all the calls
@@ -801,9 +821,12 @@ class RealtimeAVBridge:
     async def _stop_avatar(self, since: int) -> None:
         """Stop the avatar under its lock, after a start under way; while
         close() is being cancelled, not after one: that start stops the
-        avatar itself once it finds the bridge closed."""
+        avatar itself once it finds the bridge closed. An asynchronous
+        avatar serving another bridge's call is left to it."""
         if self._avatar is None or (
-            self._avatar.is_async and self._avatar._call_owner is not self._avatar_owner
+            self._avatar.is_async
+            and self._avatar._call_owner is not self._avatar_owner
+            and not self._avatar._claim_call(self._avatar_owner)
         ):
             return
         if _cancel_requests() > since and self._avatar_lock.locked():
@@ -1188,10 +1211,14 @@ class RealtimeAVBridge:
 
     def _forget_video(self, state: _CallState) -> None:
         """Reset a call's state in the video pipeline as the call ends, and
-        the shared avatar's once no call is left to watch it."""
+        the shared avatar's once no call is left to watch it. A call that
+        never connected gives the avatar back, unless it spoke to it: the
+        frames of what it said may still come."""
         owns_callback = self._avatar_call is state
         if owns_callback:
             self._avatar_call = None
+            if self._avatar is not None and not state.connected and not state.audio_out_count:
+                self._avatar._unclaim_call(self._avatar_owner)
         if self._video_pipeline is not None:
             self._video_pipeline.reset(state.provider_session.id)
             if owns_callback:

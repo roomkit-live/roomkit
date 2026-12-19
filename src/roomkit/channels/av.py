@@ -541,6 +541,11 @@ class AudioVideoChannel(VideoHooksMixin, VoiceChannel):
             return  # moved from another room with its avatar
         if avatar.is_async:
             if not avatar._claim_call(self._avatar_owner):
+                logger.warning(
+                    "AudioVideoChannel: call %s goes without the avatar, which had its one "
+                    "video call: an asynchronous avatar serves no other",
+                    session.id[:8],
+                )
                 return
             self._avatar_call = session
             try:
