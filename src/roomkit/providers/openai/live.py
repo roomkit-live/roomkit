@@ -71,6 +71,15 @@ __all__ = ["HostedReasoning", "IntegratorReasoning", "OpenAILiveProvider"]
 logger = logging.getLogger("roomkit.providers.openai.live")
 
 
+def _speech_eagerness(config: dict[str, Any]) -> str | None:
+    if "speech_eagerness" not in config:
+        return None
+    value = config["speech_eagerness"]
+    if value not in ("low", "medium", "high"):
+        raise ValueError("speech_eagerness must be low, medium or high")
+    return value
+
+
 class OpenAILiveProvider(
     OpenAILiveClientMixin, OpenAILiveHostedDelegationMixin, OpenAILiveEventHandlersMixin
 ):
@@ -104,7 +113,7 @@ class OpenAILiveProvider(
     **Fixed session.** Model, instructions, voice, audio format, delegation
     mode and seeded history are set once by ``session.start``.
     :meth:`reconfigure` appends a changed system prompt and, in hosted mode,
-    updates the backend's tools without replacing the session; a voice change
+    updates the backend's tools. A change of voice, codec or speech eagerness
     reconnects. :attr:`supports_mid_session_reconfigure` is therefore
     ``False``.
 
@@ -132,9 +141,10 @@ class OpenAILiveProvider(
     ``session._last_usage["live_seconds"]``; a hosted backend's token usage
     is reported under ``session._last_usage["backend"]`` with its own model.
 
-    ``provider_config`` keys: ``codec`` (``"pcm"``, ``"pcmu"``, ``"pcma"``)
-    and ``history`` (a list of ``{"role", "text"}`` text messages seeding the
-    session, at most 128).
+    ``provider_config`` accepts ``codec`` (``"pcm"``, ``"pcmu"``, ``"pcma"``),
+    ``history`` (up to 128 ``{"role", "text"}`` messages) and ``speech_eagerness``
+    (``"low"``, ``"medium"`` or ``"high"``). Low gives the caller more time
+    to finish. Omit it to keep the server default (medium).
 
     Requires the ``websockets`` package (``pip install 'roomkit[realtime-openai]'``).
 
@@ -285,6 +295,8 @@ class OpenAILiveProvider(
         pc: dict[str, Any],
     ) -> dict[str, Any]:
         config: dict[str, Any] = {"model": self._model}
+        if eagerness := _speech_eagerness(pc):
+            config["speech_eagerness"] = eagerness
         instructions = joined(system_prompt, self._policy(tools))
         if instructions:
             config["instructions"] = instructions
@@ -619,9 +631,9 @@ class OpenAILiveProvider(
         A changed system prompt is appended to the instructions, the
         delegation policy after it, and a tool list that changes the policy
         appends the policy alone. In hosted mode, a changed tool list reaches
-        the backend through ``session.update``. A voice change (or a new codec) needs a new
-        session: the connection is replaced and reseeded from the remembered
-        settings (RFC §12.4.1).
+        the backend through ``session.update``. Changing voice, codec or speech
+        eagerness replaces the connection and reseeds the new session from
+        the remembered settings (RFC §12.4.1).
         """
         state = self._state_of(session)
         if state is None:
@@ -642,8 +654,14 @@ class OpenAILiveProvider(
             self._check_tool_names(list(tools))
 
         new_codec = (provider_config or {}).get("codec")
-        needs_restart = (voice is not None and voice != state.voice) or (
-            new_codec is not None and new_codec != state.provider_config.get("codec", "pcm")
+        eagerness = _speech_eagerness(provider_config or {})
+        needs_restart = (
+            (voice is not None and voice != state.voice)
+            or (new_codec is not None and new_codec != state.provider_config.get("codec", "pcm"))
+            or (
+                eagerness is not None
+                and eagerness != state.provider_config.get("speech_eagerness", "medium")
+            )
         )
         if needs_restart:
             await self._restart(
@@ -704,7 +722,9 @@ class OpenAILiveProvider(
     ) -> None:
         session = state.session
         merged_pc = {**state.provider_config, **(provider_config or {})}
-        logger.info("[%s] replacing session %s (voice or codec changed)", _LOG_TAG, session.id)
+        logger.info(
+            "[%s] replacing session %s (fixed session settings changed)", _LOG_TAG, session.id
+        )
         # The disconnect reports the calls the old connection left open; one
         # whose own handler asked for this restart (a handoff) is the
         # channel's to spare.

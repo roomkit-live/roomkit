@@ -15,6 +15,7 @@ provider rather than imported here: the SDK is an optional dependency that
 from __future__ import annotations
 
 import base64
+import warnings
 from collections.abc import Collection
 from typing import Any
 
@@ -32,7 +33,7 @@ from roomkit.providers.ai.base import (
 from roomkit.providers.ai.image_parts import image_part_payload
 from roomkit.providers.ai.reasoning import nearest_level, thinking_switch
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.gemini.models import CANNOT_STOP, TAKES_LEVELS, TAKES_MINIMAL
+from roomkit.providers.gemini.models import CANNOT_STOP, TAKES_LEVELS, TAKES_MINIMAL, TAKES_XHIGH
 from roomkit.providers.gemini.schema import function_declaration
 
 
@@ -308,6 +309,16 @@ def thinking_config(
     if switch is False:
         return _off(types, levels, capabilities)
     level = nearest_level(context.reasoning_effort, levels) or config.thinking_level
+    if (
+        level is not None
+        and level.lower() == "xhigh"
+        and not hasattr(types.ThinkingLevel, "XHIGH")
+    ):
+        # google-genai 3.2 forwards unknown enum values verbatim. Match the
+        # spelling in newer SDKs and silence only this known forward-compatible value.
+        with warnings.catch_warnings():
+            warnings.filterwarnings("ignore", "^XHIGH is not a valid ThinkingLevel$", UserWarning)
+            return types.ThinkingConfig(thinking_level="XHIGH", include_thoughts=True)
     if level is not None:
         return types.ThinkingConfig(thinking_level=level, include_thoughts=True)
     if budget:
@@ -323,11 +334,11 @@ def _levels(config: GeminiConfig, capabilities: Collection[str]) -> tuple[str, .
     """The thinking levels the model takes, least to most: from the
     catalogue, or the usual three where a level is configured for a model it
     does not carry (RFC §6.7)."""
-    if TAKES_MINIMAL in capabilities:
-        return ("minimal", "low", "medium", "high")
-    if TAKES_LEVELS in capabilities or config.thinking_level is not None:
-        return ("low", "medium", "high")
-    return ()
+    if TAKES_LEVELS not in capabilities and config.thinking_level is None:
+        return ()
+    lowest = ("minimal",) if TAKES_MINIMAL in capabilities else ()
+    highest = ("xhigh",) if TAKES_XHIGH in capabilities else ()
+    return (*lowest, "low", "medium", "high", *highest)
 
 
 def _off(types: Any, levels: tuple[str, ...], capabilities: Collection[str]) -> Any:

@@ -102,7 +102,9 @@ provider = OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
 # Gemini
 from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
 
-provider = GeminiAIProvider(GeminiConfig(api_key="...", model="gemini-3.8-flash"))
+# Gemini Helium supports minimal, low, medium, high (default) and xhigh.
+# A turn's reasoning_effort overrides the configured level.
+provider = GeminiAIProvider(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
 
 # Mock (for testing)
 from roomkit.providers.ai import MockAIProvider

@@ -63,6 +63,16 @@ _VOICES: list[VoiceInfo] = [
     VoiceInfo(id="harema", name="Harema", language="ja", gender="female"),
     VoiceInfo(id="shida", name="Shida", language="ja", gender="male"),
     VoiceInfo(id="noeul", name="Noeul", language="ko", gender="female"),
+    VoiceInfo(id="tanyang", name="Tanyang", language="zh-CN", gender="female"),
+    VoiceInfo(id="bailin", name="Bailin", language="zh-CN", gender="male"),
+    VoiceInfo(id="senda", name="Senda", language="es-ES", gender="female"),
+    VoiceInfo(id="lino", name="Lino", language="es-ES", gender="male"),
+    VoiceInfo(id="yaz", name="Yaz", language="tr", gender="female"),
+    VoiceInfo(id="orkun", name="Orkun", language="tr", gender="male"),
+    VoiceInfo(id="sandeul", name="Sandeul", language="ko", gender="male"),
+    VoiceInfo(id="aabha", name="Aabha", language="en-IN", gender="female"),
+    VoiceInfo(id="yomna", name="Yomna", language="ar-EG", gender="female"),
+    VoiceInfo(id="nader", name="Nader", language="ar-EG", gender="male"),
 ]
 
 
@@ -84,7 +94,9 @@ class HostedReasoning:
         service_tier: Responses service tier (``auto``, ``default``, ``flex``,
             ``priority``).
         parallel_tool_calls: Whether the backend may call several tools at once.
-        extra: Other ``delegation.responses`` fields, merged last.
+        extra: Other ``delegation.responses`` fields, merged last. Set
+            ``{"include_input_audio": True}`` to share up to 15 seconds of caller
+            audio with an audio-capable Responses model on each delegation.
     """
 
     model: str
@@ -111,6 +123,8 @@ class HostedReasoning:
         if tools:
             responses["tools"] = format_backend_tools(tools)
         responses.update(self.extra)
+        if not isinstance(responses.get("include_input_audio", False), bool):
+            raise ValueError("include_input_audio must be a boolean")
         return {"type": "responses", "responses": responses}
 
 

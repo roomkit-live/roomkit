@@ -42,10 +42,14 @@ flagged deprecated, as are ``gemini-2.5-flash`` (routed to
 ``gemini-3.5-flash-lite`` from December 1, 2026) and ``gemini-3.1-flash-lite``
 (shut down May 7, 2027).
 
+``gemini-helium`` (verified 2026-12-19) supports all five thinking levels,
+from ``minimal`` to ``xhigh``, with ``high`` as the default. Its cache is
+implicit only. The Developer API accepts a budget of zero.
+
 ``gemini-4-hydrogen`` (read 2026-11-18) is billed $1.50/$7.50/$0.075 with no
 long-context tier and no dated change, its caching implicit only. Google's
 thinking page lists it at ``low``/``medium``/``high``/``xhigh``, ``high`` by
-default and no ``minimal``; ``xhigh`` has no tag here, so a turn's ``xhigh``
+default and no ``minimal``; this entry has no ``xhigh`` tag, so a turn's ``xhigh``
 effort is sent as ``high`` and only a configured ``thinking_level`` reaches it.
 
 ``gemini-4-neon`` (read 2026-11-20) is billed $3.00/$15.00/$0.15, with no
@@ -83,11 +87,25 @@ _VERIFIED = date(2026, 9, 3)
 # only. Two cannot stop reasoning: a budget of 0 answers 400.
 TAKES_LEVELS = "thinking_level"
 TAKES_MINIMAL = "thinking_level_minimal"
+TAKES_XHIGH = "thinking_level_xhigh"
 CANNOT_STOP = "thinking_required"
 _LEVELS = [TAKES_LEVELS]
 _LEVELS_MINIMAL = [TAKES_LEVELS, TAKES_MINIMAL]
 
 MODELS: list[ModelInfo] = [
+    ModelInfo(
+        id="gemini-helium",
+        display_name="Gemini Helium",
+        context_window=_CTX,
+        supports_vision=True,
+        capabilities=["thinking", "audio", "video", *_LEVELS_MINIMAL, TAKES_XHIGH],
+        pricing=ModelPricing(
+            input_per_million=1.5,
+            output_per_million=7.5,
+            cache_read_per_million=0.075,
+            verified=date(2026, 12, 19),
+        ),
+    ),
     ModelInfo(
         id="gemini-4-neon",
         display_name="Gemini 4 Neon",

@@ -10,6 +10,7 @@ genai_types = pytest.importorskip("google.genai.types")
 
 from roomkit.providers.ai.base import AIContext, AIMessage  # noqa: E402
 from roomkit.providers.gemini.config import GeminiConfig  # noqa: E402
+from roomkit.providers.gemini.models import MODELS  # noqa: E402
 from roomkit.providers.gemini.request import build_gen_config  # noqa: E402
 
 
@@ -71,6 +72,33 @@ class TestThinkingBudget:
 
 _LEVELS = ("thinking_level",)
 _MINIMAL = ("thinking_level", "thinking_level_minimal")
+
+
+class TestGeminiHelium:
+    @pytest.mark.parametrize("effort", ["minimal", "low", "medium", "high", "xhigh"])
+    @pytest.mark.filterwarnings("error:.*is not a valid ThinkingLevel")
+    def test_helium_levels_override_configuration(self, effort: str) -> None:
+        model = next(m for m in MODELS if m.id == "gemini-helium")
+        assert model.context_window == 1_048_576 and model.supports_vision
+        assert model.pricing is not None and model.pricing.cache_read_per_million == 0.075
+        config = GeminiConfig(api_key="test-key", model=model.id, thinking_level="medium")
+        thinking = build_gen_config(
+            genai_types, config, AIContext(reasoning_effort=effort), model.capabilities
+        ).thinking_config
+        assert thinking.thinking_level.value == effort.upper()
+        assert thinking.include_thoughts and thinking.thinking_budget is None
+
+    def test_helium_default_and_off(self) -> None:
+        model = next(m for m in MODELS if m.id == "gemini-helium")
+        config = GeminiConfig(api_key="test-key", model=model.id)
+        assert (
+            build_gen_config(genai_types, config, AIContext(), model.capabilities).thinking_config
+            is None
+        )
+        thinking = build_gen_config(
+            genai_types, config, AIContext(reasoning_effort="none"), model.capabilities
+        ).thinking_config
+        assert thinking.thinking_budget == 0 and thinking.thinking_level is None
 
 
 class TestTheTurnsLevel:

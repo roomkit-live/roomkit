@@ -16,7 +16,8 @@ class GeminiConfig(BaseModel):
     model: str = "gemini-3.8-flash"
     max_tokens: int = 1024
     thinking_level: str | None = None
-    """Thinking level for Gemini 3 models: minimal, low, medium, high.
+    """Model-specific reasoning level. Gemini Helium accepts ``minimal``, ``low``,
+    ``medium``, ``high`` (default) and ``xhigh``.
     ``gemini-3.8-flash``, the default, refuses ``minimal`` with a 400:
     ``low`` is its lowest level."""
     timeout: float = 60.0

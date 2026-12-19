@@ -57,9 +57,14 @@ provider = OpenAIRealtimeProvider(api_key="sk-...")  # defaults to gpt-realtime-
 from roomkit.providers.openai import HostedReasoning, OpenAILiveProvider
 
 provider = OpenAILiveProvider(
-    api_key="sk-...",  # defaults to gpt-live-1.1
+    api_key="sk-...",
+    model="gpt-live-1.2",  # defaults to gpt-live-1.1
     delegation=HostedReasoning(model="gpt-5.6-terra"),  # backend runs at OpenAI
 )
+# channel.start_session(..., metadata={"provider_config": {"speech_eagerness": "low"}})
+# gives callers longer to finish. Changing low/medium/high restarts the session.
+# HostedReasoning(model="gpt-6.3-astra", extra={"include_input_audio": True})
+# also sends up to 15 seconds of caller audio per delegation. Off by default.
 # IntegratorReasoning() (the default) serves delegations through
 # RealtimeVoiceChannel(reasoning_backend=AIProviderReasoningBackend(...))
 # The live model sees no tools: delegation_policy=LiveDelegationPolicy() (same module)

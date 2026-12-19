@@ -251,9 +251,22 @@ class TestIdentity:
         assert provider.supports_integrator_delegation
         assert isinstance(provider.delegation, IntegratorReasoning)
         models = {m.id for m in OpenAILiveProvider.available_models()}
-        assert {"gpt-live-1", "gpt-live-1.1"} <= models
+        assert {"gpt-live-1", "gpt-live-1.1", "gpt-live-1.2"} <= models
+        assert all(m.supports_vision is False for m in OpenAILiveProvider.available_models())
         voices = {v.id for v in OpenAILiveProvider.available_voices()}
         assert {"marin", "cedar", "vesper", "bossa", "brise", "noeul"} <= voices
+        assert {
+            "tanyang",
+            "bailin",
+            "senda",
+            "lino",
+            "yaz",
+            "orkun",
+            "sandeul",
+            "aabha",
+            "yomna",
+            "nader",
+        } <= voices
         assert len(voices) == len(OpenAILiveProvider.available_voices())  # unique ids
 
     def test_rejects_bad_timing(self) -> None:
@@ -282,6 +295,8 @@ class TestSessionStart:
         assert ws.types() == ["session.start"]
         cfg = ws.sent[0]["session"]
         assert cfg["model"] == "gpt-live-1.1"
+        assert "speech_eagerness" not in cfg
+        assert "include_input_audio" not in cfg["delegation"]["responses"]
         assert cfg["instructions"] == "front rules"
         assert cfg["audio"] == {
             "format": {"type": "audio/pcm", "rate": 24000},
@@ -305,6 +320,36 @@ class TestSessionStart:
         assert session.state == VoiceSessionState.ACTIVE
         assert session.provider_session_id == "sess_1"
         assert provider.is_responding(session.id) is False
+
+    @pytest.mark.parametrize("level", ["low", "medium", "high"])
+    async def test_live_12_session_settings(self, session: VoiceSession, level: str) -> None:
+        provider = _provider(
+            model="gpt-live-1.2",
+            delegation=HostedReasoning(model="gpt-6.3-astra", extra={"include_input_audio": True}),
+        )
+        ws, _ = await _connect(
+            provider, session, voice="senda", provider_config={"speech_eagerness": level}
+        )
+        cfg = ws.sent[0]["session"]
+        assert cfg["model"] == "gpt-live-1.2"
+        assert cfg["audio"]["output"]["voice"] == "senda"
+        assert cfg["speech_eagerness"] == level
+        assert cfg["delegation"]["responses"]["include_input_audio"] is True
+
+    @pytest.mark.parametrize("value", [None, True, 1, "fast", ["low"]])
+    async def test_invalid_eagerness_before_connect(
+        self, session: VoiceSession, value: Any
+    ) -> None:
+        with (
+            patch("websockets.connect") as dial,
+            pytest.raises(ValueError, match="speech_eagerness"),
+        ):
+            await _provider().connect(session, provider_config={"speech_eagerness": value})
+        dial.assert_not_called()
+
+    def test_hosted_audio_requires_a_boolean(self) -> None:
+        with pytest.raises(ValueError, match="include_input_audio"):
+            HostedReasoning(model="backend", extra={"include_input_audio": "false"}).to_config([])
 
     async def test_integrator_start_keeps_tools_off_the_wire(self, session: VoiceSession) -> None:
         provider = _provider()
@@ -1513,6 +1558,29 @@ class TestReconfigure:
         ws, _ = await _connect(provider, session, tools=[TOOL])
         await provider.reconfigure(session, tools=[])
         assert ws.types() == ["session.start"]
+
+    async def test_eagerness_change_only_restarts_for_a_new_valid_level(
+        self, session: VoiceSession
+    ) -> None:
+        provider = _provider(model="gpt-live-1.2", close_timeout_s=0)
+        first, second = _FakeWS(), _FakeWS()
+        first.push(_started())
+        second.push(_started())
+        with patch("websockets.connect", AsyncMock(side_effect=[first, second])) as dial:
+            await provider.connect(
+                session, voice="lino", provider_config={"speech_eagerness": "low"}
+            )
+            await provider.reconfigure(session, provider_config={"speech_eagerness": "low"})
+            with pytest.raises(ValueError, match="speech_eagerness"):
+                await provider.reconfigure(session, provider_config={"speech_eagerness": "quick"})
+            assert not first.closed and first.types() == ["session.start"]
+            await provider.reconfigure(session, provider_config={"speech_eagerness": "high"})
+            assert dial.call_count == 2 and first.closed
+            cfg = second.sent[0]["session"]
+            assert cfg["speech_eagerness"] == "high"
+            assert cfg["audio"]["output"]["voice"] == "lino"
+            assert cfg["delegation"] == {"type": "client"}
+        await provider.close()
 
     async def test_voice_change_replaces_the_session(self, session: VoiceSession) -> None:
         provider = _provider(close_timeout_s=0)

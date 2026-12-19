@@ -2320,7 +2320,9 @@ provider = OpenAIAIProvider(OpenAIConfig(api_key="sk-...", model="gpt-6.2-sol"))
 # Gemini
 from roomkit.providers.gemini import GeminiAIProvider, GeminiConfig
 
-provider = GeminiAIProvider(GeminiConfig(api_key="...", model="gemini-3.8-flash"))
+# Gemini Helium supports minimal, low, medium, high (default) and xhigh.
+# A turn's reasoning_effort overrides the configured level.
+provider = GeminiAIProvider(GeminiConfig(api_key="...", model="gemini-helium", thinking_level="low"))
 
 # Mock (for testing)
 from roomkit.providers.ai import MockAIProvider
@@ -5869,9 +5871,14 @@ provider = OpenAIRealtimeProvider(api_key="sk-...")  # defaults to gpt-realtime-
 from roomkit.providers.openai import HostedReasoning, OpenAILiveProvider
 
 provider = OpenAILiveProvider(
-    api_key="sk-...",  # defaults to gpt-live-1.1
+    api_key="sk-...",
+    model="gpt-live-1.2",  # defaults to gpt-live-1.1
     delegation=HostedReasoning(model="gpt-5.6-terra"),  # backend runs at OpenAI
 )
+# channel.start_session(..., metadata={"provider_config": {"speech_eagerness": "low"}})
+# gives callers longer to finish. Changing low/medium/high restarts the session.
+# HostedReasoning(model="gpt-6.3-astra", extra={"include_input_audio": True})
+# also sends up to 15 seconds of caller audio per delegation. Off by default.
 # IntegratorReasoning() (the default) serves delegations through
 # RealtimeVoiceChannel(reasoning_backend=AIProviderReasoningBackend(...))
 # The live model sees no tools: delegation_policy=LiveDelegationPolicy() (same module)
