@@ -93,11 +93,15 @@ class ConferenceVision(VideoHooksMixin):
         self._session_bindings: dict[str, _Lane] = {}
         self._lanes: dict[str, _Lane] = {}
         self._snapshots: WeakSet[VideoSnapshot] = WeakSet()
+        self._gates: WeakValueDictionary[str, asyncio.Lock] = WeakValueDictionary()
         self._quotas: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
         self._last_vision_ts = {}
         self._last_vision_results = {}
         self._room_vision = {}
         self._vision_epochs = {}
+
+    def subscription_gate(self, track_id: str) -> asyncio.Lock:
+        return self._gates.setdefault(track_id, asyncio.Lock())
 
     def observe(self, room_id: str) -> VideoSnapshot:
         snapshot = VideoSnapshot(room_id)
@@ -136,13 +140,13 @@ class ConferenceVision(VideoHooksMixin):
     def active(self, room_id: str) -> bool:
         return any(lane.track.room_id == room_id for lane in self._lanes.values())
 
-    def stop_all(self) -> None:
+    def stop_all(self, caller: asyncio.Task[object] | None = None) -> None:
         for snapshot in self._snapshots:
             snapshot.revoked = True
         for track_id in list(self._lanes):
-            self.stop(track_id)
+            self.stop(track_id, caller)
 
-    def stop(self, track_id: str) -> None:
+    def stop(self, track_id: str, caller: asyncio.Task[object] | None = None) -> None:
         lane = self._lanes.pop(track_id, None)
         if lane is None:
             return
@@ -152,7 +156,7 @@ class ConferenceVision(VideoHooksMixin):
         self._forget_session_vision(session_id)
         self._last_vision_ts.pop(session_id, None)
         self._last_vision_results.pop(session_id, None)
-        if lane.worker and lane.worker is not asyncio.current_task():
+        if lane.worker and lane.worker is not caller and lane.worker is not asyncio.current_task():
             lane.worker.cancel()
         if self._video_pipeline:
             try:
@@ -222,9 +226,9 @@ class ConferenceVision(VideoHooksMixin):
         with self._operations.use(ConferenceResource.VISION, what="analyzing conference video"):
             return await vision.analyze_frame(frame)
 
-    def unplug(self) -> VisionProvider | None:
+    def unplug(self, caller: asyncio.Task[object] | None = None) -> VisionProvider | None:
         provider, self._vision = self._vision, None
-        self.stop_all()
+        self.stop_all(caller)
         return provider
 
     async def close(self) -> None:

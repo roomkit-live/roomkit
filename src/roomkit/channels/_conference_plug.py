@@ -170,27 +170,28 @@ class ConferencePlugMixin:
 
     async def unplug_vision(self) -> None:
         """Stop video collection while leaving audio consumers alone."""
+        # A result hook can expire while the service is removing the bot.
+        # The same task owns the plug lock, transport cleanup and provider.
+        task = asyncio.create_task(self._retire_vision(asyncio.current_task()))
+        self._deferred_closes.add(task)
+        task.add_done_callback(self._deferred_closes.discard)
+        task.add_done_callback(log_task_exception)
+        await asyncio.shield(task)
+
+    async def _retire_vision(self, caller: asyncio.Task[object] | None) -> None:
         async with self._plug_lock:
-            provider = self._conference_vision.unplug()
+            provider = self._conference_vision.unplug(caller)
             if provider is None:
                 return
             try:
                 await self._settle_rooms()
             finally:
                 if self._close_providers:
-                    # A hook can unplug its own source. Keep retirement alive
-                    # if that hook times out or its worker is cancelled.
-                    task = asyncio.create_task(
-                        self._close_retired(
-                            resources=(ConferenceResource.VISION,),
-                            closer=provider.close,
-                            what="vision provider",
-                        )
+                    await self._close_retired(
+                        resources=(ConferenceResource.VISION,),
+                        closer=provider.close,
+                        what="vision provider",
                     )
-                    self._deferred_closes.add(task)
-                    task.add_done_callback(self._deferred_closes.discard)
-                    task.add_done_callback(log_task_exception)
-                    await asyncio.shield(task)
 
     async def plug_stt(
         self, stt: STTProvider, *, pipeline: AudioPipelineConfig | None = None

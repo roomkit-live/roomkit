@@ -20,6 +20,7 @@ See RFC section 12.10.4.
 from __future__ import annotations
 
 import logging
+from contextlib import nullcontext
 from typing import TYPE_CHECKING, Any
 
 from roomkit.channels._conference_operations import ConferenceResource
@@ -371,25 +372,33 @@ class ConferenceSubscriptionMixin:
         await ahead of this one may leave it out.
         """
         room = self._room(room_id)
-        if not room.is_current(generation, bot) or not room.may_collect():
-            return False
-        if not snapshot.current(track):
-            return True
-        if track_token is None:
-            track_token = room.track_token(track.id)
-        with self._operations.use(
-            ConferenceResource.BACKEND, what=f"subscribing track {track.id}"
-        ):
-            await self._backend.subscribe_track(bot, track.id)
-            room_current = room.is_current(generation, bot) and room.may_collect()
-            if (
-                room_current
-                and snapshot.current(track)
-                and room.track_token(track.id) == track_token
-                and self._consumes(track.kind)
-            ):
-                room.subscribe(track)
-                self._open_lane(room_id, track)
+        gate = (
+            self._conference_vision.subscription_gate(track.id)
+            if track.kind != TrackKind.AUDIO
+            else nullcontext()
+        )
+        # A superseded subscribe can still owe an unsubscribe. Finish that
+        # compensation before opening the same publication again.
+        async with gate:
+            if not room.is_current(generation, bot) or not room.may_collect():
+                return False
+            if not snapshot.current(track) or room.is_subscribed(track.id):
                 return True
-            await self._backend.unsubscribe_track(bot, track.id)
-            return room_current
+            if track_token is None:
+                track_token = room.track_token(track.id)
+            with self._operations.use(
+                ConferenceResource.BACKEND, what=f"subscribing track {track.id}"
+            ):
+                await self._backend.subscribe_track(bot, track.id)
+                room_current = room.is_current(generation, bot) and room.may_collect()
+                if (
+                    room_current
+                    and snapshot.current(track)
+                    and room.track_token(track.id) == track_token
+                    and self._consumes(track.kind)
+                ):
+                    room.subscribe(track)
+                    self._open_lane(room_id, track)
+                    return True
+                await self._backend.unsubscribe_track(bot, track.id)
+                return room_current

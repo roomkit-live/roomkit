@@ -362,3 +362,66 @@ async def test_reopening_access_during_unsubscribe_preserves_the_new_session(
         done = _analysed(kit)
         assert await backend.simulate_video(cam, _raw_frame(0))
         await asyncio.wait_for(done.wait(), 2)
+
+
+async def test_restoring_access_during_subscribe_preserves_the_new_subscription(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    entered = asyncio.Event()
+    resume = asyncio.Event()
+    subscribe = backend.subscribe_track
+
+    async def delayed(bot: BotSession, track_id: str) -> None:
+        if not entered.is_set():
+            entered.set()
+            await resume.wait()
+        await subscribe(bot, track_id)
+
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        monkeypatch.setattr(backend, "subscribe_track", delayed)
+        task = asyncio.create_task(
+            backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        )
+        await asyncio.wait_for(entered.wait(), 2)
+        await kit.set_access("r1", "conf", Access.NONE)
+        await asyncio.sleep(0)
+        await kit.set_access("r1", "conf", Access.READ_WRITE)
+        await asyncio.sleep(0)
+        resume.set()
+        track = await task
+        await asyncio.gather(*channel._room("r1").tasks)
+        done = _analysed(kit)
+        assert await backend.simulate_video(track, _raw_frame(0))
+        await asyncio.wait_for(done.wait(), 2)
+
+
+async def test_cancelled_unplug_still_retires_the_bot(monkeypatch: pytest.MonkeyPatch) -> None:
+    backend = MockConferenceBackend()
+    channel = ConferenceChannel("conf", backend=backend, vision=MockVisionProvider())
+    entered = asyncio.Event()
+    resume = asyncio.Event()
+    unsubscribe = backend.unsubscribe_track
+
+    async def delayed(bot: BotSession, track_id: str) -> None:
+        entered.set()
+        await resume.wait()
+        await unsubscribe(bot, track_id)
+
+    async with RoomKit() as kit:
+        kit.register_channel(channel)
+        await _room(kit, channel, backend)
+        await backend.simulate_track_published("r1", "alice", TrackKind.VIDEO)
+        monkeypatch.setattr(backend, "unsubscribe_track", delayed)
+        task = asyncio.create_task(channel.unplug_vision())
+        await asyncio.wait_for(entered.wait(), 2)
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
+        resume.set()
+        await asyncio.wait_for(channel.unplug_vision(), 2)
+        assert backend.bots == []
+        assert not backend.subscriptions
