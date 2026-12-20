@@ -7,14 +7,13 @@ import hmac
 import json
 import time
 from typing import Any
-from urllib.request import getproxies
 
 import httpx2
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import RoomEvent
 from roomkit.providers._native_delivery import delivery_module
-from roomkit.providers._url_refusal import masking_url_refusal, without_refused_url_pieces
+from roomkit.providers._url_refusal import masking_url_refusal, validate_environment_proxies
 from roomkit.providers.http.base import HTTPProvider
 from roomkit.providers.http.config import HTTPProviderConfig
 from roomkit.providers.http_errors import final_refusal, handle_http_error
@@ -54,7 +53,7 @@ class WebhookHTTPProvider(HTTPProvider):
             )
             return
 
-        _validate_environment_proxies()
+        validate_environment_proxies()
         module = delivery_module("http", "webhook", "HTTP webhook delivery")
         # The binding accepts exact configuration types. Keep application
         # fields on the SDK instance for subclasses that shape a request.
@@ -174,29 +173,6 @@ class WebhookHTTPProvider(HTTPProvider):
             await self._client.aclose()
         else:
             await self._native.close()
-
-
-def _validate_environment_proxies() -> None:
-    """Preserve the SDK's masked httpx2 exceptions for invalid proxy URLs."""
-    try:
-        _read_proxies()
-    except (httpx2.InvalidURL, ValueError) as exc:
-        # Even an innocuous error can capture credentials from another
-        # proxy in the reader's locals. Always detach its traceback.
-        refusal = type(exc)(without_refused_url_pieces(str(exc)))
-    else:
-        return
-    raise refusal
-
-
-def _read_proxies() -> None:
-    proxies = getproxies()
-    if "*" in (part.strip() for part in proxies.get("no", "").split(",")):
-        return
-    for scheme in ("http", "https", "all"):
-        if address := proxies.get(scheme):
-            url = address if "://" in address else f"http://{address}"
-            httpx2.Proxy(url)
 
 
 def _id_text(value: Any) -> str | None:

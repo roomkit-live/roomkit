@@ -1,12 +1,4 @@
-"""The Ollama native chat wire: whole calls with no ids, results paired by tool name.
-
-The provider keeps the real ``ollama.AsyncClient``; only its HTTP transport is
-fake. A request is recorded as the JSON body put on the wire, by the SDK or,
-when it declares tools, by the provider's SDK patch, so what they drop (an
-empty field) is dropped here too, and every answer is the SDK's own
-``ChatResponse`` read back from its JSON. The server's own tool struct drops
-a ``$ref`` and the constraints; that happens past the wire, out of reach.
-"""
+"""Ollama's native /api/chat wire, including whole calls paired by tool name."""
 
 from __future__ import annotations
 
@@ -14,7 +6,6 @@ import json
 from typing import Any
 
 import httpx
-import ollama
 
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.ollama.ai import OllamaAIProvider
@@ -40,6 +31,7 @@ from tests.text_conformance.driver import (
     WRITTEN_UNREADABLE,
     Driver,
 )
+from tests.text_conformance.loopback import ChatServer
 from tests.text_conformance.script import Call, Item, Script
 
 # Ollama has no tool stop reason: a turn that ends on calls is done with "stop".
@@ -49,78 +41,52 @@ _MODEL = "qwen3:8b"
 _AT = "2026-10-02T00:00:00Z"
 
 
-def _calls(calls: tuple[Call, ...]) -> list[ollama.Message.ToolCall]:
-    # The server sends each call parsed and whole; a script's id, index and
-    # fragments have no field on this wire.
+def _calls(calls: tuple[Call, ...]) -> list[dict[str, Any]]:
     return [
-        ollama.Message.ToolCall(
-            function=ollama.Message.ToolCall.Function(
-                name=call.name, arguments=json.loads(call.arguments or "{}")
-            )
-        )
+        {"function": {"name": call.name, "arguments": json.loads(call.arguments or "{}")}}
         for call in calls
     ]
 
 
-def _message(**fields: Any) -> ollama.Message:
-    return ollama.Message(role="assistant", **{"content": "", **fields})
-
-
-def _chunk(message: ollama.Message, **fields: Any) -> ollama.ChatResponse:
-    return ollama.ChatResponse(
-        model=_MODEL, created_at=_AT, message=message, **{"done": False, **fields}
-    )
-
-
-def _answered(script: Script, chunks: list[ollama.ChatResponse]) -> list[ollama.ChatResponse]:
-    """Each chunk naming the model that answered."""
-    return [chunk.model_copy(update={"model": script.answered_by}) for chunk in chunks]
-
-
-def _done(script: Script, message: ollama.Message) -> ollama.ChatResponse:
-    return _chunk(
-        message,
-        done=True,
-        done_reason=_DONE[script.finish],
-        prompt_eval_count=script.usage.input,
-        eval_count=script.usage.output,
-    )
-
-
-def _stream(script: Script) -> list[ollama.ChatResponse]:
-    chunks = [_chunk(_message(thinking=block.text)) for block in script.reasoning if block.text]
-    if script.text:
-        chunks.append(_chunk(_message(content=script.text)))
+def _messages(script: Script, stream: bool) -> list[dict[str, Any]]:
     calls = _calls(script.calls)
+    reasoning = [block.text for block in script.reasoning if block.text]
+    if not stream:
+        return [{"content": script.text, "thinking": "".join(reasoning), "tool_calls": calls}]
+    parts: list[dict[str, Any]] = [{"thinking": text} for text in reasoning]
+    if script.text:
+        parts.append({"content": script.text})
     if script.calls_in_one_chunk and calls:
-        chunks.append(_chunk(_message(tool_calls=calls)))
+        parts.append({"tool_calls": calls})
     else:
-        chunks.extend(_chunk(_message(tool_calls=[call])) for call in calls)
+        parts.extend({"tool_calls": [call]} for call in calls)
     if script.finish != "none":
-        chunks.append(_done(script, _message()))
-    return chunks
+        parts.append({})
+    return parts
 
 
-def _response(script: Script) -> ollama.ChatResponse:
-    message = _message(
-        content=script.text,
-        thinking="".join(block.text for block in script.reasoning) or None,
-        tool_calls=_calls(script.calls) or None,
+def _answer(script: Script, stream: bool) -> httpx.Response:
+    chunks = [
+        {
+            "model": script.answered_by,
+            "created_at": _AT,
+            "message": {"role": "assistant", "content": "", **message},
+            "done": False,
+        }
+        for message in _messages(script, stream)
+    ]
+    if chunks and (not stream or script.finish != "none"):
+        chunks[-1].update(
+            done=True,
+            done_reason=_DONE[script.finish],
+            prompt_eval_count=script.usage.input,
+            eval_count=script.usage.output,
+        )
+    return httpx.Response(
+        200,
+        headers={"content-type": "application/x-ndjson" if stream else "application/json"},
+        content="".join(json.dumps(chunk) + "\n" for chunk in chunks).encode(),
     )
-    return _done(script, message)
-
-
-def _transport(script: Script, requests: list[Any]) -> httpx.MockTransport:
-    """Ollama's ``/api/chat``: one JSON object, or one per line when streamed."""
-
-    def answer(request: httpx.Request) -> httpx.Response:
-        body = json.loads(request.content)
-        requests.append(body)
-        chunks = _answered(script, _stream(script) if body.get("stream") else [_response(script)])
-        lines = [chunk.model_dump_json(exclude_none=True) for chunk in chunks]
-        return httpx.Response(200, content="\n".join(lines).encode())
-
-    return httpx.MockTransport(answer)
 
 
 def _assistant_items(message: dict[str, Any]) -> list[Item]:
@@ -140,10 +106,10 @@ class OllamaWire(ChatDriver):
     covers = (OllamaAIProvider,)
     cannot = {
         ARGUMENT_TEXT: "Ollama parses a call server-side and sends its arguments as an object",
-        WRITTEN_UNREADABLE: "a call's arguments are a JSON object (SDK: Mapping[str, Any])",
+        WRITTEN_UNREADABLE: "a call's arguments are a JSON object",
         CALL_INDEX: "Ollama sends each call whole, with no stream index",
         COMPOSITION: "Ollama sends each call whole, never its arguments as composed",
-        REPEATED_ID: "an Ollama call carries no id (SDK Message.ToolCall holds only function)",
+        REPEATED_ID: "an Ollama call carries no id",
         STREAM_WITHOUT_FINISH: "a call arrives whole in one chunk; no stream stops inside one",
         SIGNED_REASONING: "Ollama's thinking is a plain text field, with no signature",
         REDACTED_REASONING: "Ollama has no redacted reasoning",
@@ -153,21 +119,27 @@ class OllamaWire(ChatDriver):
         MALFORMED_CALL: "Ollama has no stop reason for a call it could not parse",
         FILTER_STOP: "Ollama's done reasons are stop, length, load and unload",
         REASONING_USAGE: "Ollama counts thinking inside eval_count",
-        FUNCTIONLESS_CALL: "an Ollama call is its function (SDK Message.ToolCall)",
+        FUNCTIONLESS_CALL: "an Ollama call is its function",
         USAGE_ALONE: "the counts ride the done chunk, never a chunk of their own",
-        SERVER_ID: "an Ollama call carries no id (SDK Message.ToolCall holds only function)",
+        SERVER_ID: "an Ollama call carries no id",
     }
     reasoning = "field"
     tool_reason = "stop"
     calls_by_name = True
     accepted_names = ("lookup", "files.read")
 
+    endpoint: ChatServer
+
     def provider(self, script: Script) -> AIProvider:
-        provider = OllamaAIProvider(OllamaConfig(model=_MODEL))
-        provider._client = ollama.AsyncClient(
-            host="http://ollama.test", transport=_transport(script, self.requests)
-        )
-        return provider
+        def answer(request: httpx.Request) -> httpx.Response:
+            body = json.loads(request.content)
+            self.requests.append(body)
+            return _answer(script, bool(body.get("stream")))
+
+        self.endpoint.answer = answer
+        client = OllamaAIProvider(OllamaConfig(model=_MODEL, host=self.endpoint.url))
+        self.endpoint.clients.append(client)
+        return client
 
     def replayed(self, request: Any) -> list[Item]:
         items: list[Item] = []

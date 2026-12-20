@@ -5,8 +5,8 @@ failure, though, is the SDK's own reading of what the server sent (an error
 event in a 200 stream, a gateway's HTML page), so the failure scenarios need
 the SDK itself in the path. Each :class:`HttpWire` builds one provider whose
 client talks to a mock transport of the HTTP client its SDK runs on (``httpx2``
-for OpenAI, Anthropic, Mistral and Gemini, ``httpx`` for Ollama), no
-network, and answers one way: an error status, an overload written into a 200
+for OpenAI, Anthropic, Mistral and Gemini) or a loopback server for Ollama.
+The server returns an error status, an overload written into a 200
 stream, or an HTML page. A handler answers with an ``httpx`` response, which
 an httpx2 transport passes on as its own.
 """
@@ -21,7 +21,6 @@ from typing import Any
 import anthropic
 import httpx
 import httpx2
-import ollama
 import openai
 import polargrid
 from google import genai
@@ -32,11 +31,11 @@ from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.ollama.ai import OllamaAIProvider
-from roomkit.providers.ollama.config import OllamaConfig
+from roomkit.providers.ollama import OllamaAIProvider, OllamaConfig
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.providers.polargrid.config import PolarGridConfig
 from tests.text_conformance import mistral_wire, openai_wire
+from tests.text_conformance.loopback import ChatServer
 
 OVERLOAD = "The server is overloaded, please try again later"
 HTML = b"<html><body><h1>502 Bad Gateway</h1></body></html>"
@@ -209,14 +208,6 @@ def _mistral(handler: Callable[[Any], Any]) -> AIProvider:
     return mistral_wire.mistral_over(_httpx2_transport(handler))
 
 
-def _ollama(handler: Callable[[Any], Any]) -> AIProvider:
-    provider = OllamaAIProvider(OllamaConfig(model="qwen3:8b"))
-    provider._client = ollama.AsyncClient(
-        host="http://ollama.test", transport=httpx.MockTransport(handler)
-    )
-    return provider
-
-
 # -- PolarGrid (the SDK builds an httpx client per call: faked at its two seams,
 # raising what the SDK's own code raises for each answer) ---------------------------
 
@@ -244,8 +235,14 @@ def _polargrid(handler: Callable[[Any], Any]) -> AIProvider:
     return provider
 
 
-def http_wires() -> list[HttpWire]:
+def http_wires(server: ChatServer | None = None) -> list[HttpWire]:
     """Every text AI provider's wire, the OpenAI family's eleven included."""
+
+    def ollama(handler: Callable[[Any], Any]) -> AIProvider:
+        assert server is not None
+        server.answer = handler
+        return OllamaAIProvider(OllamaConfig(model="qwen3:8b", host=server.url))
+
     return [
         *_openai_wires(),
         HttpWire(
@@ -276,7 +273,7 @@ def http_wires() -> list[HttpWire]:
         ),
         HttpWire(
             label="ollama",
-            build=_ollama,
+            build=ollama,
             status_body=lambda s: {"error": f"status {s}"},
             stream_error=_stream(
                 ("\n".join([json.dumps({"error": OVERLOAD})])).encode(), "application/x-ndjson"

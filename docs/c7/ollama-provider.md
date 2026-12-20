@@ -1,15 +1,19 @@
 # Ollama Provider
 
 `OllamaAIProvider` talks to the native Ollama `/api/chat` endpoint
-through the official `ollama-python` SDK. Use it when you want
+through `roomkit-providers>=0.3.0`. Use it when you want
 features the OpenAI-compatible shim hides — chiefly the `think`
 parameter and streamed `thinking` deltas.
 
 ## Install
 
 ```bash
-pip install roomkit[ollama]
+pip install "roomkit[ollama]"
 ```
+
+The SDK keeps its existing imports and offline catalog. For new code,
+import `Ollama` and `OllamaConfig` from `roomkit_providers.llm.ollama`.
+Both entry points take a snapshot of the configuration when constructed.
 
 ## When to use this vs OpenAI-compat
 
@@ -130,12 +134,10 @@ clears history; `/quit` exits.
 
 ## Errors
 
-`ollama.ResponseError` maps to `ProviderError(retryable=...)` as on every
-provider: `retryable=True` for `408`, `409`, `429` and any `5xx`, and for a
-stream the server aborted with no status (`-1`, e.g. a template that failed
-to parse the model's own output). Transport/connection errors (timeouts,
-refused connections) are retryable too; a body that is not Ollama's format
-is final. The calling `RetryPolicy` decides whether to act.
+Ollama failures raise `ProviderError`. Status codes 408, 409, 429 and
+5xx are retryable, as are connection failures, timeouts and streams
+aborted by the server. A malformed response is final. The caller's
+`RetryPolicy` controls retries.
 
 ## What this provider doesn't do
 
@@ -143,5 +145,4 @@ is final. The calling `RetryPolicy` decides whether to act.
   reach the wire, but it's the server-side model that decides whether
   to honor them. Unsupported models 400 the request — RoomKit
   surfaces that as a non-retryable `ProviderError`.
-- **Embeddings**: out of scope. Use `ollama.AsyncClient().embeddings()`
-  directly if you need them.
+- **Embeddings**: out of scope. Install a separate embeddings client if needed.

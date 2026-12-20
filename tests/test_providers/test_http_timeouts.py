@@ -32,7 +32,6 @@ from roomkit.providers.http.provider import WebhookHTTPProvider
 from roomkit.providers.litellm.ai import LiteLLMAIProvider
 from roomkit.providers.litellm.config import LiteLLMConfig
 from roomkit.providers.messenger.config import MessengerConfig
-from roomkit.providers.ollama.ai import OllamaAIProvider
 from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig, OpenAIImageConfig
@@ -153,13 +152,6 @@ async def _vllm() -> Any:
     return await _openai_sdk_timeout(create_vllm_provider(VLLMConfig(model="m", **_TIMEOUTS)))
 
 
-async def _ollama() -> Any:
-    mod = _sdk_module()
-    with patch.dict("sys.modules", {"ollama": mod}):
-        OllamaAIProvider(OllamaConfig(model="m", **_TIMEOUTS))
-    return mod.AsyncClient.call_args.kwargs["timeout"]
-
-
 async def _anthropic() -> Any:
     mod = _sdk_module()
     # The provider builds the SDK's own ``Timeout`` (httpx2 in anthropic 1.x);
@@ -217,7 +209,6 @@ CASES: dict[str, Builder] = {
     "deepseek": _deepseek,
     "qwen": _qwen,
     "vllm": _vllm,
-    "ollama": _ollama,
     "anthropic": _anthropic,
     "polargrid-pinned": _polargrid_pinned,
     "polargrid-autorouted": _polargrid_autorouted,
@@ -227,14 +218,13 @@ CASES: dict[str, Builder] = {
 }
 
 
-# The clients still built on httpx, by their SDK (ollama, polargrid-sdk):
+# The clients still built on httpx, by their SDK (polargrid-sdk):
 # they take an ``httpx.Timeout``. Every other client runs on
 # httpx2 and takes httpx2's. Each package takes its own alone: httpx2 refuses
 # the other's with ``TypeError``, and httpx builds with httpx2's and then fails
 # every request with ``TypeError``; its client then holds the whole httpx2
 # Timeout as its connect, which the checks below catch.
 ON_HTTPX = {
-    "ollama",
     "polargrid-pinned",
     "polargrid-autorouted",
 }

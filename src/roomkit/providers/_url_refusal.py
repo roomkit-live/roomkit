@@ -16,6 +16,7 @@ import string
 import sys
 import urllib.parse
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from urllib.request import getproxies
 
 import httpx2
 
@@ -363,3 +364,26 @@ def _port_reads(url: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def validate_environment_proxies() -> None:
+    """Preserve the SDK's masked httpx2 exceptions for invalid proxy URLs."""
+    try:
+        _read_proxies()
+    except (httpx2.InvalidURL, ValueError) as exc:
+        # Even an innocuous error can capture credentials from another
+        # proxy in the reader's locals. Always detach its traceback.
+        refusal = type(exc)(without_refused_url_pieces(str(exc)))
+    else:
+        return
+    raise refusal
+
+
+def _read_proxies() -> None:
+    proxies = getproxies()
+    if "*" in (part.strip() for part in proxies.get("no", "").split(",")):
+        return
+    for scheme in ("http", "https", "all"):
+        if address := proxies.get(scheme):
+            url = address if "://" in address else f"http://{address}"
+            httpx2.Proxy(url)

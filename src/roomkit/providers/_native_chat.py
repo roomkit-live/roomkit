@@ -52,7 +52,6 @@ _CLIENTS = {
     "MetaAIProvider": ("openai", "meta", "Meta"),
     "MiniMaxAIProvider": ("openai", "minimax", "MiniMax"),
     "MistralAIProvider": ("mistralai", "mistral", "Mistral"),
-    "OllamaAIProvider": ("ollama", "ollama", "Ollama"),
     "OpenAIAIProvider": ("openai", "openai", "OpenAI"),
     "OpenRouterAIProvider": ("openai", "openrouter", "OpenRouter"),
     "PolarGridAIProvider": ("polargrid", "polargrid", "PolarGrid"),

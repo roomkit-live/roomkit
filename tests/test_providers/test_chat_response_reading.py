@@ -32,8 +32,6 @@ from roomkit.providers.ai.openai_dialect import (
 )
 from roomkit.providers.azure.ai import AzureAIProvider
 from roomkit.providers.azure.config import AzureAIConfig
-from roomkit.providers.ollama.ai import OllamaAIProvider
-from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openrouter.ai import OpenRouterAIProvider
@@ -206,18 +204,6 @@ def test_polargrid_reports_the_usage_of_a_response_with_no_choice() -> None:
 
     assert answer.tool_calls == []
     assert dict(answer.usage) == {"input_tokens": 11, "output_tokens": 0}
-
-
-def test_ollama_keeps_a_call_whose_name_was_lost_nameless() -> None:
-    """Ollama reads its own wire; a lost name is still an empty one, not "None"."""
-    provider = OllamaAIProvider(OllamaConfig(model="m"))
-    message = SimpleNamespace(
-        tool_calls=[SimpleNamespace(function=SimpleNamespace(name=None, arguments={}))]
-    )
-
-    [call] = provider._extract_tool_calls(message)
-
-    assert (call.name, call.arguments) == ("", {})
 
 
 @pytest.mark.parametrize("mode", ["generate", "stream"])

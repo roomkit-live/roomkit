@@ -9,8 +9,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- **Chat without separate vendor SDKs.** With `roomkit-providers>=0.2.0`,
-  19 existing chat constructors can use the native clients. An installed
+- **Chat without separate vendor SDKs.** With `roomkit-providers>=0.3.0`,
+  18 existing chat constructors can use the native clients. An installed
   vendor SDK still handles its existing imports. Custom transports,
   application subclasses and PolarGrid's connected-region query continue
   to require their SDK. The provider package remains optional.
@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Neither Gradio nor Pillow is a core dependency.
 
 ### Changed
+
+- **Ollama chat now runs through `roomkit-providers>=0.3.0`.** Install
+  `roomkit[ollama]` explicitly when upgrading from `roomkit[providers]` or
+  `roomkit[all]`. The existing provider and configuration imports still
+  work. Recreate the client after a settings change. The offline catalog
+  remains available with the SDK alone. Applications that import `ollama`
+  directly must install it separately. A failed `list_models()` now raises
+  `ProviderError`, as a failed generation does.
 
 - **Generic HTTP webhooks use `roomkit-providers>=0.2.0`.** Install it for default delivery and parsing. Existing imports and request overrides still work. Recreate the provider after changing the endpoint or credentials. Passing `transport=` keeps the entire POST on the supplied `httpx2` transport.
 - **Discord now uses the native gateway and REST client in `roomkit-providers>=0.2.0`.** Install `roomkit[discord]` or add the package explicitly when using `roomkit[providers]` or `roomkit[all]`. The SDK keeps its channel, mock, configuration, source and provider imports. Code calling `discord.py` directly must migrate. The SDK source's `client` property exposes the active native gateway, and custom parsers receive the binding's `DiscordMessage` view. Use the paired provider for sends and reactions. Recreate the gateway and bot together after changing the token or intents. Restarting the same gateway reuses its original settings.

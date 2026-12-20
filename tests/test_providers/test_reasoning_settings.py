@@ -36,8 +36,6 @@ from roomkit.providers.minimax.ai import MiniMaxAIProvider
 from roomkit.providers.minimax.config import MiniMaxConfig
 from roomkit.providers.mistral.ai import MistralAIProvider
 from roomkit.providers.mistral.config import MistralConfig
-from roomkit.providers.ollama.ai import OllamaAIProvider
-from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openrouter.ai import OpenRouterAIProvider
@@ -227,31 +225,6 @@ def test_an_effort_of_none_turns_a_configured_switch_off(
 # §6.7).
 
 
-def _think(think: Any, **turn: Any) -> Any:
-    provider = _provider(OllamaAIProvider, OllamaConfig(model="m", think=think))
-    return provider._resolve_think(_context(tools=_TOOLS, **turn))
-
-
-@pytest.mark.parametrize(
-    ("think", "turn", "sent"),
-    [
-        ("high", {"thinking_budget": 4096}, "high"),
-        ("high", {"reasoning_effort": "low"}, "low"),
-        ("high", {"reasoning_effort": "xhigh"}, "high"),
-        ("high", {"enable_thinking": False}, False),
-        ("high", {"reasoning_effort": "none"}, False),
-        (True, {"thinking_budget": 0}, False),
-        (False, {"enable_thinking": True}, True),
-        # A model with no configured level may take none: Ollama refuses a
-        # level there, so the turn's is not sent.
-        (None, {"reasoning_effort": "low"}, None),
-        (None, {}, None),
-    ],
-)
-def test_ollama_think_yields_to_the_turn(think: Any, turn: dict[str, Any], sent: Any) -> None:
-    assert _think(think, **turn) == sent
-
-
 def _gemini_thinking(model: str, level: str | None, **turn: Any) -> Any:
     genai_types = pytest.importorskip("google.genai.types")
     provider = _provider(
@@ -343,10 +316,6 @@ _SWITCHES_OFF: dict[str, tuple[Any, Callable[[Any, AIContext], bool]]] = {
         lambda p, c: (
             _sampled(p, c)["extra_body"]["chat_template_kwargs"]["enable_thinking"] is False
         ),
-    ),
-    "ollama": (
-        _provider(OllamaAIProvider, OllamaConfig(model="m", think="high")),
-        lambda p, c: p._resolve_think(c) is False,
     ),
     "polargrid": (
         _provider(PolarGridAIProvider, PolarGridConfig(api_key="k", thinking=True)),

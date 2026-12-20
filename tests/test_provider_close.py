@@ -21,8 +21,6 @@ from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
 from roomkit.providers.mistral.ai import MistralAIProvider
 from roomkit.providers.mistral.config import MistralConfig
-from roomkit.providers.ollama.ai import OllamaAIProvider
-from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 
@@ -53,16 +51,10 @@ def _mistral() -> Built:
     return provider, lambda: http.is_closed
 
 
-def _ollama() -> Built:
-    provider = OllamaAIProvider(OllamaConfig(model="qwen3:8b"))
-    http = provider._client._client
-    return provider, lambda: http.is_closed
-
-
 @pytest.mark.parametrize(
     "build",
-    [_anthropic, _openai, _gemini, _mistral, _ollama],
-    ids=["anthropic", "openai", "gemini", "mistral", "ollama"],
+    [_anthropic, _openai, _gemini, _mistral],
+    ids=["anthropic", "openai", "gemini", "mistral"],
 )
 async def test_close_releases_the_sdk_http_client(build: Callable[[], Built]) -> None:
     provider, is_closed = build()

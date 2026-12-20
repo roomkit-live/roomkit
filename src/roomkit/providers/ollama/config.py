@@ -15,8 +15,8 @@ ThinkEffort = Literal["low", "medium", "high"]
 class OllamaConfig(BaseModel):
     """Ollama AI provider configuration.
 
-    Wraps the native Ollama ``/api/chat`` endpoint via the
-    ``ollama-python`` SDK. Prefer this over the OpenAI-compatible
+    Wraps the native Ollama ``/api/chat`` endpoint via
+    ``roomkit-providers``. Prefer this over the OpenAI-compatible
     shim when the model is a reasoning model (DeepSeek-R1, Qwen 3
     thinking variants, etc.) because Ollama exposes the ``think``
     parameter and streams the reasoning content as a separate
@@ -25,7 +25,7 @@ class OllamaConfig(BaseModel):
     Attributes:
         host: Base URL of the Ollama server. Default points at the
             local daemon. The native API lives under ``/api`` on the
-            same host; the SDK appends the path.
+            same host; the client appends the path.
         model: Model identifier to use (e.g. ``"qwen3:8b"``,
             ``"llama3.2"``, ``"deepseek-r1:7b"``).
         max_tokens: Maximum tokens to generate in the response. Maps
@@ -37,9 +37,8 @@ class OllamaConfig(BaseModel):
         connect_timeout: TCP connect timeout in seconds, kept apart from
             ``timeout`` so a host that no longer accepts connections is given
             up on in seconds rather than after the read budget.
-        max_retries: SDK-level retry count. Default 0 because
-            RoomKit's RetryPolicy handles retries at the right layer
-            with proper backoff and fallback.
+        max_retries: Retained for compatibility. RoomKit's RetryPolicy
+            controls retries. The client sends each request once.
         think: Whether and how hard the model should reason before
             answering. ``None`` (default) means "use the model's
             default" — reasoning models think, others don't.
@@ -75,7 +74,7 @@ class OllamaConfig(BaseModel):
             Cloud/Turbo, or a self-hosted server behind a reverse proxy
             that checks ``Authorization: Bearer``. Sent as the
             ``Authorization`` header. ``None`` (default) leaves auth to
-            the SDK, which still falls back to the ``OLLAMA_API_KEY``
+            the client, which falls back to the ``OLLAMA_API_KEY``
             environment variable when it is set. Prefer this field when
             the key comes from a secret manager rather than the process
             environment.
@@ -83,7 +82,7 @@ class OllamaConfig(BaseModel):
             reverse proxy that needs custom headers, or a non-Bearer
             ``Authorization`` scheme (e.g. Basic). ``api_key`` takes
             precedence over an ``Authorization`` entry supplied here.
-            ``None`` (default) sends only the SDK's own headers.
+            ``None`` (default) sends only the client's own headers.
     """
 
     model_config = KEEP_SECRETS_OUT_OF_ERRORS

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import functools
 import ssl
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -21,12 +22,24 @@ import pytest
 from roomkit.providers.ai.base import AIContext, AIMessage, ProviderError
 from tests.text_conformance import openai_wire
 from tests.text_conformance.http_wire import OVERLOAD, HttpWire, http_wires
+from tests.text_conformance.loopback import chat_server
 
 WIRES = http_wires()
-BY_WIRE = pytest.mark.parametrize("wire", WIRES, ids=[wire.label for wire in WIRES])
+BY_WIRE = pytest.mark.parametrize("wire", [item.label for item in WIRES], indirect=True)
 CONTEXT = AIContext(messages=[AIMessage(role="user", content="go")])
 OPENAI_LABELS = {wire.label for wire in openai_wire.wires()}
 _TLS_CONTEXT = functools.cache(ssl.create_default_context)
+
+
+@pytest.fixture
+async def wire(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[HttpWire]:
+    if request.param != "ollama":
+        yield next(item for item in WIRES if item.label == request.param)
+        return
+    async with chat_server(monkeypatch) as server:
+        yield next(item for item in http_wires(server) if item.label == "ollama")
 
 
 @pytest.fixture(autouse=True)

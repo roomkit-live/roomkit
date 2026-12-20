@@ -11,10 +11,9 @@ re-emission folds into its first copy whichever of the two carries an id.
 from __future__ import annotations
 
 import json
-import sys
 from types import SimpleNamespace
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
 import pytest
 
@@ -24,8 +23,6 @@ from roomkit.providers.ai.base import (
     AIContext,
     AIMessage,
     AIResponse,
-    AITextPart,
-    AIThinkingPart,
     AITool,
     AIToolCall,
     StreamToolCall,
@@ -44,7 +41,6 @@ from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from tests.tool_loop_modes import run_tool_loop
@@ -374,47 +370,6 @@ async def test_an_anthropic_block_the_stream_never_closed_keeps_its_announced_id
     assert {e.id for e in items if isinstance(e, StreamToolCallDelta)} == {call.id}
     assert (call.partial, call.garbled) == (True, False)
     assert call.arguments == {"raw": '{"path": "/a", "content": "hel'}
-
-
-def _ollama() -> Any:
-    module = MagicMock()
-    with patch.dict(sys.modules, {"ollama": module}):
-        from roomkit.providers.ollama.ai import OllamaAIProvider
-
-        return OllamaAIProvider(OllamaConfig(host="http://localhost:11434", model="qwen3:8b"))
-
-
-class TestOllama:
-    async def test_calls_of_one_response_never_share_an_id(self) -> None:
-        def chunk(done: bool) -> Any:
-            call = SimpleNamespace(id="x", function=SimpleNamespace(name="now", arguments={}))
-            message = SimpleNamespace(role="assistant", tool_calls=[call])
-            return SimpleNamespace(message=message, done=done, done_reason="stop")
-
-        async def stream() -> Any:
-            yield chunk(False)
-            yield chunk(True)
-
-        provider = _ollama()
-        provider._client = SimpleNamespace(chat=AsyncMock(return_value=stream()))
-
-        calls = await _streamed_calls(provider)
-
-        assert len(calls) == 2 and calls[0].id != calls[1].id
-
-    def test_every_reasoning_part_of_a_message_is_replayed(self) -> None:
-        message = AIMessage(
-            role="assistant",
-            content=[
-                AIThinkingPart(thinking="first "),
-                AIThinkingPart(thinking="second"),
-                AITextPart(text="Done."),
-            ],
-        )
-
-        [rendered] = _ollama()._build_messages([message], None)
-
-        assert rendered["thinking"] == "first second"
 
 
 async def test_a_call_written_unreadable_never_runs_and_the_model_reads_why(

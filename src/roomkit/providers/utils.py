@@ -283,7 +283,7 @@ def http_timeout_from(timeout: float, connect_timeout: float) -> httpx2.Timeout:
 
 def httpx_timeout(config: HTTPTimeouts) -> httpx.Timeout:
     """:func:`http_timeout` for a client on ``httpx``: the one an SDK still
-    built on httpx builds (ollama, polargrid-sdk).
+    built on httpx builds (polargrid-sdk).
 
     httpx is no dependency of RoomKit, so it is imported here rather than at
     module level; the SDK that calls for it depends on it, and its provider
@@ -294,6 +294,6 @@ def httpx_timeout(config: HTTPTimeouts) -> httpx.Timeout:
     except ImportError as exc:
         raise ImportError(
             "httpx is required to build a provider's HTTP timeout; the SDK that "
-            "needs it (ollama, polargrid-sdk) installs it"
+            "needs it (polargrid-sdk) installs it"
         ) from exc
     return httpx.Timeout(config.timeout, connect=config.connect_timeout)

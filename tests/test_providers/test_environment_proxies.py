@@ -342,14 +342,6 @@ async def _elevenlabs_connects() -> Any:
     return provider
 
 
-async def _ollama_built_on_its_first_import() -> Any:
-    """Built while the SDK is not imported yet, as a process's first Ollama
-    provider is: the SDK builds a client of its own when imported."""
-    with pytest.MonkeyPatch.context() as patch:
-        patch.delitem(sys.modules, "ollama", raising=False)
-        return OllamaAIProvider(OllamaConfig(model="m"))
-
-
 async def _deepgram_built() -> Any:
     pytest.importorskip("deepgram", reason="roomkit[deepgram] is not installed")
     return DeepgramSTTProvider(DeepgramConfig(api_key="k"))
@@ -388,7 +380,7 @@ _SDK_CLIENTS: dict[str, Callable[[], Awaitable[Any]]] = {
     "mcp-sse": lambda: _mcp_connects("sse"),
     "jev-classifier": lambda: _built(JevClassifier("k")),
     "system-one-classifier": lambda: _built(SystemOneClassifier("https://s1.example", model="m")),
-    "ollama": _ollama_built_on_its_first_import,
+    "ollama": lambda: _built(OllamaAIProvider(OllamaConfig(model="m"))),
     "gemini-live": lambda: _built(GeminiLiveProvider(api_key="k")),
     "elevenlabs-tts": lambda: _first_use(ElevenLabsTTSProvider(ElevenLabsConfig(api_key="k"))),
     "elevenlabs-realtime": _elevenlabs_lists_voices,
@@ -535,7 +527,7 @@ async def test_an_unreadable_proxy_is_refused_without_its_password(
     assert type(refused.value) in classes
     assert str(refused.value) == refusal
     _assert_no_password(refused.value, caplog)
-    if case == "webhook-http":
+    if case in {"webhook-http", "ollama"}:
         _assert_sdk_frames_are_clean(refused.value)
 
 
@@ -567,9 +559,8 @@ async def _one_chunk() -> AsyncIterator[AudioChunk]:
 
 
 # Places a client is built once its class is: when llama.cpp's server
-# starts, for each Deepgram stream, and for each Ollama provider once the
-# SDK is imported. Each is reached by a proxy variable that turns unreadable
-# after the class was built, a host setting it later.
+# starts and for each Deepgram stream. The host sets an invalid proxy
+# after constructing the provider.
 _LATER_BUILDS: dict[str, tuple[Callable[[], Awaitable[Any]], Callable[[Any], Awaitable[Any]]]] = {
     "llamacpp-start": (
         lambda: _built(LlamaCppAIProvider(llama_config())),
@@ -578,10 +569,6 @@ _LATER_BUILDS: dict[str, tuple[Callable[[], Awaitable[Any]], Callable[[Any], Awa
     "deepgram-stream": (
         _deepgram_built,
         lambda provider: _drained(provider.transcribe_stream(_one_chunk())),
-    ),
-    "ollama-next-provider": (
-        lambda: _built(OllamaAIProvider(OllamaConfig(model="m"))),
-        lambda _: _built(OllamaAIProvider(OllamaConfig(model="m"))),
     ),
 }
 

@@ -3990,19 +3990,6 @@ wheels = [
 ]
 
 [[package]]
-name = "ollama"
-version = "0.6.3"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "httpx" },
-    { name = "pydantic" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/b8/97/eeafe65594e4f4b25e443e068ef7d83aa3105b023e12e1c408c38669fc07/ollama-0.6.3.tar.gz", hash = "sha256:41fc49a8095c4a75939c4c1f8582e4d0671692fb6eac2a5a7ede8c9872b67096", size = 56868, upload-time = "2026-09-29T01:26:51.906Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/4d/64/87505d9e006461233c21c8e66dc1ecee49c996090584b216abd0dd4a8322/ollama-0.6.3-py3-none-any.whl", hash = "sha256:6a20bc42c1a5f889295d7ec490d35e5132fc31f339561530f43a8abd4dbfe508", size = 16603, upload-time = "2026-09-29T01:26:50.451Z" },
-]
-
-[[package]]
 name = "omegaconf"
 version = "2.3.1"
 source = { registry = "https://pypi.org/simple" }
@@ -5829,7 +5816,6 @@ all = [
     { name = "msgpack" },
     { name = "neonize" },
     { name = "numpy" },
-    { name = "ollama" },
     { name = "onnxruntime" },
     { name = "openai" },
     { name = "opencv-python-headless" },
@@ -5903,7 +5889,6 @@ dev = [
     { name = "msgpack" },
     { name = "mypy" },
     { name = "neonize" },
-    { name = "ollama" },
     { name = "openai" },
     { name = "opentelemetry-api" },
     { name = "opentelemetry-sdk" },
@@ -6008,7 +5993,7 @@ neutts = [
     { name = "pillow", version = "13.0.0", source = { registry = "https://pypi.org/simple" } },
 ]
 ollama = [
-    { name = "ollama" },
+    { name = "roomkit-providers" },
 ]
 openai = [
     { name = "openai" },
@@ -6042,7 +6027,6 @@ providers = [
     { name = "gradium" },
     { name = "mistralai" },
     { name = "msgpack" },
-    { name = "ollama" },
     { name = "openai" },
     { name = "polargrid-sdk" },
     { name = "twilio" },
@@ -6258,10 +6242,6 @@ requires-dist = [
     { name = "numpy", marker = "extra == 'local-audio'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'smart-turn'", specifier = ">=1.26" },
     { name = "numpy", marker = "extra == 'video'", specifier = ">=1.26" },
-    { name = "ollama", marker = "extra == 'all'", specifier = ">=0.4,<0.7" },
-    { name = "ollama", marker = "extra == 'dev'", specifier = ">=0.4,<0.7" },
-    { name = "ollama", marker = "extra == 'ollama'", specifier = ">=0.4,<0.7" },
-    { name = "ollama", marker = "extra == 'providers'", specifier = ">=0.4,<0.7" },
     { name = "onnxruntime", marker = "extra == 'all'", specifier = ">=1.20" },
     { name = "onnxruntime", marker = "extra == 'smart-turn'", specifier = ">=1.20" },
     { name = "openai", marker = "extra == 'all'", specifier = ">=3,<4" },
@@ -6332,6 +6312,7 @@ requires-dist = [
     { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.2.0" },
+    { name = "roomkit-providers", marker = "extra == 'ollama'", specifier = ">=0.3.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.2.0" },
     { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.2.0" },
     { name = "ruff", marker = "extra == 'dev'", specifier = ">=0.6" },
@@ -6381,17 +6362,17 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.2.0"
+version = "0.3.0"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/01/4a/f5dba544e7ecc979b1e598f7131c9f4d818ee4cb08c2ecab9179db321ecb/roomkit_providers-0.2.0.tar.gz", hash = "sha256:ff6c098be0359b1dd09fabcd67da4ce0d3751d927cf309b3d228636bb755c9e2", size = 3539841, upload-time = "2026-12-18T04:16:01.624Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/bc/24/26962f896e7bc52818b2d725a9ad91f41d18f4a2604f39df3c6b81acdb00/roomkit_providers-0.3.0.tar.gz", hash = "sha256:7a0e73af33fb078487fdd67f58bb8682de716e52554ec5d8055492f857d9c209", size = 3723570, upload-time = "2026-12-20T16:44:03.417Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/20/43/0246196c2c9b1b4edac30d85c88c01aa11fd94720106600cb008804016df/roomkit_providers-0.2.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:79554de6dfdb21873ddbe3968bd9a65d015e09fceda6f65d815a1b48ff997552", size = 54041435, upload-time = "2026-12-18T04:15:54.892Z" },
-    { url = "https://files.pythonhosted.org/packages/7d/f9/89d5aec62c8339f116f93b5af9ca875e14e491a802a5e18a475fd8da415c/roomkit_providers-0.2.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:c24812a706a193ea5ee698cc49761a24fa29d2ca81a4435b340a2244f9a4069e", size = 31391125, upload-time = "2026-12-18T04:15:59.37Z" },
+    { url = "https://files.pythonhosted.org/packages/51/85/4590f1595960047eb41e06ab8d202b860ec466747b3ac241496e9cba1da7/roomkit_providers-0.3.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:caec3cfda1fe925053aa47c902ce22c02df27853fb0cd2e15655006cd2c30316", size = 61008584, upload-time = "2026-12-20T16:43:57.039Z" },
+    { url = "https://files.pythonhosted.org/packages/41/e3/3545f73b25f66a55db6a5e31174efd2ba654bb8c90a04bd90cbd55edcbdf/roomkit_providers-0.3.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:acfb2cbe04dc4c122ece87e73f6ceb6eb63b95849f5ca8145af61366c41a3add", size = 39165507, upload-time = "2026-12-20T16:44:00.901Z" },
 ]
 
 [[package]]

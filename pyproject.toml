@@ -36,7 +36,7 @@ dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
 
 [project.optional-dependencies]
 # Empty: every client RoomKit builds runs on httpx2, a base dependency. The
-# SDKs still on httpx (ollama, polargrid-sdk) install it themselves. Kept so
+# SDKs still on httpx (polargrid-sdk) install it themselves. Kept so
 # an install line naming it still resolves (RMK-2376).
 httpx = []
 # Capped below 2.0: the 0.x -> 1.x move (httpx2, no sampling kwargs on
@@ -67,7 +67,7 @@ cerebras = ["openai>=3,<4"]
 # different packages for different subsystems, and an unqualified `qwen` would
 # read like the family's umbrella install rather than the chat provider.
 qwen-ai = ["openai>=3,<4"]
-ollama = ["ollama>=0.4,<0.7"]
+ollama = ["roomkit-providers>=0.3.0"]
 # No `httpx` extra: RoomKit hands the SDK its own httpx2 client
 # (providers/gemini/sdk.py), and the SDK builds its sync client on httpx2 too,
 # its default since 3.0. 3.2 is the first with the Decisions API. Every
@@ -228,7 +228,6 @@ providers = [
     "roomkit[kimi]",
     "roomkit[cerebras]",
     "roomkit[qwen-ai]",
-    "roomkit[ollama]",
     "roomkit[gemini]",
     "roomkit[mistral]",
     "roomkit[polargrid]",

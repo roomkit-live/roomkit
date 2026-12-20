@@ -30,7 +30,6 @@ from roomkit.providers.gemini.realtime_config import _live_tools
 from roomkit.providers.gemini.realtime_models import live_model_profile
 from roomkit.providers.gemini.schema import function_declaration
 from roomkit.providers.mistral.config import MistralConfig
-from roomkit.providers.ollama.ai import OllamaAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openai.live_events import format_backend_tools
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
@@ -250,11 +249,10 @@ class TestEveryDeclarationDeclaresAnEmptyObject:
         [tool] = _live_tools(genai_types, model, profile, [{"name": "now"}], set())
         assert tool.function_declarations[0].parameters.properties == {}
 
-    def test_polargrid_and_ollama(self) -> None:
+    def test_polargrid(self) -> None:
         tools = [AITool(name="now", description="d")]
         polargrid = PolarGridAIProvider._build_tools(SimpleNamespace(), tools)
-        ollama = OllamaAIProvider._build_tools(SimpleNamespace(), tools)
-        assert polargrid == ollama == chat_tool_declarations(tools)
+        assert polargrid == chat_tool_declarations(tools)
         assert polargrid[0]["function"]["parameters"] == NO_PARAMETERS
 
 

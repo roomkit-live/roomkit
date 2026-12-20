@@ -2,18 +2,30 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
+
 import pytest
 
 from tests.text_conformance.driver import Driver
+from tests.text_conformance.loopback import chat_server
+from tests.text_conformance.ollama_wire import OllamaWire
 from tests.text_conformance.registry import drivers
 
 _DRIVERS = drivers()
 
 
 @pytest.fixture(params=sorted(_DRIVERS))
-def driver(request: pytest.FixtureRequest) -> Driver:
+async def driver(
+    request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
+) -> AsyncIterator[Driver]:
     """A fresh driver: it records the requests of its own provider."""
-    return _DRIVERS[request.param]()
+    instance = _DRIVERS[request.param]()
+    if isinstance(instance, OllamaWire):
+        async with chat_server(monkeypatch) as endpoint:
+            instance.endpoint = endpoint
+            yield instance
+    else:
+        yield instance
 
 
 @pytest.fixture(params=["stream", "generate"])

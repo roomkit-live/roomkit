@@ -8,19 +8,18 @@ SDK surfaces it, so each provider says it is worth retrying, through
 ``generate()`` and through the stream; a 400 stays final everywhere. Each
 provider is driven as its SDK surfaces the failure: a client over a mock
 transport of the HTTP client the SDK runs on, where it takes one (httpx2 for
-the OpenAI wire and Mistral, httpx for Ollama), and the SDK's own errors otherwise.
+the OpenAI wire and Mistral), and the SDK's own errors otherwise.
 """
 
 from __future__ import annotations
 
 from collections.abc import AsyncIterator, Callable
-from types import ModuleType, SimpleNamespace
+from types import SimpleNamespace
 from typing import Any, Literal
 
 import anthropic
 import httpx
 import httpx2
-import ollama
 import polargrid
 import pytest
 from google.genai import errors as genai_errors
@@ -36,8 +35,6 @@ from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.ollama.ai import OllamaAIProvider
-from roomkit.providers.ollama.config import OllamaConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
@@ -50,27 +47,22 @@ _CONTEXT = AIContext(messages=[AIMessage(role="user", content="go")])
 _REFUSED = "[Errno 111] Connection refused"
 
 
-async def _dropped(client: ModuleType) -> AsyncIterator[bytes]:
+async def _dropped() -> AsyncIterator[bytes]:
     """A body the server stops sending before its first byte."""
-    raise client.ReadTimeout("timed out")
+    raise httpx2.ReadTimeout("timed out")
     yield b""  # pragma: no cover
 
 
-def _transport(
-    failure: Failure, client: ModuleType = httpx
-) -> httpx.MockTransport | httpx2.MockTransport:
-    """A mock transport of the HTTP client *client* (httpx or httpx2) that
-    answers *failure*."""
-
+def _transport(failure: Failure) -> httpx2.MockTransport:
     def answer(request: Any) -> Any:
         if failure == "refused":
-            raise client.ConnectError(_REFUSED, request=request)
+            raise httpx2.ConnectError(_REFUSED, request=request)
         if failure == "dropped":
             headers = {"content-type": "text/event-stream"}
-            return client.Response(200, headers=headers, content=_dropped(client))
-        return client.Response(400, json={"error": {"message": "bad request"}})
+            return httpx2.Response(200, headers=headers, content=_dropped())
+        return httpx2.Response(400, json={"error": {"message": "bad request"}})
 
-    return client.MockTransport(answer)
+    return httpx2.MockTransport(answer)
 
 
 def _openai(failure: Failure) -> AIProvider:
@@ -78,18 +70,12 @@ def _openai(failure: Failure) -> AIProvider:
     from httpx2's. An error of a stream's read comes as it is on 3.0.0 and
     under the SDK's connection error on 3.57.0: on its cause chain either way."""
     config = OpenAIConfig(api_key="k", model="gpt-4.1", max_retries=0)
-    return OpenAIAIProvider(config, transport=_transport(failure, httpx2))
+    return OpenAIAIProvider(config, transport=_transport(failure))
 
 
 def _mistral(failure: Failure) -> AIProvider:
     """mistralai 3.x runs on httpx2 and lets its transport errors through."""
-    return mistral_over(_transport(failure, httpx2))
-
-
-def _ollama(failure: Failure) -> AIProvider:
-    provider = OllamaAIProvider(OllamaConfig(model="qwen3:8b"))
-    provider._client = ollama.AsyncClient(host="http://ollama.test", transport=_transport(failure))
-    return provider
+    return mistral_over(_transport(failure))
 
 
 class _DroppedAnthropicStream:
@@ -181,7 +167,6 @@ _PROVIDERS: dict[str, Callable[[Failure], AIProvider]] = {
     "anthropic": _anthropic,
     "mistral": _mistral,
     "gemini": _gemini,
-    "ollama": _ollama,
     "polargrid": _polargrid,
 }
 

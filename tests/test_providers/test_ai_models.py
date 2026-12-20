@@ -564,22 +564,6 @@ async def test_gemini_list_models_strips_prefix_and_filters() -> None:
     assert [m.capabilities for m in models] == [[], ["speech"]]
 
 
-async def test_ollama_list_models_reads_installed() -> None:
-    provider = _bare(OllamaAIProvider)
-    provider._client = SimpleNamespace(
-        list=AsyncMock(
-            return_value=SimpleNamespace(
-                models=[
-                    SimpleNamespace(model="llama3.2:latest"),
-                    SimpleNamespace(model="custom-local-model"),
-                ]
-            )
-        )
-    )
-    ids = [m.id for m in await provider.list_models()]
-    assert ids == ["llama3.2:latest", "custom-local-model"]
-
-
 async def test_mistral_list_models_maps_and_merges() -> None:
     provider = _bare(MistralAIProvider)
     provider._client = SimpleNamespace(
