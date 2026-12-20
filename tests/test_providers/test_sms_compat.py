@@ -6,13 +6,14 @@ import asyncio
 import sys
 from importlib import import_module
 from types import ModuleType
+from typing import Any
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
 from roomkit.models.delivery import ProviderResult
 from roomkit.models.event import CompositeContent, SystemContent, ToolCallContent
-from roomkit.providers.sms import SMSProvider
+from roomkit.providers.sms import SMSProvider, extract_sms_meta
 from tests.conftest import make_event
 from tests.environment_proxies import set_proxy_environment
 from tests.test_providers.sms_wire import SMSWire, requires_sms
@@ -159,3 +160,31 @@ async def test_failed_transport_returns_a_result(
     assert not result.success
     assert result.error
     assert (result.error == "timeout") == (failure == "timeout")
+
+
+@requires_sms
+@pytest.mark.parametrize(
+    ("vendor", "stamp"),
+    [
+        ("voicemeup", "2026-01-28T13:00:14"),
+        ("sinch", "2026-01-28T13:00:14-05:00"),
+        ("telnyx", "2026-01-28T13:00:14+01:00"),
+    ],
+)
+def test_original_timestamp(vendor: str, stamp: str) -> None:
+    payload: dict[str, Any] = {
+        "voicemeup": {"datetime_transmission": stamp.replace("T", " "), "message": "Hello"},
+        "sinch": {"received_at": stamp, "body": "Hello"},
+        "telnyx": {
+            "data": {
+                "event_type": "message.received",
+                "payload": {
+                    "received_at": stamp,
+                    "text": "Hello",
+                },
+            }
+        },
+    }[vendor]
+    meta = extract_sms_meta(vendor, payload)
+    assert meta.timestamp is not None and meta.timestamp.isoformat() == stamp
+    assert meta.to_inbound("sms").metadata["timestamp"] == stamp

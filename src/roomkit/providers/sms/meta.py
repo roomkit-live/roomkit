@@ -245,6 +245,16 @@ class WebhookMeta:
         )
 
 
+def _webhook_timestamp(value: object) -> datetime | None:
+    """Keep the SDK's original offset or naive time when the engine normalizes to UTC."""
+    if not isinstance(value, str):
+        return None
+    try:
+        return datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+
+
 def extract_twilio_meta(payload: dict[str, Any]) -> WebhookMeta:
     """Extract normalized metadata from a Twilio webhook."""
     return replace(
@@ -255,15 +265,19 @@ def extract_twilio_meta(payload: dict[str, Any]) -> WebhookMeta:
 def extract_sinch_meta(payload: dict[str, Any]) -> WebhookMeta:
     """Extract normalized metadata from a Sinch webhook."""
     return replace(
-        delivery_module("sms", "sinch", "Sinch").extract_sinch_meta(payload), raw=payload
+        delivery_module("sms", "sinch", "Sinch").extract_sinch_meta(payload),
+        raw=payload,
+        timestamp=_webhook_timestamp(payload.get("received_at")),
     )
 
 
 def extract_telnyx_meta(payload: dict[str, Any]) -> WebhookMeta:
     """Extract normalized metadata from a Telnyx webhook."""
-    return replace(
-        delivery_module("sms", "telnyx", "Telnyx").extract_telnyx_meta(payload), raw=payload
-    )
+    meta = delivery_module("sms", "telnyx", "Telnyx").extract_telnyx_meta(payload)
+    data = payload.get("data")
+    message = data.get("payload") if isinstance(data, dict) else None
+    stamp = message.get("received_at") if isinstance(message, dict) else None
+    return replace(meta, raw=payload, timestamp=_webhook_timestamp(stamp))
 
 
 def extract_voicemeup_meta(payload: dict[str, Any]) -> WebhookMeta:
@@ -271,6 +285,7 @@ def extract_voicemeup_meta(payload: dict[str, Any]) -> WebhookMeta:
     return replace(
         delivery_module("sms", "voicemeup", "VoiceMeUp").extract_voicemeup_meta(payload),
         raw=payload,
+        timestamp=_webhook_timestamp(payload.get("datetime_transmission")),
     )
 
 

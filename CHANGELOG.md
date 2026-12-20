@@ -9,6 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- **Twilio, Telnyx, Sinch and VoiceMeUp now require `roomkit-providers>=0.2.0` for SMS delivery and webhook parsing.** Twilio WhatsApp shares this dependency. Existing imports, configuration validation, mocks and RCS remain available in the SDK. For new applications use `roomkit_providers.sms`. Recreate providers after rotating credentials. The SDK preserves webhook timestamp offsets and removes phone numbers from split MMS diagnostics, including with the 0.2.0 binding.
 - **SendGrid and Elastic Email require `roomkit-providers>=0.2.0` for delivery.** Existing `roomkit.providers.sendgrid` and `roomkit.providers.elasticemail` imports and configuration validation still work with the SDK alone. New code can import `SendGrid` from `roomkit_providers.email.sendgrid` or `ElasticEmail` from `roomkit_providers.email.elasticemail`. Recreate the provider when rotating credentials.
 - Importing RoomKit, its classifier contracts or its video contracts no longer loads vendor configurations. The same public names are available on demand.
 

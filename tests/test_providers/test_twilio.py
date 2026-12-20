@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
 
@@ -56,11 +57,17 @@ class TestTwilioSMSProvider:
         cfg = _config()
         provider = sms_wire.provider(TwilioSMSProvider, cfg)
 
+        telemetry = Mock()
+        provider._telemetry = telemetry
         event = make_event(body="Hello from RoomKit")
         result = await provider.send(event, to="+15145559999")
 
         assert result.success is True
         assert result.provider_message_id == "SM-42"
+        telemetry.record_metric.assert_called_once()
+        args, kwargs = telemetry.record_metric.call_args
+        assert args[0] == "roomkit.delivery.send_ms" and args[1] >= 0
+        assert kwargs == {"unit": "ms", "attributes": {"provider": provider.name}}
 
         req = sms_wire.requests[0]
         assert "Messages.json" in str(req.url)

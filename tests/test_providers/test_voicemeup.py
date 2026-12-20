@@ -582,6 +582,31 @@ class TestMMSAggregation:
         assert merged is not None and merged.content.caption == "Hello"
 
     @pytest.mark.asyncio
+    @pytest.mark.parametrize("callback", [False, True])
+    async def test_mms_logs_omit_phone_numbers(
+        self, caplog: pytest.LogCaptureFixture, callback: bool
+    ) -> None:
+        caplog.set_level("DEBUG", logger="roomkit.providers.voicemeup.sms")
+        provider = _make_provider()
+        received: list[InboundMessage] = []
+        provider.configure_mms(timeout_seconds=0, on_timeout=received.append if callback else None)
+        try:
+            provider.parse_inbound(self._make_mms_html_payload(), "sms")
+            provider.parse_inbound(self._make_mms_image_payload(), "sms")
+            provider.parse_inbound(
+                self._make_mms_html_payload(timestamp="2026-01-28 13:10:00"), "sms"
+            )
+            await until(lambda: "MMS timeout:" in caplog.text)
+        finally:
+            await provider.close()
+
+        assert "merged text + media" in caplog.text
+        assert bool(received) is callback
+        assert ("discarding orphaned text" in caplog.text) is not callback
+        for number in ("14188050723", "14184805945"):
+            assert number not in caplog.text
+            assert all(number not in repr(record.args) for record in caplog.records)
+
     async def test_timeout_emits_text_only(self) -> None:
         """If second webhook never arrives, emit text-only after timeout."""
         received: list[InboundMessage] = []
