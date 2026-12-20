@@ -42,6 +42,19 @@ pytestmark = pytest.mark.skipif(
 )
 
 
+@pytest.fixture(autouse=True)
+def clear_vendor_routes(monkeypatch: pytest.MonkeyPatch) -> None:
+    for setting in (
+        "OPENAI_BASE_URL",
+        "ANTHROPIC_BASE_URL",
+        "GOOGLE_GEMINI_BASE_URL",
+        "GOOGLE_VERTEX_BASE_URL",
+        "GOOGLE_GENAI_USE_VERTEXAI",
+        "GOOGLE_GENAI_USE_ENTERPRISE",
+    ):
+        monkeypatch.delenv(setting, raising=False)
+
+
 @pytest.mark.parametrize(
     ("module", "client", "constructor"),
     [
