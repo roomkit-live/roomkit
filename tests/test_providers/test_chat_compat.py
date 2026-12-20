@@ -293,7 +293,6 @@ async def test_native_metadata_tracks_the_config_used_at_construction() -> None:
         await provider.close()
 
 
-@pytest.mark.skipif(find_spec("mistralai") is not None, reason="requires no Mistral SDK")
 async def test_live_model_keeps_sdk_catalog_metadata(loopback: None) -> None:
     paths: list[str] = []
     async with _endpoint(paths) as url:

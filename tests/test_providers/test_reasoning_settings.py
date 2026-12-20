@@ -34,8 +34,6 @@ from roomkit.providers.meta.ai import MetaAIProvider
 from roomkit.providers.meta.config import MetaConfig
 from roomkit.providers.minimax.ai import MiniMaxAIProvider
 from roomkit.providers.minimax.config import MiniMaxConfig
-from roomkit.providers.mistral.ai import MistralAIProvider
-from roomkit.providers.mistral.config import MistralConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openrouter.ai import OpenRouterAIProvider
@@ -77,10 +75,6 @@ def _deepseek(provider: Any, context: AIContext) -> Any:
     return thinking.get("reasoning_effort")
 
 
-def _mistral(provider: Any, context: AIContext) -> Any:
-    return provider._resolve_reasoning_effort(context)
-
-
 Effort = tuple[Callable[[str], Any], Callable[[Any, AIContext], Any]]
 
 
@@ -100,7 +94,6 @@ _EFFORT: dict[str, Effort] = {
     "deepseek": (_with(DeepSeekAIProvider, DeepSeekConfig, model="m"), _deepseek),
     "kimi": (_with(KimiAIProvider, KimiConfig, model="m"), _top_level),
     "minimax": (_with(MiniMaxAIProvider, MiniMaxConfig, model="m"), _top_level),
-    "mistral": (_with(MistralAIProvider, MistralConfig), _mistral),
 }
 
 # Where a turn with tools does not carry an enabling effort unless the config
@@ -327,10 +320,6 @@ _SWITCHES_OFF: dict[str, tuple[Any, Callable[[Any, AIContext], bool]]] = {
             GeminiConfig(api_key="k", model="gemini-3.8-flash", thinking_level="high"),
         ),
         _off_gemini,
-    ),
-    "mistral": (
-        _provider(MistralAIProvider, MistralConfig(api_key="k", reasoning_effort="high")),
-        lambda p, c: p._resolve_reasoning_effort(c) == "none",
     ),
     "openrouter": (
         _provider(

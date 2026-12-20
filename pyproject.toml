@@ -29,7 +29,7 @@ classifiers = [
 # httpx2 2.17: from 2.14 a NO_PROXY range (10.0.0.0/8, fd00::/8) exempts the
 # addresses in it, where 2.13 sent them to the proxy; 2.17 refuses another
 # package's Timeout. A base dependency, so the floor holds for the clients the
-# SDKs build on it too (openai, anthropic, mistralai, mcp), whose own floors
+# SDKs build on it too (openai, anthropic, mcp), whose own floors
 # (2.0 to 2.13) let 2.13 in. Capped below 3.0 as openai, anthropic and
 # google-genai are (RMK-2376).
 dependencies = ["pydantic>=2.9", "pyyaml>=6", "httpx2>=2.17,<3"]
@@ -74,7 +74,7 @@ ollama = ["roomkit-providers>=0.3.0"]
 # Developer API client is pinned to v1beta: 3.0 made v1 the default, where the
 # Live API, voices and decisions answer 404.
 gemini = ["google-genai>=3.2,<4"]
-mistral = ["mistralai>=2.0,<4"]
+mistral = ["roomkit-providers>=0.3.1"]
 polargrid = ["polargrid-sdk>=0.10.0,<0.11"]
 # Jev, TypeSafe's System One model, as a classifier (roomkit.classifiers.JevClassifier).
 typesafe = ["typesafe-sdk>=0.7.2,<0.8"]
@@ -229,7 +229,6 @@ providers = [
     "roomkit[cerebras]",
     "roomkit[qwen-ai]",
     "roomkit[gemini]",
-    "roomkit[mistral]",
     "roomkit[polargrid]",
     "roomkit[typesafe]",
     "roomkit[realtime-elevenlabs]",

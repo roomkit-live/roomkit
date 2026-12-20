@@ -5,7 +5,7 @@ failure, though, is the SDK's own reading of what the server sent (an error
 event in a 200 stream, a gateway's HTML page), so the failure scenarios need
 the SDK itself in the path. Each :class:`HttpWire` builds one provider whose
 client talks to a mock transport of the HTTP client its SDK runs on (``httpx2``
-for OpenAI, Anthropic, Mistral and Gemini) or a loopback server for Ollama.
+for OpenAI, Anthropic and Gemini) or a loopback server for Mistral and Ollama.
 The server returns an error status, an overload written into a 200
 stream, or an HTML page. A handler answers with an ``httpx`` response, which
 an httpx2 transport passes on as its own.
@@ -31,10 +31,11 @@ from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
+from roomkit.providers.mistral import MistralAIProvider, MistralConfig
 from roomkit.providers.ollama import OllamaAIProvider, OllamaConfig
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.providers.polargrid.config import PolarGridConfig
-from tests.text_conformance import mistral_wire, openai_wire
+from tests.text_conformance import openai_wire
 from tests.text_conformance.loopback import ChatServer
 
 OVERLOAD = "The server is overloaded, please try again later"
@@ -110,7 +111,7 @@ class HttpWire:
 
 def _httpx2_transport(handler: Callable[[Any], Any]) -> httpx2.MockTransport:
     """An httpx2 transport answering what the handler's httpx response says, for
-    the clients that run on httpx2 (OpenAI, Anthropic, Mistral, Gemini)."""
+    the clients that run on httpx2 (OpenAI, Anthropic, Gemini)."""
 
     def answer(request: Any) -> Any:
         response = handler(request)
@@ -204,10 +205,6 @@ def _gemini(handler: Callable[[Any], Any]) -> AIProvider:
     return provider
 
 
-def _mistral(handler: Callable[[Any], Any]) -> AIProvider:
-    return mistral_wire.mistral_over(_httpx2_transport(handler))
-
-
 # -- PolarGrid (the SDK builds an httpx client per call: faked at its two seams,
 # raising what the SDK's own code raises for each answer) ---------------------------
 
@@ -238,6 +235,11 @@ def _polargrid(handler: Callable[[Any], Any]) -> AIProvider:
 def http_wires(server: ChatServer | None = None) -> list[HttpWire]:
     """Every text AI provider's wire, the OpenAI family's eleven included."""
 
+    def mistral(handler: Callable[[Any], Any]) -> AIProvider:
+        assert server is not None
+        server.answer = handler
+        return MistralAIProvider(MistralConfig(api_key="k", server_url=server.url))
+
     def ollama(handler: Callable[[Any], Any]) -> AIProvider:
         assert server is not None
         server.answer = handler
@@ -265,7 +267,7 @@ def http_wires(server: ChatServer | None = None) -> list[HttpWire]:
         ),
         HttpWire(
             label="mistral",
-            build=_mistral,
+            build=mistral,
             status_body=lambda s: {"message": f"status {s}"},
             stream_error=_stream(
                 sse([{"error": {"message": OVERLOAD, "type": "server_error", "code": 503}}])

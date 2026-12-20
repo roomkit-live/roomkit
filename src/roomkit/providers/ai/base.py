@@ -290,12 +290,10 @@ def is_transport_failure(exc: BaseException) -> bool:
     failure: the connection refused, reset or timed out, before the status
     or while the body was read, any error of the HTTP client's transport.
 
-    It is the same failure whichever SDK surfaces it (Anthropic's and
-    OpenAI's ``APIConnectionError`` are raised from it, Mistral and
-    google-genai let it through as it is), and it is worth retrying on every
-    provider. ``httpx`` and ``httpx2`` (Anthropic's client, OpenAI's from
-    openai 3.x and Mistral's from mistralai 3.x) are read only if already
-    imported: an exception of theirs cannot exist otherwise.
+    Anthropic and OpenAI wrap the transport error in ``APIConnectionError``.
+    Google Gen AI passes it through directly. Both forms are retryable.
+    Inspect ``httpx`` and ``httpx2`` only if already imported, since their
+    exceptions cannot exist otherwise.
     """
     transport: tuple[type[BaseException], ...] = (ConnectionError, TimeoutError)
     for client in ("httpx", "httpx2"):

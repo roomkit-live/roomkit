@@ -1,11 +1,8 @@
-"""Every text provider's ``close()`` releases the HTTP client its SDK opened
-(RMK-651).
+"""Check that each long-lived vendor SDK releases its HTTP client (RMK-651).
 
-A ``close()`` guarded on an attribute the SDK does not have closes nothing and
-says nothing: ``MistralAIProvider`` asked for a ``close()`` the mistralai client
-never had. Each provider is built over its real SDK, no network, and the HTTP
-client behind it must report closed afterwards. PolarGrid is absent on purpose:
-its SDK opens a client per request and holds none between them.
+The tests use the SDK's actual HTTP client offline. Mistral and Ollama
+exercise the native close path in their own provider suites. PolarGrid
+opens a client per request and holds none between requests.
 """
 
 from __future__ import annotations
@@ -19,8 +16,6 @@ from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.mistral.ai import MistralAIProvider
-from roomkit.providers.mistral.config import MistralConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 
@@ -45,16 +40,10 @@ def _gemini() -> Built:
     return provider, lambda: http.is_closed
 
 
-def _mistral() -> Built:
-    provider = MistralAIProvider(MistralConfig(api_key="k", model="mistral-large-latest"))
-    http = provider._client.sdk_configuration.async_client
-    return provider, lambda: http.is_closed
-
-
 @pytest.mark.parametrize(
     "build",
-    [_anthropic, _openai, _gemini, _mistral],
-    ids=["anthropic", "openai", "gemini", "mistral"],
+    [_anthropic, _openai, _gemini],
+    ids=["anthropic", "openai", "gemini"],
 )
 async def test_close_releases_the_sdk_http_client(build: Callable[[], Built]) -> None:
     provider, is_closed = build()

@@ -1,18 +1,11 @@
-"""The Mistral wire: Mistral's own SDK client, its HTTP answered in place.
-
-The provider talks to a real ``mistralai`` client whose transport answers the
-script as the server-sent events Mistral streams, so the SDK itself serializes
-each request and decodes each event. A request is recorded as the JSON body the
-SDK put on the wire.
-"""
+"""Send Mistral requests to a local server streaming scripted SSE chunks."""
 
 from __future__ import annotations
 
 import json
 from typing import Any
 
-import httpx2
-from mistralai.client import Mistral
+import httpx
 
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.mistral.ai import MistralAIProvider
@@ -30,6 +23,7 @@ from tests.text_conformance.driver import (
     STREAM_WITHOUT_FINISH,
     Driver,
 )
+from tests.text_conformance.loopback import ChatServer
 from tests.text_conformance.script import Call, Item, Reasoning, Script, Usage
 
 _MODEL = "mistral-large-latest"
@@ -53,8 +47,6 @@ def _chunk(delta: dict[str, Any], finish: str | None = None, usage: Any = None) 
 
 
 def _usage(usage: Usage) -> dict[str, Any]:
-    # As Mistral sends it (measured 2026-10-02); the SDK's chat UsageInfo does
-    # not declare the detail field, so it hands it over as a dict.
     prompt = usage.input + usage.cache_read + usage.cache_write
     return {
         "prompt_tokens": prompt,
@@ -73,10 +65,6 @@ def _thinking(block: Reasoning) -> dict[str, Any]:
 
 
 def _call(call: Call) -> dict[str, Any]:
-    # Mistral sends a call whole: the SDK's FunctionCall requires its name on
-    # every call, so arguments never stream in fragments and ``Call.fragments``
-    # has no Mistral form. An absent id or index is left out, as the server
-    # leaves it out; the SDK then fills them ("null", 0).
     wire: dict[str, Any] = {"function": {"name": call.name, "arguments": wire_arguments(call)}}
     if call.id is not None:
         wire["id"] = call.id
@@ -93,7 +81,7 @@ def _call_chunks(script: Script) -> list[dict[str, Any]]:
 
 
 def _events(script: Script) -> bytes:
-    """The response as the server-sent events the SDK reads."""
+    """The response as the server-sent events the client reads."""
     chunks = [_chunk({"role": "assistant", "content": ""})]
     chunks.extend(
         _chunk({"content": [_thinking(block)]})
@@ -106,7 +94,7 @@ def _events(script: Script) -> bytes:
     finish = _FINISH[script.finish]
     if finish is not None:
         # Mistral's server puts the usage on the chunk that stops (measured
-        # 2026-10-02); an OpenAI-compatible server behind its SDK may send it
+        # 2026-10-02); an OpenAI-compatible server behind the client may send it
         # on a chunk of its own, with no choice.
         usage = _usage(script.usage)
         chunks.append(_chunk({"content": ""}, finish, None if script.usage_alone else usage))
@@ -117,17 +105,6 @@ def _events(script: Script) -> bytes:
     if finish is not None:
         lines.append("data: [DONE]\n\n")
     return "".join(lines).encode()
-
-
-def mistral_over(transport: httpx2.AsyncBaseTransport) -> AIProvider:
-    """A Mistral provider whose real SDK client talks to *transport*.
-
-    mistralai 3.x runs on httpx2: an httpx client, which it accepts by duck
-    typing, would take a path the SDK never takes in production.
-    """
-    provider = MistralAIProvider(MistralConfig(api_key="k", model=_MODEL))
-    provider._client = Mistral(api_key="k", async_client=httpx2.AsyncClient(transport=transport))
-    return provider
 
 
 def _round_items(message: dict[str, Any]) -> list[Item]:
@@ -154,7 +131,7 @@ class MistralWire(ChatDriver):
         FILTER_STOP: "Mistral's finish reasons are stop, length, model_length, error, tool_calls",
         REDACTED_REASONING: "a Mistral ThinkChunk carries text and a signature, no redacted form",
         STREAM_WITHOUT_FINISH: "Mistral streams each call whole in one chunk: none stops mid-call",
-        FUNCTIONLESS_CALL: "the SDK's ToolCall requires its function",
+        FUNCTIONLESS_CALL: "a Mistral tool call must name its function",
         # Measured 2026-10-02 on mistral-medium-latest with reasoning_effort high.
         REASONING_USAGE: "Mistral counts reasoning inside completion_tokens, with no breakdown",
         SIGNED_REASONING: (
@@ -163,19 +140,26 @@ class MistralWire(ChatDriver):
         ),
     }
     reasoning = "dropped"
-    refused_names = ("files:read",)
+    # Gateways have their own name rules. The default endpoint is tested separately.
+    refused_names = ()
+    endpoint: ChatServer
     accepted_names = ("lookup", "files.read")
 
     def provider(self, script: Script) -> AIProvider:
         events = _events(script)
 
-        async def answer(request: httpx2.Request) -> httpx2.Response:
+        def answer(request: httpx.Request) -> httpx.Response:
             self.requests.append(json.loads(request.content))
-            return httpx2.Response(
+            return httpx.Response(
                 200, headers={"content-type": "text/event-stream"}, content=events
             )
 
-        return mistral_over(httpx2.MockTransport(answer))
+        self.endpoint.answer = answer
+        provider = MistralAIProvider(
+            MistralConfig(api_key="k", model=_MODEL, server_url=self.endpoint.url)
+        )
+        self.endpoint.clients.append(provider)
+        return provider
 
     def assistant_items(self, message: dict[str, Any]) -> list[Item]:
         return _round_items(message)

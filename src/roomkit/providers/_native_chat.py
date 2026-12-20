@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+from abc import abstractmethod
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import asynccontextmanager
 from importlib import import_module
@@ -11,10 +12,12 @@ from importlib.util import find_spec
 
 from pydantic import BaseModel
 
+from roomkit.providers._url_refusal import validate_environment_proxies
 from roomkit.providers.ai.base import (
     AIContext,
     AIProvider,
     AIResponse,
+    ModelInfo,
     StreamEvent,
     StreamTextDelta,
 )
@@ -51,7 +54,6 @@ _CLIENTS = {
     "LlamaCppAIProvider": ("openai", "llamacpp", "LlamaCpp"),
     "MetaAIProvider": ("openai", "meta", "Meta"),
     "MiniMaxAIProvider": ("openai", "minimax", "MiniMax"),
-    "MistralAIProvider": ("mistralai", "mistral", "Mistral"),
     "OpenAIAIProvider": ("openai", "openai", "OpenAI"),
     "OpenRouterAIProvider": ("openai", "openrouter", "OpenRouter"),
     "PolarGridAIProvider": ("polargrid", "polargrid", "PolarGrid"),
@@ -154,3 +156,67 @@ async def native_events(
         yield stream
     finally:
         await _aclose_stream(stream)
+
+
+class NativeChatProvider(ChatProvider):
+    """Delegate to a native client while retaining the SDK's offline catalogue."""
+
+    def __init__(
+        self, config: BaseModel, config_type: type[BaseModel], vendor: str, client: str
+    ) -> None:
+        validate_environment_proxies()
+        path = f"roomkit_providers.llm.{vendor}"
+        try:
+            module = import_module(path)
+        except ModuleNotFoundError as exc:
+            if exc.name not in {"roomkit_providers", "roomkit_providers.llm", path}:
+                raise
+            raise ImportError(
+                f"{client} requires roomkit-providers. "
+                f"Install it with pip install roomkit[{vendor}]"
+            ) from exc
+        # Bindings accept exact configuration types. Strip any fields added
+        # by application subclasses while preserving secrets and callables.
+        settings = {key: getattr(config, key) for key in config_type.model_fields}
+        native_config = getattr(module, f"{client}Config")(**settings)
+        self._client: AIProvider = getattr(module, client)(native_config)
+
+    @property
+    def model_name(self) -> str:
+        return self._client.model_name
+
+    @property
+    def supports_vision(self) -> bool:
+        return self._client.supports_vision
+
+    @property
+    def supports_streaming(self) -> bool:
+        return self._client.supports_streaming
+
+    @property
+    def supports_structured_streaming(self) -> bool:
+        return self._client.supports_structured_streaming
+
+    @property
+    def supports_response_schema(self) -> bool:
+        return self._client.supports_response_schema
+
+    @classmethod
+    @abstractmethod
+    def available_models(cls) -> list[ModelInfo]:
+        """Return the curated offline snapshot without loading the binding."""
+
+    async def list_models(self) -> list[ModelInfo]:
+        """Enrich the server's live model list with known catalogue metadata."""
+        return self._listing(await self._client.list_models())
+
+    async def generate(self, context: AIContext) -> AIResponse:
+        return await native_answer(self, self._client, context)
+
+    async def generate_structured_stream(self, context: AIContext) -> AsyncIterator[StreamEvent]:
+        async with native_events(self, self._client, context) as stream:
+            async for event in stream:
+                yield event
+
+    async def close(self) -> None:
+        await self._client.close()

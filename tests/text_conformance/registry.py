@@ -6,7 +6,7 @@ from collections.abc import Callable
 from functools import partial
 from types import ModuleType
 
-from roomkit.providers._native_chat import ChatProvider
+from roomkit.providers._native_chat import ChatProvider, NativeChatProvider
 from roomkit.providers.ai.base import AIProvider
 from roomkit.providers.ai.mock import MockAIProvider
 from tests.text_conformance import (
@@ -51,6 +51,7 @@ def covered() -> set[type[AIProvider]]:
 
 EXEMPT: dict[type[AIProvider], str] = {
     ChatProvider: "abstract stream adapter, exercised by the six wire families above",
+    NativeChatProvider: "abstract delegate, exercised by Mistral and Ollama",
     MockAIProvider: "a test double: it hands back what the test scripted, on no wire",
 }
 """Providers no driver stands for, each with its reason."""

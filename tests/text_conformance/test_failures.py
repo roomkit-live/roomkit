@@ -35,11 +35,11 @@ _TLS_CONTEXT = functools.cache(ssl.create_default_context)
 async def wire(
     request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch
 ) -> AsyncIterator[HttpWire]:
-    if request.param != "ollama":
+    if request.param not in {"mistral", "ollama"}:
         yield next(item for item in WIRES if item.label == request.param)
         return
     async with chat_server(monkeypatch) as server:
-        yield next(item for item in http_wires(server) if item.label == "ollama")
+        yield next(item for item in http_wires(server) if item.label == request.param)
 
 
 @pytest.fixture(autouse=True)

@@ -20,8 +20,6 @@ from roomkit.providers.deepseek.ai import DeepSeekAIProvider
 from roomkit.providers.deepseek.config import DeepSeekConfig
 from roomkit.providers.kimi.ai import KimiAIProvider
 from roomkit.providers.kimi.config import KimiConfig
-from roomkit.providers.mistral.ai import MistralAIProvider
-from roomkit.providers.mistral.config import MistralConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openai.live import OpenAILiveProvider
@@ -30,7 +28,6 @@ from roomkit.providers.openai.realtime import OpenAIRealtimeProvider
 from roomkit.providers.vendor_endpoint import is_vendor_endpoint
 
 DOTTED = AITool(name="files.read", description="d")
-COLON = AITool(name="files:read", description="d")
 PROXY = "https://gateway.example.test/v1"
 
 
@@ -59,16 +56,6 @@ def _deepseek(base_url: str) -> DeepSeekAIProvider:
 
 def _kimi(base_url: str) -> KimiAIProvider:
     return KimiAIProvider(KimiConfig(api_key="k", model="kimi-k3", base_url=base_url))
-
-
-def _mistral_names_checked(server_url: str | None) -> bool:
-    config = MistralConfig(api_key="k", model="mistral-large-latest", server_url=server_url)
-    context = AIContext(messages=[AIMessage(role="user", content="go")], tools=[COLON])
-    try:
-        MistralAIProvider(config)._build_kwargs(context)
-    except ProviderError:
-        return True
-    return False
 
 
 def _anthropic_names_checked(base_url: str | None) -> bool:
@@ -112,10 +99,6 @@ OWN = {
     "gpt-live": (
         lambda url: _live(url)._tool_name_rule is not None,
         [None, "wss://api.openai.com/v1/live/sessions"],
-    ),
-    "mistral": (
-        _mistral_names_checked,
-        [None, "https://api.mistral.ai", "https://api.mistral.ai:443/"],
     ),
     "deepseek": (
         lambda url: _deepseek(url)._tool_name_rule is not None,

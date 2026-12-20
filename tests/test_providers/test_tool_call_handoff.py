@@ -29,8 +29,6 @@ from roomkit.providers.anthropic.ai import AnthropicAIProvider
 from roomkit.providers.anthropic.config import AnthropicConfig
 from roomkit.providers.gemini.ai import GeminiAIProvider
 from roomkit.providers.gemini.config import GeminiConfig
-from roomkit.providers.mistral.ai import MistralAIProvider
-from roomkit.providers.mistral.config import MistralConfig
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from tests.tool_loop_modes import run_tool_loop
@@ -302,33 +300,6 @@ async def test_an_anthropic_block_the_stream_never_closed_is_partial_when_cut() 
     [call] = (await provider.generate(_CTX)).tool_calls
 
     assert (call.id, call.partial) == ("toolu_9", True)
-
-
-class TestMistral:
-    async def test_id_less_whole_calls_on_index_zero_stay_two(self) -> None:
-        def event(args: Any) -> Any:
-            call = SimpleNamespace(
-                index=0, id="null", function=SimpleNamespace(name="roll_die", arguments=args)
-            )
-            delta = SimpleNamespace(content=None, tool_calls=[call])
-            choice = SimpleNamespace(delta=delta, finish_reason=None)
-            return SimpleNamespace(data=SimpleNamespace(choices=[choice], usage=None))
-
-        async def stream() -> Any:
-            yield event('{"sides": 6}')
-            yield event({"sides": 20})  # the SDK types arguments Dict | str
-
-        provider = MistralAIProvider(MistralConfig(api_key="k", model="mistral-large-latest"))
-        provider._client = SimpleNamespace(
-            chat=SimpleNamespace(stream_async=AsyncMock(return_value=stream()))
-        )
-
-        events = [e async for e in provider.generate_structured_stream(_CTX)]
-
-        calls = [e for e in events if isinstance(e, StreamToolCall)]
-        assert [c.arguments for c in calls] == [{"sides": 6}, {"sides": 20}]
-        assert len({c.id for c in calls}) == 2
-        assert "null" not in {c.id for c in calls}
 
 
 def test_polargrid_reads_every_buffered_call_the_same_way() -> None:

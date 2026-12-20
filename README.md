@@ -145,16 +145,17 @@ pip install roomkit[all]
 ```
 
 For chat on Python 3.12 or later, install `roomkit` and
-`roomkit-providers>=0.3.0`. Import the client directly to select the native
+`roomkit-providers>=0.3.1`. Import the client directly to select the native
 implementation even when a vendor SDK is also installed.
 
 ```python
 from roomkit_providers.llm.openai import OpenAI, OpenAIConfig
 ```
 
-For Ollama, install `roomkit[ollama]`. Both `roomkit.providers.ollama.OllamaAIProvider`
-and `roomkit_providers.llm.ollama.Ollama` use the native client. The offline
-catalog remains available with just `roomkit`.
+Install `roomkit[mistral]` for Mistral chat or `roomkit[ollama]` for Ollama.
+The existing `MistralAIProvider` and `OllamaAIProvider` imports use the same
+native clients as `roomkit_providers.llm.mistral.Mistral` and
+`roomkit_providers.llm.ollama.Ollama`. Both offline catalogs work with just `roomkit`.
 
 The other [chat constructors](https://www.roomkit.live/docs/api/providers-ai/#native-chat-clients)
 also use the native implementation when their vendor SDK is absent. They

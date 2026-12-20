@@ -1,7 +1,7 @@
 """One rendering of a conversation as Chat Completions messages (RFC §6.7,
 RMK-309).
 
-OpenAI, its derivatives, Mistral and PolarGrid render through
+OpenAI, its derivatives and PolarGrid render through
 ``chat_messages``; what they do differently is their ``ChatDialect``.
 """
 
@@ -32,8 +32,7 @@ from roomkit.providers.kimi.ai import KIMI_CHAT
 from roomkit.providers.kimi.config import KimiConfig
 from roomkit.providers.minimax.ai import MINIMAX_CHAT
 from roomkit.providers.minimax.config import MiniMaxConfig
-from roomkit.providers.mistral.ai import MISTRAL_CHAT, MistralAIProvider
-from roomkit.providers.mistral.config import MistralConfig
+from roomkit.providers.mistral.ai import MISTRAL_CHAT
 from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.polargrid.ai import POLARGRID_CHAT
@@ -71,15 +70,8 @@ def _builder(cls: type, config: Any) -> Any:
     return provider
 
 
-@pytest.mark.parametrize(
-    "provider",
-    [
-        _builder(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-4.1")),
-        _builder(MistralAIProvider, MistralConfig(api_key="k")),
-    ],
-    ids=["openai", "mistral"],
-)
-def test_a_provider_without_a_reasoning_field_sends_none(provider: Any) -> None:
+def test_a_provider_without_a_reasoning_field_sends_none() -> None:
+    provider = _builder(OpenAIAIProvider, OpenAIConfig(api_key="k", model="gpt-4.1"))
     round_ = _round(AIThinkingPart(thinking="A-1 first."), AITextPart(text="Let me look."))
 
     (sent,) = provider._build_messages([round_])

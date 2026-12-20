@@ -1607,15 +1607,6 @@ wheels = [
 ]
 
 [[package]]
-name = "eval-type-backport"
-version = "0.4.0"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/1c/15/273a4baf8248d6d76220723c3caf039d283774b31a7c46ba686120145b76/eval_type_backport-0.4.0.tar.gz", hash = "sha256:8397d25e6524c2e67b9576bb0636be27dea2192017711220c534ec2de921e9b0", size = 10260, upload-time = "2026-06-02T13:22:06.059Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/50/a7/bb99bf5e6f78736ddb53480f2c3ff3702ffe2196a7c5e1661c03081d398e/eval_type_backport-0.4.0-py3-none-any.whl", hash = "sha256:ad5e2a8db71b6696a56eafb938b0f5a337d3217f256b8e158b469422b4772b20", size = 6432, upload-time = "2026-06-02T13:22:04.827Z" },
-]
-
-[[package]]
 name = "execnet"
 version = "2.1.2"
 source = { registry = "https://pypi.org/simple" }
@@ -2318,15 +2309,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/41/f2/d34e8b3a08a9cc79a50b2208a93dce981fe615b64d5a4d4abee421d898df/joblib-1.5.3.tar.gz", hash = "sha256:8561a3269e6801106863fd0d6d84bb737be9e7631e33aaed3fb9ce5953688da3", size = 331603, upload-time = "2025-12-15T08:41:46.427Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/7b/91/984aca2ec129e2757d1e4e3c81c3fcda9d0f85b74670a094cc443d9ee949/joblib-1.5.3-py3-none-any.whl", hash = "sha256:5fc3c5039fc5ca8c0276333a188bbd59d6b7ab37fe6632daa76bc7f9ec18e713", size = 309071, upload-time = "2025-12-15T08:41:44.973Z" },
-]
-
-[[package]]
-name = "jsonpath-python"
-version = "1.1.6"
-source = { registry = "https://pypi.org/simple" }
-sdist = { url = "https://files.pythonhosted.org/packages/98/18/4ca8742534a5993ff383f7602e325ce2d5d7cc93d72ac5e1cdedbea8a458/jsonpath_python-1.1.6.tar.gz", hash = "sha256:dded9932b4ec41fb8726e09c83afa4e6be618f938c2db287cc2a81723c639671", size = 88178, upload-time = "2026-05-07T01:26:34.482Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/55/8a/1270a6803bd821cbfcdda387eaa13cb41a7b1f7b9bd145979b3bfb9d6cb7/jsonpath_python-1.1.6-py3-none-any.whl", hash = "sha256:a1c50afd8d3fbbaf47a4873bc890dcb3c15da96f5c020327977d844d8731a2d4", size = 14453, upload-time = "2026-05-07T01:26:33.306Z" },
 ]
 
 [[package]]
@@ -3066,25 +3048,6 @@ source = { registry = "https://pypi.org/simple" }
 sdist = { url = "https://files.pythonhosted.org/packages/3a/41/580bb4006e3ed0361b8151a01d324fb03f420815446c7def45d02f74c270/mergedeep-1.3.4.tar.gz", hash = "sha256:0096d52e9dad9939c3d975a774666af186eda617e6ca84df4c94dec30004f2a8", size = 4661, upload-time = "2021-02-05T18:55:30.623Z" }
 wheels = [
     { url = "https://files.pythonhosted.org/packages/2c/19/04f9b178c2d8a15b076c8b5140708fa6ffc5601fb6f1e975537072df5b2a/mergedeep-1.3.4-py3-none-any.whl", hash = "sha256:70775750742b25c0d8f36c55aed03d24c3384d17c951b3175d898bd778ef0307", size = 6354, upload-time = "2021-02-05T18:55:29.583Z" },
-]
-
-[[package]]
-name = "mistralai"
-version = "3.1.0"
-source = { registry = "https://pypi.org/simple" }
-dependencies = [
-    { name = "eval-type-backport" },
-    { name = "httpx2" },
-    { name = "jsonpath-python" },
-    { name = "opentelemetry-api" },
-    { name = "opentelemetry-semantic-conventions" },
-    { name = "pydantic" },
-    { name = "python-dateutil" },
-    { name = "typing-inspection" },
-]
-sdist = { url = "https://files.pythonhosted.org/packages/60/70/9d77d64634e21a9e45260de277a21fb4640942153b94c8bb085c7aff4207/mistralai-3.1.0.tar.gz", hash = "sha256:d3e67fcdb41da61588c753b3dba829f98021a24c321922e4aab2f617cce93435", size = 638928, upload-time = "2026-10-06T15:53:06.335Z" }
-wheels = [
-    { url = "https://files.pythonhosted.org/packages/61/f0/d98c55038924e006f250cdc9b9181b1c792baffe3f69b27bd4b86704fa6a/mistralai-3.1.0-py3-none-any.whl", hash = "sha256:49c461b6a0778447c8f83d41a7cdc9a063082f6a2b29942da538049fcb31d675", size = 1519498, upload-time = "2026-10-06T15:53:04.125Z" },
 ]
 
 [[package]]
@@ -5812,7 +5775,6 @@ all = [
     { name = "gradium" },
     { name = "librosa", version = "1.0.0", source = { registry = "https://pypi.org/simple" } },
     { name = "mcp" },
-    { name = "mistralai" },
     { name = "msgpack" },
     { name = "neonize" },
     { name = "numpy" },
@@ -5882,7 +5844,6 @@ dev = [
     { name = "livekit" },
     { name = "livekit-api" },
     { name = "mcp" },
-    { name = "mistralai" },
     { name = "mkdocs" },
     { name = "mkdocs-material" },
     { name = "mkdocstrings", extra = ["python"] },
@@ -5983,7 +5944,7 @@ minimax = [
     { name = "openai" },
 ]
 mistral = [
-    { name = "mistralai" },
+    { name = "roomkit-providers" },
 ]
 mistral-voice = [
     { name = "websockets" },
@@ -6025,7 +5986,6 @@ providers = [
     { name = "elevenlabs" },
     { name = "google-genai" },
     { name = "gradium" },
-    { name = "mistralai" },
     { name = "msgpack" },
     { name = "openai" },
     { name = "polargrid-sdk" },
@@ -6214,10 +6174,6 @@ requires-dist = [
     { name = "mcp", marker = "extra == 'dev'", specifier = ">=2.3,<3" },
     { name = "mcp", marker = "extra == 'mcp'", specifier = ">=2.3,<3" },
     { name = "mediapipe", marker = "extra == 'mediapipe'", specifier = ">=0.10" },
-    { name = "mistralai", marker = "extra == 'all'", specifier = ">=2.0,<4" },
-    { name = "mistralai", marker = "extra == 'dev'", specifier = ">=2.0,<4" },
-    { name = "mistralai", marker = "extra == 'mistral'", specifier = ">=2.0,<4" },
-    { name = "mistralai", marker = "extra == 'providers'", specifier = ">=2.0,<4" },
     { name = "mkdocs", marker = "extra == 'dev'", specifier = ">=1.6" },
     { name = "mkdocs", marker = "extra == 'docs'", specifier = ">=1.6" },
     { name = "mkdocs-material", marker = "extra == 'dev'", specifier = ">=9.5" },
@@ -6312,6 +6268,7 @@ requires-dist = [
     { name = "rich", marker = "extra == 'console'", specifier = ">=13.0" },
     { name = "rich", marker = "extra == 'dev'", specifier = ">=13.0" },
     { name = "roomkit-providers", marker = "extra == 'discord'", specifier = ">=0.2.0" },
+    { name = "roomkit-providers", marker = "extra == 'mistral'", specifier = ">=0.3.1" },
     { name = "roomkit-providers", marker = "extra == 'ollama'", specifier = ">=0.3.0" },
     { name = "roomkit-providers", marker = "extra == 'teams'", specifier = ">=0.2.0" },
     { name = "roomkit-providers", marker = "extra == 'telegram'", specifier = ">=0.2.0" },
@@ -6362,17 +6319,17 @@ dev = [{ name = "setuptools", specifier = "<85" }]
 
 [[package]]
 name = "roomkit-providers"
-version = "0.3.0"
+version = "0.3.1"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "numpy" },
     { name = "roomkit" },
     { name = "segno" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/bc/24/26962f896e7bc52818b2d725a9ad91f41d18f4a2604f39df3c6b81acdb00/roomkit_providers-0.3.0.tar.gz", hash = "sha256:7a0e73af33fb078487fdd67f58bb8682de716e52554ec5d8055492f857d9c209", size = 3723570, upload-time = "2026-12-20T16:44:03.417Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/a1/71/966ffb44577a0580f84eee1ed44f9f6702f5ae56878873148445f1d24ce3/roomkit_providers-0.3.1.tar.gz", hash = "sha256:74b8b62ef1f36cc62666ca487619774bdaa0ba9abe300ce1f2e7dfd97c29558c", size = 3723960, upload-time = "2026-12-20T19:00:31.866Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/51/85/4590f1595960047eb41e06ab8d202b860ec466747b3ac241496e9cba1da7/roomkit_providers-0.3.0-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:caec3cfda1fe925053aa47c902ce22c02df27853fb0cd2e15655006cd2c30316", size = 61008584, upload-time = "2026-12-20T16:43:57.039Z" },
-    { url = "https://files.pythonhosted.org/packages/41/e3/3545f73b25f66a55db6a5e31174efd2ba654bb8c90a04bd90cbd55edcbdf/roomkit_providers-0.3.0-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:acfb2cbe04dc4c122ece87e73f6ceb6eb63b95849f5ca8145af61366c41a3add", size = 39165507, upload-time = "2026-12-20T16:44:00.901Z" },
+    { url = "https://files.pythonhosted.org/packages/9a/08/9be592c93df947aa1abfe46857bb50a7c1fd88ef1c2cddf8aa7bce86599c/roomkit_providers-0.3.1-cp312-abi3-macosx_26_0_arm64.whl", hash = "sha256:2e136d209451374f1aa6ea2059435a4cf4b6525aa3e1c16aa4a359b967831c32", size = 60988374, upload-time = "2026-12-20T19:00:35.365Z" },
+    { url = "https://files.pythonhosted.org/packages/27/c6/c311f9fbb354876522284b2a044b46270ad7cde8fd9ec1a1102147412897/roomkit_providers-0.3.1-cp312-abi3-manylinux_2_34_x86_64.whl", hash = "sha256:3902a991d39fcee7fbbd6d6037d005614e500f82c403700ff85e7bd2a80febbe", size = 39145479, upload-time = "2026-12-20T19:00:38.884Z" },
 ]
 
 [[package]]

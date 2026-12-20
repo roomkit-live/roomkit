@@ -8,7 +8,7 @@ SDK surfaces it, so each provider says it is worth retrying, through
 ``generate()`` and through the stream; a 400 stays final everywhere. Each
 provider is driven as its SDK surfaces the failure: a client over a mock
 transport of the HTTP client the SDK runs on, where it takes one (httpx2 for
-the OpenAI wire and Mistral), and the SDK's own errors otherwise.
+the OpenAI wire), and the SDK's own errors otherwise.
 """
 
 from __future__ import annotations
@@ -39,7 +39,6 @@ from roomkit.providers.openai.ai import OpenAIAIProvider
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
 from roomkit.providers.polargrid.config import PolarGridConfig
-from tests.text_conformance.mistral_wire import mistral_over
 
 Failure = Literal["refused", "dropped", "client_error"]
 
@@ -71,11 +70,6 @@ def _openai(failure: Failure) -> AIProvider:
     under the SDK's connection error on 3.57.0: on its cause chain either way."""
     config = OpenAIConfig(api_key="k", model="gpt-4.1", max_retries=0)
     return OpenAIAIProvider(config, transport=_transport(failure))
-
-
-def _mistral(failure: Failure) -> AIProvider:
-    """mistralai 3.x runs on httpx2 and lets its transport errors through."""
-    return mistral_over(_transport(failure))
 
 
 class _DroppedAnthropicStream:
@@ -165,7 +159,6 @@ def _polargrid(failure: Failure) -> AIProvider:
 _PROVIDERS: dict[str, Callable[[Failure], AIProvider]] = {
     "openai": _openai,
     "anthropic": _anthropic,
-    "mistral": _mistral,
     "gemini": _gemini,
     "polargrid": _polargrid,
 }

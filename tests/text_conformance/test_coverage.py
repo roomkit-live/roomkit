@@ -8,7 +8,7 @@ import inspect
 import pkgutil
 
 import roomkit.providers as providers_package
-from roomkit.providers._native_chat import ChatProvider
+from roomkit.providers._native_chat import ChatProvider, NativeChatProvider
 from roomkit.providers.ai.base import AIProvider
 from tests.text_conformance.registry import EXEMPT, covered
 
@@ -44,3 +44,4 @@ def test_every_text_provider_has_a_driver_or_says_why_not() -> None:
 
 def test_shared_stream_adapter_has_no_client_of_its_own() -> None:
     assert inspect.isabstract(ChatProvider)
+    assert inspect.isabstract(NativeChatProvider)

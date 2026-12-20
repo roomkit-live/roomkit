@@ -1,646 +1,37 @@
-"""Tests for the Mistral AI provider."""
+"""Exercise the Mistral compatibility constructor on its native HTTP wire."""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
+import json
+import sys
+from collections.abc import AsyncIterator
 from typing import Any
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 
 from roomkit.providers.ai.base import (
     AIContext,
+    AIImagePart,
     AIMessage,
+    AITextPart,
     AIThinkingPart,
     AITool,
     AIToolCallPart,
+    AIToolResultPart,
+    ProviderError,
     StreamDone,
     StreamTextDelta,
-    StreamThinkingDelta,
     StreamToolCall,
-    StreamToolCallDelta,
 )
 from roomkit.providers.ai.response_schema import ResponseSchemaError
-from roomkit.providers.mistral.config import MistralConfig
-from tests.private_module import load_private_copy
-
-
-class _FakeStream:
-    """Simulates an async iterator returned by Mistral's chat.stream_async."""
-
-    def __init__(self, events: list[SimpleNamespace]) -> None:
-        self._events = events
-        self._index = 0
-
-    def __aiter__(self) -> _FakeStream:
-        return self
-
-    async def __anext__(self) -> SimpleNamespace:
-        if self._index >= len(self._events):
-            raise StopAsyncIteration
-        event = self._events[self._index]
-        self._index += 1
-        return event
-
-
-def _mock_mistral_module() -> MagicMock:
-    """Return a MagicMock that behaves like the mistralai module."""
-    mod = MagicMock()
-    # The constructor returns a client mock
-    client = MagicMock()
-    client.chat.stream_async = AsyncMock()
-    mod.Mistral.return_value = client
-    return mod
-
-
-def _mistral_modules() -> dict[str, MagicMock]:
-    """sys.modules patch for the mistralai mock.
-
-    The provider imports ``from mistralai.client import Mistral`` (the v2 SDK
-    namespace-package path), so the mock must resolve under both the package
-    and its ``client`` submodule — same instance, so ``mistralai.client.Mistral``
-    is the configured constructor.
-    """
-    mod = _mock_mistral_module()
-    return {"mistralai": mod, "mistralai.client": mod}
-
-
-def _config(**overrides: Any) -> MistralConfig:
-    defaults: dict[str, Any] = {"api_key": "test-key"}
-    defaults.update(overrides)
-    return MistralConfig(**defaults)
-
-
-def _context(**overrides: Any) -> AIContext:
-    defaults: dict[str, Any] = {
-        "messages": [AIMessage(role="user", content="Hi")],
-    }
-    defaults.update(overrides)
-    return AIContext(**defaults)
-
-
-def _stream_events(
-    text_chunks: list[str] | None = None,
-    tool_calls: list[dict[str, Any]] | None = None,
-    finish_reason: str = "stop",
-    prompt_tokens: int = 10,
-    completion_tokens: int = 25,
-    cached_tokens: int | None = None,
-) -> _FakeStream:
-    """Build a fake Mistral stream from text chunks and/or tool calls."""
-    events: list[SimpleNamespace] = []
-
-    for text in text_chunks or []:
-        events.append(
-            SimpleNamespace(
-                data=SimpleNamespace(
-                    choices=[
-                        SimpleNamespace(
-                            delta=SimpleNamespace(content=text, tool_calls=None),
-                            finish_reason=None,
-                        )
-                    ],
-                    usage=None,
-                )
-            )
-        )
-
-    for tc in tool_calls or []:
-        events.append(
-            SimpleNamespace(
-                data=SimpleNamespace(
-                    choices=[
-                        SimpleNamespace(
-                            delta=SimpleNamespace(
-                                content=None,
-                                tool_calls=[
-                                    SimpleNamespace(
-                                        index=tc.get("index", 0),
-                                        id=tc.get("id", "call_1"),
-                                        function=SimpleNamespace(
-                                            name=tc["name"],
-                                            arguments=tc.get("arguments", "{}"),
-                                        ),
-                                    )
-                                ],
-                            ),
-                            finish_reason=None,
-                        )
-                    ],
-                    usage=None,
-                )
-            )
-        )
-
-    # Final chunk with usage and finish_reason
-    events.append(
-        SimpleNamespace(
-            data=SimpleNamespace(
-                choices=[
-                    SimpleNamespace(
-                        delta=SimpleNamespace(content=None, tool_calls=None),
-                        finish_reason=finish_reason,
-                    )
-                ],
-                usage=SimpleNamespace(
-                    prompt_tokens=prompt_tokens,
-                    completion_tokens=completion_tokens,
-                    # As the SDK hands it over: an undeclared field, a dict.
-                    prompt_tokens_details=(
-                        None if cached_tokens is None else {"cached_tokens": cached_tokens}
-                    ),
-                ),
-            )
-        )
-    )
-
-    return _FakeStream(events)
-
-
-class TestMistralAIProvider:
-    def test_real_sdk_exposes_mistral_at_imported_path(self) -> None:
-        """Guard against SDK import drift.
-
-        Every other test mocks the mistralai module, so none would catch the
-        real package moving ``Mistral`` (the v1->v2 bump relocated it from
-        ``mistralai`` to ``mistralai.client``). This asserts the provider's
-        import path resolves against the installed SDK; it skips when mistralai
-        is not installed.
-        """
-        pytest.importorskip("mistralai")
-        from mistralai.client import Mistral
-
-        assert Mistral is not None
-
-    @pytest.mark.asyncio
-    async def test_generate_success(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                text_chunks=["Hi there!"]
-            )
-            result = await provider.generate(_context())
-
-            assert result.content == "Hi there!"
-            assert result.metadata["model"] == "mistral-large-latest"
-
-    @pytest.mark.asyncio
-    async def test_generate_with_system_prompt(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(text_chunks=["Hello"])
-            ctx = _context(system_prompt="You are helpful.")
-            await provider.generate(ctx)
-
-            assert provider._client.chat.stream_async.called
-
-    @pytest.mark.asyncio
-    async def test_generate_maps_usage(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                text_chunks=["hi"], prompt_tokens=42, completion_tokens=7
-            )
-            result = await provider.generate(_context())
-
-            assert result.usage == {"input_tokens": 42, "output_tokens": 7}
-
-    @pytest.mark.asyncio
-    async def test_generate_reports_cached_input_separately(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                text_chunks=["hi"],
-                prompt_tokens=1_000,
-                completion_tokens=7,
-                cached_tokens=900,
-            )
-            result = await provider.generate(_context())
-
-            assert result.usage == {
-                "input_tokens": 100,
-                "output_tokens": 7,
-                "cache_read_input_tokens": 900,
-            }
-
-    @pytest.mark.asyncio
-    async def test_generate_with_tools(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                tool_calls=[{"name": "search", "arguments": '{"query": "test"}', "id": "call_1"}],
-            )
-            ctx = _context(
-                tools=[
-                    AITool(
-                        name="search",
-                        description="Search",
-                        parameters={"type": "object", "properties": {"query": {"type": "string"}}},
-                    )
-                ]
-            )
-            result = await provider.generate(ctx)
-
-            assert len(result.tool_calls) == 1
-            assert result.tool_calls[0].name == "search"
-            assert result.tool_calls[0].arguments == {"query": "test"}
-
-    @pytest.mark.asyncio
-    async def test_generate_api_error(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.ai.base import ProviderError
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.side_effect = Exception("API error")
-
-            with pytest.raises(ProviderError) as exc_info:
-                await provider.generate(_context())
-
-            assert "API error" in str(exc_info.value)
-            assert exc_info.value.provider == "mistral"
-
-    @pytest.mark.asyncio
-    async def test_rate_limit_error_is_retryable(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.ai.base import ProviderError
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.side_effect = Exception("Rate limit exceeded 429")
-
-            with pytest.raises(ProviderError) as exc_info:
-                await provider.generate(_context())
-
-            assert exc_info.value.retryable is True
-
-    def test_config_defaults(self) -> None:
-        cfg = _config()
-        assert cfg.model == "mistral-large-latest"
-        assert cfg.max_tokens == 1024
-        assert cfg.server_url is None
-
-    def test_supports_vision_advertised_for_any_model(self) -> None:
-        # Vision is per-model on Mistral and the multimodal lineup keeps
-        # shifting (Pixtral deprecated, Mistral Large 3 multimodal). The
-        # provider advertises vision unconditionally and lets the API
-        # reject a non-vision model, rather than filtering images out on a
-        # stale prefix list.
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            for model in ("pixtral-large-latest", "mistral-large-latest", "mistral-small-latest"):
-                provider = MistralAIProvider(_config(model=model))
-                assert provider.supports_vision is True
-
-    def test_supports_streaming(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            assert provider.supports_streaming is True
-            assert provider.supports_structured_streaming is True
-
-    def test_model_name(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config(model="mistral-small-latest"))
-            assert provider.model_name == "mistral-small-latest"
-
-    @pytest.mark.asyncio
-    async def test_structured_reasoning_chunks_emit_thinking(self) -> None:
-        # Reasoning models stream content as typed chunks (ThinkChunk/TextChunk),
-        # not <think> text — the provider must surface them as thinking/text.
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            think_chunk = SimpleNamespace(
-                type="thinking", thinking=[SimpleNamespace(text="Let me reason")]
-            )
-            text_chunk = SimpleNamespace(type="text", text="The answer")
-            events = [
-                SimpleNamespace(
-                    data=SimpleNamespace(
-                        choices=[
-                            SimpleNamespace(
-                                delta=SimpleNamespace(content=[think_chunk], tool_calls=None),
-                                finish_reason=None,
-                            )
-                        ],
-                        usage=None,
-                    )
-                ),
-                SimpleNamespace(
-                    data=SimpleNamespace(
-                        choices=[
-                            SimpleNamespace(
-                                delta=SimpleNamespace(content=[text_chunk], tool_calls=None),
-                                finish_reason="stop",
-                            )
-                        ],
-                        usage=SimpleNamespace(prompt_tokens=5, completion_tokens=8),
-                    )
-                ),
-            ]
-            provider._client.chat.stream_async.return_value = _FakeStream(events)
-
-            collected = [e async for e in provider.generate_structured_stream(_context())]
-            thinking = [e.thinking for e in collected if isinstance(e, StreamThinkingDelta)]
-            text = [e.text for e in collected if isinstance(e, StreamTextDelta)]
-            assert thinking == ["Let me reason"]
-            assert text == ["The answer"]
-
-    @pytest.mark.asyncio
-    async def test_thinking_budget_maps_to_reasoning_effort(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(text_chunks=["hi"])
-            await provider.generate(_context(thinking_budget=4096))
-            assert (
-                provider._client.chat.stream_async.call_args.kwargs["reasoning_effort"] == "high"
-            )
-
-            provider._client.chat.stream_async.return_value = _stream_events(text_chunks=["hi"])
-            await provider.generate(_context(thinking_budget=0))
-            assert (
-                provider._client.chat.stream_async.call_args.kwargs["reasoning_effort"] == "none"
-            )
-
-    @pytest.mark.asyncio
-    async def test_the_turn_effort_outranks_the_config(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config(reasoning_effort="high"))
-            for budget in (None, 4096):
-                provider._client.chat.stream_async.return_value = _stream_events(
-                    text_chunks=["hi"]
-                )
-                await provider.generate(_context(reasoning_effort="low", thinking_budget=budget))
-                sent = provider._client.chat.stream_async.call_args.kwargs
-                assert sent["reasoning_effort"] == "low"
-
-    @pytest.mark.asyncio
-    async def test_no_reasoning_effort_by_default(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(text_chunks=["hi"])
-            await provider.generate(_context())
-            assert "reasoning_effort" not in provider._client.chat.stream_async.call_args.kwargs
-
-    def test_lazy_import_error(self) -> None:
-        # Simulate mistralai not installed: null both the package and its v2
-        # `client` submodule (the provider imports `from mistralai.client`).
-        missing = {"mistralai": None, "mistralai.client": None}
-        with patch.dict("sys.modules", missing):
-            mod = load_private_copy("roomkit.providers.mistral.ai", missing)
-
-            with pytest.raises(ImportError, match="mistralai is required"):
-                mod.MistralAIProvider(_config())
-
-    @pytest.mark.asyncio
-    async def test_structured_stream_yields_events(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                text_chunks=["Hello", " world"],
-                prompt_tokens=5,
-                completion_tokens=10,
-            )
-
-            events = []
-            async for event in provider.generate_structured_stream(_context()):
-                events.append(event)
-
-            assert len(events) == 3
-            assert isinstance(events[0], StreamTextDelta)
-            assert events[0].text == "Hello"
-            assert isinstance(events[1], StreamTextDelta)
-            assert events[1].text == " world"
-            assert isinstance(events[2], StreamDone)
-            assert events[2].usage == {"input_tokens": 5, "output_tokens": 10}
-
-    @pytest.mark.asyncio
-    async def test_generate_stream_yields_text(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                text_chunks=["one", "two", "three"],
-            )
-
-            parts = []
-            async for text in provider.generate_stream(_context()):
-                parts.append(text)
-
-            assert parts == ["one", "two", "three"]
-
-    @pytest.mark.asyncio
-    async def test_structured_stream_with_tool_calls(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                text_chunks=["Let me search"],
-                tool_calls=[{"name": "search", "arguments": '{"q": "test"}', "id": "call_1"}],
-            )
-
-            events = []
-            async for event in provider.generate_structured_stream(_context()):
-                events.append(event)
-
-            text_deltas = [e for e in events if isinstance(e, StreamTextDelta)]
-            tool_calls = [e for e in events if isinstance(e, StreamToolCall)]
-            done_events = [e for e in events if isinstance(e, StreamDone)]
-
-            assert len(text_deltas) == 1
-            assert text_deltas[0].text == "Let me search"
-            assert len(tool_calls) == 1
-            assert tool_calls[0].name == "search"
-            assert tool_calls[0].arguments == {"q": "test"}
-            assert len(done_events) == 1
-
-            # The composition of the arguments is surfaced as it arrives.
-            deltas = [e for e in events if isinstance(e, StreamToolCallDelta)]
-            assert "".join(d.arguments_delta for d in deltas) == '{"q": "test"}'
-            assert all(d.name == "search" for d in deltas)
-            assert events.index(deltas[-1]) < events.index(tool_calls[0])
-
-    @pytest.mark.asyncio
-    async def test_structured_stream_with_think_tags(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(
-                text_chunks=["<think>reasoning", "</think>", "answer"],
-            )
-
-            events = []
-            async for event in provider.generate_structured_stream(_context()):
-                events.append(event)
-
-            thinking = [e for e in events if isinstance(e, StreamThinkingDelta)]
-            text = [e for e in events if isinstance(e, StreamTextDelta)]
-
-            assert len(thinking) == 1
-            assert thinking[0].thinking == "reasoning"
-            assert len(text) == 1
-            assert text[0].text == "answer"
-
-    @pytest.mark.asyncio
-    async def test_a_thinking_part_is_not_sent_back(self) -> None:
-        """AIThinkingPart in history reaches no request (RFC §6.4)."""
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.return_value = _stream_events(text_chunks=["ok"])
-
-            ctx = _context(
-                messages=[
-                    AIMessage(
-                        role="assistant",
-                        content=[
-                            AIThinkingPart(thinking="I should search"),
-                            AIToolCallPart(id="call_1", name="search", arguments={"q": "test"}),
-                        ],
-                    ),
-                    AIMessage(role="user", content="thanks"),
-                ]
-            )
-            result = await provider.generate(ctx)
-            assert result.content == "ok"
-
-            call_kwargs = provider._client.chat.stream_async.call_args
-            messages = call_kwargs.kwargs["messages"]
-            assert messages[0]["content"] is None
-            assert [c["id"] for c in messages[0]["tool_calls"]] == ["call_1"]
-
-    @pytest.mark.asyncio
-    async def test_structured_stream_api_error(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.ai.base import ProviderError
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            provider._client.chat.stream_async.side_effect = Exception("Stream error")
-
-            with pytest.raises(ProviderError) as exc_info:
-                async for _ in provider.generate_structured_stream(_context()):
-                    pass
-
-            assert "Stream error" in str(exc_info.value)
-            assert exc_info.value.provider == "mistral"
-
-
-class TestMistralToolResultImages:
-    """Image tool results reach the model on a synthetic user message —
-    Mistral tool messages are text-only (image_url is user-only)."""
-
-    def test_tool_result_string_passes_through(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.ai.base import AIToolResultPart
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            messages = provider._build_messages(
-                [
-                    AIMessage(
-                        role="tool",
-                        content=[AIToolResultPart(tool_call_id="t1", name="foo", result="hello")],
-                    )
-                ]
-            )
-            assert messages == [
-                {"role": "tool", "tool_call_id": "t1", "name": "foo", "content": "hello"}
-            ]
-
-    def test_tool_result_image_splits_to_user_message(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.ai.base import (
-                AIImagePart,
-                AITextPart,
-                AIToolResultPart,
-            )
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            messages = provider._build_messages(
-                [
-                    AIMessage(
-                        role="tool",
-                        content=[
-                            AIToolResultPart(
-                                tool_call_id="t1",
-                                name="screenshot",
-                                result=[
-                                    AITextPart(text="the screen"),
-                                    AIImagePart(url="data:image/png;base64,SU1HREFUQQ=="),
-                                ],
-                            )
-                        ],
-                    )
-                ]
-            )
-            assert messages == [
-                {
-                    "role": "tool",
-                    "tool_call_id": "t1",
-                    "name": "screenshot",
-                    "content": "the screen",
-                },
-                {
-                    "role": "user",
-                    "content": [
-                        {
-                            "type": "image_url",
-                            "image_url": {"url": "data:image/png;base64,SU1HREFUQQ=="},
-                        }
-                    ],
-                },
-            ]
-
-
-class TestMistralImageDataURIs:
-    def test_a_malformed_payload_is_refused_before_the_request(self) -> None:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.ai.base import AIImagePart, ProviderError
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(_config())
-            with pytest.raises(ProviderError, match="not valid base64") as excinfo:
-                provider._build_messages(
-                    [
-                        AIMessage(
-                            role="user",
-                            content=[AIImagePart(url="data:image/png;base64,not*base64")],
-                        )
-                    ]
-                )
-            assert excinfo.value.retryable is False
-            assert excinfo.value.provider == "mistral"
-
+from roomkit.providers.mistral import MistralAIProvider, MistralConfig
+from tests.environment_proxies import set_proxy_environment
+from tests.test_providers.sms_wire import failed_endpoint
+from tests.text_conformance.loopback import ChatServer, chat_server
+from tests.text_conformance.mistral_wire import _events
+from tests.text_conformance.script import Call, Finish, Script
 
 _VERDICT: dict[str, Any] = {
     "type": "object",
@@ -650,81 +41,244 @@ _VERDICT: dict[str, Any] = {
 }
 
 
-class TestMistralResponseSchema:
-    """RFC §6.7: the schema rides a strict ``json_schema`` response format."""
+def test_offline_defaults_and_missing_binding(monkeypatch: pytest.MonkeyPatch) -> None:
+    set_proxy_environment(monkeypatch)
+    monkeypatch.setitem(sys.modules, "roomkit_providers.llm.mistral", None)
+    config = MistralConfig(api_key="sample-key")
+    assert config.model == "mistral-large-latest"
+    assert config.max_tokens == 1024
+    assert config.server_url is None and config.reasoning_effort is None
+    assert MistralAIProvider.available_models()
+    with pytest.raises(ImportError, match=r"pip install roomkit\[mistral\]"):
+        MistralAIProvider(config)
 
-    @staticmethod
-    def _provider(stream: _FakeStream) -> Any:
-        with patch.dict("sys.modules", _mistral_modules()):
-            from roomkit.providers.mistral.ai import MistralAIProvider
 
-            provider = MistralAIProvider(_config())
-        provider._client.chat.stream_async.return_value = stream
-        return provider
+def _response(script: Script) -> httpx.Response:
+    return httpx.Response(
+        200, headers={"content-type": "text/event-stream"}, content=_events(script)
+    )
 
-    async def test_the_schema_rides_the_response_format(self) -> None:
-        provider = self._provider(_stream_events(text_chunks=['{"label": ', '"yes"}']))
 
-        result = await provider.generate(_context(response_schema=_VERDICT))
+@pytest.fixture
+async def server(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[ChatServer]:
+    async with chat_server(monkeypatch) as endpoint:
+        endpoint.answer = lambda _: _response(Script(text="ok"))
+        yield endpoint
 
-        assert result.content == '{"label": "yes"}'
-        assert provider._client.chat.stream_async.call_args.kwargs["response_format"] == {
+
+def _context(**options: Any) -> AIContext:
+    options.setdefault("messages", [AIMessage(role="user", content="Hello")])
+    return AIContext(**options)
+
+
+def _provider(server: ChatServer, **options: Any) -> MistralAIProvider:
+    config = MistralConfig(api_key="sample-key", server_url=server.url, **options)
+    provider = MistralAIProvider(config)
+    server.clients.append(provider)
+    return provider
+
+
+async def test_native_request_and_close_with_vendor_installed(
+    server: ChatServer, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from roomkit_providers.llm.mistral import Mistral
+
+    class AppConfig(MistralConfig):
+        local_only: str = "private"
+
+    monkeypatch.setitem(sys.modules, "mistralai", object())
+    config = AppConfig(api_key="sample-key", model="custom", server_url=server.url)
+    provider = MistralAIProvider(config)
+    config.model = "changed"
+    assert provider.model_name == "custom"
+    assert provider.supports_vision and provider.supports_response_schema
+    assert provider.supports_streaming and provider.supports_structured_streaming
+    close = AsyncMock(wraps=Mistral.close)
+    monkeypatch.setattr(Mistral, "close", lambda self: close(self))
+    try:
+        result = await provider.generate(_context(system_prompt="Be brief.", max_tokens=80))
+    finally:
+        await provider.close()
+    close.assert_awaited_once()
+    assert result.content == "ok"
+    [request] = server.requests
+    assert (request.method, request.url.path) == ("POST", "/v1/chat/completions")
+    assert request.headers["authorization"] == "Bearer sample-key"
+    body = json.loads(request.content)
+    assert body["model"] == "custom"
+    assert body["max_tokens"] == 80 and body["stream"] is True
+    assert body["messages"][0] == {"role": "system", "content": "Be brief."}
+    assert "local_only" not in body and "reasoning_effort" not in body
+
+
+@pytest.mark.parametrize(
+    ("settings", "expected"),
+    [
+        ({}, "high"),
+        ({"thinking_budget": 0}, "none"),
+        ({"enable_thinking": False}, "none"),
+        ({"reasoning_effort": "none"}, "none"),
+        ({"thinking_budget": 4096}, "high"),
+        ({"thinking_budget": 4096, "reasoning_effort": "low"}, "low"),
+        ({"reasoning_effort": "low"}, "low"),
+    ],
+)
+async def test_effort_overrides_on_tool_turns(
+    server: ChatServer, settings: dict[str, Any], expected: str
+) -> None:
+    tools = [AITool(name=name, description="Read") for name in ("files.read", "ns:tool")]
+    provider = _provider(server, reasoning_effort="high")
+    await provider.generate(_context(tools=tools, **settings))
+    body = json.loads(server.requests[0].content)
+    assert body["reasoning_effort"] == expected
+    # Compatible gateways decide which names they accept.
+    assert [tool["function"]["name"] for tool in body["tools"]] == ["files.read", "ns:tool"]
+
+
+@pytest.mark.parametrize("url", [None, "https://api.mistral.ai", "https://api.mistral.ai:443/"])
+async def test_vendor_rules_apply_before_delivery(
+    server: ChatServer, monkeypatch: pytest.MonkeyPatch, url: str | None
+) -> None:
+    monkeypatch.setenv("HTTPS_PROXY", server.url)
+    provider = MistralAIProvider(MistralConfig(api_key="sample-key", server_url=url))
+    server.clients.append(provider)
+    tools = [AITool(name="files.read", description="ok"), AITool(name="ns:tool", description="no")]
+    with pytest.raises(ProviderError, match="ns:tool") as error:
+        await provider.generate(_context(tools=tools))
+    assert error.value.before_request and not error.value.retryable
+    assert not server.requests
+
+
+async def test_image_results_and_private_reasoning(server: ChatServer) -> None:
+    image = "data:image/png;base64,SU1HREFUQQ=="
+    messages = [
+        AIMessage(
+            role="assistant",
+            content=[
+                AIThinkingPart(thinking="private"),
+                AITextPart(text="Checking."),
+                AIToolCallPart(id="t1", name="lookup", arguments={}),
+                AIToolCallPart(id="t2", name="shot", arguments={}),
+            ],
+        ),
+        AIMessage(
+            role="tool",
+            content=[
+                AIToolResultPart(tool_call_id="t1", name="lookup", result="hello"),
+                AIToolResultPart(
+                    tool_call_id="t2",
+                    name="shot",
+                    result=[AITextPart(text="screen"), AIImagePart(url=image)],
+                ),
+            ],
+        ),
+    ]
+    await _provider(server).generate(_context(messages=messages))
+    first, *rest = json.loads(server.requests[0].content)["messages"]
+    assert first["content"] == "Checking."
+    assert [call["id"] for call in first["tool_calls"]] == ["t1", "t2"]
+    assert rest == [
+        {"role": "tool", "tool_call_id": "t1", "name": "lookup", "content": "hello"},
+        {"role": "tool", "tool_call_id": "t2", "name": "shot", "content": "screen"},
+        {"role": "user", "content": [{"type": "image_url", "image_url": {"url": image}}]},
+    ]
+
+
+async def test_invalid_image_fails_before_delivery(server: ChatServer) -> None:
+    image = AIImagePart(url="data:image/png;base64,not*base64")
+    with pytest.raises(ProviderError, match="not valid base64") as error:
+        await _provider(server).generate(
+            _context(messages=[AIMessage(role="user", content=[image])])
+        )
+    assert not error.value.retryable and error.value.provider == "mistral"
+    assert not server.requests
+
+
+async def test_whole_calls_at_index_zero_without_ids_stay_distinct(server: ChatServer) -> None:
+    calls = (
+        Call("roll_die", '{"sides":6}', index=0, id="null"),
+        Call("roll_die", '{"sides":20}', index=0, id="null", as_object=True),
+    )
+    server.answer = lambda _: _response(Script(calls=calls, finish="tool"))
+    events = _provider(server).generate_structured_stream(_context())
+    received = [event async for event in events if isinstance(event, StreamToolCall)]
+    assert [call.arguments for call in received] == [{"sides": 6}, {"sides": 20}]
+    ids = {call.id for call in received}
+    assert len(ids) == 2 and "null" not in ids
+
+
+async def test_response_schema_in_both_modes(server: ChatServer) -> None:
+    text = '{"label": "yes"}'
+    server.answer = lambda _: _response(Script(text=text))
+    provider = _provider(server)
+    request = _context(response_schema=_VERDICT)
+    assert (await provider.generate(request)).content == text
+    events = [event async for event in provider.generate_structured_stream(request)]
+    assert isinstance(events[-1], StreamDone)
+    assert "".join(event.text for event in events if isinstance(event, StreamTextDelta)) == text
+    assert len(server.requests) == 2
+    for sent in server.requests:
+        assert json.loads(sent.content)["response_format"] == {
             "type": "json_schema",
             "json_schema": {"name": "response", "schema": _VERDICT, "strict": True},
         }
 
-    @pytest.mark.parametrize(
-        ("text", "finish_reason", "reason"),
-        [
-            ('{"label": "y', "length", "truncated"),
-            # The context window filling up mid-answer (RMK-438).
-            ('{"label": "y', "model_length", "truncated"),
-            ("Yes.", "stop", "invalid_json"),
-        ],
-    )
-    async def test_an_answer_without_its_document_raises(
-        self, text: str, finish_reason: str, reason: str
-    ) -> None:
-        provider = self._provider(_stream_events(text_chunks=[text], finish_reason=finish_reason))
 
-        with pytest.raises(ResponseSchemaError) as exc:
-            await provider.generate(_context(response_schema=_VERDICT))
+@pytest.mark.parametrize(
+    ("finish", "reason"),
+    [("cut", "truncated"), ("context", "truncated"), ("stop", "invalid_json")],
+)
+async def test_invalid_document_never_completes(
+    server: ChatServer, finish: Finish, reason: str
+) -> None:
+    server.answer = lambda _: _response(Script(text='{"label":"y', finish=finish))
+    provider = _provider(server)
+    request = _context(response_schema=_VERDICT)
+    with pytest.raises(ResponseSchemaError) as whole:
+        await provider.generate(request)
+    assert whole.value.reason == reason
+    with pytest.raises(ResponseSchemaError) as stream:
+        async for event in provider.generate_structured_stream(request):
+            assert not isinstance(event, StreamDone)
+    assert stream.value.reason == reason
 
-        assert exc.value.reason == reason
 
-    @staticmethod
-    async def _drain(stream: Any) -> tuple[list[Any], ResponseSchemaError | None]:
-        events: list[Any] = []
+async def test_model_discovery_keeps_catalogue_and_live_metadata(server: ChatServer) -> None:
+    cards = [
+        {"id": "mistral-large-latest"},
+        {"id": "ft:xyz", "name": "Local model", "max_context_length": 4096},
+        {"id": "voxtral-mini-transcribe-realtime-2602"},
+        {"id": "voxtral-mini-tts-latest"},
+    ]
+    server.answer = lambda _: httpx.Response(200, json={"data": cards})
+    provider = _provider(server)
+    models = {model.id: model for model in await provider.list_models()}
+    assert models["mistral-large-latest"].display_name == "Mistral Large 4"
+    assert models["ft:xyz"].display_name == "Local model"
+    assert models["ft:xyz"].context_window == 4096
+    assert models["voxtral-mini-transcribe-realtime-2602"].capabilities == ["transcription"]
+    assert models["voxtral-mini-tts-latest"].capabilities == ["speech"]
+    server.answer = lambda _: httpx.Response(401, json={"message": "unauthorized"})
+    with pytest.raises(ProviderError) as error:
+        await provider.list_models()
+    assert error.value.status_code == 401 and not error.value.retryable
+
+
+@pytest.mark.parametrize("failure", ["refused", "dropped"])
+@pytest.mark.parametrize("stream", [True, False])
+async def test_failed_transport_is_retryable(
+    monkeypatch: pytest.MonkeyPatch, failure: str, stream: bool
+) -> None:
+    pytest.importorskip("roomkit_providers")
+    set_proxy_environment(monkeypatch)
+    async with failed_endpoint(failure) as url:
+        provider = MistralAIProvider(MistralConfig(api_key="sample-key", server_url=url))
         try:
-            async for event in stream:
-                events.append(event)
-        except ResponseSchemaError as exc:
-            return events, exc
-        return events, None
-
-    async def test_a_streamed_answer_is_checked_before_its_done_event(self) -> None:
-        provider = self._provider(_stream_events(text_chunks=['{"label": ', '"yes"}']))
-
-        events, error = await self._drain(
-            provider.generate_structured_stream(_context(response_schema=_VERDICT))
-        )
-
-        assert error is None
-        assert isinstance(events[-1], StreamDone)
-        assert (
-            "".join(e.text for e in events if isinstance(e, StreamTextDelta)) == '{"label": "yes"}'
-        )
-        kwargs = provider._client.chat.stream_async.call_args.kwargs
-        assert kwargs["response_format"]["json_schema"]["schema"] == _VERDICT
-
-    async def test_a_streamed_answer_that_is_not_the_document_raises_instead_of_done(
-        self,
-    ) -> None:
-        provider = self._provider(_stream_events(text_chunks=["Yes."]))
-
-        events, error = await self._drain(
-            provider.generate_structured_stream(_context(response_schema=_VERDICT))
-        )
-
-        assert error is not None and error.reason == "invalid_json"
-        assert not any(isinstance(e, StreamDone) for e in events)
+            with pytest.raises(ProviderError) as error:
+                if stream:
+                    _ = [part async for part in provider.generate_stream(_context())]
+                else:
+                    await provider.generate(_context())
+            assert error.value.retryable and error.value.status_code is None
+        finally:
+            await provider.close()

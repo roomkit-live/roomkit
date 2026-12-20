@@ -29,7 +29,6 @@ from roomkit.providers.deepgram.settings import format_functions
 from roomkit.providers.gemini.realtime_config import _live_tools
 from roomkit.providers.gemini.realtime_models import live_model_profile
 from roomkit.providers.gemini.schema import function_declaration
-from roomkit.providers.mistral.config import MistralConfig
 from roomkit.providers.openai.config import OpenAIConfig
 from roomkit.providers.openai.live_events import format_backend_tools
 from roomkit.providers.polargrid.ai import PolarGridAIProvider
@@ -171,24 +170,6 @@ class TestGemini:
         assert declaration.parameters.properties == {}
 
 
-def _mistral() -> Any:
-    module = MagicMock()
-    with patch.dict(sys.modules, {"mistralai": module, "mistralai.client": module}):
-        from roomkit.providers.mistral.ai import MistralAIProvider
-
-        return MistralAIProvider(MistralConfig(api_key="k"))
-
-
-class TestMistral:
-    def test_a_dotted_name_is_declared(self) -> None:
-        kwargs = _mistral()._build_kwargs(_context("files.read"))
-        assert kwargs["tools"][0]["function"]["name"] == "files.read"
-
-    def test_a_name_mistral_refuses_fails_before_the_request(self) -> None:
-        with pytest.raises(ProviderError, match="tool 'ns:tool': mistral accepts"):
-            _mistral()._build_kwargs(_context("ns:tool"))
-
-
 class TestRealtimeDeclarations:
     def test_the_live_api_declares_a_tool_without_parameters_as_an_object(self) -> None:
         [tool] = format_backend_tools([{"name": "now", "description": "d"}])
@@ -231,15 +212,6 @@ class TestAServerBehindAURLDecides:
         config = AnthropicConfig(api_key="k", model="claude-haiku-4-5", base_url="http://gw")
         kwargs = build_kwargs(config, _context("files.read"))
         assert kwargs["tools"][0]["name"] == "files.read"
-
-    def test_mistral_behind_a_server_url_checks_no_name(self) -> None:
-        module = MagicMock()
-        with patch.dict(sys.modules, {"mistralai": module, "mistralai.client": module}):
-            from roomkit.providers.mistral.ai import MistralAIProvider
-
-            provider = MistralAIProvider(MistralConfig(api_key="k", server_url="http://gw"))
-        kwargs = provider._build_kwargs(_context("ns:tool"))
-        assert kwargs["tools"][0]["function"]["name"] == "ns:tool"
 
 
 class TestEveryDeclarationDeclaresAnEmptyObject:

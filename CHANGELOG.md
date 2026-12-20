@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - **Chat without separate vendor SDKs.** With `roomkit-providers>=0.3.0`,
-  18 existing chat constructors can use the native clients. An installed
+  17 existing chat constructors can use the native clients. An installed
   vendor SDK still handles its existing imports. Custom transports,
   application subclasses and PolarGrid's connected-region query continue
   to require their SDK. The provider package remains optional.
@@ -23,6 +23,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   Neither Gradio nor Pillow is a core dependency.
 
 ### Changed
+
+- **Mistral chat now uses `roomkit-providers>=0.3.1`.** Install
+  `roomkit[mistral]` explicitly when upgrading from `roomkit[providers]` or
+  `roomkit[all]`. Keep the existing imports for `MistralAIProvider` and
+  `MistralConfig`. Recreate the client after changing its configuration.
+  The offline catalog still works with the SDK alone. A failed
+  `list_models()` raises `ProviderError`. Install `mistralai` separately
+  if your application imports it directly. The `mistral-voice` extra is unchanged.
 
 - **Ollama chat now runs through `roomkit-providers>=0.3.0`.** Install
   `roomkit[ollama]` explicitly when upgrading from `roomkit[providers]` or

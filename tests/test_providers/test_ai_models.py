@@ -564,29 +564,6 @@ async def test_gemini_list_models_strips_prefix_and_filters() -> None:
     assert [m.capabilities for m in models] == [[], ["speech"]]
 
 
-async def test_mistral_list_models_maps_and_merges() -> None:
-    provider = _bare(MistralAIProvider)
-    provider._client = SimpleNamespace(
-        models=SimpleNamespace(
-            list_async=AsyncMock(
-                return_value=SimpleNamespace(
-                    data=[
-                        SimpleNamespace(id="mistral-large-latest"),
-                        SimpleNamespace(id="ft:xyz"),
-                        SimpleNamespace(id="voxtral-mini-transcribe-realtime-2602"),
-                        SimpleNamespace(id="voxtral-mini-tts-latest"),
-                    ]
-                )
-            )
-        )
-    )
-    models = {m.id: m for m in await provider.list_models()}
-    assert models["mistral-large-latest"].display_name == "Mistral Large 4"
-    assert models["ft:xyz"].display_name is None
-    assert models["voxtral-mini-transcribe-realtime-2602"].capabilities == ["transcription"]
-    assert models["voxtral-mini-tts-latest"].capabilities == ["speech"]
-
-
 def test_claude_haiku_5_5_is_priced_by_prompt_length() -> None:
     """RMK-578: up to 100,000 input tokens at $0.10 / $0.50, five times that above."""
     haiku = next(m for m in AnthropicAIProvider.available_models() if m.id == "claude-haiku-5-5")
