@@ -98,6 +98,8 @@ def _ollama_image_payload(part: AIImagePart, *, provider: str) -> str:
 class OllamaAIProvider(AIProvider):
     """AI provider using Ollama's native API via the ollama-python SDK."""
 
+    _native_chat: AIProvider | None = None
+
     def __init__(self, config: OllamaConfig) -> None:
         self._config = config
         self._native_chat = native_chat(self, config)

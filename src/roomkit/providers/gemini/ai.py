@@ -236,6 +236,8 @@ def _round_calls(calls: dict[str, dict[str, Any]], order: list[str]) -> list[Str
 class GeminiAIProvider(AIProvider):
     """AI provider using the Google Gemini API."""
 
+    _native_chat: AIProvider | None = None
+
     def __init__(self, config: GeminiConfig) -> None:
         self._config = config
         self._native_chat = native_chat(self, config)

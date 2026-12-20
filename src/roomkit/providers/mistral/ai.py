@@ -72,6 +72,8 @@ class MistralAIProvider(AIProvider):
     ``<think>`` tag parsing for reasoning models.
     """
 
+    _native_chat: AIProvider | None = None
+
     def __init__(self, config: MistralConfig) -> None:
         self._config = config
         self._native_chat = native_chat(self, config)

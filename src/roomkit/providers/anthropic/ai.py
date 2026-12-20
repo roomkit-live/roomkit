@@ -66,6 +66,8 @@ _MAX_PER_REQUEST_CLIENTS = 8
 class AnthropicAIProvider(AIProvider):
     """AI provider using the Anthropic Messages API."""
 
+    _native_chat: AIProvider | None = None
+
     def __init__(self, config: AnthropicConfig) -> None:
         self._config = config
         self._native_chat = native_chat(self, config)

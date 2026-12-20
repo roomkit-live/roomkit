@@ -105,6 +105,8 @@ def _content_filtered(done: StreamDone) -> str | None:
 class PolarGridAIProvider(AIProvider):
     """AI provider using PolarGrid's chat completions API."""
 
+    _native_chat: AIProvider | None = None
+
     def __init__(self, config: PolarGridConfig) -> None:
         self._config = config
         self._native_chat = native_chat(self, config)
